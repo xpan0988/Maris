@@ -193,6 +193,13 @@ pub(crate) struct MemberV1 {
     /// wrote around messages repeated earlier turns (X0).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) note_seen: String,
+    /// The digests of the plan section's fixed instructions and of the plan
+    /// state its last turn carried in full (R5): later turns carry a line
+    /// saying they are unchanged.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) plan_rules_seen: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) plan_state_seen: String,
     /// Planning turns it took in the current planning round (R5).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(crate) planning_turns: u8,
@@ -691,6 +698,10 @@ pub(crate) struct StartPlanV1 {
     /// The digest of the note this turn carries in full (empty: it carries
     /// the reminder, because the member already has this note).
     pub(crate) note_digest: String,
+    /// The digests of the plan section's instructions and plan state this
+    /// turn carries in full (empty: not carried).
+    pub(crate) plan_rules_digest: String,
+    pub(crate) plan_state_digest: String,
 }
 
 /// What the runtime knows of a member's folder now.
@@ -968,7 +979,7 @@ fn note(record: &CollaborationRecordV1, member: &MemberV1) -> String {
 /// facts makes a new version, which every member gets in full again.
 fn note_for_turn(record: &CollaborationRecordV1, member: &MemberV1) -> (String, String) {
     let full = note(record, member);
-    let digest = blake3::hash(full.as_bytes()).to_hex()[..16].to_owned();
+    let digest = short_digest(&full);
     if member.note_seen == digest {
         (note_reminder(record, member), String::new())
     } else {
@@ -1310,6 +1321,8 @@ impl CollaborationServiceV1 {
             facts: Vec::new(),
             preferences_seen: String::new(),
             note_seen: String::new(),
+            plan_rules_seen: String::new(),
+            plan_state_seen: String::new(),
             planning_turns: 0,
             stance: None,
         })
@@ -1325,7 +1338,7 @@ impl CollaborationServiceV1 {
         let member = item.member(&alias)?;
         // The user's preferences, when this member has not had them.
         let (preferences, _) = self.preferences_for(item, member);
-        let context = join_sections(&preferences, &plan_section(item, member));
+        let context = join_sections(&preferences, &plan_section(item, member).text);
         // Not recorded as delivered: whether this turn starts is known only
         // later, so the next turn Maris starts may repeat a note once.
         let (note, _) = note_for_turn(&item.record, member);
@@ -2124,11 +2137,17 @@ impl CollaborationServiceV1 {
             && ended.activity.as_ref().is_none_or(|activity| activity.actions == 0);
         if not_started || failed_at_once {
             // What the turn carried may never have reached the session: the
-            // next turn carries the note and the preferences in full again.
+            // next turn carries the note, the preferences and the plan
+            // section in full again.
             let member = self.item_mut(&id)?.member_mut(&alias).expect("member exists");
-            if !member.note_seen.is_empty() || !member.preferences_seen.is_empty() {
-                member.note_seen.clear();
-                member.preferences_seen.clear();
+            let seen = [
+                &mut member.note_seen,
+                &mut member.preferences_seen,
+                &mut member.plan_rules_seen,
+                &mut member.plan_state_seen,
+            ];
+            if seen.iter().any(|digest| !digest.is_empty()) {
+                seen.into_iter().for_each(String::clear);
                 self.save_record(&id)?;
             }
         }
@@ -2922,7 +2941,8 @@ impl CollaborationServiceV1 {
                     )
                 });
                 let (prefs_text, prefs_digest) = self.preferences_for(item, member);
-                let context = join_sections(&prefs_text, &plan_section(item, member));
+                let planned = plan_section(item, member);
+                let context = join_sections(&prefs_text, &planned.text);
                 let (note_text, note_digest) = note_for_turn(&item.record, member);
                 let (prompt, entry_ids) = prompt(item, member, &deliverable, &context, &note_text, now);
                 if entry_ids.is_empty() {
@@ -2951,6 +2971,8 @@ impl CollaborationServiceV1 {
                     },
                     preferences_digest: prefs_digest,
                     note_digest,
+                    plan_rules_digest: planned.rules,
+                    plan_state_digest: planned.state,
                 });
             }
         }
@@ -2963,13 +2985,23 @@ impl CollaborationServiceV1 {
     }
 
     pub(crate) fn started_at(&mut self, plan: &StartPlanV1, task_id: &str, now: i64) -> AppResult<()> {
-        if !plan.preferences_digest.is_empty() || !plan.note_digest.is_empty() {
+        let delivered = [
+            &plan.preferences_digest,
+            &plan.note_digest,
+            &plan.plan_rules_digest,
+            &plan.plan_state_digest,
+        ];
+        if delivered.iter().any(|digest| !digest.is_empty()) {
             if let Some(member) = self.item_mut(&plan.collaboration_id)?.member_mut(&plan.alias) {
-                if !plan.preferences_digest.is_empty() {
-                    member.preferences_seen = plan.preferences_digest.clone();
-                }
-                if !plan.note_digest.is_empty() {
-                    member.note_seen = plan.note_digest.clone();
+                for (seen, digest) in [
+                    (&mut member.preferences_seen, &plan.preferences_digest),
+                    (&mut member.note_seen, &plan.note_digest),
+                    (&mut member.plan_rules_seen, &plan.plan_rules_digest),
+                    (&mut member.plan_state_seen, &plan.plan_state_digest),
+                ] {
+                    if !digest.is_empty() {
+                        seen.clone_from(digest);
+                    }
                 }
             }
             self.save_record(&plan.collaboration_id)?;
@@ -4658,32 +4690,69 @@ fn progress_reports(item: &CollaborationV1) -> Vec<(String, plan::ProgressV1)> {
         .collect()
 }
 
-/// What a plan-first collaboration tells `member` on every turn (R5).
-fn plan_section(item: &CollaborationV1, member: &MemberV1) -> String {
+/// The fixed instructions of the planning phase (R5), sent in full once.
+const PLANNING_RULES: &str = "Propose a plan for the whole collaboration, or accept one, by ending your answer with a block (after any messages):\n\
+     ```pastey-plan\n\
+     understanding: <the objective as you understand it>\n\
+     task <id>: <what> | owner=<member> | paths=<path claims, comma separated> | after=<task ids> | deliver=<what it hands over>\n\
+     integration: <how separately built work comes together>\n\
+     ```\n\
+     or, to accept revision rN as it stands and commit to your tasks in it: ```pastey-plan accept=rN``` (a block with an empty body).\n\
+     Implementation starts when every member accepted the same revision and Maris found no structural problem in it. Negotiate with messages; decide responsibilities between you.";
+
+/// The fixed instructions of the implementation phase (R5), sent in full once.
+const IMPLEMENTING_RULES: &str = "Report progress by ending an answer with ```pastey-plan``` lines `done: <task> artifact=<branch>@<commit>` or `blocked: <task> <why>`; owners of tasks that depend on yours are told when theirs are ready. To change the plan, propose a new revision (planning starts again).\n";
+
+/// What a plan-first collaboration tells `member` on a turn (R5), with the
+/// digests of what it carries in full (empty: not carried, because the
+/// member already has it).
+struct PlanSectionV1 {
+    text: String,
+    rules: String,
+    state: String,
+}
+
+fn short_digest(text: &str) -> String {
+    blake3::hash(text.as_bytes()).to_hex()[..16].to_owned()
+}
+
+/// `full` and its digest when `member` has not had it (`seen`), else
+/// `instead` and an empty digest.
+fn once(full: String, seen: &str, instead: String) -> (String, String) {
+    let digest = short_digest(&full);
+    if seen == digest { (instead, String::new()) } else { (full, digest) }
+}
+
+/// The plan section of `member`'s next turn. Its fixed instructions and
+/// the plan state it shows travel in full only when the member has not had
+/// them; the planning turns left and its own commitments come every turn.
+fn plan_section(item: &CollaborationV1, member: &MemberV1) -> PlanSectionV1 {
+    let empty = || PlanSectionV1 { text: String::new(), rules: String::new(), state: String::new() };
     if !item.record.plan_first {
-        return String::new();
+        return empty();
     }
     match (item.record.phase, item.record.adopted) {
         (PhaseV1::Planning, _) => {
-            let mut text = format!(
-                "[Planning phase: plan together before anyone implements. Read what you need; do not edit files (your turns run read only). You have {} of {} planning turns left.\n\
-                 Propose a plan for the whole collaboration, or accept one, by ending your answer with a block (after any messages):\n\
-                 ```pastey-plan\n\
-                 understanding: <the objective as you understand it>\n\
-                 task <id>: <what> | owner=<member> | paths=<path claims, comma separated> | after=<task ids> | deliver=<what it hands over>\n\
-                 integration: <how separately built work comes together>\n\
-                 ```\n\
-                 or, to accept revision rN as it stands and commit to your tasks in it: ```pastey-plan accept=rN``` (a block with an empty body).\n\
-                 Implementation starts when every member accepted the same revision and Maris found no structural problem in it. Negotiate with messages; decide responsibilities between you.]\n",
+            let left = format!(
+                "You have {} of {} planning turns left.",
                 plan::PLANNING_TURNS_PER_MEMBER.saturating_sub(member.planning_turns),
                 plan::PLANNING_TURNS_PER_MEMBER,
             );
+            let (rules, rules_digest) = once(
+                PLANNING_RULES.to_owned(),
+                &member.plan_rules_seen,
+                "Propose or accept with a ```pastey-plan``` block, as described earlier.".to_owned(),
+            );
+            let mut text = format!(
+                "[Planning phase: plan together before anyone implements. Read what you need; do not edit files (your turns run read only). {left}\n{rules}]\n"
+            );
+            let mut state_digest = String::new();
             if let Some((revision, proposal, problems)) = latest_revision(item) {
-                text.push_str(&plan::render(revision, proposal, &[]).replacen("Shared plan", "Latest proposal", 1));
+                let mut state = plan::render(revision, proposal, &[]).replacen("Shared plan", "Latest proposal", 1);
                 if problems.is_empty() {
-                    text.push_str("Maris's checks: no structural problem.\n");
+                    state.push_str("Maris's checks: no structural problem.\n");
                 } else {
-                    text.push_str(&format!("Maris's checks found: {}\n", problems.join("; ")));
+                    state.push_str(&format!("Maris's checks found: {}\n", problems.join("; ")));
                 }
                 let stances: Vec<String> = item
                     .record
@@ -4695,20 +4764,37 @@ fn plan_section(item: &CollaborationV1, member: &MemberV1) -> String {
                         None => format!("{} has not accepted any", other.alias),
                     })
                     .collect();
-                text.push_str(&format!("Stances: {}.\n", stances.join(", ")));
+                state.push_str(&format!("Stances: {}.\n", stances.join(", ")));
+                let (state, digest) = once(
+                    state,
+                    &member.plan_state_seen,
+                    format!("The latest proposal r{revision}, Maris's checks and every stance are unchanged since your last turn.\n"),
+                );
+                text.push_str(&state);
+                state_digest = digest;
             }
-            text
+            PlanSectionV1 { text, rules: rules_digest, state: state_digest }
         }
         (PhaseV1::Implementing, Some(adopted)) => {
-            let Some((proposal, _, _)) = revision(item, adopted) else { return String::new() };
+            let Some((proposal, _, _)) = revision(item, adopted) else { return empty() };
             let mine: Vec<&str> = proposal.tasks.iter().filter(|task| task.owner == member.alias).map(|task| task.id.as_str()).collect();
-            format!(
-                "{}Your commitments: {}.\nReport progress by ending an answer with ```pastey-plan``` lines `done: <task> artifact=<branch>@<commit>` or `blocked: <task> <why>`; owners of tasks that depend on yours are told when theirs are ready. To change the plan, propose a new revision (planning starts again).\n",
+            let (state, state_digest) = once(
                 plan::render(adopted, proposal, &progress_reports(item)),
+                &member.plan_state_seen,
+                format!("The shared plan r{adopted} and its progress are unchanged since your last turn.\n"),
+            );
+            let (rules, rules_digest) = once(
+                IMPLEMENTING_RULES.to_owned(),
+                &member.plan_rules_seen,
+                "Report progress with ```pastey-plan``` `done:` or `blocked:` lines, as described earlier.\n".to_owned(),
+            );
+            let text = format!(
+                "{state}Your commitments: {}.\n{rules}",
                 if mine.is_empty() { "none (help only when asked)".to_owned() } else { mine.join(", ") },
-            )
+            );
+            PlanSectionV1 { text, rules: rules_digest, state: state_digest }
         }
-        _ => String::new(),
+        _ => empty(),
     }
 }
 

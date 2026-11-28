@@ -1694,6 +1694,66 @@ fn members_plan_read_only_converge_on_one_valid_plan_and_then_implement() {
 }
 
 #[test]
+fn the_plan_sections_instructions_and_an_unchanged_plan_are_sent_once() {
+    const PLAN_RULES: &str = "task <id>: <what> | owner=<member>";
+    const PLAN_REMINDER: &str = "Propose or accept with a ```pastey-plan``` block, as described earlier.";
+    const WORK_RULES: &str = "owners of tasks that depend on yours are told";
+    const WORK_REMINDER: &str = "lines, as described earlier.";
+    let fixture = FixtureV1::new("plan-once");
+    let (mut service, id) = plan_first(&fixture);
+    let web_turn = |service: &mut CollaborationServiceV1, task: &str, reply: &str| {
+        service.user_message(&id, "web", "Go on.").unwrap();
+        let plans = service.plan_starts(free);
+        let plan = plans.iter().find(|plan| plan.alias == "web").unwrap().clone();
+        service.started(&plan, task).unwrap();
+        service.turn_ended(&ended(task, ProviderV1::ClaudeCode, &fixture.web, Some(reply))).unwrap();
+        plan.prompt
+    };
+    // api proposes r1 on its first turn.
+    service.user_message(&id, "api", "Plan.").unwrap();
+    let plans = service.plan_starts(free);
+    service.started(&plans[0], "a1").unwrap();
+    service.turn_ended(&ended("a1", ProviderV1::Codex, &fixture.api, Some(PROPOSAL))).unwrap();
+    // web's first planning turn: the instructions and r1 in full.
+    let first = web_turn(&mut service, "w1", "Reading.");
+    assert!(first.contains(PLAN_RULES) && first.contains("Stances:"), "{first}");
+    assert!(first.contains("You have 3 of 3 planning turns left."));
+    // Its second: the instructions once more only as a line, r1 unchanged.
+    let second = web_turn(&mut service, "w2", "Still reading.");
+    assert!(!second.contains(PLAN_RULES) && second.contains(PLAN_REMINDER), "{second}");
+    assert!(second.contains("You have 2 of 3 planning turns left."));
+    assert!(!second.contains("Stances:") && second.contains("The latest proposal r1, Maris's checks and every stance are unchanged"), "{second}");
+    // Nothing changed since: the same line again; web accepts r1.
+    let third = web_turn(&mut service, "w3", "```pastey-plan accept=r1\n```\n");
+    assert!(third.contains(PLAN_REMINDER) && third.contains("every stance are unchanged"), "{third}");
+    let record = &service.item(&id).unwrap().record;
+    assert_eq!((record.phase, record.adopted), (PhaseV1::Implementing, Some(1)));
+    // Implementation: the new phase's instructions and the shared plan in
+    // full, then only lines saying they are unchanged; commitments every time.
+    let work = web_turn(&mut service, "w4", "Waiting for split.");
+    assert!(work.contains(WORK_RULES) && work.contains("Shared plan r1"), "{work}");
+    assert!(work.contains("Your commitments: ui."));
+    let again = web_turn(&mut service, "w5", "Still waiting.");
+    assert!(!again.contains(WORK_RULES) && again.contains(WORK_REMINDER), "{again}");
+    assert!(again.contains("The shared plan r1 and its progress are unchanged") && again.contains("Your commitments: ui."), "{again}");
+    // A turn that never ran clears what web had: the next carries it all.
+    service.user_message(&id, "web", "Go on.").unwrap();
+    let plans = service.plan_starts(free);
+    let plan = plans.iter().find(|plan| plan.alias == "web").unwrap().clone();
+    service.started(&plan, "w6").unwrap();
+    service
+        .turn_ended(&TurnEndedV1 {
+            state: NativeAgentTaskStateV1::Failed,
+            code: Some("native_agent_failed".into()),
+            ..ended("w6", ProviderV1::ClaudeCode, &fixture.web, None)
+        })
+        .unwrap();
+    service.resume_member(&id, "web").unwrap();
+    let full = web_turn(&mut service, "w7", "Waiting.");
+    assert!(full.contains(WORK_RULES) && full.contains("Shared plan r1"), "{full}");
+}
+
+#[test]
 fn a_plan_that_does_not_converge_pauses_and_conflicting_work_is_never_released() {
     let fixture = FixtureV1::new("plan-stuck");
     let (mut service, id) = plan_first_shared(&fixture);
