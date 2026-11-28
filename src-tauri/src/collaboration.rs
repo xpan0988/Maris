@@ -67,7 +67,9 @@ pub(crate) const USER_ALIAS: &str = "user";
 /// task's dependencies done); never a member alias.
 pub(crate) const PASTEY_ALIAS: &str = "pastey";
 /// A message's hop is one more than the highest hop its sending turn
-/// received; beyond this it is not delivered.
+/// received, or 1 when that turn made progress (a file changed or a stage
+/// recorded, as R3 counts it); beyond this it is not delivered. It ends
+/// exchanges that make no progress, not work that does.
 const HOP_LIMIT: u8 = 4;
 /// Messages waiting for one member; later ones are refused visibly.
 const MAX_WAITING_PER_MEMBER: usize = 20;
@@ -2284,10 +2286,8 @@ impl CollaborationServiceV1 {
         let mut progressed = changed_files > 0;
         if ended.state == NativeAgentTaskStateV1::Completed {
             if let Some(blocks) = ended.output.as_ref().and_then(OpaqueCapabilityPayloadV1::published_blocks) {
-                let hop = carried.iter().map(|(_, hop, _, _)| *hop).max().unwrap_or(0) + 1;
-                for message in blocks.messages {
-                    self.publish_message(&id, &alias, message, hop)?;
-                }
+                // The stage, wait and plan blocks first: whether this turn
+                // made progress (R3's measure) decides its messages' depth.
                 if let Some(summary) = blocks.summary {
                     progressed = true;
                     self.append(
@@ -2303,6 +2303,19 @@ impl CollaborationServiceV1 {
                 }
                 if let Some(raw) = blocks.plan {
                     progressed |= self.take_plan_block(&id, &alias, &raw.info, &raw.body)?;
+                }
+                // A message's depth counts the exchanges since the last turn
+                // that made progress: one more than the deepest message this
+                // turn carried, or 1 again when this turn changed a file or
+                // recorded a stage. Chatter still ends at `HOP_LIMIT`; work
+                // that progresses runs until its grants end (P05).
+                let hop = if progressed {
+                    1
+                } else {
+                    carried.iter().map(|(_, hop, _, _)| *hop).max().unwrap_or(0) + 1
+                };
+                for message in blocks.messages {
+                    self.publish_message(&id, &alias, message, hop)?;
                 }
                 for problem in &blocks.problems {
                     self.attention(&id, Some(&alias), format!("Maris did not take a block from {alias}: {problem}."))?;
@@ -2860,7 +2873,7 @@ impl CollaborationServiceV1 {
             }
         } else if hop > HOP_LIMIT {
             StatusV1::Undeliverable {
-                reason: format!("it is {hop} messages deep, over the limit of {HOP_LIMIT}"),
+                reason: format!("it is {hop} messages deep with no progress (no file changed, no stage recorded), over the limit of {HOP_LIMIT}"),
             }
         } else if recipient.is_some_and(|member| member.remote) {
             StatusV1::Elsewhere

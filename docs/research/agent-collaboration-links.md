@@ -184,7 +184,7 @@ All values are proposals.
 
 **Budgets and limits:**
 - a turn budget per member on each device, and an expiry;
-- a **hop limit of 4**: a message's hop is one more than the highest hop its sending turn received;
+- a **hop limit of 4**: a message's hop is one more than the highest hop its sending turn received. Since 2026-11-29 it is 1 again when the sending turn made progress (changed a file or recorded a stage, R3's measure), so the limit ends exchanges without progress, not work that progresses ([P05](unattended-collaboration.md#hop-limit-counts-only-exchanges-without-progress-2026-11-29));
 - at most 3 message blocks and 1 summary block per turn; message bodies at most 4 KiB and summaries at most 2 KiB, so every block a turn publishes fits one task output (16 KiB). M0 and M1a's blocks were all under 1 KiB;
 - at most 20 messages waiting per member; further ones are refused visibly;
 - at most 30 automatic turns per hour on one device, across all collaborations.

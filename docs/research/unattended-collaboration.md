@@ -436,7 +436,7 @@ P05 (`artifacts/experiments/2026-11-29-p05-fixes-live/`) repeated P04's conditio
 - **No size refusals.** No message was refused for size; the largest was 3,934 bytes.
 - **Waking a refused author was not exercised.** The only refusal was a stale plan acceptance, which by design wakes nobody.
 - **Framing share:** Maris's framing took 4.0–5.0 % of context, against 6.8–9.0 % in P01–P03. The total protocol share (9.2 % / 11.6 %) stayed near P01–P03, because the members exchanged and reproduced much more content.
-- **End of the run:** after 7 min 43 s of byte-for-byte cross-reproduction, the hop limit of 4 stopped both members' last messages, with grants left. Whether a progress-aware bound should replace the fixed hop limit for exchanges that make progress is left as a product decision.
+- **End of the run:** after 7 min 43 s of byte-for-byte cross-reproduction, the hop limit of 4 stopped both members' last messages, with grants left. The user then decided that depth resets on progress ([below](#hop-limit-counts-only-exchanges-without-progress-2026-11-29)).
 
 ### X3: attested provenance (2026-11-29)
 
@@ -444,6 +444,21 @@ The in-flight study's untested `pullattest` arm (`artifacts/experiments/2026-11-
 - **Results:** correct reuse rose from 0.5 to 2.5, oracle runs fell from 2 to 1.5, and independent re-derivations fell from 2.5 to 0.5. Quality was unchanged and the planted wrong value was never adopted.
 - **When it helped:** reuse happened only where the attested result existed before the peer needed it (seed 1). It did not when both started at once (seed 2).
 - **For Maris:** an attested value would be a Maris fact. Building it needs command-output hashes that the adapters do not keep today. Not built; that is a decision about disclosure first.
+
+### Hop limit counts only exchanges without progress (2026-11-29)
+
+**Decided by the user on 2026-11-29**, after P05: the hop limit resets on progress.
+- **Rule:** a message's hop is one more than the deepest message its sending turn carried, or **1 again when that turn made progress**. Progress is R3's measure: a file changed (scan, else harness report), a summary recorded, or a plan block taken as progress.
+- **Unchanged:** the limit of 4, and a message beyond it is still not delivered. The refusal now says "N messages deep with no progress".
+- **Effect:** a chain of turns that only talk still ends at depth 4. Under `auto`, R3's pause after 4 automatic turns without progress fires at about the same point. A chain of turns that make progress, such as P05's cross-reproduction, now runs until the members' grants end (or the device's 30 automatic turns per hour).
+- **Implementation:** the turn's stage, wait and plan blocks are now taken before its messages are published, so the turn's progress is known when the depth is set.
+- **Accepted risk:** a pair that records a summary on every turn without real work is bounded only by its grants, which are the user's own authorisation.
+
+Tests:
+- `collaboration::tests::a_turn_that_makes_progress_starts_the_depth_again_so_work_runs_until_its_grants_end` (P05's pattern uses both 4-turn grants; with 3 chatty replies after a stage, depths go 2, 1, 2, 3, 4, then 5 is refused);
+- the hop tests now use replies that only talk.
+
+Not checked live yet.
 
 ## Sources
 

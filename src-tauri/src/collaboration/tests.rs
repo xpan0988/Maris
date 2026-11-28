@@ -234,8 +234,8 @@ fn an_approved_message_starts_the_recipients_next_turn_once_its_folder_is_free()
     service.started(plan, "t2").unwrap();
     // A scheduled turn not yet ended blocks another for that member.
     assert!(service.plan_starts(free).is_empty());
-    // web's turn runs and replies; its message carries hop 2.
-    let reply = TO_WEB.replace("to=web", "to=api");
+    // web's turn runs and replies without progress; its message carries hop 2.
+    let reply = chatter_to("api");
     service
         .turn_ended(&ended("t2", ProviderV1::ClaudeCode, &fixture.web, Some(&reply)))
         .unwrap();
@@ -377,7 +377,7 @@ fn messages_deeper_than_the_hop_limit_are_not_delivered() {
         let task = format!("t{hop}");
         service.started(&plans[0], &task).unwrap();
         std::mem::swap(&mut from, &mut to);
-        let reply = TO_WEB.replace("to=web", &format!("to={}", to.2));
+        let reply = chatter_to(to.2);
         service
             .turn_ended(&ended(&task, from.0, &from.1, Some(&reply)))
             .unwrap();
@@ -505,6 +505,11 @@ fn reply_to(to: &str) -> String {
     TO_WEB.replace("to=web", &format!("to={to}"))
 }
 
+/// A reply that only talks: a message, no stage recorded, no file changed.
+fn chatter_to(to: &str) -> String {
+    format!("Thoughts.\n\n```pastey-message to={to}\nsubject: more\n\nWhat do you think?\n```\n")
+}
+
 #[test]
 fn two_members_that_always_reply_stop_exactly_at_their_budget() {
     let fixture = FixtureV1::new("budget");
@@ -567,13 +572,66 @@ fn the_hop_limit_holds_across_three_members_under_auto() {
         ("web", ProviderV1::ClaudeCode, fixture.web.clone()),
         ("qa", ProviderV1::Codex, qa),
     ];
-    let next = |alias: &str| reply_to(match alias { "api" => "web", "web" => "qa", _ => "api" });
+    let next = |alias: &str| chatter_to(match alias { "api" => "web", "web" => "qa", _ => "api" });
     let ran = run_until_quiet(&mut service, &workspaces, next);
-    // Hops 1 to 4 each start a turn; the fifth is refused.
+    // Chatter: hops 1 to 4 each start a turn; the fifth is refused.
     assert_eq!(ran.iter().filter(|plan| plan.automatic).count(), usize::from(HOP_LIMIT));
     assert!(entries(&service, &id).iter().any(|entry| matches!(
         (&entry.body, &entry.status),
         (EntryBodyV1::Message { hop, .. }, Some(StatusV1::Undeliverable { .. })) if *hop == HOP_LIMIT + 1
+    )));
+}
+
+#[test]
+fn a_turn_that_makes_progress_starts_the_depth_again_so_work_runs_until_its_grants_end() {
+    // P05: two members reproducing each other's work, each turn recording a
+    // stage, were cut off at depth 5 with turns left in their grants.
+    let fixture = FixtureV1::new("hops-progress");
+    let (mut service, id) = service_with(&fixture);
+    service.set_grant(&id, "api", 4, HOURS, now()).unwrap();
+    service.set_grant(&id, "web", 4, HOURS, now()).unwrap();
+    service.user_message(&id, "api", "Start.").unwrap();
+    let workspaces = [
+        ("api", ProviderV1::Codex, fixture.api.clone()),
+        ("web", ProviderV1::ClaudeCode, fixture.web.clone()),
+    ];
+    // Every reply records a stage: its message goes at depth 1 again.
+    let ran = run_until_quiet(&mut service, &workspaces, |alias| reply_to(if alias == "api" { "web" } else { "api" }));
+    let automatic = ran.iter().filter(|plan| plan.automatic).count();
+    assert_eq!(automatic, 8, "both grants used up, past the depth limit");
+    assert!(automatic > usize::from(HOP_LIMIT));
+    let all = entries(&service, &id);
+    assert!(all.iter().all(|entry| !matches!(&entry.body, EntryBodyV1::Message { hop, .. } if *hop > 1)));
+    assert!(!all.iter().any(|entry| matches!(entry.status, Some(StatusV1::Undeliverable { .. }))));
+    // Without progress, depth grows again from the last stage: three
+    // chatty replies after one with a stage reach 4, and the next is refused.
+    let fixture = FixtureV1::new("hops-mixed");
+    let (mut service, id) = service_with(&fixture);
+    let (mut from, mut to) = ((ProviderV1::Codex, fixture.api.clone(), "api"), (ProviderV1::ClaudeCode, fixture.web.clone(), "web"));
+    service.turn_ended(&ended("m0", from.0, &from.1, Some(&chatter_to("web")))).unwrap();
+    let mut hops = Vec::new();
+    for (index, reply_with_stage) in [false, true, false, false, false, false].into_iter().enumerate() {
+        let waiting = waiting_ids(&service, &id);
+        if waiting.is_empty() {
+            break;
+        }
+        service.approve(&id, &waiting).unwrap();
+        let plans = service.plan_starts(free);
+        let task = format!("m{}", index + 1);
+        service.started(&plans[0], &task).unwrap();
+        std::mem::swap(&mut from, &mut to);
+        let reply = if reply_with_stage { reply_to(to.2) } else { chatter_to(to.2) };
+        service.turn_ended(&ended(&task, from.0, &from.1, Some(&reply))).unwrap();
+        let last = entries(&service, &id).into_iter().rev().find_map(|entry| match entry.body {
+            EntryBodyV1::Message { hop, .. } => Some((hop, matches!(entry.status, Some(StatusV1::Undeliverable { .. })))),
+            _ => None,
+        });
+        hops.push(last.unwrap());
+    }
+    assert_eq!(hops, vec![(2, false), (1, false), (2, false), (3, false), (4, false), (5, true)]);
+    assert!(entries(&service, &id).iter().any(|entry| matches!(
+        &entry.body,
+        EntryBodyV1::Attention { text } if text.contains("5 messages deep with no progress")
     )));
 }
 
