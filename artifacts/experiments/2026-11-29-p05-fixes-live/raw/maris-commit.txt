@@ -1,0 +1,1 @@
+7874d5f Keep the rules in the note's reminder, state the block bounds, and wake the author of a refused block (P04)

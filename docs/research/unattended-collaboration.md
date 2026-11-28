@@ -429,6 +429,15 @@ After such a turn, the member's next turn carries the note, the preferences and 
 
 **Not addressed:** content too large for messages still has no channel between separate clones (P01's open handoff problem; the content-addressed artifacts of the in-flight report's E1).
 
+### P05: P04's fixes live (2026-11-29)
+
+P05 (`artifacts/experiments/2026-11-29-p05-fixes-live/`) repeated P04's conditions on `7874d5f`.
+- **Summaries are back.** P05 recorded 7 summaries, against 0 in P04, on turns that carried only the reminder.
+- **No size refusals.** No message was refused for size; the largest was 3,934 bytes.
+- **Waking a refused author was not exercised.** The only refusal was a stale plan acceptance, which by design wakes nobody.
+- **Framing share:** Maris's framing took 4.0–5.0 % of context, against 6.8–9.0 % in P01–P03. The total protocol share (9.2 % / 11.6 %) stayed near P01–P03, because the members exchanged and reproduced much more content.
+- **End of the run:** after 7 min 43 s of byte-for-byte cross-reproduction, the hop limit of 4 stopped both members' last messages, with grants left. Whether a progress-aware bound should replace the fixed hop limit for exchanges that make progress is left as a product decision.
+
 ## Sources
 
 - Claude Code: [permissions](https://code.claude.com/docs/en/permissions), [permission modes](https://code.claude.com/docs/en/permission-modes) (partly read), [headless](https://code.claude.com/docs/en/headless), [hooks](https://code.claude.com/docs/en/hooks) (partly read), [sandboxing](https://code.claude.com/docs/en/sandboxing) (partly read), [settings](https://code.claude.com/docs/en/settings), [agent teams](https://code.claude.com/docs/en/agent-teams), [agents](https://code.claude.com/docs/en/agents), [dynamic workflows](https://code.claude.com/docs/en/workflows), [subagents](https://code.claude.com/docs/en/sub-agents) (partly read), [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging), [agent view](https://code.claude.com/docs/en/agent-view) (partly read), [common workflows](https://code.claude.com/docs/en/common-workflows).

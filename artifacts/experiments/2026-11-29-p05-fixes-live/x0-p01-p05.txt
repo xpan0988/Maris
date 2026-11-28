@@ -1,0 +1,16 @@
+run/member     prompts full remind meanPrompt repeat%   ctx% newIn%  out%   fresh   cached    out
+p01/claude           7    7      0       5748      78   11.3   12.4  13.2   80868  1470573  16752
+p01/codex            6    6      0       6182      75   12.3   18.3  11.8   50808  1108992   9709
+p02/claude           7    7      0       6341      75   10.8   13.4  11.5   82849  1344376  19133
+p02/codex            5    5      0       6673      70   10.9   15.7  10.1   53245  1413376  10872
+p03/claude           7    7      0       6069      78   10.1   12.3  13.2   86128  1230191  18818
+p03/codex            6    6      0       6724      76   14.0   16.9  13.3   59837  1067520  10167
+p04/claude           6    1      5       4116      48    7.9    7.2  10.6   86061  1776465  20894
+p04/codex            5    1      4       4472      38   10.0   13.8  19.4   40415   647936   4630
+p05/claude           8    1      7       4411      50    9.2    9.2  10.9   95641  2193242  27907
+p05/codex            7    1      6       4439      49   11.6   12.4  21.9   62515  1629184  14459
+p01/health {"entries": 54, "turns": {"claude": 7, "codex": 6}, "agent_messages": 9, "summaries": 8, "plan_proposals": 2, "plan_progress": 2, "refused_blocks": 1, "attentions": 1}
+p02/health {"entries": 52, "turns": {"claude": 7, "codex": 5}, "agent_messages": 8, "summaries": 3, "plan_proposals": 1, "plan_progress": 7, "refused_blocks": 1, "attentions": 3}
+p03/health {"entries": 52, "turns": {"claude": 7, "codex": 6}, "agent_messages": 9, "summaries": 9, "plan_proposals": 2, "plan_progress": 0, "refused_blocks": 0, "attentions": 0}
+p04/health {"entries": 42, "turns": {"claude": 6, "codex": 5}, "agent_messages": 4, "summaries": 0, "plan_proposals": 2, "plan_progress": 3, "refused_blocks": 1, "attentions": 1}
+p05/health {"entries": 61, "turns": {"claude": 8, "codex": 7}, "agent_messages": 13, "summaries": 7, "plan_proposals": 2, "plan_progress": 3, "refused_blocks": 1, "attentions": 3}
