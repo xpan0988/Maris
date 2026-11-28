@@ -2522,3 +2522,18 @@ fn installed_agents_joining_a_collaboration_read_its_briefing() {
     fs::write(results.join("grades.txt"), lines.join("\n")).unwrap();
     let _ = fs::remove_dir_all(root);
 }
+
+#[test]
+fn a_compaction_of_the_sessions_context_is_reported() {
+    let mut pending = HashMap::new();
+    // The shape Claude Code 2.1.332 prints on stream-json.
+    let boundary = serde_json::json!({
+        "type": "system",
+        "subtype": "compact_boundary",
+        "session_id": "s",
+        "compact_metadata": {"trigger": "auto", "pre_tokens": 160000}
+    });
+    assert_eq!(claude_activity(&boundary, &mut pending), vec![NativeActivityV1::Compacted]);
+    let init = serde_json::json!({"type": "system", "subtype": "init", "session_id": "s"});
+    assert!(claude_activity(&init, &mut pending).is_empty());
+}

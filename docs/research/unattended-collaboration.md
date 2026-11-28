@@ -397,7 +397,7 @@ Test: `collaboration::tests::a_grant_counts_only_implementation_turns_and_a_stal
 - A turn that never started, or failed before its harness reported any action, may never have reached the session, so it clears `note_seen` and `preferences_seen`. The next turn then carries both in full. This also closes the same gap for the preferences.
 - A turn the user types carries the reminder when the member has the note, and the full note otherwise. It records nothing, because whether it starts is known only later, so the next turn Maris starts may repeat a note once.
 
-Test: `collaboration::tests::the_note_reaches_each_member_once_per_version_and_again_after_a_turn_that_never_ran`. The full suite passed (1053 tests, run outside the sandbox because the transport tests bind local ports).
+Test: `collaboration::tests::the_note_reaches_each_member_once_per_version_and_again_after_a_turn_that_never_ran_or_compacted`. The full suite passed (1053 tests, run outside the sandbox because the transport tests bind local ports).
 
 **The plan section too.** The plan section of a plan-first collaboration (R5) follows the same rule.
 - **Planning phase:** the block format and planning rules (about 900 characters) go in full once. After that, one line refers to them. The latest proposal, Maris's checks and the stances are sent again only when one of them changed; otherwise a line says they are unchanged since the member's last turn.
@@ -406,7 +406,13 @@ Test: `collaboration::tests::the_note_reaches_each_member_once_per_version_and_a
 - **Tracking:** `MemberV1.plan_rules_seen` and `plan_state_seen` record what the member was given; a turn that never ran clears them along with the others. A change of phase brings that phase's rules in full.
 - **Test:** `collaboration::tests::the_plan_sections_instructions_and_an_unchanged_plan_are_sent_once`.
 
-**Limits.** Native compaction is not detected: after one, the member keeps only the reminders until the note or the plan state changes. Whether fewer repeated instructions change how Agents follow the protocol has not been measured live; the next P-run or E01-Retry should compare block validity and protocol share with P01–P03.
+**Native compaction.** When a harness compacts a session's context, what earlier turns told the Agent may survive only in the Agent's own summary. Both adapters now report a compaction during a turn they run, as a runtime report on the task's activity (`TaskActivityV1.compacted`, Host-private):
+- Codex 0.170.0 sends `item/completed` with a `contextCompaction` item (schema). The deprecated `thread/compacted` notification is read too.
+- Claude Code 2.1.332 prints `{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual"|"auto",…}}` on stream-json (read in the installed CLI).
+
+After such a turn, the member's next turn carries the note, the preferences and the plan section in full again. A compaction is not a failure and pauses nothing. Tests: `codex_events_report_commands_edits_tools_and_the_plan`, `a_compaction_of_the_sessions_context_is_reported`, `activity_counts_pairs_and_keeps_only_the_last_three_actions`, and the note test above. Not checked live: the Claude Code CLI's sign-in had expired on this Mac, and a real compaction needs a long session.
+
+**Limits.** Only compactions during turns Maris runs are seen. One the user starts in the native app between turns, or in a turn they type in a Claude terminal, is not. A history that moved outside the collaboration already needs one click (the marker rule), but it does not resend the note. The compaction is not recorded in the replicated Journal entry: that wire form refuses unknown fields, so adding one would break a linked device on an older version. Whether fewer repeated instructions change how Agents follow the protocol has not been measured live; the next P-run or E01-Retry should compare block validity and protocol share with P01–P03.
 
 ## Sources
 

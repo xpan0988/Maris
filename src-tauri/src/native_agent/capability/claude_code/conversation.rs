@@ -1232,11 +1232,17 @@ fn file_name_of(path: &str) -> String {
 
 /// The activity one stream-json event reports: each tool call as it is
 /// asked for and when its result comes back, the Agent's to-do list as its
-/// plan, and an edit's file once its result shows it succeeded (a declined
-/// write changed nothing).
+/// plan, an edit's file once its result shows it succeeded (a declined
+/// write changed nothing), and a compaction of the session's context.
 fn claude_activity(event: &Value, pending_edits: &mut HashMap<String, Vec<PathBuf>>) -> Vec<NativeActivityV1> {
     let mut activity = Vec::new();
     let kind = event.get("type").and_then(Value::as_str);
+    // `{"type":"system","subtype":"compact_boundary","compact_metadata":…}`
+    // (Claude Code 2.1.332), automatic or asked for.
+    if kind == Some("system") && event.get("subtype").and_then(Value::as_str) == Some("compact_boundary") {
+        activity.push(NativeActivityV1::Compacted);
+        return activity;
+    }
     if !matches!(kind, Some("assistant") | Some("user"))
         || event.get("isReplay").and_then(Value::as_bool) == Some(true)
     {

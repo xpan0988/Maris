@@ -1563,7 +1563,7 @@ fn preferences_reach_each_member_once_per_version_and_grant_nothing() {
 }
 
 #[test]
-fn the_note_reaches_each_member_once_per_version_and_again_after_a_turn_that_never_ran() {
+fn the_note_reaches_each_member_once_per_version_and_again_after_a_turn_that_never_ran_or_compacted() {
     const FULL: &str = "[End of Maris note]";
     const REMINDER: &str = "The Maris note you were given earlier still holds";
     let fixture = FixtureV1::new("note-once");
@@ -1612,6 +1612,22 @@ fn the_note_reaches_each_member_once_per_version_and_again_after_a_turn_that_nev
     assert!(member(&service, &id, "web").note_seen.is_empty());
     service.resume_member(&id, "web").unwrap();
     assert!(turn(&mut service, "t7").contains(FULL));
+    assert!(turn(&mut service, "t8").contains(REMINDER));
+    // A turn whose harness compacted the session's context: the note may
+    // survive only in the Agent's own summary, so the next turn carries it
+    // in full again.
+    service.user_message(&id, "web", "Go on.").unwrap();
+    let plans = service.plan_starts(free);
+    service.started(&plans[0], "t9").unwrap();
+    let mut activity = TaskActivityV1::new(0);
+    activity.apply(NativeActivityV1::Started { id: "a".into(), label: "Read".into(), command: false }, None);
+    activity.apply(NativeActivityV1::Compacted, None);
+    service
+        .turn_ended(&TurnEndedV1 { activity: Some(activity), ..ended("t9", ProviderV1::ClaudeCode, &fixture.web, None) })
+        .unwrap();
+    assert!(!member(&service, &id, "web").paused, "a compaction is no failure");
+    assert!(turn(&mut service, "t10").contains(FULL));
+    assert!(turn(&mut service, "t11").contains(REMINDER));
 }
 
 fn plan_first(fixture: &FixtureV1) -> (CollaborationServiceV1, String) {

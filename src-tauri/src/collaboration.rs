@@ -2135,10 +2135,13 @@ impl CollaborationServiceV1 {
         let failed_at_once = ended.state == NativeAgentTaskStateV1::Failed
             && !not_started
             && ended.activity.as_ref().is_none_or(|activity| activity.actions == 0);
-        if not_started || failed_at_once {
-            // What the turn carried may never have reached the session: the
-            // next turn carries the note, the preferences and the plan
-            // section in full again.
+        // The harness compacted the session's context during the turn: the
+        // note and the rest may survive only in the Agent's own summary.
+        let compacted = ended.activity.as_ref().is_some_and(|activity| activity.compacted);
+        if not_started || failed_at_once || compacted {
+            // What the turn carried may never have reached the session, or
+            // may be gone from it: the next turn carries the note, the
+            // preferences and the plan section in full again.
             let member = self.item_mut(&id)?.member_mut(&alias).expect("member exists");
             let seen = [
                 &mut member.note_seen,

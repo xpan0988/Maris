@@ -2101,8 +2101,9 @@ fn observe_stdout(stdout: impl Read, sender: mpsc::SyncSender<ObservedLineV1>) {
 
 /// Exact correlation of an item notification to this Pastey-owned turn.
 /// The activity one Codex notification of the observed turn reports:
-/// commands with their exit, file changes with their paths, tool calls, and
-/// the Agent's plan. Anything else reports nothing.
+/// commands with their exit, file changes with their paths, tool calls, the
+/// Agent's plan, and a compaction of the thread's context. Anything else
+/// reports nothing.
 fn codex_activity(method: &str, message: &Value) -> Vec<NativeActivityV1> {
     if method == "turn/plan/updated" {
         let steps = message
@@ -2121,6 +2122,11 @@ fn codex_activity(method: &str, message: &Value) -> Vec<NativeActivityV1> {
             })
             .collect();
         return vec![NativeActivityV1::Plan(steps)];
+    }
+    // Deprecated in favour of the `contextCompaction` item; still read, in
+    // case a version sends only this.
+    if method == "thread/compacted" {
+        return vec![NativeActivityV1::Compacted];
     }
     let started = method == "item/started";
     if !started && method != "item/completed" {
@@ -2176,6 +2182,7 @@ fn codex_activity(method: &str, message: &Value) -> Vec<NativeActivityV1> {
             status == "failed" || item.get("success").and_then(Value::as_bool) == Some(false),
         ),
         "webSearch" => (format!("Web search: {}", text("query")), false, false),
+        "contextCompaction" if !started => return vec![NativeActivityV1::Compacted],
         _ => return Vec::new(),
     };
     let mut activity = vec![NativeActivityV1::Started {
@@ -4427,5 +4434,12 @@ mod tests {
             ])]
         );
         assert!(codex_activity("turn/diff/updated", &plan).is_empty());
+        // A compaction of the thread's context (0.170's item, and the
+        // deprecated notification), reported once it completed.
+        let compaction = json!({"type": "contextCompaction", "id": "k1"});
+        assert!(codex_activity("item/started", &item("item/started", compaction.clone())).is_empty());
+        assert_eq!(codex_activity("item/completed", &item("item/completed", compaction)), vec![NativeActivityV1::Compacted]);
+        let compacted = json!({"method": "thread/compacted", "params": {"threadId": "t", "turnId": "u"}});
+        assert_eq!(codex_activity("thread/compacted", &compacted), vec![NativeActivityV1::Compacted]);
     }
 }

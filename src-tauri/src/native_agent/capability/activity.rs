@@ -48,6 +48,10 @@ pub(crate) enum NativeActivityV1 {
     Finished { id: String, failed: bool },
     /// Files the turn changed, as the harness named them.
     FilesChanged(Vec<PathBuf>),
+    /// The harness compacted the session's context during the turn (Codex
+    /// `contextCompaction`, Claude Code `compact_boundary`): what earlier
+    /// turns told the Agent may now survive only as its own summary.
+    Compacted,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -104,6 +108,9 @@ pub(crate) struct TaskActivityV1 {
     pub(crate) files_changed: u32,
     pub(crate) plan: Vec<NativePlanStepV1>,
     pub(crate) recent: VecDeque<RecentActionV1>,
+    /// The harness compacted the session's context during this turn.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) compacted: bool,
     #[serde(skip)]
     open: HashMap<String, bool>,
     #[serde(skip)]
@@ -194,6 +201,7 @@ impl TaskActivityV1 {
                     };
                 }
             }
+            NativeActivityV1::Compacted => self.compacted = true,
             NativeActivityV1::FilesChanged(paths) => {
                 for path in paths {
                     let shown = display_path(&path, workspace);
@@ -254,6 +262,11 @@ mod tests {
         assert_eq!(labels[1], "ls…");
         assert_eq!(labels[2].chars().count(), MAX_LABEL_CHARS + 1);
         assert_eq!(activity.since, 10);
+        // A compaction is recorded, and is no action.
+        assert!(!activity.compacted);
+        activity.apply(NativeActivityV1::Compacted, None);
+        assert!(activity.compacted);
+        assert_eq!(activity.actions, 4);
     }
 
     #[test]
