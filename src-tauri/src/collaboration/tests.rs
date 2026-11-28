@@ -1562,6 +1562,58 @@ fn preferences_reach_each_member_once_per_version_and_grant_nothing() {
         .is_err());
 }
 
+#[test]
+fn the_note_reaches_each_member_once_per_version_and_again_after_a_turn_that_never_ran() {
+    const FULL: &str = "[End of Maris note]";
+    const REMINDER: &str = "The Maris note you were given earlier still holds";
+    let fixture = FixtureV1::new("note-once");
+    let mut service = CollaborationServiceV1::new(Some(fixture.paths())).unwrap();
+    let id = service.create_released("orders-v2", "Cursor pagination", fixture.members()).unwrap();
+    let turn = |service: &mut CollaborationServiceV1, task: &str| {
+        service.user_message(&id, "web", "Go on.").unwrap();
+        let plans = service.plan_starts(free);
+        service.started(&plans[0], task).unwrap();
+        service.turn_ended(&ended(task, ProviderV1::ClaudeCode, &fixture.web, None)).unwrap();
+        plans[0].prompt.clone()
+    };
+    // The first turn carries the note in full; the next only the reminder,
+    // which still names the members and the blocks.
+    let first = turn(&mut service, "t1");
+    assert!(first.contains(FULL) && !first.contains(REMINDER), "{first}");
+    let second = turn(&mut service, "t2");
+    assert!(!second.contains(FULL) && second.contains(REMINDER), "{second}");
+    assert!(second.contains("you are \"web\"; members: api, web, user"), "{second}");
+    assert!(second.contains("pastey-message to=<member>") && second.contains("pastey-summary"));
+    assert!(second.len() + 1500 < first.len(), "the reminder is much shorter: {} vs {}", second.len(), first.len());
+    // A turn the user types in the member's conversation gets the reminder too.
+    let typed = service.turn_context(ProviderV1::ClaudeCode, &fixture.web, "Hi").unwrap();
+    assert!(typed.contains(REMINDER) && !typed.contains(FULL), "{typed}");
+    // What it saw survives a restart.
+    let mut service = CollaborationServiceV1::new(Some(fixture.paths())).unwrap();
+    assert!(turn(&mut service, "t3").contains(REMINDER));
+    // A change to the note (a role here) is a new version, sent in full once.
+    service.set_role(&id, "api", "owns api/ and the schema").unwrap();
+    let changed = turn(&mut service, "t4");
+    assert!(changed.contains(FULL) && changed.contains("owns api/ and the schema"), "{changed}");
+    assert!(turn(&mut service, "t5").contains(REMINDER));
+    // A turn that failed before doing anything may never have reached the
+    // session: the next turn carries the note in full again.
+    service.user_message(&id, "web", "Go on.").unwrap();
+    let plans = service.plan_starts(free);
+    assert!(plans[0].prompt.contains(REMINDER));
+    service.started(&plans[0], "t6").unwrap();
+    service
+        .turn_ended(&TurnEndedV1 {
+            state: NativeAgentTaskStateV1::Failed,
+            code: Some("native_agent_failed".into()),
+            ..ended("t6", ProviderV1::ClaudeCode, &fixture.web, None)
+        })
+        .unwrap();
+    assert!(member(&service, &id, "web").note_seen.is_empty());
+    service.resume_member(&id, "web").unwrap();
+    assert!(turn(&mut service, "t7").contains(FULL));
+}
+
 fn plan_first(fixture: &FixtureV1) -> (CollaborationServiceV1, String) {
     plan_first_with(fixture.members())
 }

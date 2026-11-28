@@ -387,6 +387,20 @@ Tests: `plan::tests::claims_in_different_folders_never_collide`, `a_refused_task
 
 Test: `collaboration::tests::a_grant_counts_only_implementation_turns_and_a_stale_acceptance_reaches_only_its_author`. Targeted run only: `cargo test collaboration::`, 55 passed.
 
+### X0 follow-up: the note once per version (2026-11-28)
+
+**Measured (X0).** The native traces of P01–P03 (`artifacts/experiments/2026-11-28-x0-protocol-share/`) show that the text Maris writes into turns, together with the blocks Agents write back, took **10–14 % of every model call's input** at 4 characters per token (13–19 % at 3), and 14–18 % by each run's last call. In E01's long single turns it was 0.2–0.3 %. Of the framing Maris wrote around delivered messages, **70–78 % repeated lines the session had already been given**, mostly the note: the members, the block formats, the rules and the facts. Each member's native session (Codex thread, Claude Code `--resume`) keeps those earlier turns. Sending each repeated line once would have brought the share to 6–8 %. Message bodies (6–11 KB per member per run) and blocks (4–10 KB) are small, so rewording them could save little; the repetition is the waste.
+
+**Change.** The note now travels like the preferences (R4): in full on a member's first turn and whenever it changes, otherwise a reminder of about 350 characters (the full note was about 2.7 KB plus facts in P01–P03). The reminder names the member, every alias and the three blocks, so a session whose native context was compacted can still address and publish.
+- `MemberV1.note_seen` holds the digest of the note a member's last collaboration turn carried in full; it is set when that turn starts (`StartPlanV1.note_digest`).
+- The note is per member (it marks "(you)"), so its digest changes with the goal, members, roles or readiness facts, and each change reaches every member in full once.
+- A turn that never started, or failed before its harness reported any action, may never have reached the session, so it clears `note_seen` and `preferences_seen`. The next turn then carries both in full. This also closes the same gap for the preferences.
+- A turn the user types carries the reminder when the member has the note, and the full note otherwise. It records nothing, because whether it starts is known only later, so the next turn Maris starts may repeat a note once.
+
+Test: `collaboration::tests::the_note_reaches_each_member_once_per_version_and_again_after_a_turn_that_never_ran`. The full suite passed (1053 tests, run outside the sandbox because the transport tests bind local ports).
+
+**Limits.** The planning-phase section (block format and planning rules, about 3 KB per member per run in P01–P03) still repeats on every planning turn. Native compaction is not detected: after one, the member keeps only the reminder until the note changes. Whether fewer repeated instructions change how Agents follow the protocol has not been measured live; the next P-run or E01-Retry should compare block validity and protocol share with P01–P03.
+
 ## Sources
 
 - Claude Code: [permissions](https://code.claude.com/docs/en/permissions), [permission modes](https://code.claude.com/docs/en/permission-modes) (partly read), [headless](https://code.claude.com/docs/en/headless), [hooks](https://code.claude.com/docs/en/hooks) (partly read), [sandboxing](https://code.claude.com/docs/en/sandboxing) (partly read), [settings](https://code.claude.com/docs/en/settings), [agent teams](https://code.claude.com/docs/en/agent-teams), [agents](https://code.claude.com/docs/en/agents), [dynamic workflows](https://code.claude.com/docs/en/workflows), [subagents](https://code.claude.com/docs/en/sub-agents) (partly read), [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging), [agent view](https://code.claude.com/docs/en/agent-view) (partly read), [common workflows](https://code.claude.com/docs/en/common-workflows).

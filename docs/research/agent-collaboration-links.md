@@ -200,7 +200,7 @@ All values are proposals.
 
 ### The collaboration note
 
-Every prompt Pastey sends to a member carries a short, visible note, including prompts the user types (open decision 3). It holds:
+Every prompt Pastey sends to a member carries a short, visible note, including prompts the user types (open decision 3). Since 2026-11-28 the note goes in full only once per version: later turns carry a one-line reminder that names the members and the blocks, until the goal, members, roles or facts change ([X0](unattended-collaboration.md#x0-follow-up-the-note-once-per-version-2026-11-28)). The note holds:
 - the goal;
 - the members' aliases and roles;
 - the two block formats;

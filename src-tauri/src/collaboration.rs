@@ -187,6 +187,12 @@ pub(crate) struct MemberV1 {
     /// carries them in full again only when they changed.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) preferences_seen: String,
+    /// The digest of the note its last turn carried in full: later turns
+    /// carry a short reminder until the note changes. The session keeps
+    /// what it was told; in P01–P03 about three quarters of the text Maris
+    /// wrote around messages repeated earlier turns (X0).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) note_seen: String,
     /// Planning turns it took in the current planning round (R5).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(crate) planning_turns: u8,
@@ -682,6 +688,9 @@ pub(crate) struct StartPlanV1 {
     /// The digest of the preferences this turn carries in full (empty:
     /// none, or the member already has them).
     pub(crate) preferences_digest: String,
+    /// The digest of the note this turn carries in full (empty: it carries
+    /// the reminder, because the member already has this note).
+    pub(crate) note_digest: String,
 }
 
 /// What the runtime knows of a member's folder now.
@@ -950,6 +959,41 @@ fn note(record: &CollaborationRecordV1, member: &MemberV1) -> String {
             let section = readiness::facts_section(&record.members);
             if section.is_empty() { section } else { format!("{section}\n") }
         },
+    )
+}
+
+/// The note `member`'s next turn carries, with its digest: the note in
+/// full when the member has not had this version of it, else a short
+/// reminder and an empty digest. Any change to the goal, members, roles or
+/// facts makes a new version, which every member gets in full again.
+fn note_for_turn(record: &CollaborationRecordV1, member: &MemberV1) -> (String, String) {
+    let full = note(record, member);
+    let digest = blake3::hash(full.as_bytes()).to_hex()[..16].to_owned();
+    if member.note_seen == digest {
+        (note_reminder(record, member), String::new())
+    } else {
+        (full, digest)
+    }
+}
+
+/// What stands in for a note the member already has. It still names the
+/// members and the blocks, so a session whose native context was compacted
+/// can keep addressing and publishing correctly.
+fn note_reminder(record: &CollaborationRecordV1, member: &MemberV1) -> String {
+    let members: Vec<&str> = record
+        .members
+        .iter()
+        .map(|other| other.alias.as_str())
+        .chain([USER_ALIAS])
+        .collect();
+    format!(
+        "[Maris collaboration \"{name}\": you are \"{alias}\"; members: {members}. \
+         The Maris note you were given earlier still holds unchanged; it comes again in full when it changes. \
+         Blocks go at the very end of your answer, fenced as the note shows: pastey-message to=<member>, pastey-wait on=<member>, pastey-summary. \
+         Never send an acknowledgement.]\n",
+        name = record.name,
+        alias = member.alias,
+        members = members.join(", "),
     )
 }
 
@@ -1265,6 +1309,7 @@ impl CollaborationServiceV1 {
             execution: None,
             facts: Vec::new(),
             preferences_seen: String::new(),
+            note_seen: String::new(),
             planning_turns: 0,
             stance: None,
         })
@@ -1281,7 +1326,10 @@ impl CollaborationServiceV1 {
         // The user's preferences, when this member has not had them.
         let (preferences, _) = self.preferences_for(item, member);
         let context = join_sections(&preferences, &plan_section(item, member));
-        let note = if context.is_empty() { note(&item.record, member) } else { format!("{context}\n{}", note(&item.record, member)) };
+        // Not recorded as delivered: whether this turn starts is known only
+        // later, so the next turn Maris starts may repeat a note once.
+        let (note, _) = note_for_turn(&item.record, member);
+        let note = if context.is_empty() { note } else { format!("{context}\n{note}") };
         if !first_turn(item, member) {
             return Some(note);
         }
@@ -2074,6 +2122,16 @@ impl CollaborationServiceV1 {
         let failed_at_once = ended.state == NativeAgentTaskStateV1::Failed
             && !not_started
             && ended.activity.as_ref().is_none_or(|activity| activity.actions == 0);
+        if not_started || failed_at_once {
+            // What the turn carried may never have reached the session: the
+            // next turn carries the note and the preferences in full again.
+            let member = self.item_mut(&id)?.member_mut(&alias).expect("member exists");
+            if !member.note_seen.is_empty() || !member.preferences_seen.is_empty() {
+                member.note_seen.clear();
+                member.preferences_seen.clear();
+                self.save_record(&id)?;
+            }
+        }
         let start_scan = self.start_scans.remove(&(id.clone(), alias.clone()));
         let files = end_scan.map(|end| {
             let state = manifest::turn_file_state(start_scan.as_ref(), &end);
@@ -2865,7 +2923,8 @@ impl CollaborationServiceV1 {
                 });
                 let (prefs_text, prefs_digest) = self.preferences_for(item, member);
                 let context = join_sections(&prefs_text, &plan_section(item, member));
-                let (prompt, entry_ids) = prompt(item, member, &deliverable, &context, now);
+                let (note_text, note_digest) = note_for_turn(&item.record, member);
+                let (prompt, entry_ids) = prompt(item, member, &deliverable, &context, &note_text, now);
                 if entry_ids.is_empty() {
                     continue;
                 }
@@ -2891,6 +2950,7 @@ impl CollaborationServiceV1 {
                         PhaseV1::Implementing => self.effective_execution(item, member).0,
                     },
                     preferences_digest: prefs_digest,
+                    note_digest,
                 });
             }
         }
@@ -2903,9 +2963,14 @@ impl CollaborationServiceV1 {
     }
 
     pub(crate) fn started_at(&mut self, plan: &StartPlanV1, task_id: &str, now: i64) -> AppResult<()> {
-        if !plan.preferences_digest.is_empty() {
+        if !plan.preferences_digest.is_empty() || !plan.note_digest.is_empty() {
             if let Some(member) = self.item_mut(&plan.collaboration_id)?.member_mut(&plan.alias) {
-                member.preferences_seen = plan.preferences_digest.clone();
+                if !plan.preferences_digest.is_empty() {
+                    member.preferences_seen = plan.preferences_digest.clone();
+                }
+                if !plan.note_digest.is_empty() {
+                    member.note_seen = plan.note_digest.clone();
+                }
             }
             self.save_record(&plan.collaboration_id)?;
         }
@@ -3640,9 +3705,15 @@ impl CollaborationServiceV1 {
 
 /// The prompt delivering `entries` to `member`, within its bound, and the
 /// entries it carries.
-fn prompt(item: &CollaborationV1, member: &MemberV1, entries: &[&EntryV1], preferences: &str, now: i64) -> (String, Vec<String>) {
+fn prompt(
+    item: &CollaborationV1,
+    member: &MemberV1,
+    entries: &[&EntryV1],
+    preferences: &str,
+    note: &str,
+    now: i64,
+) -> (String, Vec<String>) {
     let record = &item.record;
-    let note = note(record, member);
     let render = |entry: &EntryV1| -> Option<(String, bool)> {
         let EntryBodyV1::Message { from, subject, body, hop, .. } = &entry.body else {
             return None;
@@ -3730,7 +3801,7 @@ fn prompt(item: &CollaborationV1, member: &MemberV1, entries: &[&EntryV1], prefe
     }
     text.push('\n');
     text.push_str(&digest);
-    text.push_str(&note);
+    text.push_str(note);
     (text, ids)
 }
 
