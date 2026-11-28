@@ -438,6 +438,13 @@ P05 (`artifacts/experiments/2026-11-29-p05-fixes-live/`) repeated P04's conditio
 - **Framing share:** Maris's framing took 4.0–5.0 % of context, against 6.8–9.0 % in P01–P03. The total protocol share (9.2 % / 11.6 %) stayed near P01–P03, because the members exchanged and reproduced much more content.
 - **End of the run:** after 7 min 43 s of byte-for-byte cross-reproduction, the hop limit of 4 stopped both members' last messages, with grants left. Whether a progress-aware bound should replace the fixed hop limit for exchanges that make progress is left as a product decision.
 
+### X3: attested provenance (2026-11-29)
+
+The in-flight study's untested `pullattest` arm (`artifacts/experiments/2026-11-29-x3-attestation/`) ran outside Maris, with both agents starting together, paired with its `pull` episodes on the same seeds (n = 2 each).
+- **Results:** correct reuse rose from 0.5 to 2.5, oracle runs fell from 2 to 1.5, and independent re-derivations fell from 2.5 to 0.5. Quality was unchanged and the planted wrong value was never adopted.
+- **When it helped:** reuse happened only where the attested result existed before the peer needed it (seed 1). It did not when both started at once (seed 2).
+- **For Maris:** an attested value would be a Maris fact. Building it needs command-output hashes that the adapters do not keep today. Not built; that is a decision about disclosure first.
+
 ## Sources
 
 - Claude Code: [permissions](https://code.claude.com/docs/en/permissions), [permission modes](https://code.claude.com/docs/en/permission-modes) (partly read), [headless](https://code.claude.com/docs/en/headless), [hooks](https://code.claude.com/docs/en/hooks) (partly read), [sandboxing](https://code.claude.com/docs/en/sandboxing) (partly read), [settings](https://code.claude.com/docs/en/settings), [agent teams](https://code.claude.com/docs/en/agent-teams), [agents](https://code.claude.com/docs/en/agents), [dynamic workflows](https://code.claude.com/docs/en/workflows), [subagents](https://code.claude.com/docs/en/sub-agents) (partly read), [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging), [agent view](https://code.claude.com/docs/en/agent-view) (partly read), [common workflows](https://code.claude.com/docs/en/common-workflows).
