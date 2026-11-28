@@ -414,6 +414,21 @@ After such a turn, the member's next turn carries the note, the preferences and 
 
 **Limits.** Only compactions during turns Maris runs are seen. One the user starts in the native app between turns, or in a turn they type in a Claude terminal, is not. A history that moved outside the collaboration already needs one click (the marker rule), but it does not resend the note. The compaction is not recorded in the replicated Journal entry: that wire form refuses unknown fields, so adding one would break a linked device on an older version. Whether fewer repeated instructions change how Agents follow the protocol has not been measured live; the next P-run or E01-Retry should compare block validity and protocol share with P01–P03.
 
+### P04: the protocol share live, and two fixes (2026-11-29)
+
+**Run.** P04 (`artifacts/experiments/2026-11-29-p04-protocol-share/`) repeated P03's conditions on `59bf6cc`. Each member got the note in full once, and reminders afterwards. Prompts were about 30 % shorter, repeated framing fell from about 75 % to 38–48 %, and the protocol's share of context fell from 10.1–11.3 % to 7.9 % (Claude) and from 10.9–14.0 % to 10.0 % (Codex). That is less than predicted: the run was short, and what still repeats is mostly the plan's task lines, whose state changes whenever a task's status does. n = 1. The run stalled after 4 minutes.
+
+**Finding 1: the reminder dropped the rules.** Every summary in P01–P03 was written in an implementation turn that carried the full note. P04's implementation turns carried only the reminder, which named `pastey-summary` without saying when to write one, and P04 recorded no summary.
+- **Fix:** the reminder now keeps the rules in one line: when to message, never acknowledge, when to add a summary, and the bounds.
+
+**Finding 2: a refused message stranded a waiting member.** codex waited (`pastey-wait`) for a source claude was to send. Claude's 4,324-byte message was refused (over 4,096 bytes). A refusal reached its author only in its next digest, and since nothing addressed claude, that digest never came.
+- **Fix, part 1:** the note now states the bounds (messages 4 KiB, summaries 2 KiB) and what to do with longer content.
+- **Fix, part 2:** a refused block now also sends its author a Maris message, "Not taken: blocks of your last reply", which names each problem. The message starts the author's next turn under its grant (or waits for the user's approval), as Maris's "Ready: task" notices do. The prompt it starts lists who waits for the author.
+- **Bound:** a refusal in the turn that notice started sends no further notice, so it cannot loop. Every refusal still reaches the user as before.
+- **Test:** `collaboration::tests::a_refused_message_wakes_its_author_once_so_a_waiting_member_is_not_stranded`. The note test now also checks the rules line and the bounds.
+
+**Not addressed:** content too large for messages still has no channel between separate clones (P01's open handoff problem; the content-addressed artifacts of the in-flight report's E1).
+
 ## Sources
 
 - Claude Code: [permissions](https://code.claude.com/docs/en/permissions), [permission modes](https://code.claude.com/docs/en/permission-modes) (partly read), [headless](https://code.claude.com/docs/en/headless), [hooks](https://code.claude.com/docs/en/hooks) (partly read), [sandboxing](https://code.claude.com/docs/en/sandboxing) (partly read), [settings](https://code.claude.com/docs/en/settings), [agent teams](https://code.claude.com/docs/en/agent-teams), [agents](https://code.claude.com/docs/en/agents), [dynamic workflows](https://code.claude.com/docs/en/workflows), [subagents](https://code.claude.com/docs/en/sub-agents) (partly read), [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging), [agent view](https://code.claude.com/docs/en/agent-view) (partly read), [common workflows](https://code.claude.com/docs/en/common-workflows).

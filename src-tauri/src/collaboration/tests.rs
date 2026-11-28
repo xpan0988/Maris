@@ -1584,7 +1584,9 @@ fn the_note_reaches_each_member_once_per_version_and_again_after_a_turn_that_nev
     assert!(!second.contains(FULL) && second.contains(REMINDER), "{second}");
     assert!(second.contains("you are \"web\"; members: api, web, user"), "{second}");
     assert!(second.contains("pastey-message to=<member>") && second.contains("pastey-summary"));
-    assert!(second.len() + 1500 < first.len(), "the reminder is much shorter: {} vs {}", second.len(), first.len());
+    assert!(second.contains("add a summary when this turn finished a stage") && second.contains("at most 4 KiB each"), "{second}");
+    assert!(first.contains("A message body is at most 4 KiB and a summary at most 2 KiB"), "{first}");
+    assert!(second.len() + 1200 < first.len(), "the reminder is much shorter: {} vs {}", second.len(), first.len());
     // A turn the user types in the member's conversation gets the reminder too.
     let typed = service.turn_context(ProviderV1::ClaudeCode, &fixture.web, "Hi").unwrap();
     assert!(typed.contains(REMINDER) && !typed.contains(FULL), "{typed}");
@@ -1707,6 +1709,39 @@ fn members_plan_read_only_converge_on_one_valid_plan_and_then_implement() {
     // The commit was checked (this folder is no repository: not found).
     assert!(entries(&service, &id).iter().any(|entry| matches!(&entry.body,
         EntryBodyV1::PlanProgress { verified, .. } if verified.iter().any(|line| line.contains("0123456789abcdef")))));
+}
+
+#[test]
+fn a_refused_message_wakes_its_author_once_so_a_waiting_member_is_not_stranded() {
+    // P04: api waits on web; web's answer is over the message bound.
+    let fixture = FixtureV1::new("refused-wakes");
+    let (mut service, id) = service_with(&fixture);
+    service.set_grant(&id, "web", 5, HOURS, now()).unwrap();
+    service
+        .turn_ended(&ended("a1", ProviderV1::Codex, &fixture.api, Some("Need it.\n\n```pastey-message to=web\nsubject: Send the source\n\nPlease send it.\n```\n\n```pastey-wait on=web\nfor: the source\nuntil: 1h\n```\n")))
+        .unwrap();
+    let plans = service.plan_starts(free);
+    service.started(&plans[0], "w1").unwrap();
+    let oversized = format!("Here.\n\n```pastey-message to=api\nsubject: Source\n\n{}\n```\n", "x".repeat(MAX_MESSAGE_BODY_BYTES + 200));
+    service.turn_ended(&ended("w1", ProviderV1::ClaudeCode, &fixture.web, Some(&oversized))).unwrap();
+    // Nothing reached api; web is told at once, in an automatic turn.
+    let plans = service.plan_starts(free);
+    assert_eq!(plans.len(), 1, "{plans:?}");
+    assert_eq!(plans[0].alias, "web");
+    assert!(plans[0].automatic);
+    assert!(plans[0].prompt.contains("Not taken: blocks of your last reply"), "{}", plans[0].prompt);
+    assert!(plans[0].prompt.contains("over 4096") && plans[0].prompt.contains("Correct it and send it again"), "{}", plans[0].prompt);
+    assert!(plans[0].prompt.contains("api waits for you: the source"), "{}", plans[0].prompt);
+    // A second refusal in the turn that notice started wakes nobody again.
+    service.started(&plans[0], "w2").unwrap();
+    service.turn_ended(&ended("w2", ProviderV1::ClaudeCode, &fixture.web, Some(&oversized))).unwrap();
+    assert!(service.plan_starts(free).is_empty());
+    // Every refusal still reaches the user as before.
+    let refusals = entries(&service, &id)
+        .iter()
+        .filter(|entry| matches!(&entry.body, EntryBodyV1::Attention { text } if text.contains("did not take a block from web")))
+        .count();
+    assert_eq!(refusals, 2);
 }
 
 #[test]

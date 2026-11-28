@@ -41,7 +41,7 @@ use crate::native_agent::{
     NativeAgentTaskStateV1, NativeSessionOptionsV1, OpaqueCapabilityPayloadV1,
     PublishedSummaryV1, RunningTurnV1, TaskActivityV1, TurnEndedV1,
     CLAUDE_CODE_CONVERSATION_CAPABILITY, CODEX_CAPABILITY_ID, CONVERSATION_UNAVAILABLE_CODE,
-    MAX_MESSAGE_BODY_BYTES,
+    MAX_MESSAGE_BODY_BYTES, MAX_PUBLISHED_MESSAGES, MAX_SUMMARY_BYTES,
 };
 use crate::native_agent::execution_profile::ExecutionProfileV1;
 use crate::storage::{self, AppPaths};
@@ -959,10 +959,12 @@ fn note(record: &CollaborationRecordV1, member: &MemberV1) -> String {
          Rules:\n\
          - Send a message only when a member must know or do something. Never send an acknowledgement or thanks: Maris tells the sender when your turn ends.\n\
          - Add a summary only when this turn finished a stage, made a decision or got blocked. Leave out fields with nothing to say.\n\
-         - At most 3 messages and 1 summary, all at the very end of your answer.\n\
+         - At most {MAX_PUBLISHED_MESSAGES} messages and 1 summary, all at the very end of your answer. A message body is at most {msg_kib} KiB and a summary at most {sum_kib} KiB: split what is longer over several messages, or send what the member needs to reproduce it (a command, a formula, the key lines).\n\
          - To quote fenced code in a message, open the block with four backticks (````pastey-message to=<member>) and close it with a line of four.\n\
          [End of Maris note]\n",
         name = record.name,
+        msg_kib = MAX_MESSAGE_BODY_BYTES / 1024,
+        sum_kib = MAX_SUMMARY_BYTES / 1024,
         goal = if record.goal.trim().is_empty() { "(none given)" } else { record.goal.trim() },
         alias = member.alias,
         provider = member.provider.label(),
@@ -1001,10 +1003,13 @@ fn note_reminder(record: &CollaborationRecordV1, member: &MemberV1) -> String {
         "[Maris collaboration \"{name}\": you are \"{alias}\"; members: {members}. \
          The Maris note you were given earlier still holds unchanged; it comes again in full when it changes. \
          Blocks go at the very end of your answer, fenced as the note shows: pastey-message to=<member>, pastey-wait on=<member>, pastey-summary. \
-         Never send an acknowledgement.]\n",
+         Rules: message only when a member must know or do something, and never acknowledge; add a summary when this turn finished a stage, made a decision or got blocked; \
+         at most {MAX_PUBLISHED_MESSAGES} messages of at most {msg_kib} KiB each, and 1 summary of at most {sum_kib} KiB.]\n",
         name = record.name,
         alias = member.alias,
         members = members.join(", "),
+        msg_kib = MAX_MESSAGE_BODY_BYTES / 1024,
+        sum_kib = MAX_SUMMARY_BYTES / 1024,
     )
 }
 
@@ -2299,8 +2304,29 @@ impl CollaborationServiceV1 {
                 if let Some(raw) = blocks.plan {
                     progressed |= self.take_plan_block(&id, &alias, &raw.info, &raw.body)?;
                 }
-                for problem in blocks.problems {
+                for problem in &blocks.problems {
                     self.attention(&id, Some(&alias), format!("Maris did not take a block from {alias}: {problem}."))?;
+                }
+                // What the block carried reached nobody, and a member may be
+                // waiting for it (P04): its author is told now, in a turn of
+                // its own (under its grant or the user's approval), unless
+                // this turn was already that notice's.
+                let answering_notice = carried.iter().any(|(entry_id, ..)| {
+                    self.item(&id).is_ok_and(|item| {
+                        item.entries.iter().any(|entry| {
+                            &entry.id == entry_id
+                                && matches!(&entry.body, EntryBodyV1::Message { from, subject, .. }
+                                    if from == PASTEY_ALIAS && subject == NOT_TAKEN_SUBJECT)
+                        })
+                    })
+                });
+                if !blocks.problems.is_empty() && !answering_notice && self.item(&id)?.record.state == CollaborationStateV1::Active {
+                    let body = format!(
+                        "{}\nNothing in {} reached anyone. Correct it and send it again if it still matters.",
+                        blocks.problems.iter().map(|problem| format!("- {problem}.")).collect::<Vec<_>>().join("\n"),
+                        if blocks.problems.len() == 1 { "that block" } else { "those blocks" },
+                    );
+                    self.pastey_message(&id, &alias, NOT_TAKEN_SUBJECT, &body)?;
                 }
             }
         }
@@ -3852,6 +3878,9 @@ fn short(text: &str, chars: usize) -> String {
 /// How every refusal of a member's block begins, so its author's next
 /// digest can tell it what was not taken.
 const REFUSED_BLOCK: &str = "Maris did not take ";
+/// The subject of the message that tells a member, in a turn of its own,
+/// that blocks of its last reply were not taken.
+const NOT_TAKEN_SUBJECT: &str = "Not taken: blocks of your last reply";
 /// The same beginning in Journal entries written before the product was
 /// renamed from Pastey to Maris.
 const LEGACY_REFUSED_BLOCK: &str = "Pastey did not take ";
