@@ -2155,7 +2155,7 @@ fn acts_published_through_the_tools_reach_the_journal_exactly_as_the_same_blocks
         // the turn, so it publishes nothing and raises nothing.
         ("message".to_owned(), serde_json::json!({"to": "Web!", "subject": "x", "body": "y"})),
     ];
-    let journal = |tools: bool| -> Vec<EntryBodyV1> {
+    let journal = |tools: bool| {
         let fixture = FixtureV1::new(if tools { "acts-tools" } else { "acts-blocks" });
         let mut service = CollaborationServiceV1::new(Some(fixture.paths())).unwrap();
         let id = service.create_released("orders-v2", "Cursor pagination", fixture.members()).unwrap();
@@ -2172,16 +2172,19 @@ fn acts_published_through_the_tools_reach_the_journal_exactly_as_the_same_blocks
         service.turn_ended(&turn).unwrap();
         entries(&service, &id)
             .into_iter()
-            .map(|entry| entry.body)
-            .filter(|body| !matches!(body, EntryBodyV1::Turn { .. } | EntryBodyV1::User { .. }))
-            .collect()
+            .filter(|entry| !matches!(entry.body, EntryBodyV1::Turn { .. } | EntryBodyV1::User { .. }))
+            // The same entries, with the same authority: basis and status
+            // (a message waits for approval either way).
+            .map(|entry| (entry.body, entry.basis, entry.status))
+            .collect::<Vec<_>>()
     };
     let by_blocks = journal(false);
     let by_tools = journal(true);
     assert_eq!(by_tools, by_blocks);
-    assert!(by_tools.iter().any(|body| matches!(body, EntryBodyV1::Message { to, hop: 1, .. } if to == "web")));
-    assert!(by_tools.iter().any(|body| matches!(body, EntryBodyV1::Summary { .. })));
-    assert!(!by_tools.iter().any(|body| matches!(body, EntryBodyV1::Attention { .. })), "{by_tools:?}");
+    assert!(by_tools.iter().any(|(body, basis, status)| matches!(body, EntryBodyV1::Message { to, hop: 1, .. } if to == "web")
+        && *basis == BasisV1::Claim && *status == Some(StatusV1::Waiting)));
+    assert!(by_tools.iter().any(|(body, ..)| matches!(body, EntryBodyV1::Summary { .. })));
+    assert!(!by_tools.iter().any(|(body, ..)| matches!(body, EntryBodyV1::Attention { .. })), "{by_tools:?}");
 }
 
 #[test]
@@ -2316,4 +2319,27 @@ fn a_turn_whose_outcome_is_unknown_and_still_holds_its_folder_is_shown_and_told_
     // Nothing starts there meanwhile: the folder is busy.
     service.user_message(&id, "api", "Go on.").unwrap();
     assert!(service.plan_starts(|_| true).is_empty());
+}
+
+#[test]
+fn acts_over_a_turns_limits_are_refused_the_same_way_whichever_binding_carried_them() {
+    // A tool call is checked when made, but the per-turn limits are applied
+    // at the turn's end, to calls and blocks together: a second summary is
+    // refused and its author told, as for blocks.
+    let fixture = FixtureV1::new("limits");
+    let mut service = CollaborationServiceV1::new(Some(fixture.paths())).unwrap();
+    let id = service.create_released("orders-v2", "Cursor pagination", fixture.members()).unwrap();
+    service.set_tools(&id, true).unwrap();
+    let mut activity = TaskActivityV1::new(0);
+    for done in ["first stage", "second stage"] {
+        activity.apply(NativeActivityV1::CollaborationCall { tool: "summary".into(), arguments: serde_json::json!({"done": done}) }, None);
+    }
+    service
+        .turn_ended(&TurnEndedV1 { activity: Some(activity), ..ended("t1", ProviderV1::Codex, &fixture.api, Some("Done.")) })
+        .unwrap();
+    let all = entries(&service, &id);
+    assert_eq!(all.iter().filter(|entry| matches!(entry.body, EntryBodyV1::Summary { .. })).count(), 1);
+    assert!(all.iter().any(|entry| matches!(&entry.body, EntryBodyV1::Attention { text } if text.contains("only one summary"))));
+    assert!(all.iter().any(|entry| matches!(&entry.body, EntryBodyV1::Message { from, to, subject, .. }
+        if from == PASTEY_ALIAS && to == "api" && subject.starts_with("Not taken"))), "its author is told");
 }

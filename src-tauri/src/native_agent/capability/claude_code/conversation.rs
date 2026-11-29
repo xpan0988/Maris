@@ -1256,6 +1256,12 @@ fn claude_collaboration_calls(event: &Value, pending: &mut HashMap<String, (Stri
     if !matches!(kind, Some("assistant") | Some("user")) || event.get("isReplay").and_then(Value::as_bool) == Some(true) {
         return Vec::new();
     }
+    // The member's own acts only, as with Codex (whose sub-agents run in
+    // threads of their own) and with blocks (the final reply's): a
+    // sub-agent's call carries the tool call that started it.
+    if event.get("parent_tool_use_id").is_some_and(|parent| !parent.is_null()) {
+        return Vec::new();
+    }
     let mut calls = Vec::new();
     for block in event.pointer("/message/content").and_then(Value::as_array).into_iter().flatten() {
         match (kind, block.get("type").and_then(Value::as_str)) {

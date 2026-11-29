@@ -2590,6 +2590,15 @@ fn calls_to_maris_collaboration_tools_are_reported_once_their_result_is_not_an_e
         }]
     );
     assert!(pending.is_empty());
+    // A sub-agent's call (its events name the tool call that started it) is
+    // not the member's act.
+    let mut ask_sub = ask("t5", "mcp__maris__message");
+    ask_sub["parent_tool_use_id"] = serde_json::json!("task-1");
+    let mut answer_sub = answer("t5", false);
+    answer_sub["parent_tool_use_id"] = serde_json::json!("task-1");
+    assert!(claude_collaboration_calls(&ask_sub, &mut pending).is_empty());
+    assert!(claude_collaboration_calls(&answer_sub, &mut pending).is_empty());
+    assert!(pending.is_empty());
 }
 
 #[test]

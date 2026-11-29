@@ -135,7 +135,9 @@ fn call(tool: &str, arguments: &Value, view: &Path) -> (String, bool) {
     });
     match checked {
         Ok(_) => (
-            "Taken for this turn. Maris publishes it when your turn ends, under the collaboration's rules.".into(),
+            format!(
+                "Taken for this turn, within its limits ({MAX_PUBLISHED_MESSAGES} messages, 1 summary, 1 wait, 1 plan): Maris publishes it when your turn ends, under the collaboration's rules, as it would a block. One over a limit is not taken, and you are told."
+            ),
             false,
         ),
         Err(problem) => (format!("Not taken: {problem}. Correct it and call again."), true),
@@ -283,7 +285,7 @@ mod tests {
         assert_eq!(tools[4]["annotations"]["idempotentHint"], true);
         let refused = |index: usize| answers[index]["result"]["isError"].as_bool().unwrap();
         let text = |index: usize| answers[index]["result"]["content"][0]["text"].as_str().unwrap().to_owned();
-        assert!(!refused(2) && text(2).starts_with("Taken for this turn"));
+        assert!(!refused(2) && text(2).starts_with("Taken for this turn, within its limits"));
         assert!(refused(3) && text(3).contains("no body") && text(3).contains("Correct it and call again"));
         assert!(refused(4) && text(4).contains("over 4096"));
         assert!(refused(5) && text(5).contains("duration"));
