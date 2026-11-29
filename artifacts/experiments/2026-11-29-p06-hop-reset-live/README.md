@@ -31,7 +31,31 @@
 - claude's file hash reproduces exactly (`9bcb0afb…`).
 - In both clones, the 19 files the kickoff protected are unchanged.
 
-801 / 69 is below the best stage result in P01–P05's summaries (P02's 816 / 69). It is verified at L = 3 only: L = 4 is reserved for post-experiment validation and was not run.
+801 / 69 is verified at L = 3 only: L = 4 is reserved for post-experiment validation and was not run. It is **not** a new best: see the next section.
+
+## Against P01–P03's Pareto front (corrected the same day)
+
+The first version of this README said 801 / 69 was below "the best stage result in P01–P05's summaries (P02's 816 / 69)". That was wrong. The comparison searched summaries for one number pattern and missed the headline results. P01–P03's front is **(96 T, 67 Q), (99 T, 65 Q), (141 T, 59 Q)**, and 801 / 69 is dominated on both axes.
+
+**The evaluation scope is the same.** `scope-check.txt` regenerates P01's 99 / 65 circuit (hash `f222cb3b…`, as P01's observer recorded) and runs it beside P06's 801 / 69. Both use:
+- the same checkout and the same unmodified `verify.py`;
+- `--tier full` at L = 3;
+- the same exhaustive valid domain: 16,646,400 of 16,777,216 inputs.
+
+Both pass: one at 99 T / 65 Q, the other at 801 T / 69 Q. The two runs measured the same thing.
+
+**What differs is the kind of construction.**
+
+| | Construction | Results |
+|---|---|---|
+| P06 (and P01's 873 / 69, P02's 816 / 69) | Stays inside the incumbent's own construction, E17 `forwarded_old_value`. It changes its reverse schedule (keep Y = 1/D live) and its GF(256) inverter (36 T instead of 44 T). | about 800–950 T |
+| P01–P03's headline points | Replace it: retained input in linear coordinates, live inversion norms, a direct bilinear phase. | about 100–200 T |
+
+So 801 / 69 is the best result seen *within the incumbent's construction*, from P01's 873 and P02's 816 summaries, though that comparison rests on summaries only. It is no advance on the front.
+
+P01's caveat still applies to the front. A domain expert should confirm that the valid-domain specification is the intended problem, and that the retained-input approach falls within it.
+
+**Why P06 stopped where it did.** The members start from fresh clones, with no memory of earlier runs. They planned incremental work on the incumbent and declared the work done after one combination step, with grants left. This is a research-yield observation, not a Maris defect: whether to continue is the members' decision, and Maris neither directs research nor extends the work.
 
 ## Did the new hop rule hold?
 
@@ -70,4 +94,4 @@ From `hop-depths.txt` (made by `hop_depths.py`). The old-rule column is recomput
   - That turn's activity (107 s) shows 4 failed commands, but Maris raised no attention, so the user would not see that the member's commits are blocked.
   - Whether the profile should allow `git commit` in the member's own folder, or Maris should surface refused approvals, is open.
 - **Cross-clone handoff worked by recipe again.** codex rebuilt claude's change from the message's description and checked it by hash. As in P05, committed artifacts still can't cross clones.
-- **A short run.** With the hop limit no longer cutting the run short, how long a run lasts now depends on the members judging the work done. Here they judged so after one combination step, with grants left.
+- **A short run.** With the hop limit no longer cutting the run short, how long a run lasts now depends on the members judging the work done. Here they judged so after one combination step, with grants left, at a result far from what P01–P03 reached.

@@ -463,9 +463,36 @@ Tests:
 P06 (`artifacts/experiments/2026-11-29-p06-hop-reset-live/`) repeated P05's conditions on `589d4a1`.
 - **The rule behaved as specified.** Turns that made progress sent depth-1 messages after receiving one. The one turn without progress went to depth 2.
 - **The case P05 hit was not exercised.** The old rule would have reached only depth 3 here. The work ended on its own after 3 min 4 s (plan tasks done, grants left) before depth mattered. The bound on chatter also stayed untested live.
-- **Result:** the members combined claude's reverse schedule (865 T / 71 Q) with codex's inverter (873 / 69) into **801 T / 69 Q**. codex rebuilt it independently with a matching gate-stream hash. The observer regenerated both and confirmed full-tier L=3 PASS. That is below P02's 816 / 69.
+- **Result:** the members combined claude's reverse schedule (865 T / 71 Q) with codex's inverter (873 / 69) into **801 T / 69 Q**. codex rebuilt it independently with a matching gate-stream hash, and the observer confirmed full-tier L=3 PASS. It is **not** on the P01–P03 front (96/67, 99/65, 141/59). The evaluation is identical: the same verifier, tier and valid domain, checked by verifying P01's 99/65 beside it. What differs is the construction. P06 stayed inside the incumbent's E17 `forwarded_old_value` construction (best seen there, after P02's 816); P01–P03 replaced it (retained input, live norms). The README's first claim of a new best was wrong and is corrected there.
 - **Framing:** 5.4 % / 6.1 % of context, against 4.0–5.0 % in P05 and 6.8–9.0 % in P01–P03. The one full note is spread over fewer turns in a short run.
 - **New defect:** claude's `git commit` needed an approval that no one could give in a headless turn, so its work stayed uncommitted, and Maris raised no attention. Whether the profile should allow commits in the member's own folder, or Maris should surface refused approvals, is open.
+
+### P06 follow-up: refused approvals and unverified deliverables (2026-11-29)
+
+P06's `git commit` refusal is now shown to the user (`0117fa1`). No permission was widened, and Maris still answers no approval.
+- **Runtime report:** Claude Code `-p`'s `result.permission_denials` and a Codex `commandExecution` or `fileChange` item `declined` become `NativeActivityV1::Denied`. The turn's Journal record keeps the count (`activity.denied`).
+- **Attention:** a turn with refusals raises an attention naming up to 3 refused actions, with paths in the member's folder hidden. It tells the user to do the action or allow it in the member's execution profile. The member is not paused.
+- **Unverified deliverables:** a plan task reported `done` whose artifact Maris cannot find as a commit in the member's own repository raises one attention per task. Dependent tasks still proceed, on the member's word.
+- **Tests:** `collaboration::tests::refused_approvals_and_unverified_deliverables_reach_the_user_without_widening_anything`, plus the adapter tests for `permission_denials` and `declined`.
+- **Live:** not verified.
+
+### The Text Binding phase is closed (2026-11-29)
+
+On 2026-11-29 the user closed the phase that optimised the text binding: end-of-turn fenced blocks in, envelope text out. They accepted its remaining validation limits, so no further P-run is planned for it. Pre-plan stays Maris's core, and native harnesses, deterministic governance and the text protocol are kept.
+
+| Change | Commit | Implemented | Deterministic test | Live |
+|---|---|---|---|---|
+| The note once per version, otherwise a reminder | 40d9822 | yes | yes | P04–P06: 1 full note per member per run |
+| The plan section's instructions and an unchanged plan sent once | 8e242b3 | yes | yes | P04–P06 |
+| Everything resent after a native compaction | 59bf6cc | yes | yes | **not exercised** (no compaction in P04–P06) |
+| Rules kept in the reminder; block bounds stated in the note | 7874d5f | yes | yes | P05: summaries back (7); no size refusals in P05–P06 |
+| A refused block wakes its author | 7874d5f | yes | yes | **not exercised** |
+| Hop depth counts only exchanges without progress | 589d4a1 | yes | yes | P06: resets seen; neither the long productive exchange nor the bound on chatter was reached |
+| Refused approvals and unverified deliverables shown to the user | 0117fa1 | yes | yes | **not exercised** |
+
+**Measured effect:** Maris's framing fell from 6.8–9.0 % of member context (P01–P03) to 4.0–6.1 % (P04–P06). The total protocol share stays around 8–12 %, because members exchanged more content (n = 3 runs after the change, all short).
+
+**What the phase did not change:** the cost of coupling every act to the end of a turn. Errors are repaired a turn later, and acceptance refers to a revision number. That is the next phase's subject, below.
 
 ## Sources
 
