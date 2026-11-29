@@ -1329,16 +1329,14 @@ struct CodexTurnReportV1 {
 }
 
 fn turn_start_ack_timeout() -> Duration {
-    #[cfg(test)]
-    {
-        // A controlled test-only RPC bound proves acknowledgement ambiguity
-        // without turning a unit test into a 30-second wait. It is not an
-        // execution-duration limit.
-        Duration::from_millis(50)
-    }
-    #[cfg(not(test))]
-    {
+    // A controlled test-only RPC bound proves acknowledgement ambiguity
+    // without turning a unit test into a 30-second wait. It is not an
+    // execution-duration limit, and never applies where installed Agents
+    // run (`product_bounds`).
+    if crate::native_agent::product_bounds() {
         NATIVE_AGENT_RPC_TIMEOUT
+    } else {
+        Duration::from_millis(50)
     }
 }
 

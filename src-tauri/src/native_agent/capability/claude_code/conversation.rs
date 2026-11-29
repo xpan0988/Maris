@@ -124,10 +124,14 @@ const EVENT_POLL: Duration = Duration::from_millis(100);
 /// After `claude` starts to continue a session, how long Pastey waits for
 /// it to appear in Claude Code's registry (measured at about 0.2 s on
 /// macOS) before reading who holds the session. No prompt is sent before.
-#[cfg(not(test))]
-const HOLDER_SETTLE: Duration = Duration::from_millis(1500);
-#[cfg(test)]
-const HOLDER_SETTLE: Duration = Duration::from_millis(150);
+fn holder_settle() -> Duration {
+    // Shortened for unit tests only; never where installed Agents run.
+    if crate::native_agent::product_bounds() {
+        Duration::from_millis(1500)
+    } else {
+        Duration::from_millis(150)
+    }
+}
 /// A holder the registry says started this long before Pastey's launch is
 /// another process, whatever else is known about it.
 const HOLDER_CLOCK_SKEW_MS: u64 = 2000;
@@ -1974,7 +1978,7 @@ impl ConversationRunV1 {
     /// two holders always refuse. A registry that does not list the run at
     /// all is no evidence against it.
     fn confirm_sole_holder(&self, launched_ms: u64) -> Result<(), String> {
-        let deadline = Instant::now() + HOLDER_SETTLE;
+        let deadline = Instant::now() + holder_settle();
         while Instant::now() < deadline {
             let exited = self
                 .with_process(|process| !matches!(process.child.try_wait(), Ok(None)))

@@ -296,6 +296,8 @@ fn folder(name: &str) -> PathBuf {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "a development bridge for the frontend; uses the installed Codex and Claude Code when turns run"]
 async fn collaboration_screens_over_a_browser_bridge() {
+    // The installed Agents run under the product's native bounds here.
+    crate::native_agent::PRODUCT_BOUNDS.store(true, std::sync::atomic::Ordering::Relaxed);
     *super::TURN_OPTIONS_FOR_TESTS.lock().unwrap() = Some(crate::native_agent::NativeSessionOptionsV1 {
         model: None,
         effort: Some("low".into()),

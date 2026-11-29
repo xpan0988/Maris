@@ -43,6 +43,22 @@ pub(crate) use capability::activity::TaskActivityV1;
 #[cfg(test)]
 pub(crate) use capability::activity::NativeActivityV1;
 pub(crate) use capability::published;
+
+/// Tests: the development bridge (`collaboration::ui_bridge`) is a test
+/// binary that drives the installed Agents, so it asks for the product's own
+/// native bounds instead of the shortened ones unit tests use. X2: with a
+/// 50 ms `turn/start` acknowledgement bound, a Codex turn that completed was
+/// recorded as `native_agent_outcome_unknown` and its member stranded.
+#[cfg(test)]
+pub(crate) static PRODUCT_BOUNDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether native bounds are the product's (always outside tests).
+pub(crate) fn product_bounds() -> bool {
+    #[cfg(test)]
+    return PRODUCT_BOUNDS.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(test))]
+    return true;
+}
 pub(crate) use capability::published::{
     PublishedMessageV1, PublishedSummaryV1, PublishedWaitV1, MAX_MESSAGE_BODY_BYTES,
     MAX_PUBLISHED_MESSAGES, MAX_SUMMARY_BYTES,
