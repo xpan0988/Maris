@@ -810,6 +810,7 @@ impl CollaborationServiceV1 {
             preferences_note: String::new(),
             plan_first: false,
             tools: false,
+            pull: false,
             phase: super::PhaseV1::Implementing,
             adopted: None,
             schema_version: SCHEMA_VERSION.into(),

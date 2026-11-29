@@ -423,6 +423,12 @@ pub(crate) struct CollaborationRecordV1 {
     /// binding) beside the text blocks, which always remain.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) tools: bool,
+    /// With `tools`: a message from another member arrives in the prompt
+    /// as a line (sender, subject, size); its text is in the member's view,
+    /// read with `read` when the Agent chooses (X2). Messages from the user
+    /// and from Maris still arrive in full.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) pull: bool,
     #[serde(default, skip_serializing_if = "PhaseV1::is_implementing")]
     pub(crate) phase: PhaseV1,
     /// The shared plan's revision, once adopted.
@@ -507,8 +513,13 @@ pub(crate) enum UserActionV1 {
         alias: Option<String>,
         name: String,
     },
-    /// This device's members get Maris's collaboration tools, or no longer.
-    ToolsChanged { enabled: bool },
+    /// This device's members get Maris's collaboration tools, or no longer;
+    /// `pull`: other members' messages are announced and read with `read`.
+    ToolsChanged {
+        enabled: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pull: bool,
+    },
     /// The model and effort of `alias`'s turns changed (empty: the Agent's
     /// own default).
     OptionsChanged {
@@ -808,6 +819,8 @@ pub(crate) struct CollaborationSummaryV1 {
     pub(crate) plan_first: bool,
     /// Its members on this device get Maris's collaboration tools.
     pub(crate) tools: bool,
+    /// And read other members' messages with them.
+    pub(crate) pull: bool,
     pub(crate) phase: PhaseV1,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) adopted: Option<u32>,
@@ -1002,9 +1015,16 @@ fn note(record: &CollaborationRecordV1, member: &MemberV1) -> String {
             let section = readiness::facts_section(&record.members);
             if section.is_empty() { section } else { format!("{section}\n") }
         },
-        tools = if record.tools && !member.remote { TOOLS_PARAGRAPH } else { "" },
+        tools = match (record.tools && !member.remote, record.pull) {
+            (true, true) => format!("{TOOLS_PARAGRAPH}{PULL_PARAGRAPH}"),
+            (true, false) => TOOLS_PARAGRAPH.to_owned(),
+            _ => String::new(),
+        },
     )
 }
+
+/// What the note adds where other members' messages are read with `read`.
+const PULL_PARAGRAPH: &str = "A message from another member arrives as one line with its sender and subject; its text is in your view. Read it with `read` when you need it.\n\n";
 
 /// What the note says of the collaboration tools, where a member has them.
 const TOOLS_PARAGRAPH: &str = "Maris's `maris` tools carry the same acts as the blocks below: `message` (to, subject, body), `wait` (on, for, until), `summary` (done, decisions, open, next) and `plan` (`plan`: the lines of a plan block, or `accept`: rN), under the same rules. Each call is checked at once: a refused call says why, so correct it and call again. What a call publishes reaches the others when your turn ends, as a block would. `read` shows your view of the collaboration as Maris wrote it before this turn. Prefer the tools; if they are not available in a turn, use the blocks.\n\n";
@@ -1053,10 +1073,12 @@ fn note_reminder(record: &CollaborationRecordV1, member: &MemberV1) -> String {
 }
 
 /// The member's view `read` serves, as of the start of its turn: the goal,
-/// the members, the plan, every summary, open waits, and the messages to
-/// and from it. Bounded by the server (`tools::MAX_VIEW_BYTES`); the newest
+/// the members, the plan, every summary, open waits, the messages it sent,
+/// and the messages to it that were delivered or that this turn delivers
+/// (`delivering`). A message still waiting for approval, or refused, is
+/// not in it. Bounded by the server (`tools::MAX_VIEW_BYTES`); the newest
 /// entries are kept.
-fn member_view(item: &CollaborationV1, member: &MemberV1) -> String {
+fn member_view(item: &CollaborationV1, member: &MemberV1, delivering: &[String]) -> String {
     let record = &item.record;
     let alias = member.alias.as_str();
     let when = |at: i64| chrono_free_date(at);
@@ -1091,7 +1113,11 @@ fn member_view(item: &CollaborationV1, member: &MemberV1) -> String {
                     .join("\n");
                 format!("### Summary by {by}, {}\n{fields}\n", when(entry.at))
             }
-            EntryBodyV1::Message { from, to, subject, body, .. } if from == alias || to == alias => {
+            EntryBodyV1::Message { from, to, subject, body, .. }
+                if from == alias
+                    || (to == alias
+                        && (matches!(entry.status, Some(StatusV1::Included { .. })) || delivering.contains(&entry.id))) =>
+            {
                 format!("### Message {from} → {to}, {}: {subject}\n{body}\n", when(entry.at))
             }
             EntryBodyV1::Wait { on, reason, .. } if matches!(entry.status, Some(StatusV1::Pending) | Some(StatusV1::Open)) => {
@@ -1491,6 +1517,7 @@ impl CollaborationServiceV1 {
             preferences_note: String::new(),
             plan_first: false,
             tools: false,
+            pull: false,
             phase: PhaseV1::Implementing,
             adopted: None,
             schema_version: SCHEMA_VERSION.into(),
@@ -3622,20 +3649,36 @@ impl CollaborationServiceV1 {
     /// binding) from their next turn, or takes them away; the text blocks
     /// stay either way. The note changes, so each member gets it in full.
     pub(crate) fn set_tools(&mut self, id: &str, enabled: bool) -> AppResult<()> {
+        self.set_binding(id, enabled, false)
+    }
+
+    /// `set_tools`, and with them whether other members' messages arrive as
+    /// a line to `read` (`pull`, which needs the tools).
+    pub(crate) fn set_binding(&mut self, id: &str, enabled: bool, pull: bool) -> AppResult<()> {
+        if pull && !enabled {
+            return invalid("Reading messages with the tools needs the tools on.");
+        }
         let item = self.item_mut(id)?;
-        if item.record.tools == enabled {
+        if item.record.tools == enabled && item.record.pull == pull {
             return Ok(());
         }
         item.record.tools = enabled;
+        item.record.pull = pull;
         self.save_record(id)?;
-        self.append(id, None, BasisV1::User, EntryBodyV1::User { action: UserActionV1::ToolsChanged { enabled } }, None)
+        self.append(id, None, BasisV1::User, EntryBodyV1::User { action: UserActionV1::ToolsChanged { enabled, pull } }, None)
             .map(|_| ())
     }
 
     /// `alias`'s collaboration tools for its next turn, with the view they
     /// serve: where its collaboration uses them, Maris keeps data on disk,
     /// and the member runs on this device.
-    pub(crate) fn member_tools(&self, id: &str, alias: &str) -> Option<(crate::native_agent::published::CollaborationToolsV1, String)> {
+    /// `delivering`: the messages this turn delivers, which its view shows.
+    pub(crate) fn member_tools(
+        &self,
+        id: &str,
+        alias: &str,
+        delivering: &[String],
+    ) -> Option<(crate::native_agent::published::CollaborationToolsV1, String)> {
         let item = self.items.get(id)?;
         let member = item.member(alias).filter(|member| !member.remote)?;
         if !item.record.tools {
@@ -3646,7 +3689,7 @@ impl CollaborationServiceV1 {
         let program = self.tools_program.clone().or_else(|| std::env::current_exe().ok())?;
         #[cfg(not(test))]
         let program = std::env::current_exe().ok()?;
-        Some((tools::binding_for(program, &root, id, alias), member_view(item, member)))
+        Some((tools::binding_for(program, &root, id, alias), member_view(item, member, delivering)))
     }
 
     /// The user's authorised default, if any.
@@ -3949,6 +3992,7 @@ impl CollaborationServiceV1 {
             preferences_note: item.record.preferences_note.clone(),
             plan_first: item.record.plan_first,
             tools: item.record.tools,
+            pull: item.record.pull,
             phase: item.record.phase,
             adopted: item.record.adopted,
         }
@@ -4013,7 +4057,16 @@ fn prompt(
                 .iter()
                 .find(|other| &other.alias == from)
                 .map_or("Agent", |other| other.provider.label());
-            (format!("From: {from} ({provider}) · hop {hop}\nsubject: {subject}\n\n{body}\n"), true)
+            if record.tools && record.pull && !member.remote {
+                // Announced only: its text is in the view, read with `read`
+                // when the Agent chooses, never pushed into the prompt.
+                (format!(
+                    "From: {from} ({provider}) · hop {hop}\nsubject: {subject}\n({} bytes: its text is in your view; read it with the `read` tool if you need it.)\n",
+                    body.len()
+                ), true)
+            } else {
+                (format!("From: {from} ({provider}) · hop {hop}\nsubject: {subject}\n\n{body}\n"), true)
+            }
         })
     };
     // A member's first turn carries the briefing, in the room the first
@@ -4739,7 +4792,7 @@ pub(crate) fn drive(runtime: &HostRuntime) {
         scan_before_turn(runtime, &plan.collaboration_id, &plan.alias, &plan.workspace);
         // The member's tools and the view they serve, written before its
         // turn (with no lock held). Without them it publishes with blocks.
-        let tools = runtime.collaborations.lock().member_tools(&plan.collaboration_id, &plan.alias);
+        let tools = runtime.collaborations.lock().member_tools(&plan.collaboration_id, &plan.alias, &plan.entry_ids);
         let tools = tools.and_then(|(tools, view)| match tools::write_binding(&tools, &view) {
             Ok(()) => Some(tools),
             Err(error) => {

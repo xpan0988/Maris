@@ -1702,16 +1702,18 @@ pub fn set_collaboration_preferences(
 
 /// Gives this device's members of a collaboration Maris's collaboration
 /// tools (the MCP binding), or takes them away; text blocks always remain.
+/// `pull`: other members' messages arrive as a line to read with `read`.
 #[tauri::command]
 pub fn set_collaboration_tools(
     collaboration_id: String,
     enabled: bool,
+    pull: Option<bool>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::collaboration::CollaborationViewV1, String> {
     state
         .collaborations
         .lock()
-        .set_tools(&collaboration_id, enabled)
+        .set_binding(&collaboration_id, enabled, pull.unwrap_or(false))
         .map_err(|error| error.message())?;
     collaboration_view(&state, &collaboration_id)
 }

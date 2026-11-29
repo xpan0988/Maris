@@ -2188,7 +2188,7 @@ fn a_member_gets_the_tools_and_its_view_only_where_its_collaboration_uses_them()
     let mut service = CollaborationServiceV1::new(Some(fixture.paths())).unwrap();
     let id = service.create_released("orders-v2", "Cursor pagination", fixture.members()).unwrap();
     // Off by default: no tools, and the note says nothing of them.
-    assert!(service.member_tools(&id, "web").is_none());
+    assert!(service.member_tools(&id, "web", &[]).is_none());
     service.user_message(&id, "web", "Start.").unwrap();
     let plans = service.plan_starts(free);
     assert!(!plans[0].prompt.contains("`maris` tools"), "{}", plans[0].prompt);
@@ -2198,10 +2198,12 @@ fn a_member_gets_the_tools_and_its_view_only_where_its_collaboration_uses_them()
     service.turn_ended(&ended("w1", ProviderV1::ClaudeCode, &fixture.web, Some("Reading."))).unwrap();
     service.set_tools(&id, true).unwrap();
     assert!(entries(&service, &id).iter().any(|entry| matches!(&entry.body,
-        EntryBodyV1::User { action: UserActionV1::ToolsChanged { enabled: true } })));
-    let (tools, view) = service.member_tools(&id, "web").expect("tools for a member on this device");
+        EntryBodyV1::User { action: UserActionV1::ToolsChanged { enabled: true, pull: false } })));
+    let (tools, view) = service.member_tools(&id, "web", &[]).expect("tools for a member on this device");
     assert!(tools.view.starts_with(fixture.paths().app_data_dir.join("collaboration-tools")));
-    assert!(view.contains("your view as \"web\"") && view.contains("Message api → web") && view.contains("OrdersTable"), "{view}");
+    assert!(view.contains("your view as \"web\""), "{view}");
+    // api's message to web waits for approval: not in web's view.
+    assert!(!view.contains("OrdersTable"), "an unapproved message is not readable: {view}");
     // The note changed, so it comes in full, now with the tools; the blocks stay.
     service.user_message(&id, "web", "Go on.").unwrap();
     let plans = service.plan_starts(free);
@@ -2210,7 +2212,7 @@ fn a_member_gets_the_tools_and_its_view_only_where_its_collaboration_uses_them()
     assert!(!web.note_digest.is_empty());
     // Off again: gone from the next turn on.
     service.set_tools(&id, false).unwrap();
-    assert!(service.member_tools(&id, "web").is_none());
+    assert!(service.member_tools(&id, "web", &[]).is_none());
 }
 
 #[test]
@@ -2235,4 +2237,50 @@ fn a_member_another_scheduler_pass_is_starting_is_not_started_twice() {
     service.start_refused(&again[0], "the folder is busy").unwrap();
     service.resume_member(&id, "web").ok();
     assert_eq!(service.claim_starts(service.plan_starts(free)).len(), 1, "a refused start is no longer claimed");
+}
+
+#[test]
+fn the_view_shows_a_message_only_once_delivered_and_pull_announces_it_without_its_text() {
+    let fixture = FixtureV1::new("pull");
+    let mut service = CollaborationServiceV1::new(Some(fixture.paths())).unwrap();
+    let id = service.create_released("orders-v2", "Cursor pagination", fixture.members()).unwrap();
+    assert!(service.set_binding(&id, false, true).is_err(), "pull needs the tools");
+    service.set_binding(&id, true, true).unwrap();
+    // api messages web; it waits for the user's approval.
+    service.turn_ended(&ended("a1", ProviderV1::Codex, &fixture.api, Some(TO_WEB))).unwrap();
+    let message = entries(&service, &id)
+        .into_iter()
+        .find(|entry| matches!(&entry.body, EntryBodyV1::Message { to, .. } if to == "web"))
+        .unwrap();
+    assert_eq!(message.status, Some(StatusV1::Waiting));
+    let (_, view) = service.member_tools(&id, "web", &[]).unwrap();
+    assert!(!view.contains("OrdersTable"), "{view}");
+    // Approved, with a user message beside it: web's turn delivers both.
+    service.approve(&id, &[message.id.clone()]).unwrap();
+    service.user_message(&id, "web", "Check the table.").unwrap();
+    let plans = service.plan_starts(free);
+    let web = plans.iter().find(|plan| plan.alias == "web").unwrap().clone();
+    assert!(web.entry_ids.contains(&message.id));
+    // The prompt announces api's message (sender, subject, size), never its
+    // text; the user's own message comes in full.
+    assert!(web.prompt.contains("subject: Orders API now uses cursors") && web.prompt.contains("read it with the `read` tool"), "{}", web.prompt);
+    assert!(!web.prompt.contains("OrdersTable still sends offset"), "{}", web.prompt);
+    assert!(web.prompt.contains("Check the table."));
+    assert!(web.prompt.contains("arrives as one line with its sender and subject"), "{}", web.prompt);
+    // Its view, written for this turn, holds the text.
+    let (_, view) = service.member_tools(&id, "web", &web.entry_ids).unwrap();
+    assert!(view.contains("OrdersTable still sends offset"), "{view}");
+    // Once delivered it stays readable.
+    service.started(&web, "w1").unwrap();
+    service.turn_ended(&ended("w1", ProviderV1::ClaudeCode, &fixture.web, Some("Noted."))).unwrap();
+    let (_, view) = service.member_tools(&id, "web", &[]).unwrap();
+    assert!(view.contains("OrdersTable still sends offset"), "{view}");
+    // Without pull, the same message comes in full.
+    service.set_binding(&id, true, false).unwrap();
+    service.turn_ended(&ended("a2", ProviderV1::Codex, &fixture.api, Some(TO_WEB))).unwrap();
+    let again = entries(&service, &id).into_iter().rev().find(|entry| matches!(&entry.body, EntryBodyV1::Message { to, .. } if to == "web")).unwrap();
+    service.approve(&id, &[again.id]).unwrap();
+    let plans = service.plan_starts(free);
+    let web = plans.iter().find(|plan| plan.alias == "web").unwrap();
+    assert!(web.prompt.contains("OrdersTable still sends offset"), "{}", web.prompt);
 }
