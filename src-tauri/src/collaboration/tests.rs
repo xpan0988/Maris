@@ -2140,3 +2140,75 @@ fn refused_approvals_and_unverified_deliverables_reach_the_user_without_widening
     assert_eq!(unverified(&shown), 1, "{shown:?}");
     assert_eq!(shown.iter().filter(|text| text.contains("harness refused")).count(), 1);
 }
+
+#[test]
+fn acts_published_through_the_tools_reach_the_journal_exactly_as_the_same_blocks_do() {
+    // Two collaborations, the same turn: one publishes with blocks, the
+    // other with calls to Maris's tools (as the harness reports them).
+    let blocks = TO_WEB.to_owned();
+    let calls = vec![
+        ("message".to_owned(), serde_json::json!({"to": "web", "subject": "Orders API now uses cursors", "body": "OrdersTable still sends offset."})),
+        ("summary".to_owned(), serde_json::json!({"done": "reviewed pagination", "open": "web still uses offset"})),
+        // Refused when called (no such member alias form): answered during
+        // the turn, so it publishes nothing and raises nothing.
+        ("message".to_owned(), serde_json::json!({"to": "Web!", "subject": "x", "body": "y"})),
+    ];
+    let journal = |tools: bool| -> Vec<EntryBodyV1> {
+        let fixture = FixtureV1::new(if tools { "acts-tools" } else { "acts-blocks" });
+        let mut service = CollaborationServiceV1::new(Some(fixture.paths())).unwrap();
+        let id = service.create_released("orders-v2", "Cursor pagination", fixture.members()).unwrap();
+        service.set_tools(&id, tools).unwrap();
+        let turn = if tools {
+            let mut activity = TaskActivityV1::new(0);
+            for (tool, arguments) in &calls {
+                activity.apply(NativeActivityV1::CollaborationCall { tool: tool.clone(), arguments: arguments.clone() }, None);
+            }
+            TurnEndedV1 { activity: Some(activity), ..ended("t1", ProviderV1::Codex, &fixture.api, Some("Found it.")) }
+        } else {
+            ended("t1", ProviderV1::Codex, &fixture.api, Some(&blocks))
+        };
+        service.turn_ended(&turn).unwrap();
+        entries(&service, &id)
+            .into_iter()
+            .map(|entry| entry.body)
+            .filter(|body| !matches!(body, EntryBodyV1::Turn { .. } | EntryBodyV1::User { .. }))
+            .collect()
+    };
+    let by_blocks = journal(false);
+    let by_tools = journal(true);
+    assert_eq!(by_tools, by_blocks);
+    assert!(by_tools.iter().any(|body| matches!(body, EntryBodyV1::Message { to, hop: 1, .. } if to == "web")));
+    assert!(by_tools.iter().any(|body| matches!(body, EntryBodyV1::Summary { .. })));
+    assert!(!by_tools.iter().any(|body| matches!(body, EntryBodyV1::Attention { .. })), "{by_tools:?}");
+}
+
+#[test]
+fn a_member_gets_the_tools_and_its_view_only_where_its_collaboration_uses_them() {
+    let fixture = FixtureV1::new("tools-switch");
+    let mut service = CollaborationServiceV1::new(Some(fixture.paths())).unwrap();
+    let id = service.create_released("orders-v2", "Cursor pagination", fixture.members()).unwrap();
+    // Off by default: no tools, and the note says nothing of them.
+    assert!(service.member_tools(&id, "web").is_none());
+    service.user_message(&id, "web", "Start.").unwrap();
+    let plans = service.plan_starts(free);
+    assert!(!plans[0].prompt.contains("`maris` tools"), "{}", plans[0].prompt);
+    service.started(&plans[0], "w1").unwrap();
+    // api sends web a message; then the user turns the tools on.
+    service.turn_ended(&ended("a1", ProviderV1::Codex, &fixture.api, Some(TO_WEB))).unwrap();
+    service.turn_ended(&ended("w1", ProviderV1::ClaudeCode, &fixture.web, Some("Reading."))).unwrap();
+    service.set_tools(&id, true).unwrap();
+    assert!(entries(&service, &id).iter().any(|entry| matches!(&entry.body,
+        EntryBodyV1::User { action: UserActionV1::ToolsChanged { enabled: true } })));
+    let (tools, view) = service.member_tools(&id, "web").expect("tools for a member on this device");
+    assert!(tools.view.starts_with(fixture.paths().app_data_dir.join("collaboration-tools")));
+    assert!(view.contains("your view as \"web\"") && view.contains("Message api → web") && view.contains("OrdersTable"), "{view}");
+    // The note changed, so it comes in full, now with the tools; the blocks stay.
+    service.user_message(&id, "web", "Go on.").unwrap();
+    let plans = service.plan_starts(free);
+    let web = plans.iter().find(|plan| plan.alias == "web").unwrap();
+    assert!(web.prompt.contains("`maris` tools carry the same acts") && web.prompt.contains("```pastey-message to=<member>"), "{}", web.prompt);
+    assert!(!web.note_digest.is_empty());
+    // Off again: gone from the next turn on.
+    service.set_tools(&id, false).unwrap();
+    assert!(service.member_tools(&id, "web").is_none());
+}

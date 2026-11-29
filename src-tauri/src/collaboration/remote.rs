@@ -290,7 +290,8 @@ fn read_wire_entry(value: &Value) -> AppResult<IncomingV1> {
             | UserActionV1::Paused
             | UserActionV1::Resumed
             | UserActionV1::Ended
-            | UserActionV1::Released => true,
+            | UserActionV1::Released
+            | UserActionV1::ToolsChanged { .. } => true,
             UserActionV1::PreferencesChanged { note } => bounded(note, 1024),
             UserActionV1::ExecutionChanged { alias, name } => {
                 alias.as_deref().is_none_or(valid_alias) && name.chars().count() <= 60
@@ -808,6 +809,7 @@ impl CollaborationServiceV1 {
             no_progress: 0,
             preferences_note: String::new(),
             plan_first: false,
+            tools: false,
             phase: super::PhaseV1::Implementing,
             adopted: None,
             schema_version: SCHEMA_VERSION.into(),

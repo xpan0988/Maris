@@ -1,14 +1,23 @@
-//! What an Agent publishes to a collaboration at the end of its turn: the
-//! fenced `pastey-message` and `pastey-summary` blocks that end its final
-//! reply (`docs/research/agent-collaboration-links.md`).
+//! What an Agent publishes to a collaboration in a turn: its acts (a
+//! message, a summary, a wait, a plan), whichever binding carried them
+//! (`docs/research/agent-collaboration-links.md`):
 //!
-//! Only blocks at the very end of the reply count, so a block an Agent
-//! quotes in its prose is never taken for one it sent. The sender is never
-//! read from a block: it is the task Pastey ran. This module checks only
-//! the blocks' own form; whether `to` names a member is the collaboration's
-//! decision.
+//! - **text** (every provider): the fenced `pastey-*` blocks that end its
+//!   final reply. Only blocks at the very end count, so a block an Agent
+//!   quotes in its prose is never taken for one it sent;
+//! - **tools** (where Maris's collaboration MCP tools run): calls to
+//!   `message`, `summary`, `wait` and `plan` during the turn, as its own
+//!   harness reported them. Each call is checked here when it is made, so a
+//!   refused one can be corrected within the turn, and again, identically,
+//!   when the turn ends.
+//!
+//! Both produce one `PublishedBlocksV1` under the same per-turn rules, which
+//! the collaboration then takes at the turn's end. The sender is never read
+//! from an act: it is the task Maris ran. This module checks only the acts'
+//! own form; whether `to` names a member is the collaboration's decision.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::renders_faithfully;
 
@@ -89,6 +98,15 @@ pub(crate) struct PublishedBlocksV1 {
     pub(crate) problems: Vec<String>,
 }
 
+/// One act a member publishes, whichever binding carried it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum ActV1 {
+    Message(PublishedMessageV1),
+    Summary(PublishedSummaryV1),
+    Wait(PublishedWaitV1),
+    Plan(PublishedPlanV1),
+}
+
 impl PublishedBlocksV1 {
     pub(crate) fn is_empty(&self) -> bool {
         self.messages.is_empty()
@@ -96,6 +114,88 @@ impl PublishedBlocksV1 {
             && self.wait.is_none()
             && self.plan.is_none()
             && self.problems.is_empty()
+    }
+
+    /// Why one more act of `kind` is over this turn's rules, if it is.
+    fn over_limit(&self, kind: KindV1) -> Option<String> {
+        match kind {
+            KindV1::Plan if self.plan.is_some() => {
+                Some("a reply may carry only one plan block; later ones were ignored".into())
+            }
+            KindV1::Wait if self.wait.is_some() => {
+                Some("a reply may declare only one wait; later ones were ignored".into())
+            }
+            KindV1::Summary if self.summary.is_some() => {
+                Some("a reply may carry only one summary; later ones were ignored".into())
+            }
+            KindV1::Message if self.messages.len() == MAX_PUBLISHED_MESSAGES => Some(format!(
+                "a reply may carry at most {MAX_PUBLISHED_MESSAGES} messages; later ones were ignored"
+            )),
+            _ => None,
+        }
+    }
+
+    /// Adds `act` under the per-turn rules (at most 3 messages, one
+    /// summary, one wait, one plan).
+    fn add(&mut self, act: ActV1) {
+        if let Some(problem) = self.over_limit(act.kind()) {
+            self.problems.push(problem);
+            return;
+        }
+        match act {
+            ActV1::Message(message) => self.messages.push(message),
+            ActV1::Summary(summary) => self.summary = Some(summary),
+            ActV1::Wait(wait) => self.wait = Some(wait),
+            ActV1::Plan(plan) => self.plan = Some(plan),
+        }
+    }
+
+    /// Adds `act` unless this turn already took it word for word through
+    /// the other binding (an Agent that called a tool and also wrote the
+    /// block).
+    fn add_once(&mut self, act: ActV1) {
+        let duplicate = match &act {
+            ActV1::Message(message) => self.messages.contains(message),
+            ActV1::Summary(summary) => self.summary.as_ref() == Some(summary),
+            ActV1::Wait(wait) => self.wait.as_ref() == Some(wait),
+            ActV1::Plan(plan) => self.plan.as_ref() == Some(plan),
+        };
+        if !duplicate {
+            self.add(act);
+        }
+    }
+
+    /// The acts of `other` (another binding's), then its problems, added to
+    /// these.
+    fn merge(&mut self, other: PublishedBlocksV1) {
+        let already = self.messages.clone();
+        for message in other.messages {
+            if already.contains(&message) {
+                continue;
+            }
+            self.add(ActV1::Message(message));
+        }
+        if let Some(summary) = other.summary {
+            self.add_once(ActV1::Summary(summary));
+        }
+        if let Some(wait) = other.wait {
+            self.add_once(ActV1::Wait(wait));
+        }
+        if let Some(plan) = other.plan {
+            self.add_once(ActV1::Plan(plan));
+        }
+        self.problems.extend(other.problems);
+    }
+}
+
+impl ActV1 {
+    fn kind(&self) -> KindV1 {
+        match self {
+            Self::Message(_) => KindV1::Message,
+            Self::Summary(_) => KindV1::Summary,
+            Self::Wait(_) => KindV1::Wait,
+            Self::Plan(_) => KindV1::Plan,
+        }
     }
 }
 
@@ -247,19 +347,31 @@ fn message(block: &BlockV1<'_>) -> Result<PublishedMessageV1, String> {
         .split_whitespace()
         .find_map(|part| part.strip_prefix("to="))
         .ok_or("a message names no recipient (`to=`)")?;
-    if !valid_alias(to) {
-        return Err(format!("a message's recipient \"{to}\" is not a member alias"));
-    }
     let (first, rest) = block.body.split_once('\n').unwrap_or((block.body, ""));
     let subject = first
         .strip_prefix("subject:")
         .map(str::trim)
         .filter(|subject| !subject.is_empty())
         .ok_or("a message has no `subject:` line")?;
+    message_of(to, subject, rest)
+}
+
+/// A message's own rules, however it was written.
+fn message_of(to: &str, subject: &str, body: &str) -> Result<PublishedMessageV1, String> {
+    if !valid_alias(to) {
+        return Err(format!("a message's recipient \"{to}\" is not a member alias"));
+    }
+    let subject = subject.trim();
+    if subject.is_empty() {
+        return Err("a message has no subject".into());
+    }
+    if subject.contains('\n') {
+        return Err("a message's subject is more than one line".into());
+    }
     if subject.chars().count() > MAX_SUBJECT_CHARS {
         return Err(format!("a message's subject is over {MAX_SUBJECT_CHARS} characters"));
     }
-    let body = rest.trim_matches(['\n', '\r']).to_owned();
+    let body = body.trim_matches(['\n', '\r']).to_owned();
     if body.trim().is_empty() {
         return Err("a message has no body".into());
     }
@@ -320,6 +432,12 @@ fn summary(block: &BlockV1<'_>) -> Result<PublishedSummaryV1, String> {
             }
         }
     }
+    summary_of(fields)
+}
+
+/// A summary from its fields: each of done, decisions, open and next at
+/// most once (repeated lines are joined), and at least one of them.
+fn summary_of(fields: Vec<(&'static str, String)>) -> Result<PublishedSummaryV1, String> {
     let mut summary = PublishedSummaryV1::default();
     for (field, value) in fields {
         if value.is_empty() {
@@ -362,9 +480,6 @@ fn wait(block: &BlockV1<'_>) -> Result<PublishedWaitV1, String> {
         .split_whitespace()
         .find_map(|part| part.strip_prefix("on="))
         .ok_or("a wait names nobody to wait on (`on=`)")?;
-    if !valid_alias(on) {
-        return Err(format!("a wait's \"{on}\" is not a member alias"));
-    }
     let mut reason = None;
     let mut until = None;
     for line in block.body.lines() {
@@ -375,9 +490,21 @@ fn wait(block: &BlockV1<'_>) -> Result<PublishedWaitV1, String> {
             until = Some(value.trim().to_owned());
         }
     }
+    wait_of(on, reason, until)
+}
+
+/// A wait's own rules, however it was written.
+fn wait_of(on: &str, reason: Option<String>, until: Option<String>) -> Result<PublishedWaitV1, String> {
+    if !valid_alias(on) {
+        return Err(format!("a wait's \"{on}\" is not a member alias"));
+    }
     let reason = reason
+        .map(|reason| reason.trim().to_owned())
         .filter(|reason| !reason.is_empty())
         .ok_or("a wait has no `for:` line saying what it needs")?;
+    if reason.contains('\n') {
+        return Err("a wait's `for:` is more than one line".into());
+    }
     if reason.chars().count() > MAX_SUBJECT_CHARS {
         return Err(format!("a wait's `for:` is over {MAX_SUBJECT_CHARS} characters"));
     }
@@ -409,50 +536,175 @@ pub(crate) fn extract(text: &str) -> PublishedBlocksV1 {
                 .push("a block contains characters that could hide what it says".into());
             continue;
         }
-        if block.kind == KindV1::Plan {
-            if published.plan.is_some() {
-                published.problems.push("a reply may carry only one plan block; later ones were ignored".into());
-            } else if block.body.len() > MAX_PLAN_BYTES {
-                published.problems.push(format!("a plan block is {} bytes, over {MAX_PLAN_BYTES}", block.body.len()));
-            } else {
-                published.plan = Some(PublishedPlanV1 { info: block.info.to_owned(), body: block.body.to_owned() });
-            }
+        if let Some(problem) = published.over_limit(block.kind) {
+            published.problems.push(problem);
             continue;
         }
-        if block.kind == KindV1::Wait {
-            if published.wait.is_some() {
-                published
-                    .problems
-                    .push("a reply may declare only one wait; later ones were ignored".into());
-                continue;
-            }
-            match wait(block) {
-                Ok(wait) => published.wait = Some(wait),
-                Err(problem) => published.problems.push(problem),
-            }
-        } else if block.kind == KindV1::Summary {
-            if published.summary.is_some() {
-                published
-                    .problems
-                    .push("a reply may carry only one summary; later ones were ignored".into());
-                continue;
-            }
-            match summary(block) {
-                Ok(summary) => published.summary = Some(summary),
-                Err(problem) => published.problems.push(problem),
-            }
-        } else if published.messages.len() == MAX_PUBLISHED_MESSAGES {
-            published.problems.push(format!(
-                "a reply may carry at most {MAX_PUBLISHED_MESSAGES} messages; later ones were ignored"
-            ));
-        } else {
-            match message(block) {
-                Ok(message) => published.messages.push(message),
-                Err(problem) => published.problems.push(problem),
-            }
+        let act = match block.kind {
+            KindV1::Plan => plan_of(block.info, block.body).map(ActV1::Plan),
+            KindV1::Wait => wait(block).map(ActV1::Wait),
+            KindV1::Summary => summary(block).map(ActV1::Summary),
+            KindV1::Message => message(block).map(ActV1::Message),
+        };
+        match act {
+            Ok(act) => published.add(act),
+            Err(problem) => published.problems.push(problem),
         }
     }
     published
+}
+
+/// A plan act's bound; its content is the collaboration's to read.
+fn plan_of(info: &str, body: &str) -> Result<PublishedPlanV1, String> {
+    if body.len() > MAX_PLAN_BYTES {
+        return Err(format!("a plan block is {} bytes, over {MAX_PLAN_BYTES}", body.len()));
+    }
+    Ok(PublishedPlanV1 { info: info.to_owned(), body: body.to_owned() })
+}
+
+/// The MCP server name Maris's collaboration tools run under: Claude Code
+/// calls them `mcp__maris__<tool>`, Codex reports `server` `maris`.
+pub(crate) const TOOLS_SERVER: &str = "maris";
+/// The read-only tool: the member's view of its collaboration.
+pub(crate) const READ_TOOL: &str = "read";
+/// The argument that starts Maris's own executable as the tools' stdio MCP
+/// server, followed by the path of the view it serves.
+pub(crate) const TOOLS_SERVER_ARG: &str = "--maris-collaboration-tools";
+
+/// Maris's collaboration tools for one member's turns (the MCP binding):
+/// Maris's own executable runs as their stdio MCP server, serving `view`,
+/// the member's view Maris writes before each of its turns. Set by Core
+/// only, for a member turn of this Host's own collaboration.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CollaborationToolsV1 {
+    pub(crate) program: std::path::PathBuf,
+    pub(crate) view: std::path::PathBuf,
+    /// The same server as Claude Code's `--mcp-config` file.
+    pub(crate) claude_config: std::path::PathBuf,
+}
+
+impl CollaborationToolsV1 {
+    pub(crate) fn server_args(&self) -> Vec<String> {
+        vec![TOOLS_SERVER_ARG.to_owned(), self.view.to_string_lossy().into_owned()]
+    }
+
+    /// Claude Code's `--mcp-config` content for this server.
+    pub(crate) fn claude_config_json(&self) -> String {
+        serde_json::json!({"mcpServers": {TOOLS_SERVER: {
+            "type": "stdio",
+            "command": self.program.to_string_lossy(),
+            "args": self.server_args(),
+        }}})
+        .to_string()
+    }
+
+    /// Claude Code's `--allowedTools`: Maris's own tools only. `-p` denies
+    /// any tool call that would prompt, so without this none would run
+    /// (M0); it allows nothing outside the collaboration.
+    pub(crate) fn claude_allowed_tools() -> String {
+        ACT_TOOLS
+            .iter()
+            .chain([READ_TOOL].iter())
+            .map(|tool| format!("mcp__{TOOLS_SERVER}__{tool}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+
+    /// Codex `app-server -c` overrides for this server: this process only,
+    /// with `approve`, so a call runs without a client request (M0; Maris
+    /// answers none).
+    pub(crate) fn codex_overrides(&self) -> Vec<String> {
+        let quoted = |text: &str| serde_json::to_string(text).unwrap_or_default();
+        vec![
+            format!("mcp_servers.{TOOLS_SERVER}.command={}", quoted(&self.program.to_string_lossy())),
+            format!(
+                "mcp_servers.{TOOLS_SERVER}.args=[{}]",
+                self.server_args().iter().map(|arg| quoted(arg)).collect::<Vec<_>>().join(",")
+            ),
+            format!("mcp_servers.{TOOLS_SERVER}.default_tools_approval_mode=\"approve\""),
+        ]
+    }
+}
+
+/// The collaboration tools that publish an act, by the name an Agent calls.
+pub(crate) const ACT_TOOLS: [&str; 4] = ["message", "summary", "wait", "plan"];
+
+/// The act one call to a collaboration tool publishes, under the same rules
+/// as the block it stands for. The MCP server answers the call with this
+/// check; the turn's end applies it again to what the harness reported.
+pub(crate) fn act_from_call(tool: &str, arguments: &Value) -> Result<ActV1, String> {
+    let Some(arguments) = arguments.as_object() else {
+        return Err(format!("`{tool}` takes an object of named arguments"));
+    };
+    for value in arguments.values() {
+        match value {
+            Value::String(text) if renders_faithfully(text) => {}
+            Value::String(_) => return Err("an argument contains characters that could hide what it says".into()),
+            Value::Null => {}
+            _ => return Err("every argument is text".into()),
+        }
+    }
+    let text = |key: &str| arguments.get(key).and_then(Value::as_str).filter(|value| !value.trim().is_empty());
+    let known = |keys: &[&str]| match arguments.keys().find(|key| !keys.contains(&key.as_str())) {
+        Some(key) => Err(format!("`{tool}` has no argument `{key}`")),
+        None => Ok(()),
+    };
+    match tool {
+        "message" => {
+            known(&["to", "subject", "body"])?;
+            let to = text("to").ok_or("a message names no recipient (`to`)")?;
+            let subject = text("subject").ok_or("a message has no subject")?;
+            message_of(to, subject, text("body").unwrap_or("")).map(ActV1::Message)
+        }
+        "summary" => {
+            known(&["done", "decisions", "open", "next"])?;
+            let fields: Vec<(&'static str, String)> = ["done", "decisions", "open", "next"]
+                .into_iter()
+                .filter_map(|field| text(field).map(|value| (field, value.trim().to_owned())))
+                .collect();
+            let bytes: usize = fields.iter().map(|(field, value)| field.len() + 2 + value.len() + 1).sum();
+            if bytes > MAX_SUMMARY_BYTES {
+                return Err(format!("a summary is {bytes} bytes, over {MAX_SUMMARY_BYTES}"));
+            }
+            summary_of(fields).map(ActV1::Summary)
+        }
+        "wait" => {
+            known(&["on", "for", "until"])?;
+            let on = text("on").ok_or("a wait names nobody to wait on (`on`)")?;
+            wait_of(on, text("for").map(str::to_owned), text("until").map(str::to_owned)).map(ActV1::Wait)
+        }
+        "plan" => {
+            known(&["accept", "plan"])?;
+            match (text("accept"), text("plan")) {
+                (Some(revision), None) => {
+                    if revision.split_whitespace().count() != 1 {
+                        return Err("`accept` is one revision, such as r2".into());
+                    }
+                    plan_of(&format!("accept={}", revision.trim()), "").map(ActV1::Plan)
+                }
+                (None, Some(plan)) => plan_of("", plan).map(ActV1::Plan),
+                _ => Err("a plan call carries either `accept` (a revision such as r2) or `plan` (the plan's lines), not both".into()),
+            }
+        }
+        other => Err(format!("Maris has no collaboration tool `{other}`")),
+    }
+}
+
+/// What one turn published: the acts its harness reported as calls to the
+/// collaboration tools (in order; a call refused by the checks was already
+/// answered so during the turn and is left out), then the blocks that end
+/// its final reply, under one set of per-turn rules.
+pub(crate) fn combine(calls: &[(String, Value)], text: Option<PublishedBlocksV1>) -> Option<PublishedBlocksV1> {
+    let mut published = PublishedBlocksV1::default();
+    for (tool, arguments) in calls {
+        if let Ok(act) = act_from_call(tool, arguments) {
+            published.add(act);
+        }
+    }
+    if let Some(text) = text {
+        published.merge(text);
+    }
+    (!published.is_empty()).then_some(published)
 }
 
 #[cfg(test)]
@@ -540,6 +792,46 @@ mod tests {
             assert!(published.messages.is_empty() && published.summary.is_none(), "{text}");
             assert_eq!(published.problems.len(), 1, "{text}");
         }
+    }
+
+    #[test]
+    fn a_tool_call_publishes_the_same_act_as_its_block_under_the_same_rules() {
+        use serde_json::json;
+        let call = |tool: &str, arguments: Value| (tool.to_owned(), arguments);
+        // The same message, summary and wait, by call and by block.
+        let calls = [
+            call("message", json!({"to": "web", "subject": "Orders API now uses cursors", "body": "OrdersTable still sends offset."})),
+            call("summary", json!({"done": "cursor pagination", "next": "web's table"})),
+            call("wait", json!({"on": "web", "for": "the table change", "until": "3h"})),
+            call("plan", json!({"accept": "r2"})),
+        ];
+        let by_calls = combine(&calls, None).unwrap();
+        let text = format!(
+            "Done.\n\n{MESSAGE}\n\n```pastey-summary\ndone: cursor pagination\nnext: web's table\n```\n\n```pastey-wait on=web\nfor: the table change\nuntil: 3h\n```\n\n```pastey-plan accept=r2\n```\n"
+        );
+        let by_blocks = extract(&text);
+        assert_eq!(by_calls, by_blocks);
+        // Both bindings in one turn: what was taken by a call is not taken
+        // again from the block; the per-turn bounds count both.
+        let both = combine(&calls, Some(by_blocks.clone())).unwrap();
+        assert_eq!(both, by_blocks);
+        let more = [MESSAGE.replace("Orders", "Users"), MESSAGE.replace("Orders", "Carts"), MESSAGE.replace("Orders", "Bills")].join("\n\n");
+        let both = combine(&calls, Some(extract(&more))).unwrap();
+        assert_eq!(both.messages.len(), MAX_PUBLISHED_MESSAGES);
+        assert_eq!(both.problems, vec![format!("a reply may carry at most {MAX_PUBLISHED_MESSAGES} messages; later ones were ignored")]);
+        // A refused call publishes nothing at the end (it was answered so
+        // during the turn), and is no problem either.
+        let refused = [call("message", json!({"to": "Web!", "subject": "s", "body": "b"})), call("read", json!({}))];
+        assert!(combine(&refused, None).is_none());
+        // The checks a call is answered with.
+        let problem = |tool: &str, arguments: Value| act_from_call(tool, &arguments).unwrap_err();
+        assert!(problem("message", json!({"to": "web", "subject": "a\nb", "body": "x"})).contains("more than one line"));
+        assert!(problem("message", json!({"to": "web", "subject": "s", "body": "x", "cc": "api"})).contains("no argument `cc`"));
+        assert!(problem("message", json!({"to": "web", "subject": "s", "body": "x\u{202e}"})).contains("could hide"));
+        assert!(problem("summary", json!({"done": 3})).contains("every argument is text"));
+        assert!(problem("summary", json!({"done": "x".repeat(MAX_SUMMARY_BYTES)})).contains("over 2048"));
+        assert!(problem("plan", json!({"accept": "r2", "plan": "x"})).contains("not both"));
+        assert!(problem("wait", json!({"on": "web"})).contains("for:"));
     }
 
     #[test]

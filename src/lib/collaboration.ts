@@ -180,6 +180,8 @@ export interface CollaborationSummary {
   /** Plan-first: whether members plan together first, where they are, and
    * the adopted shared plan's revision. */
   planFirst?: boolean;
+  /** Its members on this device get Maris's collaboration tools (the MCP binding). */
+  tools?: boolean;
   phase?: "planning" | "implementing";
   adopted?: number;
 }
@@ -210,7 +212,9 @@ export type CollaborationUserAction =
   /** The user changed this collaboration's own preferences. */
   | { type: "preferences_changed"; note: string }
   /** The execution choice of the collaboration, or of `alias`, changed. */
-  | { type: "execution_changed"; alias?: string; name: string };
+  | { type: "execution_changed"; alias?: string; name: string }
+  /** This device's members got Maris's collaboration tools, or lost them. */
+  | { type: "tools_changed"; enabled: boolean };
 
 /** Paths that differ between two scans of a member's folder (each list at
  * most 20; `total` counts all). */
@@ -475,6 +479,11 @@ export function checkCollaborationReadiness(collaborationId: string): Promise<Me
 }
 
 /** Releases the collaboration once every member is ready (checked again). */
+/** Gives this device's members Maris's collaboration tools, or takes them away; text blocks always remain. */
+export function setCollaborationTools(collaborationId: string, enabled: boolean): Promise<CollaborationView> {
+  return invoke("set_collaboration_tools", { collaborationId, enabled });
+}
+
 export function releaseCollaboration(collaborationId: string, planFirst: boolean): Promise<CollaborationView> {
   return invoke("release_collaboration", { collaborationId, planFirst });
 }

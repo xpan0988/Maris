@@ -783,6 +783,7 @@ impl NativeCapabilityAdapterV1 for CodexNativeAdapterV1 {
             .as_ref()
             .and_then(|conversation| conversation.execution.as_ref())
             .map(|profile| profile.codex.clone());
+        let tools = conversation.as_ref().and_then(|conversation| conversation.tools.clone());
         let (key, continuation) = match conversation {
             Some(conversation) => {
                 if conversation.continue_existing != parsed.resume {
@@ -870,6 +871,7 @@ impl NativeCapabilityAdapterV1 for CodexNativeAdapterV1 {
                 prompt: parsed.task,
                 options: parsed.options,
                 execution,
+                tools,
             }),
         })
     }
@@ -993,6 +995,10 @@ struct CodexInvocationRunV1 {
     options: NativeSessionOptionsV1,
     /// A member's approval policy, reviewer and sandbox (R1).
     execution: Option<crate::native_agent::execution_profile::CodexExecutionV1>,
+    /// Maris's collaboration tools, given to an app-server this run opens.
+    /// A reused live session keeps what it was opened with: without the
+    /// tools, the member publishes with text blocks.
+    tools: Option<super::published::CollaborationToolsV1>,
 }
 
 impl CodexInvocationRunV1 {
@@ -1047,7 +1053,7 @@ impl CodexInvocationRunV1 {
                 "The workspace changed before Codex could start, so nothing ran.",
             ));
         }
-        let launched = CodexAppServerV1::launch(&launcher, &self.workspace);
+        let launched = CodexAppServerV1::launch(&launcher, &self.workspace, self.tools.as_ref());
         let controller = match launched {
             Ok(controller) => Arc::new(controller),
             Err(_) => {
@@ -2192,6 +2198,20 @@ fn codex_activity(method: &str, message: &Value) -> Vec<NativeActivityV1> {
     }];
     if !started {
         activity.push(NativeActivityV1::Finished { id, failed });
+        // A call to Maris's collaboration tools that completed: its act is
+        // taken at the turn's end (a refused call was answered so, as a
+        // tool error, and is left out).
+        if text("type") == "mcpToolCall"
+            && text("server") == super::published::TOOLS_SERVER
+            && status == "completed"
+            && item.get("error").is_none_or(Value::is_null)
+            && super::published::ACT_TOOLS.contains(&text("tool"))
+        {
+            activity.push(NativeActivityV1::CollaborationCall {
+                tool: text("tool").to_owned(),
+                arguments: item.get("arguments").cloned().unwrap_or(Value::Null),
+            });
+        }
         // Declined: an approval it needed was not given (its auto-review's
         // or the user's answer), as opposed to a command that failed.
         if status == "declined" && matches!(text("type"), "commandExecution" | "fileChange") {
@@ -2485,14 +2505,24 @@ fn native_decision_review(
 }
 
 impl CodexAppServerV1 {
-    fn launch(launcher: &CodexLauncherV1, workspace: &Path) -> AppResult<Self> {
+    fn launch(
+        launcher: &CodexLauncherV1,
+        workspace: &Path,
+        tools: Option<&super::published::CollaborationToolsV1>,
+    ) -> AppResult<Self> {
         // Deliberately inherit the user's native Codex environment, including
         // authentication and any native configuration. Pastey owns none of it.
         // A plain (not `\\?\`) working directory: a Windows launcher shim runs
         // under cmd.exe, which cannot start in a verbatim path.
         let mut command = launcher.command();
+        command.arg("app-server");
+        // Maris's collaboration tools, for this process only (M0: `-c
+        // mcp_servers.*`; the user's config.toml is untouched).
+        for value in tools.map(|tools| tools.codex_overrides()).unwrap_or_default() {
+            command.args(["-c", &value]);
+        }
         command
-            .args(["app-server", "--stdio"])
+            .arg("--stdio")
             .current_dir(dunce::simplified(workspace))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -3274,7 +3304,7 @@ impl CodexHistoryReaderV1 {
             AppError::InvalidInput(codex_unavailable_summary(report.reason).into())
         })?;
         Ok(Self {
-            server: CodexAppServerV1::launch(&launcher, cwd)?,
+            server: CodexAppServerV1::launch(&launcher, cwd, None)?,
             // Above the fixed ids of Pastey's own task requests.
             next_id: std::sync::atomic::AtomicU64::new(100),
             backend: report.backend,
@@ -4454,5 +4484,32 @@ mod tests {
         assert_eq!(codex_activity("item/completed", &item("item/completed", compaction)), vec![NativeActivityV1::Compacted]);
         let compacted = json!({"method": "thread/compacted", "params": {"threadId": "t", "turnId": "u"}});
         assert_eq!(codex_activity("thread/compacted", &compacted), vec![NativeActivityV1::Compacted]);
+    }
+
+    #[test]
+    fn a_completed_call_to_maris_collaboration_tools_is_reported_with_its_arguments() {
+        let item = |value: Value| json!({"method": "item/completed", "params": {"threadId": "t", "turnId": "u", "item": value}});
+        let arguments = json!({"to": "web", "subject": "Ready", "body": "Done."});
+        let call = |server: &str, tool: &str, status: &str, error: Value| {
+            json!({"type": "mcpToolCall", "id": "m1", "server": server, "tool": tool, "status": status,
+                   "arguments": arguments.clone(), "result": {"content": []}, "error": error})
+        };
+        let reported = codex_activity("item/completed", &item(call("maris", "message", "completed", Value::Null)));
+        assert_eq!(
+            reported.last(),
+            Some(&NativeActivityV1::CollaborationCall { tool: "message".into(), arguments: arguments.clone() })
+        );
+        // Not taken: a failed call, another server's, the read tool, one still running.
+        for (server, tool, status, error) in [
+            ("maris", "message", "failed", Value::Null),
+            ("maris", "message", "completed", json!({"message": "refused"})),
+            ("other", "message", "completed", Value::Null),
+            ("maris", "read", "completed", Value::Null),
+        ] {
+            let reported = codex_activity("item/completed", &item(call(server, tool, status, error)));
+            assert!(!reported.iter().any(|event| matches!(event, NativeActivityV1::CollaborationCall { .. })), "{server} {tool} {status}");
+        }
+        let started = json!({"method": "item/started", "params": {"threadId": "t", "turnId": "u", "item": call("maris", "message", "inProgress", Value::Null)}});
+        assert!(!codex_activity("item/started", &started).iter().any(|event| matches!(event, NativeActivityV1::CollaborationCall { .. })));
     }
 }

@@ -419,6 +419,10 @@ pub(crate) struct CollaborationRecordV1 {
     /// Members plan together and converge before implementing (R5).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) plan_first: bool,
+    /// This device's members get Maris's collaboration tools (the MCP
+    /// binding) beside the text blocks, which always remain.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) tools: bool,
     #[serde(default, skip_serializing_if = "PhaseV1::is_implementing")]
     pub(crate) phase: PhaseV1,
     /// The shared plan's revision, once adopted.
@@ -503,6 +507,8 @@ pub(crate) enum UserActionV1 {
         alias: Option<String>,
         name: String,
     },
+    /// This device's members get Maris's collaboration tools, or no longer.
+    ToolsChanged { enabled: bool },
     /// The model and effort of `alias`'s turns changed (empty: the Agent's
     /// own default).
     OptionsChanged {
@@ -800,6 +806,8 @@ pub(crate) struct CollaborationSummaryV1 {
     pub(crate) preferences_note: String,
     /// R5: whether it plans first, where it is, and the adopted revision.
     pub(crate) plan_first: bool,
+    /// Its members on this device get Maris's collaboration tools.
+    pub(crate) tools: bool,
     pub(crate) phase: PhaseV1,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) adopted: Option<u32>,
@@ -950,6 +958,7 @@ fn note(record: &CollaborationRecordV1, member: &MemberV1) -> String {
          {members}\
          - {USER_ALIAS}: the person you work for. Message them only with a question or decision only they can answer.\n\n\
          {facts}\
+         {tools}\
          To message a member, end your final answer with a block in exactly this form:\n\n\
          ```pastey-message to=<member>\n\
          subject: <one line>\n\n\
@@ -983,8 +992,12 @@ fn note(record: &CollaborationRecordV1, member: &MemberV1) -> String {
             let section = readiness::facts_section(&record.members);
             if section.is_empty() { section } else { format!("{section}\n") }
         },
+        tools = if record.tools && !member.remote { TOOLS_PARAGRAPH } else { "" },
     )
 }
+
+/// What the note says of the collaboration tools, where a member has them.
+const TOOLS_PARAGRAPH: &str = "Maris's `maris` tools carry the same acts as the blocks below: `message` (to, subject, body), `wait` (on, for, until), `summary` (done, decisions, open, next) and `plan` (`plan`: the lines of a plan block, or `accept`: rN), under the same rules. Each call is checked at once: a refused call says why, so correct it and call again. What a call publishes reaches the others when your turn ends, as a block would. `read` shows your view of the collaboration as Maris wrote it before this turn. Prefer the tools; if they are not available in a turn, use the blocks.\n\n";
 
 /// The note `member`'s next turn carries, with its digest: the note in
 /// full when the member has not had this version of it, else a short
@@ -1013,7 +1026,7 @@ fn note_reminder(record: &CollaborationRecordV1, member: &MemberV1) -> String {
     format!(
         "[Maris collaboration \"{name}\": you are \"{alias}\"; members: {members}. \
          The Maris note you were given earlier still holds unchanged; it comes again in full when it changes. \
-         Blocks go at the very end of your answer, fenced as the note shows: pastey-message to=<member>, pastey-wait on=<member>, pastey-summary. \
+         {publish} \
          Rules: message only when a member must know or do something, and never acknowledge; add a summary when this turn finished a stage, made a decision or got blocked; \
          at most {MAX_PUBLISHED_MESSAGES} messages of at most {msg_kib} KiB each, and 1 summary of at most {sum_kib} KiB.]\n",
         name = record.name,
@@ -1021,7 +1034,73 @@ fn note_reminder(record: &CollaborationRecordV1, member: &MemberV1) -> String {
         members = members.join(", "),
         msg_kib = MAX_MESSAGE_BODY_BYTES / 1024,
         sum_kib = MAX_SUMMARY_BYTES / 1024,
+        publish = if record.tools && !member.remote {
+            "Publish with the maris tools (message, wait, summary, plan; read for your view), or, where they are not available, with blocks at the very end of your answer, fenced as the note shows."
+        } else {
+            "Blocks go at the very end of your answer, fenced as the note shows: pastey-message to=<member>, pastey-wait on=<member>, pastey-summary."
+        },
     )
+}
+
+/// The member's view `read` serves, as of the start of its turn: the goal,
+/// the members, the plan, every summary, open waits, and the messages to
+/// and from it. Bounded by the server (`tools::MAX_VIEW_BYTES`); the newest
+/// entries are kept.
+fn member_view(item: &CollaborationV1, member: &MemberV1) -> String {
+    let record = &item.record;
+    let alias = member.alias.as_str();
+    let when = |at: i64| chrono_free_date(at);
+    let mut text = format!(
+        "# Maris collaboration \"{}\": your view as \"{alias}\", written before this turn\nGoal: {}\nMembers: {}, {USER_ALIAS}\n",
+        record.name,
+        if record.goal.trim().is_empty() { "(none given)" } else { record.goal.trim() },
+        record.members.iter().map(|other| format!("{} ({})", other.alias, other.provider.label())).collect::<Vec<_>>().join(", "),
+    );
+    match record.adopted.and_then(|adopted| revision(item, adopted).map(|found| (adopted, found))) {
+        Some((adopted, (proposal, _, _))) => {
+            text.push_str(&format!("\n## Plan\n{}\n", plan::render(adopted, proposal, &progress_reports(item))));
+        }
+        None => {
+            if let Some((latest, proposal, problems)) = latest_revision(item) {
+                text.push_str(&format!("\n## Plan\n{}\n", plan::render(latest, proposal, &[]).replacen("Shared plan", "Latest proposal (not adopted)", 1)));
+                if !problems.is_empty() {
+                    text.push_str(&format!("Maris's checks: {}\n", problems.join("; ")));
+                }
+            }
+        }
+    }
+    let mut sections: Vec<String> = Vec::new();
+    for entry in item.entries.iter().rev() {
+        let by = entry.member.as_deref().unwrap_or(USER_ALIAS);
+        let line = match &entry.body {
+            EntryBodyV1::Summary { summary } => {
+                let fields = [("done", &summary.done), ("decisions", &summary.decisions), ("open", &summary.open), ("next", &summary.next)]
+                    .into_iter()
+                    .filter_map(|(name, value)| value.as_ref().map(|value| format!("{name}: {value}")))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                format!("### Summary by {by}, {}\n{fields}\n", when(entry.at))
+            }
+            EntryBodyV1::Message { from, to, subject, body, .. } if from == alias || to == alias => {
+                format!("### Message {from} → {to}, {}: {subject}\n{body}\n", when(entry.at))
+            }
+            EntryBodyV1::Wait { on, reason, .. } if matches!(entry.status, Some(StatusV1::Pending) | Some(StatusV1::Open)) => {
+                format!("### {by} waits on {on}: {reason}\n")
+            }
+            _ => continue,
+        };
+        let used: usize = sections.iter().map(String::len).sum();
+        if text.len() + used + line.len() > tools::MAX_VIEW_BYTES - 64 {
+            sections.push("### (older entries left out)\n".into());
+            break;
+        }
+        sections.push(line);
+    }
+    text.push_str("\n## Journal, newest first\n");
+    for section in sections {
+        text.push_str(&section);
+    }
+    text
 }
 
 impl CollaborationServiceV1 {
@@ -1398,6 +1477,7 @@ impl CollaborationServiceV1 {
             no_progress: 0,
             preferences_note: String::new(),
             plan_first: false,
+            tools: false,
             phase: PhaseV1::Implementing,
             adopted: None,
             schema_version: SCHEMA_VERSION.into(),
@@ -2322,7 +2402,12 @@ impl CollaborationServiceV1 {
         }
         let mut progressed = changed_files > 0;
         if ended.state == NativeAgentTaskStateV1::Completed {
-            if let Some(blocks) = ended.output.as_ref().and_then(OpaqueCapabilityPayloadV1::published_blocks) {
+            // The turn's acts, whichever binding carried them: its calls to
+            // Maris's tools (as its harness reported them), then the blocks
+            // ending its reply, under one set of per-turn rules.
+            let calls = ended.activity.as_ref().map(|activity| activity.collaboration_calls.as_slice()).unwrap_or_default();
+            let text = ended.output.as_ref().and_then(OpaqueCapabilityPayloadV1::published_blocks);
+            if let Some(blocks) = crate::native_agent::published::combine(calls, text) {
                 // The stage, wait and plan blocks first: whether this turn
                 // made progress (R3's measure) decides its messages' depth.
                 if let Some(summary) = blocks.summary {
@@ -3509,6 +3594,33 @@ impl CollaborationServiceV1 {
         .map(|_| ())
     }
 
+    /// Gives this device's members Maris's collaboration tools (the MCP
+    /// binding) from their next turn, or takes them away; the text blocks
+    /// stay either way. The note changes, so each member gets it in full.
+    pub(crate) fn set_tools(&mut self, id: &str, enabled: bool) -> AppResult<()> {
+        let item = self.item_mut(id)?;
+        if item.record.tools == enabled {
+            return Ok(());
+        }
+        item.record.tools = enabled;
+        self.save_record(id)?;
+        self.append(id, None, BasisV1::User, EntryBodyV1::User { action: UserActionV1::ToolsChanged { enabled } }, None)
+            .map(|_| ())
+    }
+
+    /// `alias`'s collaboration tools for its next turn, with the view they
+    /// serve: where its collaboration uses them, Maris keeps data on disk,
+    /// and the member runs on this device.
+    pub(crate) fn member_tools(&self, id: &str, alias: &str) -> Option<(crate::native_agent::published::CollaborationToolsV1, String)> {
+        let item = self.items.get(id)?;
+        let member = item.member(alias).filter(|member| !member.remote)?;
+        if !item.record.tools {
+            return None;
+        }
+        let root = self.paths.as_ref()?.app_data_dir.join("collaboration-tools");
+        Some((tools::binding_for(&root, id, alias)?, member_view(item, member)))
+    }
+
     /// The user's authorised default, if any.
     pub(crate) fn execution_default(&self) -> Option<ExecutionDefaultV1> {
         self.execution_default.clone()
@@ -3808,6 +3920,7 @@ impl CollaborationServiceV1 {
             released: item.record.released,
             preferences_note: item.record.preferences_note.clone(),
             plan_first: item.record.plan_first,
+            tools: item.record.tools,
             phase: item.record.phase,
             adopted: item.record.adopted,
         }
@@ -4593,22 +4706,34 @@ pub(crate) fn drive(runtime: &HostRuntime) {
     };
     for plan in plans {
         scan_before_turn(runtime, &plan.collaboration_id, &plan.alias, &plan.workspace);
+        // The member's tools and the view they serve, written before its
+        // turn (with no lock held). Without them it publishes with blocks.
+        let tools = runtime.collaborations.lock().member_tools(&plan.collaboration_id, &plan.alias);
+        let tools = tools.and_then(|(tools, view)| match tools::write_binding(&tools, &view) {
+            Ok(()) => Some(tools),
+            Err(error) => {
+                crate::logging::write_error_line(&format!("[pastey collaboration] event=tools_unwritten problem={error}"));
+                None
+            }
+        });
         let result = {
             let mut natives = runtime.native_agents.lock();
             match plan.provider {
-                ProviderV1::Codex => natives.start_codex_member_task(
+                ProviderV1::Codex => natives.start_codex_member_task_with(
                     &plan.workspace,
                     &plan.prompt,
                     false,
                     &turn_options(&plan.options),
                     plan.execution.as_ref(),
+                    tools.as_ref(),
                 ),
-                ProviderV1::ClaudeCode => natives.start_claude_code_member_task(
+                ProviderV1::ClaudeCode => natives.start_claude_code_member_task_with(
                     &plan.workspace,
                     &plan.prompt,
                     false,
                     &turn_options(&plan.options),
                     plan.execution.as_ref(),
+                    tools.as_ref(),
                 ),
             }
         };
@@ -5019,6 +5144,7 @@ pub(crate) mod notify;
 pub(crate) mod plan;
 pub(crate) mod preferences;
 pub(crate) mod readiness;
+pub(crate) mod tools;
 
 #[cfg(test)]
 mod tests;

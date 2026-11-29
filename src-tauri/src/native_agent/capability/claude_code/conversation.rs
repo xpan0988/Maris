@@ -78,6 +78,7 @@ use super::super::{
 };
 use super::{claude_command, outcome, run_probe, ClaudeCodeNativeAdapterV1, RecoveryV1};
 use super::super::activity::{NativeActivityV1, NativePlanStepV1, PlanStepStateV1};
+use super::super::published;
 use crate::error::{AppError, AppResult};
 use crate::native_agent::sessions::claude::{
     claude_config_dir, find_cli, live_status, project_dir,
@@ -938,6 +939,11 @@ impl NativeCapabilityAdapterV1 for ClaudeCodeConversationAdapterV1 {
                     .filter(|_| parsed.refuse_peer_messages)
                     .and_then(|conversation| conversation.execution.as_ref())
                     .map(|profile| profile.claude.clone()),
+                // Maris's collaboration tools: only for a member's turn, too.
+                tools: conversation
+                    .as_ref()
+                    .filter(|_| parsed.refuse_peer_messages)
+                    .and_then(|conversation| conversation.tools.clone()),
             }),
         })
     }
@@ -1104,6 +1110,7 @@ impl HeadlessContinuationV1 {
             }),
             refuse_peer_messages: false,
             execution: None,
+            tools: None,
         }))
     }
 
@@ -1199,6 +1206,9 @@ struct ConversationRunV1 {
     /// The permission mode, rules and sandbox this Host's user chose for a
     /// collaboration member (Core sets it only for a Local conversation).
     execution: Option<crate::native_agent::execution_profile::ClaudeExecutionV1>,
+    /// Maris's collaboration tools for this member turn (`--mcp-config`,
+    /// with only those tools allowed); absent: text blocks only.
+    tools: Option<published::CollaborationToolsV1>,
 }
 
 /// An existing session a run continues, as its user chose it.
@@ -1219,6 +1229,9 @@ struct ObservedV1 {
     /// Edits Claude Code asked for, by tool call, until their result shows
     /// whether they happened.
     pending_edits: HashMap<String, Vec<PathBuf>>,
+    /// Calls to Maris's collaboration tools, by tool call, until their
+    /// result shows whether they were taken.
+    pending_calls: HashMap<String, (String, Value)>,
 }
 
 /// Bound on edits awaiting their result.
@@ -1228,6 +1241,43 @@ fn file_name_of(path: &str) -> String {
     Path::new(path)
         .file_name()
         .map_or_else(|| path.to_owned(), |name| name.to_string_lossy().into_owned())
+}
+
+/// Calls to Maris's collaboration tools (`mcp__maris__<tool>`) whose result
+/// came back without an error: the acts the turn published through the
+/// tools. A refused call was answered so in the turn, and is left out.
+fn claude_collaboration_calls(event: &Value, pending: &mut HashMap<String, (String, Value)>) -> Vec<NativeActivityV1> {
+    let prefix = format!("mcp__{}__", published::TOOLS_SERVER);
+    let kind = event.get("type").and_then(Value::as_str);
+    if !matches!(kind, Some("assistant") | Some("user")) || event.get("isReplay").and_then(Value::as_bool) == Some(true) {
+        return Vec::new();
+    }
+    let mut calls = Vec::new();
+    for block in event.pointer("/message/content").and_then(Value::as_array).into_iter().flatten() {
+        match (kind, block.get("type").and_then(Value::as_str)) {
+            (Some("assistant"), Some("tool_use")) => {
+                let (Some(id), Some(tool)) = (
+                    block.get("id").and_then(Value::as_str),
+                    block.get("name").and_then(Value::as_str).and_then(|name| name.strip_prefix(&prefix)),
+                ) else {
+                    continue;
+                };
+                if published::ACT_TOOLS.contains(&tool) && pending.len() < MAX_PENDING_EDITS {
+                    pending.insert(id.to_owned(), (tool.to_owned(), block.get("input").cloned().unwrap_or(Value::Null)));
+                }
+            }
+            (Some("user"), Some("tool_result")) => {
+                let Some((tool, arguments)) = block.get("tool_use_id").and_then(Value::as_str).and_then(|id| pending.remove(id)) else {
+                    continue;
+                };
+                if block.get("is_error").and_then(Value::as_bool) != Some(true) {
+                    calls.push(NativeActivityV1::CollaborationCall { tool, arguments });
+                }
+            }
+            _ => {}
+        }
+    }
+    calls
 }
 
 /// The activity one stream-json event reports: each tool call as it is
@@ -1398,6 +1448,14 @@ impl ConversationRunV1 {
         let settings = self.run_settings();
         if let Some(settings) = settings.as_deref() {
             args.extend(["--settings", settings]);
+        }
+        // Maris's collaboration tools (M0: `--mcp-config` keeps the session
+        // on `--resume`, and `-p` runs a server's tool only when allowed).
+        // The user's own MCP servers still load (no `--strict-mcp-config`).
+        let config = self.tools.as_ref().map(|tools| tools.claude_config.to_string_lossy().into_owned());
+        let allowed = published::CollaborationToolsV1::claude_allowed_tools();
+        if let Some(config) = config.as_deref() {
+            args.extend(["--mcp-config", config, "--allowedTools", &allowed]);
         }
         match &self.launcher {
             #[cfg(unix)]
@@ -1592,6 +1650,9 @@ impl ConversationRunV1 {
             return;
         };
         for activity in claude_activity(&event, &mut observed.pending_edits) {
+            progress.activity(activity);
+        }
+        for activity in claude_collaboration_calls(&event, &mut observed.pending_calls) {
             progress.activity(activity);
         }
         match event.get("type").and_then(Value::as_str) {

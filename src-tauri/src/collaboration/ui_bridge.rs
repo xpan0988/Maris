@@ -188,6 +188,7 @@ fn mock_app(runtime: Arc<HostRuntime>) -> tauri::App<tauri::test::MockRuntime> {
             crate::commands::get_user_preferences,
             crate::commands::set_user_preferences,
             crate::commands::set_collaboration_preferences,
+            crate::commands::set_collaboration_tools,
             crate::commands::adopt_collaboration_plan,
             crate::commands::get_notification_settings,
             crate::commands::set_notification_settings,

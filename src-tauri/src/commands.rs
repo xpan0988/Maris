@@ -1700,6 +1700,22 @@ pub fn set_collaboration_preferences(
     collaboration_view(&state, &collaboration_id)
 }
 
+/// Gives this device's members of a collaboration Maris's collaboration
+/// tools (the MCP binding), or takes them away; text blocks always remain.
+#[tauri::command]
+pub fn set_collaboration_tools(
+    collaboration_id: String,
+    enabled: bool,
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::collaboration::CollaborationViewV1, String> {
+    state
+        .collaborations
+        .lock()
+        .set_tools(&collaboration_id, enabled)
+        .map_err(|error| error.message())?;
+    collaboration_view(&state, &collaboration_id)
+}
+
 /// Sets the model and effort of every turn the collaboration starts for
 /// this device's member `alias` (empty: the Agent's own default).
 #[tauri::command]

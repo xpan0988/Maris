@@ -529,7 +529,7 @@ impl CodexThreadRunV1 {
                 "The workspace changed before Codex could start, so nothing ran.",
             ));
         }
-        let controller = match CodexAppServerV1::launch(&launcher, &self.workspace) {
+        let controller = match CodexAppServerV1::launch(&launcher, &self.workspace, None) {
             Ok(controller) => Arc::new(controller),
             Err(_) => return Err(not_started("Codex could not start its native app-server.")),
         };
@@ -1323,7 +1323,7 @@ exec /usr/bin/perl -e 'use Fcntl qw(:flock); $| = 1; open(my $f, ">>", $ARGV[0])
             backend: "configured",
             version: None,
         };
-        let controller = Arc::new(CodexAppServerV1::launch(&launcher, &fixture.workspace).unwrap());
+        let controller = Arc::new(CodexAppServerV1::launch(&launcher, &fixture.workspace, None).unwrap());
         controller.in_use.store(in_use, Ordering::Release);
         // Holding: the lock is taken before initialize is answered.
         assert_eq!(
@@ -1517,7 +1517,7 @@ exec /usr/bin/perl -e 'use Fcntl qw(:flock); $| = 1; open(my $f, ">>", $ARGV[0])
             NativeAgentCapabilityStateV1::Available,
             "{report:?}"
         );
-        let first = CodexAppServerV1::launch(&launcher.unwrap(), &workspace).unwrap();
+        let first = CodexAppServerV1::launch(&launcher.unwrap(), &workspace, None).unwrap();
         let thread_id = first.start_thread(&workspace).unwrap();
         let report = first.run_turn(
             &thread_id,

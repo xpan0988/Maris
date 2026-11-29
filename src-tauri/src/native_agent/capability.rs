@@ -230,6 +230,10 @@ pub(crate) struct NativeConversationV1 {
     /// own user chose for this run (a collaboration member's turn); absent
     /// for everything else. Set by Core only, never from input.
     pub(crate) execution: Option<super::execution_profile::ExecutionProfileV1>,
+    /// Maris's collaboration tools for this run (the MCP binding), where
+    /// the member's collaboration uses them. Set by Core only, like
+    /// `execution`; without them the member publishes with text blocks.
+    pub(crate) tools: Option<published::CollaborationToolsV1>,
 }
 
 pub(crate) struct StartedInvocationV1 {

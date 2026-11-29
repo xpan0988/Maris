@@ -42,8 +42,9 @@ pub(crate) use capability::run_bounded;
 pub(crate) use capability::activity::TaskActivityV1;
 #[cfg(test)]
 pub(crate) use capability::activity::NativeActivityV1;
+pub(crate) use capability::published;
 pub(crate) use capability::published::{
-    PublishedMessageV1, PublishedPlanV1, PublishedSummaryV1, PublishedWaitV1, MAX_MESSAGE_BODY_BYTES,
+    PublishedMessageV1, PublishedSummaryV1, PublishedWaitV1, MAX_MESSAGE_BODY_BYTES,
     MAX_PUBLISHED_MESSAGES, MAX_SUMMARY_BYTES,
 };
 use capability::{
@@ -1420,6 +1421,8 @@ pub(crate) struct NativeAgentServiceV1 {
     /// read once at start, and applied only to a Locally owned
     /// conversation: nothing a peer sends reaches it.
     task_execution: HashMap<String, execution_profile::ExecutionProfileV1>,
+    /// Maris's collaboration tools held for the start of exactly one task.
+    task_tools: HashMap<String, capability::published::CollaborationToolsV1>,
     /// Each started task's `StartedInvocationV1::recovery`, durable with its
     /// envelope.
     task_recoveries: HashMap<String, OpaqueCapabilityPayloadV1>,
@@ -1516,6 +1519,7 @@ impl NativeAgentServiceV1 {
             task_digests: HashMap::new(),
             task_exclusivity: HashMap::new(),
             task_execution: HashMap::new(),
+            task_tools: HashMap::new(),
             task_recoveries: HashMap::new(),
             task_bridges: HashMap::new(),
             revoked_bridges: HashSet::new(),
@@ -4262,6 +4266,20 @@ impl NativeAgentServiceV1 {
         options: &NativeSessionOptionsV1,
         execution: Option<&execution_profile::ExecutionProfileV1>,
     ) -> AppResult<NativeAgentTaskStatusV1> {
+        self.start_codex_member_task_with(workspace, task, new_conversation, options, execution, None)
+    }
+
+    /// A member's turn, with Maris's collaboration tools where its
+    /// collaboration uses them.
+    pub(crate) fn start_codex_member_task_with(
+        &mut self,
+        workspace: &Path,
+        task: &str,
+        new_conversation: bool,
+        options: &NativeSessionOptionsV1,
+        execution: Option<&execution_profile::ExecutionProfileV1>,
+        tools: Option<&capability::published::CollaborationToolsV1>,
+    ) -> AppResult<NativeAgentTaskStatusV1> {
         if task.trim().is_empty() || task.len() > MAX_TASK_BYTES {
             return invalid("Native Agent task is empty or exceeds its bound.");
         }
@@ -4273,8 +4291,12 @@ impl NativeAgentServiceV1 {
         }
         let task_id = format!("native-agent:{}", Uuid::new_v4());
         self.register_execution(&task_id, execution)?;
+        if let Some(tools) = tools {
+            self.task_tools.insert(task_id.clone(), tools.clone());
+        }
         let started = self.start_codex_task_with_id_resume(&task_id, &workspace, task, !new_conversation, options);
         self.task_execution.remove(&task_id);
+        self.task_tools.remove(&task_id);
         started
     }
 
@@ -4470,8 +4492,25 @@ impl NativeAgentServiceV1 {
         options: &NativeSessionOptionsV1,
         execution: Option<&execution_profile::ExecutionProfileV1>,
     ) -> AppResult<NativeAgentTaskStatusV1> {
+        self.start_claude_code_member_task_with(workspace, task, new_conversation, options, execution, None)
+    }
+
+    /// A member's turn, with Maris's collaboration tools where its
+    /// collaboration uses them.
+    pub(crate) fn start_claude_code_member_task_with(
+        &mut self,
+        workspace: &Path,
+        task: &str,
+        new_conversation: bool,
+        options: &NativeSessionOptionsV1,
+        execution: Option<&execution_profile::ExecutionProfileV1>,
+        tools: Option<&capability::published::CollaborationToolsV1>,
+    ) -> AppResult<NativeAgentTaskStatusV1> {
         let task_id = format!("native-agent:{}", Uuid::new_v4());
         self.register_execution(&task_id, execution)?;
+        if let Some(tools) = tools {
+            self.task_tools.insert(task_id.clone(), tools.clone());
+        }
         let started = self.start_claude_code_conversation_turn_with_id(
             &task_id,
             workspace,
@@ -4481,6 +4520,7 @@ impl NativeAgentServiceV1 {
             true,
         );
         self.task_execution.remove(&task_id);
+        self.task_tools.remove(&task_id);
         started
     }
 
@@ -5446,6 +5486,7 @@ impl NativeAgentServiceV1 {
         // Taken whatever happens: a profile never outlives the start it was
         // registered for.
         let execution = self.task_execution.remove(task_id);
+        let tools = self.task_tools.remove(task_id);
         let native_conversation = match &conversation {
             Some((binding, continue_existing)) => Some(NativeConversationV1 {
                 key: binding.key.clone(),
@@ -5455,6 +5496,7 @@ impl NativeAgentServiceV1 {
                     _ => None,
                 },
                 execution: execution.filter(|_| binding.owner == NativeConversationOwnerV1::Local),
+                tools: tools.filter(|_| binding.owner == NativeConversationOwnerV1::Local),
             }),
             None => None,
         };
@@ -12067,6 +12109,38 @@ done
         );
         let second = &turns[1]["params"];
         assert!(second.get("approvalPolicy").is_none() && second.get("sandboxPolicy").is_none(), "{second}");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_members_collaboration_tools_reach_the_app_server_it_opens_as_process_only_config() {
+        let (root, workspace, agent) = scripted_codex(&format!(
+            r#"{SCRIPTED_OPEN}    *'"id":3,'*) {{ACK}}; {{COMPLETED}} ;;
+"#
+        ));
+        let mut service = NativeAgentServiceV1::default();
+        let tools = capability::published::CollaborationToolsV1 {
+            program: PathBuf::from("/opt/Maris"),
+            view: PathBuf::from("/data/collaboration-tools/abc/api.view.md"),
+            claude_config: PathBuf::from("/data/collaboration-tools/abc/api.mcp.json"),
+        };
+        service.task_tools.insert("task-member".into(), tools);
+        let started = service
+            .start_codex_task_with_executable_options(&agent, "task-member", &workspace, "work", false, &NativeSessionOptionsV1::default())
+            .unwrap();
+        assert_eq!(wait_for_terminal(&service, &started.task_id).state, NativeAgentTaskStateV1::Completed);
+        assert!(service.task_tools.is_empty(), "taken at start");
+        let launches: Vec<String> = fs::read_to_string(root.join("invocations"))
+            .unwrap()
+            .lines()
+            .filter(|line| line.starts_with("app-server") || line.contains(" app-server"))
+            .map(str::to_owned)
+            .collect();
+        let launch = launches.iter().find(|line| line.contains("--stdio")).expect("an app-server was launched");
+        assert!(launch.contains(r#"-c mcp_servers.maris.command="/opt/Maris""#), "{launch}");
+        assert!(launch.contains(r#"-c mcp_servers.maris.args=["--maris-collaboration-tools","/data/collaboration-tools/abc/api.view.md"]"#), "{launch}");
+        assert!(launch.contains(r#"-c mcp_servers.maris.default_tools_approval_mode="approve""#), "{launch}");
+        assert!(launch.ends_with("--stdio"), "{launch}");
         let _ = fs::remove_dir_all(root);
     }
 

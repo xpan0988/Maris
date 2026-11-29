@@ -2565,3 +2565,61 @@ fn actions_denied_for_want_of_an_approval_are_reported_from_the_result() {
     let clean = serde_json::json!({"type": "result", "subtype": "success", "permission_denials": []});
     assert!(claude_activity(&clean, &mut pending).is_empty());
 }
+
+#[test]
+fn calls_to_maris_collaboration_tools_are_reported_once_their_result_is_not_an_error() {
+    let mut pending = HashMap::new();
+    let ask = |id: &str, name: &str| serde_json::json!({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": id, "name": name, "input": {"to": "codex", "subject": "s", "body": "b"}}
+    ]}});
+    let answer = |id: &str, error: bool| serde_json::json!({"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": id, "is_error": error, "content": "ok"}
+    ]}});
+    assert!(claude_collaboration_calls(&ask("t1", "mcp__maris__message"), &mut pending).is_empty(), "taken only once answered");
+    assert!(claude_collaboration_calls(&ask("t2", "mcp__maris__message"), &mut pending).is_empty());
+    assert!(claude_collaboration_calls(&ask("t3", "mcp__other__message"), &mut pending).is_empty());
+    assert!(claude_collaboration_calls(&ask("t4", "mcp__maris__read"), &mut pending).is_empty());
+    assert_eq!(pending.len(), 2, "only Maris's act tools are tracked");
+    // The refused call (an error result) publishes nothing; the taken one does.
+    assert!(claude_collaboration_calls(&answer("t1", true), &mut pending).is_empty());
+    assert_eq!(
+        claude_collaboration_calls(&answer("t2", false), &mut pending),
+        vec![NativeActivityV1::CollaborationCall {
+            tool: "message".into(),
+            arguments: serde_json::json!({"to": "codex", "subject": "s", "body": "b"})
+        }]
+    );
+    assert!(pending.is_empty());
+}
+
+#[test]
+fn a_members_collaboration_tools_reach_claude_code_as_its_mcp_config_with_only_them_allowed() {
+    let fixture = FixtureV1::new("complete");
+    let (mut service, _) = fixture.service();
+    let tools = published::CollaborationToolsV1 {
+        program: PathBuf::from("/opt/Maris"),
+        view: fixture.workspace.join("web.view.md"),
+        claude_config: PathBuf::from("/data/collaboration-tools/abc/web.mcp.json"),
+    };
+    let member = service
+        .start_claude_code_member_task_with(&fixture.workspace, "Do the task", true, &NativeSessionOptionsV1::default(), None, Some(&tools))
+        .unwrap();
+    wait_terminal(&service, &member.task_id);
+    wait_released(&service, &fixture.workspace);
+    // A member turn without them, and an ordinary turn: neither gets them.
+    let plain = service
+        .start_claude_code_member_task(&fixture.workspace, "Next", false, &NativeSessionOptionsV1::default(), None)
+        .unwrap();
+    wait_terminal(&service, &plain.task_id);
+    wait_released(&service, &fixture.workspace);
+    let runs = fixture.runs();
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    assert!(runs[0].contains("--mcp-config /data/collaboration-tools/abc/web.mcp.json"), "{}", runs[0]);
+    assert!(
+        runs[0].contains("--allowedTools mcp__maris__message,mcp__maris__summary,mcp__maris__wait,mcp__maris__plan,mcp__maris__read"),
+        "{}",
+        runs[0]
+    );
+    assert!(!runs[0].contains("--strict-mcp-config"), "the user's own servers still load");
+    assert!(!runs[1].contains("--mcp-config") && !runs[1].contains("--allowedTools"), "{}", runs[1]);
+}

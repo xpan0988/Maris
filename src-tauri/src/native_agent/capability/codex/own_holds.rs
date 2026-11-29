@@ -258,7 +258,7 @@ mod tests {
         };
         let sessions = SessionStoreV1::default();
         for (key, thread) in [("mine", "t-1"), ("other", "t-2")] {
-            let controller = Arc::new(CodexAppServerV1::launch(&launcher, &root).unwrap());
+            let controller = Arc::new(CodexAppServerV1::launch(&launcher, &root, None).unwrap());
             sessions.lock().unwrap().insert(
                 key.into(),
                 NativeCodexSessionV1 {

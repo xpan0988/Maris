@@ -33,6 +33,12 @@ const MAX_TRACKED_ACTIONS: usize = 512;
 /// Labels kept of actions the harness refused for want of an approval;
 /// more are only counted.
 pub(crate) const MAX_DENIED_LABELS: usize = 3;
+/// Calls to Maris's collaboration tools kept for one turn; their acts are
+/// bounded per turn anyway (3 messages, a summary, a wait, a plan), so
+/// more only repeat or retry.
+pub(crate) const MAX_COLLABORATION_CALLS: usize = 16;
+/// The largest arguments of one kept call (a plan's 6 KiB, quoted).
+const MAX_CALL_BYTES: usize = 16 * 1024;
 
 /// One fact an adapter reports while its invocation runs.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -61,6 +67,10 @@ pub(crate) enum NativeActivityV1 {
     /// `declined` (by its auto-review or by the user). Not a failure of the
     /// Agent's work, and not something Maris answers or widens.
     Denied { label: String },
+    /// A call to one of Maris's collaboration tools (the MCP binding) that
+    /// its harness reported as completed, with the arguments it carried.
+    /// Its act is taken when the turn ends, never before.
+    CollaborationCall { tool: String, arguments: serde_json::Value },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -125,6 +135,10 @@ pub(crate) struct TaskActivityV1 {
     pub(crate) denied: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) denied_labels: Vec<String>,
+    /// The turn's calls to Maris's collaboration tools, in order. Not part
+    /// of the live card: the collaboration reads them at the turn's end.
+    #[serde(skip)]
+    pub(crate) collaboration_calls: Vec<(String, serde_json::Value)>,
     #[serde(skip)]
     open: HashMap<String, bool>,
     #[serde(skip)]
@@ -220,6 +234,12 @@ impl TaskActivityV1 {
                 }
             }
             NativeActivityV1::Compacted => self.compacted = true,
+            NativeActivityV1::CollaborationCall { tool, arguments } => {
+                let fits = serde_json::to_vec(&arguments).is_ok_and(|bytes| bytes.len() <= MAX_CALL_BYTES);
+                if fits && self.collaboration_calls.len() < MAX_COLLABORATION_CALLS {
+                    self.collaboration_calls.push((tool, arguments));
+                }
+            }
             NativeActivityV1::Denied { label } => {
                 self.denied = self.denied.saturating_add(1);
                 let label = bounded(&label);
@@ -303,6 +323,22 @@ mod tests {
         assert_eq!(activity.denied, 5);
         assert_eq!(activity.denied_labels, vec!["git add work", "git commit -qm x…", "curl a"]);
         assert_eq!(activity.actions, 0, "a refusal is reported, not counted as an action");
+    }
+
+    #[test]
+    fn collaboration_calls_are_kept_in_order_and_bounded() {
+        let mut activity = TaskActivityV1::new(0);
+        let call = |tool: &str, arguments| NativeActivityV1::CollaborationCall { tool: tool.into(), arguments };
+        activity.apply(call("message", serde_json::json!({"to": "web", "subject": "s", "body": "b"})), None);
+        activity.apply(call("summary", serde_json::json!({"done": "x".repeat(MAX_CALL_BYTES)})), None);
+        for _ in 0..MAX_COLLABORATION_CALLS + 4 {
+            activity.apply(call("read", serde_json::json!({})), None);
+        }
+        assert_eq!(activity.collaboration_calls.len(), MAX_COLLABORATION_CALLS);
+        assert_eq!(activity.collaboration_calls[0].0, "message");
+        assert!(activity.collaboration_calls.iter().all(|(tool, _)| tool != "summary"), "an oversized call is not kept");
+        // Never on the live card.
+        assert!(!serde_json::to_string(&activity).unwrap().contains("message"));
     }
 
     #[test]

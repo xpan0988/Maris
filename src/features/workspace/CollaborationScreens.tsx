@@ -505,6 +505,7 @@ function EntryCard({ entry, entries, members, link, disabled, onApprove, onDismi
         : action.type === "preferences_changed" ? `You set this collaboration's preferences: ${action.note || "(none)"}`
         : action.type === "execution_changed" ? `You set ${action.alias ? `${action.alias}'s` : "the collaboration's"} execution to ${action.name === "inherit" ? (action.alias ? "the collaboration's choice" : "your default") : action.name}`
         : action.type === "options_changed" ? `You set ${action.alias}'s model to ${action.model ?? "its default"} and effort to ${action.effort ?? "its default"}`
+        : action.type === "tools_changed" ? (action.enabled ? "You gave this device's members Maris's collaboration tools" : "You took Maris's collaboration tools away; members publish with blocks")
         : `You ${action.confirmed ? "confirmed" : "rejected"} ${decided ?? "a member"}'s decisions`;
       const who = entry.host ? text.replace(/^You /, `The user on ${link?.deviceLabel ?? "the other device"} `) : text;
       return <div className="stack" style={{ gap: 2 }}><span className="small">{who}</span>{meta}</div>;
