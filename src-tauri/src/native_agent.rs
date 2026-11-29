@@ -40,6 +40,7 @@ pub(crate) use capability::OpaqueCapabilityPayloadV1;
 pub(crate) use capability::renders_faithfully;
 pub(crate) use capability::run_bounded;
 pub(crate) use capability::activity::TaskActivityV1;
+pub(crate) use capability::activity::CommandEvidenceV1;
 #[cfg(test)]
 pub(crate) use capability::activity::NativeActivityV1;
 pub(crate) use capability::published;
@@ -1253,6 +1254,9 @@ struct ObservedTaskProgressV1 {
     /// (to show changed paths relative to it).
     activity: TaskActivitiesV1,
     workspace: Option<PathBuf>,
+    /// The adapter may report command output for attestation (a member
+    /// turn of a collaboration with attestation on).
+    command_evidence: bool,
 }
 
 /// Each running task's reported activity. Host-private and process-local.
@@ -1265,12 +1269,15 @@ type LocalTaskSessionsV1 = Arc<Mutex<HashMap<String, NativeSessionRefV1>>>;
 
 impl NativeInvocationProgressV1 for ObservedTaskProgressV1 {
     fn activity(&self, activity: capability::activity::NativeActivityV1) {
-        // Only a running task gathers activity; a late report after its end
-        // or its cancellation is dropped.
+        // Only a running task gathers activity, or one whose outcome is not
+        // yet known while its observer still watches it (its exact end may
+        // still come); a late report after its end or a stop is dropped.
         let running = self.tasks.lock().ok().is_some_and(|tasks| {
-            tasks
-                .get(&self.task_id)
-                .is_some_and(|status| status.state == NativeAgentTaskStateV1::Running)
+            tasks.get(&self.task_id).is_some_and(|status| {
+                status.state == NativeAgentTaskStateV1::Running
+                    || (status.state == NativeAgentTaskStateV1::Interrupted
+                        && status.code.as_deref() == Some("native_agent_outcome_unknown"))
+            })
         });
         if !running {
             return;
@@ -1281,6 +1288,10 @@ impl NativeInvocationProgressV1 for ObservedTaskProgressV1 {
                 .or_insert_with(|| TaskActivityV1::new(crate::storage::now_ts()))
                 .apply(activity, self.workspace.as_deref());
         }
+    }
+
+    fn wants_command_evidence(&self) -> bool {
+        self.command_evidence
     }
 
     fn awaiting_native_decision(&self, waiting: bool) {
@@ -1517,6 +1528,8 @@ pub(crate) struct NativeAgentServiceV1 {
     task_execution: HashMap<String, execution_profile::ExecutionProfileV1>,
     /// Maris's collaboration tools held for the start of exactly one task.
     task_tools: HashMap<String, capability::published::CollaborationToolsV1>,
+    /// Tasks whose start asks for command evidence (attestation on).
+    task_evidence: HashSet<String>,
     /// Each started task's `StartedInvocationV1::recovery`, durable with its
     /// envelope.
     task_recoveries: HashMap<String, OpaqueCapabilityPayloadV1>,
@@ -1614,6 +1627,7 @@ impl NativeAgentServiceV1 {
             task_exclusivity: HashMap::new(),
             task_execution: HashMap::new(),
             task_tools: HashMap::new(),
+            task_evidence: HashSet::new(),
             task_recoveries: HashMap::new(),
             task_bridges: HashMap::new(),
             revoked_bridges: HashSet::new(),
@@ -2213,6 +2227,7 @@ impl NativeAgentServiceV1 {
             local_session: None,
             activity: self.task_activity.clone(),
             workspace: self.task_workspaces.get(task_id).cloned(),
+            command_evidence: false,
         };
         let held_key = self.task_exclusivity.get(task_id).cloned();
         if let Err(error) = self.observe_invocation(task_id.to_owned(), run, held_key, progress) {
@@ -4360,7 +4375,7 @@ impl NativeAgentServiceV1 {
         options: &NativeSessionOptionsV1,
         execution: Option<&execution_profile::ExecutionProfileV1>,
     ) -> AppResult<NativeAgentTaskStatusV1> {
-        self.start_codex_member_task_with(workspace, task, new_conversation, options, execution, None)
+        self.start_codex_member_task_with(workspace, task, new_conversation, options, execution, None, false)
     }
 
     /// A member's turn, with Maris's collaboration tools where its
@@ -4373,6 +4388,7 @@ impl NativeAgentServiceV1 {
         options: &NativeSessionOptionsV1,
         execution: Option<&execution_profile::ExecutionProfileV1>,
         tools: Option<&capability::published::CollaborationToolsV1>,
+        evidence: bool,
     ) -> AppResult<NativeAgentTaskStatusV1> {
         if task.trim().is_empty() || task.len() > MAX_TASK_BYTES {
             return invalid("Native Agent task is empty or exceeds its bound.");
@@ -4388,9 +4404,13 @@ impl NativeAgentServiceV1 {
         if let Some(tools) = tools {
             self.task_tools.insert(task_id.clone(), tools.clone());
         }
+        if evidence {
+            self.task_evidence.insert(task_id.clone());
+        }
         let started = self.start_codex_task_with_id_resume(&task_id, &workspace, task, !new_conversation, options);
         self.task_execution.remove(&task_id);
         self.task_tools.remove(&task_id);
+        self.task_evidence.remove(&task_id);
         started
     }
 
@@ -4586,7 +4606,7 @@ impl NativeAgentServiceV1 {
         options: &NativeSessionOptionsV1,
         execution: Option<&execution_profile::ExecutionProfileV1>,
     ) -> AppResult<NativeAgentTaskStatusV1> {
-        self.start_claude_code_member_task_with(workspace, task, new_conversation, options, execution, None)
+        self.start_claude_code_member_task_with(workspace, task, new_conversation, options, execution, None, false)
     }
 
     /// A member's turn, with Maris's collaboration tools where its
@@ -4599,11 +4619,15 @@ impl NativeAgentServiceV1 {
         options: &NativeSessionOptionsV1,
         execution: Option<&execution_profile::ExecutionProfileV1>,
         tools: Option<&capability::published::CollaborationToolsV1>,
+        evidence: bool,
     ) -> AppResult<NativeAgentTaskStatusV1> {
         let task_id = format!("native-agent:{}", Uuid::new_v4());
         self.register_execution(&task_id, execution)?;
         if let Some(tools) = tools {
             self.task_tools.insert(task_id.clone(), tools.clone());
+        }
+        if evidence {
+            self.task_evidence.insert(task_id.clone());
         }
         let started = self.start_claude_code_conversation_turn_with_id(
             &task_id,
@@ -4615,6 +4639,7 @@ impl NativeAgentServiceV1 {
         );
         self.task_execution.remove(&task_id);
         self.task_tools.remove(&task_id);
+        self.task_evidence.remove(&task_id);
         started
     }
 
@@ -5641,6 +5666,7 @@ impl NativeAgentServiceV1 {
             self.task_recoveries.insert(task_id.clone(), recovery);
         }
         self.persist_envelope(&task_id, Some(&prepared.identity_digest))?;
+        let local_owner = conversation.as_ref().is_some_and(|(binding, _)| binding.owner == NativeConversationOwnerV1::Local);
         let local_session = conversation
             .as_ref()
             .filter(|(binding, _)| binding.owner == NativeConversationOwnerV1::Local)
@@ -5655,6 +5681,7 @@ impl NativeAgentServiceV1 {
             local_session,
             activity: self.task_activity.clone(),
             workspace: prepared.host_workspace.clone(),
+            command_evidence: self.task_evidence.remove(&task_id) && local_owner,
         };
         self.observe_invocation(task_id, started.run, prepared.exclusivity, progress)?;
         Ok(status)

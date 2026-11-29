@@ -33,6 +33,14 @@ const MESSAGE_FENCE: &str = "```pastey-message";
 const SUMMARY_FENCE: &str = "```pastey-summary";
 const WAIT_FENCE: &str = "```pastey-wait";
 const PLAN_FENCE: &str = "```pastey-plan";
+const ATTEST_FENCE: &str = "```pastey-attest";
+/// Attestations one turn may ask for.
+pub(crate) const MAX_ATTESTS: usize = 3;
+/// A value Maris can attest: one line, long enough to mean something.
+pub(crate) const MIN_ATTEST_CHARS: usize = 4;
+pub(crate) const MAX_ATTEST_CHARS: usize = 200;
+/// The quoted command of an attestation.
+pub(crate) const MAX_ATTEST_COMMAND_BYTES: usize = 4 * 1024;
 /// A plan block's bound: a whole proposal of up to 30 tasks.
 pub(crate) const MAX_PLAN_BYTES: usize = 6 * 1024;
 /// A declared wait lasts at least this and at most a day (minutes).
@@ -82,6 +90,18 @@ pub(crate) struct PublishedPlanV1 {
     pub(crate) body: String,
 }
 
+/// A member asking Maris to attest that `value` appeared in the output its
+/// own harness reported for `command`, run in the same turn. What it asks
+/// is checked against observed output; whether the value is right is not.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PublishedAttestV1 {
+    pub(crate) value: String,
+    /// The command exactly as the member ran it (or the inner command of a
+    /// shell wrapper the harness added).
+    pub(crate) command: String,
+}
+
 /// The blocks one final reply published, and why any were not taken.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,6 +113,8 @@ pub(crate) struct PublishedBlocksV1 {
     pub(crate) wait: Option<PublishedWaitV1>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) plan: Option<PublishedPlanV1>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) attests: Vec<PublishedAttestV1>,
     /// Plain-language reasons, one per block (or rule) that was refused.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) problems: Vec<String>,
@@ -105,6 +127,7 @@ pub(crate) enum ActV1 {
     Summary(PublishedSummaryV1),
     Wait(PublishedWaitV1),
     Plan(PublishedPlanV1),
+    Attest(PublishedAttestV1),
 }
 
 impl PublishedBlocksV1 {
@@ -113,6 +136,7 @@ impl PublishedBlocksV1 {
             && self.summary.is_none()
             && self.wait.is_none()
             && self.plan.is_none()
+            && self.attests.is_empty()
             && self.problems.is_empty()
     }
 
@@ -131,6 +155,9 @@ impl PublishedBlocksV1 {
             KindV1::Message if self.messages.len() == MAX_PUBLISHED_MESSAGES => Some(format!(
                 "a reply may carry at most {MAX_PUBLISHED_MESSAGES} messages; later ones were ignored"
             )),
+            KindV1::Attest if self.attests.len() == MAX_ATTESTS => Some(format!(
+                "a turn may ask for at most {MAX_ATTESTS} attestations; later ones were ignored"
+            )),
             _ => None,
         }
     }
@@ -147,6 +174,7 @@ impl PublishedBlocksV1 {
             ActV1::Summary(summary) => self.summary = Some(summary),
             ActV1::Wait(wait) => self.wait = Some(wait),
             ActV1::Plan(plan) => self.plan = Some(plan),
+            ActV1::Attest(attest) => self.attests.push(attest),
         }
     }
 
@@ -159,6 +187,7 @@ impl PublishedBlocksV1 {
             ActV1::Summary(summary) => self.summary.as_ref() == Some(summary),
             ActV1::Wait(wait) => self.wait.as_ref() == Some(wait),
             ActV1::Plan(plan) => self.plan.as_ref() == Some(plan),
+            ActV1::Attest(attest) => self.attests.contains(attest),
         };
         if !duplicate {
             self.add(act);
@@ -184,6 +213,9 @@ impl PublishedBlocksV1 {
         if let Some(plan) = other.plan {
             self.add_once(ActV1::Plan(plan));
         }
+        for attest in other.attests {
+            self.add_once(ActV1::Attest(attest));
+        }
         self.problems.extend(other.problems);
     }
 }
@@ -195,6 +227,7 @@ impl ActV1 {
             Self::Summary(_) => KindV1::Summary,
             Self::Wait(_) => KindV1::Wait,
             Self::Plan(_) => KindV1::Plan,
+            Self::Attest(_) => KindV1::Attest,
         }
     }
 }
@@ -206,6 +239,7 @@ enum KindV1 {
     Summary,
     Wait,
     Plan,
+    Attest,
 }
 
 struct BlockV1<'a> {
@@ -264,6 +298,8 @@ fn blocks(text: &str) -> Vec<BlockV1<'_>> {
                     (KindV1::Wait, rest)
                 } else if let Some(rest) = tagged.strip_prefix(PLAN_FENCE) {
                     (KindV1::Plan, rest)
+                } else if let Some(rest) = tagged.strip_prefix(ATTEST_FENCE) {
+                    (KindV1::Attest, rest)
                 } else {
                     continue;
                 };
@@ -545,6 +581,7 @@ pub(crate) fn extract(text: &str) -> PublishedBlocksV1 {
             KindV1::Wait => wait(block).map(ActV1::Wait),
             KindV1::Summary => summary(block).map(ActV1::Summary),
             KindV1::Message => message(block).map(ActV1::Message),
+            KindV1::Attest => attest(block).map(ActV1::Attest),
         };
         match act {
             Ok(act) => published.add(act),
@@ -552,6 +589,40 @@ pub(crate) fn extract(text: &str) -> PublishedBlocksV1 {
         }
     }
     published
+}
+
+fn attest(block: &BlockV1<'_>) -> Result<PublishedAttestV1, String> {
+    let mut value = None;
+    let mut command = None;
+    for line in block.body.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("value:") {
+            value = Some(rest.trim().to_owned());
+        } else if let Some(rest) = line.strip_prefix("command:") {
+            command = Some(rest.trim().to_owned());
+        }
+    }
+    attest_of(value.as_deref().unwrap_or(""), command.as_deref().unwrap_or(""))
+}
+
+/// An attestation request's own rules, however it was written.
+fn attest_of(value: &str, command: &str) -> Result<PublishedAttestV1, String> {
+    let value = value.trim();
+    let command = command.trim();
+    if value.contains('\n') {
+        return Err("an attested value is one line".into());
+    }
+    let chars = value.chars().count();
+    if !(MIN_ATTEST_CHARS..=MAX_ATTEST_CHARS).contains(&chars) {
+        return Err(format!("an attested value is {MIN_ATTEST_CHARS} to {MAX_ATTEST_CHARS} characters"));
+    }
+    if command.is_empty() {
+        return Err("an attestation names the command whose output holds the value (`command`)".into());
+    }
+    if command.len() > MAX_ATTEST_COMMAND_BYTES {
+        return Err(format!("an attestation's command is over {MAX_ATTEST_COMMAND_BYTES} bytes"));
+    }
+    Ok(PublishedAttestV1 { value: value.to_owned(), command: command.to_owned() })
 }
 
 /// A plan act's bound; its content is the collaboration's to read.
@@ -627,7 +698,7 @@ impl CollaborationToolsV1 {
 }
 
 /// The collaboration tools that publish an act, by the name an Agent calls.
-pub(crate) const ACT_TOOLS: [&str; 4] = ["message", "summary", "wait", "plan"];
+pub(crate) const ACT_TOOLS: [&str; 5] = ["message", "summary", "wait", "plan", "attest"];
 
 /// The act one call to a collaboration tool publishes, under the same rules
 /// as the block it stands for. The MCP server answers the call with this
@@ -685,6 +756,10 @@ pub(crate) fn act_from_call(tool: &str, arguments: &Value) -> Result<ActV1, Stri
                 (None, Some(plan)) => plan_of("", plan).map(ActV1::Plan),
                 _ => Err("a plan call carries either `accept` (a revision such as r2) or `plan` (the plan's lines), not both".into()),
             }
+        }
+        "attest" => {
+            known(&["value", "command"])?;
+            attest_of(text("value").unwrap_or(""), text("command").unwrap_or("")).map(ActV1::Attest)
         }
         other => Err(format!("Maris has no collaboration tool `{other}`")),
     }

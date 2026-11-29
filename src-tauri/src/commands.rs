@@ -1723,6 +1723,22 @@ pub fn set_collaboration_tools(
     collaboration_view(&state, &collaboration_id)
 }
 
+/// Lets this device's members ask Maris to attest published values against
+/// their own harness's command output, or no longer (off by default).
+#[tauri::command]
+pub fn set_collaboration_attestation(
+    collaboration_id: String,
+    enabled: bool,
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::collaboration::CollaborationViewV1, String> {
+    state
+        .collaborations
+        .lock()
+        .set_attestation(&collaboration_id, enabled)
+        .map_err(|error| error.message())?;
+    collaboration_view(&state, &collaboration_id)
+}
+
 /// Sets the model and effort of every turn the collaboration starts for
 /// this device's member `alias` (empty: the Agent's own default).
 #[tauri::command]

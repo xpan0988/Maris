@@ -184,6 +184,8 @@ export interface CollaborationSummary {
   tools?: boolean;
   /** And other members' messages arrive as a line, read with the `read` tool. */
   pull?: boolean;
+  /** Its members on this device may ask Maris to attest published values. */
+  attestation?: boolean;
   phase?: "planning" | "implementing";
   adopted?: number;
 }
@@ -216,7 +218,9 @@ export type CollaborationUserAction =
   /** The execution choice of the collaboration, or of `alias`, changed. */
   | { type: "execution_changed"; alias?: string; name: string }
   /** This device's members got Maris's collaboration tools, or lost them. */
-  | { type: "tools_changed"; enabled: boolean; pull?: boolean };
+  | { type: "tools_changed"; enabled: boolean; pull?: boolean }
+  /** Attestation of published values was turned on or off. */
+  | { type: "attestation_changed"; enabled: boolean };
 
 /** Paths that differ between two scans of a member's folder (each list at
  * most 20; `total` counts all). */
@@ -257,11 +261,17 @@ export type CollaborationEntryBody =
   /** Plan-first (R5): a proposal (with Pastey's checks), an acceptance, the
    * adopted shared plan, and progress on it. */
   | { type: "plan_proposed"; revision: number; proposal: PlanProposal; problems?: string[] }
-  | { type: "plan_accepted"; revision: number }
+  | { type: "plan_accepted"; revision: number; digest?: string }
   | { type: "plan_adopted"; revision: number; byUser?: boolean }
   | { type: "plan_progress"; items: Array<{ task: string; done: boolean; detail?: string }>; verified?: string[] }
   /** A member declared it cannot go on until `on` answers (R3). */
-  | { type: "wait"; on: string; reason: string; until: number };
+  | { type: "wait"; on: string; reason: string; until: number }
+  /** Maris's observation for a member's attestation request: whether the
+   * value was a whole token or line of the output its harness reported for
+   * the command's last run in that turn. Output membership, never
+   * correctness. */
+  | { type: "attested"; value: string; command: string; taskId: string; matched: boolean;
+      invocation?: { reference: string; ordinal: number; run: number; runs: number; exit?: number; failed: boolean }; reason?: string };
 
 export type CollaborationEntryStatus =
   | { state: "waiting" }
@@ -481,6 +491,11 @@ export function checkCollaborationReadiness(collaborationId: string): Promise<Me
 }
 
 /** Releases the collaboration once every member is ready (checked again). */
+/** Lets this device's members ask Maris to attest published values against their own harness's command output. */
+export function setCollaborationAttestation(collaborationId: string, enabled: boolean): Promise<CollaborationView> {
+  return invoke("set_collaboration_attestation", { collaborationId, enabled });
+}
+
 /** Gives this device's members Maris's collaboration tools, or takes them away; text blocks always remain. */
 export function setCollaborationTools(collaborationId: string, enabled: boolean, pull = false): Promise<CollaborationView> {
   return invoke("set_collaboration_tools", { collaborationId, enabled, pull });

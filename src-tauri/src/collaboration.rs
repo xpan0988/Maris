@@ -331,6 +331,43 @@ pub(crate) enum GrantChangeV1 {
     },
 }
 
+/// Entries that stay on the device that wrote them, even in a collaboration
+/// that spans another: this device's own configuration of its members, and
+/// what only this device observed (an attestation names a turn of its own).
+pub(crate) fn device_private(body: &EntryBodyV1) -> bool {
+    matches!(
+        body,
+        EntryBodyV1::User {
+            action: UserActionV1::OptionsChanged { .. }
+                | UserActionV1::ExecutionChanged { .. }
+                | UserActionV1::PreferencesChanged { .. }
+                | UserActionV1::ToolsChanged { .. }
+                | UserActionV1::AttestationChanged { .. }
+        } | EntryBodyV1::Wait { .. }
+            | EntryBodyV1::PlanProposed { .. }
+            | EntryBodyV1::PlanAccepted { .. }
+            | EntryBodyV1::PlanAdopted { .. }
+            | EntryBodyV1::PlanProgress { .. }
+            | EntryBodyV1::Attested { .. }
+    )
+}
+
+/// Which native invocation an attestation was checked against.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AttestedInvocationV1 {
+    /// An opaque reference to the harness's own invocation id.
+    pub(crate) reference: String,
+    /// Its place among the turn's reported invocations.
+    pub(crate) ordinal: u32,
+    /// Which run of this command it was, of how many in the turn.
+    pub(crate) run: u32,
+    pub(crate) runs: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) exit: Option<i64>,
+    pub(crate) failed: bool,
+}
+
 /// What the Journal keeps of a turn's reported activity: counts and a few
 /// changed paths, relative to the member's folder. A runtime report.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -429,6 +466,12 @@ pub(crate) struct CollaborationRecordV1 {
     /// and from Maris still arrive in full.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) pull: bool,
+    /// This device's members may ask Maris to attest that a value they
+    /// publish appeared in the output their own harness reported for a
+    /// command of the same turn. Off by default: while off, no command
+    /// output is observed for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) attestation: bool,
     #[serde(default, skip_serializing_if = "PhaseV1::is_implementing")]
     pub(crate) phase: PhaseV1,
     /// The shared plan's revision, once adopted.
@@ -520,6 +563,8 @@ pub(crate) enum UserActionV1 {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         pull: bool,
     },
+    /// Attestation of published values was turned on or off.
+    AttestationChanged { enabled: bool },
     /// The model and effort of `alias`'s turns changed (empty: the Agent's
     /// own default).
     OptionsChanged {
@@ -579,6 +624,23 @@ pub(crate) enum EntryBodyV1 {
     },
     Attention {
         text: String,
+    },
+    /// Maris's observation for a member's attestation request: whether
+    /// `value` was a whole token or line of the output its harness
+    /// reported for `command`, run in the member's turn `task_id`. A
+    /// runtime report about output membership, never about whether the
+    /// value is right. `invocation` names the run checked (absent when
+    /// none was: see `reason`).
+    Attested {
+        value: String,
+        command: String,
+        #[serde(rename = "taskId")]
+        task_id: String,
+        matched: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        invocation: Option<AttestedInvocationV1>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
     },
     User {
         action: UserActionV1,
@@ -830,6 +892,8 @@ pub(crate) struct CollaborationSummaryV1 {
     pub(crate) tools: bool,
     /// And read other members' messages with them.
     pub(crate) pull: bool,
+    /// Its members on this device may ask for attestations.
+    pub(crate) attestation: bool,
     pub(crate) phase: PhaseV1,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) adopted: Option<u32>,
@@ -1024,13 +1088,19 @@ fn note(record: &CollaborationRecordV1, member: &MemberV1) -> String {
             let section = readiness::facts_section(&record.members);
             if section.is_empty() { section } else { format!("{section}\n") }
         },
-        tools = match (record.tools && !member.remote, record.pull) {
-            (true, true) => format!("{TOOLS_PARAGRAPH}{PULL_PARAGRAPH}"),
-            (true, false) => TOOLS_PARAGRAPH.to_owned(),
-            _ => String::new(),
+        tools = {
+            let tools = match (record.tools && !member.remote, record.pull) {
+                (true, true) => format!("{TOOLS_PARAGRAPH}{PULL_PARAGRAPH}"),
+                (true, false) => TOOLS_PARAGRAPH.to_owned(),
+                _ => String::new(),
+            };
+            if record.attestation && !member.remote { format!("{tools}{ATTEST_PARAGRAPH}") } else { tools }
         },
     )
 }
+
+/// What the note adds where attestation is on.
+const ATTEST_PARAGRAPH: &str = "To have Maris attest that a value you publish appeared in the output of a command you ran in this turn, add ```pastey-attest``` with the lines `value: <the value, one line>` and `command: <the command exactly as you ran it>` (or call `attest`). Maris checks the last run of that command in this turn against what your harness reported; the value must be a whole word or line of its output. It attests output, not correctness, and it delivers nothing by itself: the other members see it only with your message.\n\n";
 
 /// What the note adds where other members' messages are read with `read`.
 const PULL_PARAGRAPH: &str = "A message from another member arrives as one line with its sender and subject; its text is in your view. Read it with `read` when you need it.\n\n";
@@ -1125,14 +1195,16 @@ fn member_view(item: &CollaborationV1, member: &MemberV1, delivering: &[String])
                     .filter_map(|(name, value)| value.as_ref().map(|value| format!("{name}: {value}")))
                     .collect::<Vec<_>>()
                     .join("\n");
-                format!("### Summary by {by}, {}\n{fields}\n", when(entry.at))
+                let attested = attestation_lines(item, entry, &fields);
+                format!("### Summary by {by}, {}\n{fields}\n{attested}", when(entry.at))
             }
             EntryBodyV1::Message { from, to, subject, body, .. }
                 if from == alias
                     || (to == alias
                         && (matches!(entry.status, Some(StatusV1::Included { .. })) || delivering.contains(&entry.id))) =>
             {
-                format!("### Message {from} → {to}, {}: {subject}\n{body}\n", when(entry.at))
+                let attested = attestation_lines(item, entry, body);
+                format!("### Message {from} → {to}, {}: {subject}\n{body}\n{attested}", when(entry.at))
             }
             EntryBodyV1::Wait { on, reason, .. } if matches!(entry.status, Some(StatusV1::Pending) | Some(StatusV1::Open)) => {
                 format!("### {by} waits on {on}: {reason}\n")
@@ -1332,18 +1404,7 @@ impl CollaborationServiceV1 {
         // there too.
         // A member's model and effort are this device's own configuration,
         // like its folder: they stay here.
-        let device_private = matches!(
-            &body,
-            EntryBodyV1::User {
-                action: UserActionV1::OptionsChanged { .. }
-                    | UserActionV1::ExecutionChanged { .. }
-                    | UserActionV1::PreferencesChanged { .. }
-            } | EntryBodyV1::Wait { .. }
-                | EntryBodyV1::PlanProposed { .. }
-                | EntryBodyV1::PlanAccepted { .. }
-                | EntryBodyV1::PlanAdopted { .. }
-                | EntryBodyV1::PlanProgress { .. }
-        );
+        let device_private = device_private(&body);
         let outbox = item
             .record
             .link
@@ -1532,6 +1593,7 @@ impl CollaborationServiceV1 {
             plan_first: false,
             tools: false,
             pull: false,
+            attestation: false,
             phase: PhaseV1::Implementing,
             adopted: None,
             schema_version: SCHEMA_VERSION.into(),
@@ -2493,6 +2555,10 @@ impl CollaborationServiceV1 {
                 for message in blocks.messages {
                     self.publish_message(&id, &alias, message, hop)?;
                 }
+                let evidence = ended.activity.as_ref().map(|activity| activity.command_evidence.as_slice()).unwrap_or_default();
+                for request in blocks.attests {
+                    self.take_attestation(&id, &alias, &ended.task_id, request, evidence)?;
+                }
                 for problem in &blocks.problems {
                     self.attention(&id, Some(&alias), format!("Maris did not take a block from {alias}: {problem}."))?;
                 }
@@ -2634,6 +2700,77 @@ impl CollaborationServiceV1 {
             }
             plan::PlanBlockV1::Progress(items) => self.take_progress(id, alias, items),
         }
+    }
+
+    /// One attestation request of `alias`'s turn `task_id`, checked against
+    /// that turn's command evidence: the **last** run of the quoted command
+    /// is the one checked (a value that appeared only in an earlier run of
+    /// the same command is not attested, and the record says which run was
+    /// checked). Recorded as a fact either way; a request not matched is
+    /// told to its author only. Nothing is delivered by it: its line is
+    /// shown only with a message or summary of the same turn, when that is
+    /// delivered (`attestation_lines`).
+    fn take_attestation(
+        &mut self,
+        id: &str,
+        alias: &str,
+        task_id: &str,
+        request: crate::native_agent::published::PublishedAttestV1,
+        evidence: &[crate::native_agent::CommandEvidenceV1],
+    ) -> AppResult<()> {
+        let enabled = self.item(id)?.record.attestation;
+        let runs: Vec<&crate::native_agent::CommandEvidenceV1> =
+            evidence.iter().filter(|run| command_matches(&run.command, &request.command)).collect();
+        let (matched, invocation, reason) = match (enabled, runs.last()) {
+            (false, _) => (false, None, Some("attestation is off for this collaboration, so no command output was observed".to_owned())),
+            (true, None) if evidence.is_empty() => {
+                (false, None, Some("no command output of this turn was observed (none ran, or Maris restarted during the turn)".to_owned()))
+            }
+            (true, None) => (false, None, Some("no command of this turn is exactly the quoted command".to_owned())),
+            (true, Some(last)) => {
+                let invocation = AttestedInvocationV1 {
+                    reference: last.reference.clone(),
+                    ordinal: last.ordinal,
+                    run: runs.len() as u32,
+                    runs: runs.len() as u32,
+                    exit: last.exit,
+                    failed: last.failed,
+                };
+                if last.contains(&request.value) {
+                    (true, Some(invocation), None)
+                } else {
+                    let earlier = runs[..runs.len() - 1].iter().position(|run| run.contains(&request.value));
+                    let reason = match (earlier, last.truncated) {
+                        (Some(index), _) => format!("the value was not in the last run of the command (run {} of {}); it was in run {}", runs.len(), runs.len(), index + 1),
+                        (None, true) => "the value was not in the observed part of that run's output (it was cut at the bound)".to_owned(),
+                        (None, false) => "the value was not a whole token or line of that run's output".to_owned(),
+                    };
+                    (false, Some(invocation), Some(reason))
+                }
+            }
+        };
+        self.append(
+            id,
+            Some(alias),
+            BasisV1::Fact,
+            EntryBodyV1::Attested {
+                value: request.value.clone(),
+                command: request.command.clone(),
+                task_id: task_id.to_owned(),
+                matched,
+                invocation,
+                reason: reason.clone(),
+            },
+            None,
+        )?;
+        if let Some(reason) = reason {
+            self.tell_author(
+                id,
+                alias,
+                format!("{REFUSED_BLOCK}an attestation from {alias} of `{}`: {reason}. Nothing was attested.", bound_text(&request.value, 80)),
+            )?;
+        }
+        Ok(())
     }
 
     /// Which members may edit files, as their execution profiles say (R5's
@@ -3706,6 +3843,25 @@ impl CollaborationServiceV1 {
             .map(|_| ())
     }
 
+    /// Lets this device's members ask Maris to attest published values
+    /// against their own harness's command output, or no longer.
+    pub(crate) fn set_attestation(&mut self, id: &str, enabled: bool) -> AppResult<()> {
+        let item = self.item_mut(id)?;
+        if item.record.attestation == enabled {
+            return Ok(());
+        }
+        item.record.attestation = enabled;
+        self.save_record(id)?;
+        self.append(id, None, BasisV1::User, EntryBodyV1::User { action: UserActionV1::AttestationChanged { enabled } }, None)
+            .map(|_| ())
+    }
+
+    /// Whether `alias`'s next turn observes command output for attestation:
+    /// its collaboration has attestation on, and it runs on this device.
+    pub(crate) fn member_attests(&self, id: &str, alias: &str) -> bool {
+        self.items.get(id).is_some_and(|item| item.record.attestation && item.member(alias).is_some_and(|member| !member.remote))
+    }
+
     /// `alias`'s collaboration tools for its next turn, with the view they
     /// serve: where its collaboration uses them, Maris keeps data on disk,
     /// and the member runs on this device.
@@ -4059,6 +4215,7 @@ impl CollaborationServiceV1 {
             plan_first: item.record.plan_first,
             tools: item.record.tools,
             pull: item.record.pull,
+            attestation: item.record.attestation,
             phase: item.record.phase,
             adopted: item.record.adopted,
         }
@@ -4131,7 +4288,8 @@ fn prompt(
                     body.len()
                 ), true)
             } else {
-                (format!("From: {from} ({provider}) · hop {hop}\nsubject: {subject}\n\n{body}\n"), true)
+                let attested = attestation_lines(item, entry, body);
+                (format!("From: {from} ({provider}) · hop {hop}\nsubject: {subject}\n\n{body}\n{attested}"), true)
             }
         })
     };
@@ -4870,6 +5028,7 @@ pub(crate) fn drive(runtime: &HostRuntime) {
         // The member's tools and the view they serve, written before its
         // turn (with no lock held). Without them it publishes with blocks.
         let tools = runtime.collaborations.lock().member_tools(&plan.collaboration_id, &plan.alias, &plan.entry_ids);
+        let evidence = runtime.collaborations.lock().member_attests(&plan.collaboration_id, &plan.alias);
         let tools = tools.and_then(|(tools, view)| match tools::write_binding(&tools, &view) {
             Ok(()) => Some(tools),
             Err(error) => {
@@ -4887,6 +5046,7 @@ pub(crate) fn drive(runtime: &HostRuntime) {
                     &turn_options(&plan.options),
                     plan.execution.as_ref(),
                     tools.as_ref(),
+                    evidence,
                 ),
                 ProviderV1::ClaudeCode => natives.start_claude_code_member_task_with(
                     &plan.workspace,
@@ -4895,6 +5055,7 @@ pub(crate) fn drive(runtime: &HostRuntime) {
                     &turn_options(&plan.options),
                     plan.execution.as_ref(),
                     tools.as_ref(),
+                    evidence,
                 ),
             }
         };
@@ -5020,6 +5181,76 @@ fn chrono_free_date(seconds: i64) -> String {
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
     format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// Whether a harness-reported command is the member's quoted one: exactly,
+/// or as the inner command of a `<shell> -lc '<cmd>'` / `-c` wrapper the
+/// harness added (Codex runs commands that way).
+fn command_matches(observed: &str, quoted: &str) -> bool {
+    let (observed, quoted) = (observed.trim(), quoted.trim());
+    if observed.is_empty() || quoted.is_empty() {
+        return false;
+    }
+    if observed == quoted {
+        return true;
+    }
+    for shell in ["/bin/zsh", "/bin/bash", "/bin/sh", "zsh", "bash", "sh"] {
+        for flag in ["-lc", "-c"] {
+            let Some(rest) = observed.strip_prefix(&format!("{shell} {flag} ")) else { continue };
+            let inner = rest
+                .strip_prefix('\'')
+                .and_then(|rest| rest.strip_suffix('\''))
+                .or_else(|| rest.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')))
+                .unwrap_or(rest);
+            if inner.trim() == quoted {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// The turn (task id) that published `entry`: the member's latest turn
+/// entry before it (a turn's acts are recorded right after its turn).
+fn publishing_turn<'a>(item: &'a CollaborationV1, entry: &EntryV1) -> Option<&'a str> {
+    let member = entry.member.as_deref()?;
+    item.entries
+        .iter()
+        .take_while(|other| other.seq < entry.seq)
+        .filter(|other| other.member.as_deref() == Some(member))
+        .filter_map(|other| match &other.body {
+            EntryBodyV1::Turn { task_id, .. } => Some(task_id.as_str()),
+            _ => None,
+        })
+        .last()
+}
+
+/// Maris's lines for the attested values a message or summary carries:
+/// those its author's same turn had matched. Membership of observed output,
+/// stated as such; never a judgement of the value.
+fn attestation_lines(item: &CollaborationV1, entry: &EntryV1, text: &str) -> String {
+    let (Some(author), Some(turn)) = (entry.member.as_deref(), publishing_turn(item, entry)) else {
+        return String::new();
+    };
+    let mut lines = String::new();
+    for other in &item.entries {
+        if let EntryBodyV1::Attested { value, command, task_id, matched: true, invocation: Some(run), .. } = &other.body {
+            if other.member.as_deref() == Some(author) && task_id == turn && text.contains(value.as_str()) {
+                let end = match (run.exit, run.failed) {
+                    (Some(code), _) => format!("exit {code}"),
+                    (None, true) => "an error".to_owned(),
+                    (None, false) => "no error".to_owned(),
+                };
+                lines.push_str(&format!(
+                    "Maris: `{value}` appeared in the output {author}'s harness reported for `{}` (run {} of {} of that command in the same turn, {end}). A runtime report of output, not a check that the value is right.\n",
+                    bound_text(command, 200),
+                    run.run,
+                    run.runs,
+                ));
+            }
+        }
+    }
+    lines
 }
 
 /// A `done` artifact that names a file in the member's own folder.

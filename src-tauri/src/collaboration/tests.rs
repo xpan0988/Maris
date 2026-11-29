@@ -2417,3 +2417,110 @@ fn a_file_deliverable_is_recorded_by_its_sha256_and_shown_to_the_owners_that_dep
         assert!(!line.contains("SHA-256"), "{line}");
     }
 }
+
+fn evidence_turn(task: &str, provider: ProviderV1, folder: &Path, reply: &str, runs: &[(&str, &str, &str)]) -> TurnEndedV1 {
+    let mut activity = TaskActivityV1::new(0);
+    for (invocation, command, output) in runs {
+        activity.apply(
+            NativeActivityV1::CommandOutput { invocation: (*invocation).into(), command: (*command).into(), exit: Some(0), failed: false, output: (*output).into() },
+            None,
+        );
+    }
+    TurnEndedV1 { activity: Some(activity), ..ended(task, provider, folder, Some(reply)) }
+}
+
+const ATTEST_REPLY: &str = "Checked.\n\n```pastey-message to=web\nsubject: Checksum\n\ndata.bin is 9d844d12ab.\n```\n\n```pastey-attest\nvalue: 9d844d12ab\ncommand: shasum -a 256 data.bin\n```\n";
+
+#[test]
+fn an_attestation_names_the_run_it_checked_and_only_the_last_run_of_a_command_counts() {
+    let fixture = FixtureV1::new("attest-runs");
+    let (mut service, id) = service_with(&fixture);
+    service.set_attestation(&id, true).unwrap();
+    assert!(service.member_attests(&id, "api"));
+    // Two runs of the same command, told apart by their invocation ids. The
+    // value is only in the first: not attested, and the record says why.
+    let wrapped = "/bin/zsh -lc 'shasum -a 256 data.bin'";
+    service
+        .turn_ended(&evidence_turn("t1", ProviderV1::Codex, &fixture.api, ATTEST_REPLY, &[("c1", wrapped, "9d844d12ab  data.bin\n"), ("c2", wrapped, "0000ffff  data.bin\n")]))
+        .unwrap();
+    let attested = |service: &CollaborationServiceV1| -> Vec<EntryBodyV1> {
+        entries(service, &id).into_iter().filter(|entry| matches!(entry.body, EntryBodyV1::Attested { .. })).map(|entry| entry.body).collect()
+    };
+    let first = attested(&service);
+    let [EntryBodyV1::Attested { matched: false, invocation: Some(run), reason: Some(reason), task_id, .. }] = &first[..] else { panic!("{first:?}") };
+    assert_eq!((run.run, run.runs, run.ordinal), (2, 2, 2));
+    assert!(reason.contains("not in the last run") && reason.contains("it was in run 1"), "{reason}");
+    assert_eq!(task_id, "t1");
+    assert!(entries(&service, &id).iter().any(|entry| matches!(&entry.body, EntryBodyV1::Attention { text } if text.contains("Nothing was attested"))));
+    // The last run holds it: attested, naming that invocation (not the other).
+    service
+        .turn_ended(&evidence_turn("t2", ProviderV1::Codex, &fixture.api, ATTEST_REPLY, &[("c3", wrapped, "0000ffff  data.bin\n"), ("c4", wrapped, "9d844d12ab  data.bin\n")]))
+        .unwrap();
+    let all = attested(&service);
+    let EntryBodyV1::Attested { matched: true, invocation: Some(run), reason: None, task_id, .. } = &all[1] else { panic!("{all:?}") };
+    assert_eq!((run.run, run.runs, run.exit), (2, 2, Some(0)));
+    assert_eq!(run.reference, blake3::hash(b"c4").to_hex()[..12].to_owned());
+    assert_eq!(task_id, "t2");
+    // A different command, or none observed: not attested.
+    service.turn_ended(&evidence_turn("t3", ProviderV1::Codex, &fixture.api, ATTEST_REPLY, &[("c5", "echo 9d844d12ab", "9d844d12ab\n")])).unwrap();
+    service.turn_ended(&ended("t4", ProviderV1::Codex, &fixture.api, Some(ATTEST_REPLY))).unwrap();
+    let all = attested(&service);
+    assert!(matches!(&all[2], EntryBodyV1::Attested { matched: false, reason: Some(reason), .. } if reason.contains("exactly the quoted command")));
+    assert!(matches!(&all[3], EntryBodyV1::Attested { matched: false, reason: Some(reason), .. } if reason.contains("no command output")));
+    // Off: nothing is observed, and a request says so.
+    service.set_attestation(&id, false).unwrap();
+    assert!(!service.member_attests(&id, "api"));
+    service.turn_ended(&evidence_turn("t5", ProviderV1::Codex, &fixture.api, ATTEST_REPLY, &[("c6", wrapped, "9d844d12ab\n")])).unwrap();
+    assert!(matches!(attested(&service).last(), Some(EntryBodyV1::Attested { matched: false, reason: Some(reason), .. }) if reason.contains("attestation is off")));
+    // Never replicated: what this device observed stays here.
+    assert!(super::device_private(&all[1]));
+}
+
+#[test]
+fn an_attestation_reaches_another_member_only_with_its_delivered_message_and_never_claims_correctness() {
+    let fixture = FixtureV1::new("attest-approval");
+    let mut service = CollaborationServiceV1::new(Some(fixture.paths())).unwrap();
+    let id = service.create_released("orders-v2", "Cursor pagination", fixture.members()).unwrap();
+    service.set_tools(&id, true).unwrap();
+    service.set_attestation(&id, true).unwrap();
+    service
+        .turn_ended(&evidence_turn("t1", ProviderV1::Codex, &fixture.api, ATTEST_REPLY, &[("c1", "shasum -a 256 data.bin", "9d844d12ab  data.bin\n")]))
+        .unwrap();
+    let message = entries(&service, &id).into_iter().find(|entry| matches!(&entry.body, EntryBodyV1::Message { to, .. } if to == "web")).unwrap();
+    assert_eq!(message.status, Some(StatusV1::Waiting), "an attestation changes nothing about approval");
+    // Before approval: nothing of it reaches web, in a prompt or its view.
+    assert!(service.plan_starts(free).iter().all(|plan| plan.alias != "web"));
+    let (_, view) = service.member_tools(&id, "web", &[]).unwrap();
+    assert!(!view.contains("9d844d12ab"), "{view}");
+    // Approved: delivered with Maris's line, worded as output membership.
+    service.approve(&id, &[message.id.clone()]).unwrap();
+    let plans = service.plan_starts(free);
+    let web = plans.iter().find(|plan| plan.alias == "web").unwrap();
+    assert!(web.prompt.contains("Maris: `9d844d12ab` appeared in the output api's harness reported for `shasum -a 256 data.bin` (run 1 of 1"), "{}", web.prompt);
+    assert!(web.prompt.contains("not a check that the value is right"));
+    let (_, view) = service.member_tools(&id, "web", &web.entry_ids).unwrap();
+    assert!(view.contains("appeared in the output api's harness reported"), "{view}");
+    // A message of another turn quoting the value carries no such line.
+    service.turn_ended(&ended("t2", ProviderV1::Codex, &fixture.api, Some("```pastey-message to=web\nsubject: Again\n\nStill 9d844d12ab.\n```\n"))).unwrap();
+    let again = entries(&service, &id).into_iter().rev().find(|entry| matches!(&entry.body, EntryBodyV1::Message { to, subject, .. } if to == "web" && subject == "Again")).unwrap();
+    let item = service.item(&id).unwrap();
+    assert_eq!(super::attestation_lines(item, &again, "Still 9d844d12ab."), "");
+}
+
+#[test]
+fn an_attestation_by_tool_is_the_same_fact_as_by_block() {
+    let journal = |tools: bool| {
+        let fixture = FixtureV1::new(if tools { "attest-tool" } else { "attest-block" });
+        let (mut service, id) = service_with(&fixture);
+        service.set_attestation(&id, true).unwrap();
+        let mut turn = evidence_turn("t1", ProviderV1::ClaudeCode, &fixture.web, if tools { "Done." } else { "Done.\n\n```pastey-attest\nvalue: T=801\ncommand: python3 verify.py --tier full\n```\n" }, &[("b1", "python3 verify.py --tier full", "PASS\n  Toffolis=801  qubits=69\nT=801, Q=69\n")]);
+        if tools {
+            turn.activity.as_mut().unwrap().apply(NativeActivityV1::CollaborationCall { tool: "attest".into(), arguments: serde_json::json!({"value": "T=801", "command": "python3 verify.py --tier full"}) }, None);
+        }
+        service.turn_ended(&turn).unwrap();
+        entries(&service, &id).into_iter().filter(|entry| matches!(entry.body, EntryBodyV1::Attested { .. })).map(|entry| (entry.body, entry.basis)).collect::<Vec<_>>()
+    };
+    let by_block = journal(false);
+    assert_eq!(journal(true), by_block);
+    assert!(matches!(&by_block[..], [(EntryBodyV1::Attested { matched: true, .. }, BasisV1::Fact)]), "{by_block:?}");
+}

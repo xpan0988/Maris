@@ -283,6 +283,12 @@ pub(crate) trait NativeInvocationProgressV1: Send + Sync {
     /// step, a command, a tool call, changed files). Bounded and Host-private
     /// in Core; never a decision or an outcome.
     fn activity(&self, _activity: activity::NativeActivityV1) {}
+    /// Whether to report each command invocation's output
+    /// (`NativeActivityV1::CommandOutput`): only for a member turn of a
+    /// collaboration whose user turned attestation on. Never otherwise.
+    fn wants_command_evidence(&self) -> bool {
+        false
+    }
 }
 
 /// One started invocation, observed on a Core-owned thread.

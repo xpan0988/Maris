@@ -313,7 +313,7 @@ How it runs:
 - a preview-only wake prompt whose content is pulled with `read` (X2 first);
 - a live run of either harness with the tools.
 
-### Design: attesting a value against observed harness output (2026-11-29, not built)
+### Design: attesting a value against observed harness output (2026-11-29; built the same day)
 
 **Goal.** Let a member ask Maris to state a fact about a value it published: that the value **appeared in the output its own harness reported** for one command, run in the same turn. The statement certifies nothing about whether the value is right, whether the command was the right one, or whether the harness reported truthfully. This is X3's mechanism, without X3's driver.
 
@@ -395,7 +395,16 @@ Measured from the 0.170.0 app-server schema and the X1/X2 rollouts and transcrip
 - **Persistent:** one Journal entry of about 0.5 KiB per attestation, at most 3 per turn.
 - **Unchanged:** the native stores and the lifecycle log.
 
-#### Trade-offs and choices left to the user
+#### As built (2026-11-29)
+
+The user approved all four recommended choices: hashes on arrival, the member quoting the command, Claude Code's `tool_result` text, and the same turn only. They added three conditions, and the implementation meets each:
+- **Invocation identity.** Repeated runs of one command are told apart by their native invocation ids. Only the last run of the quoted command in the turn is checked, and the record names it (`run` of `runs`, `ordinal`, `reference`). A value only in an earlier run is not attested, and the reason says which run had it.
+- **No approval or disclosure bypass.** The `attested` fact is never delivered by itself; its line travels only with a delivered message or summary of the same turn. It is device-private (never replicated), and it records only what the member itself published.
+- **Membership, not correctness.** Every rendering says so.
+
+Deterministic tests: `collaboration::tests::an_attestation_*`, `activity::tests::command_evidence_*`, and the adapter tests for Codex's `commandExecution` and Claude Code's `Bash`. Not live-verified.
+
+#### Trade-offs and choices left to the user (decided)
 
 1. **Hashes or raw output in memory.** Token and line hashes on arrival (recommended) keep no raw output even transiently, but attest only whole tokens or lines. Raw output held until the turn ends would allow any substring, but keeps secrets in memory for the whole turn.
 2. **Who supplies the command.** The member quoting it (recommended) discloses nothing new, but the member must quote it exactly. Maris recording its own bounded command label is easier for the member, but puts host-private command text into a replicated Journal.

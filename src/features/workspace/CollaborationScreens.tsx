@@ -486,6 +486,15 @@ function EntryCard({ entry, entries, members, link, disabled, onApprove, onDismi
     case "plan_progress":
       return <div className="stack" style={{ gap: 2 }}><span className="small"><strong>{entry.member}</strong> reported: {body.items.map((item) => `${item.task} ${item.done ? "done" : "blocked"}${item.detail ? ` (${item.detail})` : ""}`).join("; ")}</span>
         {(body.verified ?? []).map((line) => <span key={line} className="xsmall subtle">Maris checked: {line}</span>)}{meta}</div>;
+    case "attested": {
+      const run = body.invocation;
+      const end = run ? (run.exit !== undefined ? `exit ${run.exit}` : run.failed ? "an error" : "no error") : "";
+      return <div className="stack" style={{ gap: 2 }}>
+        <span className="small">{body.matched
+          ? <>Maris observed <code>{body.value}</code> in the output <strong>{entry.member}</strong>'s harness reported for <code>{body.command}</code>{run ? ` (run ${run.run} of ${run.runs} in that turn, ${end})` : ""}</>
+          : <>Maris did not attest <code>{body.value}</code> for <strong>{entry.member}</strong>: {body.reason}</>}</span>
+        <span className="xsmall subtle">Output membership as the harness reported it, not a check that the value is right.</span>{meta}</div>;
+    }
     case "wait":
       return <div className="stack" style={{ gap: 2 }}><span className="small"><strong>{entry.member}</strong> waits for <strong>{body.on}</strong>: {body.reason} <span className="subtle">(until {timeOfDay(body.until)})</span></span>{meta}</div>;
     case "attention":
@@ -505,6 +514,7 @@ function EntryCard({ entry, entries, members, link, disabled, onApprove, onDismi
         : action.type === "preferences_changed" ? `You set this collaboration's preferences: ${action.note || "(none)"}`
         : action.type === "execution_changed" ? `You set ${action.alias ? `${action.alias}'s` : "the collaboration's"} execution to ${action.name === "inherit" ? (action.alias ? "the collaboration's choice" : "your default") : action.name}`
         : action.type === "options_changed" ? `You set ${action.alias}'s model to ${action.model ?? "its default"} and effort to ${action.effort ?? "its default"}`
+        : action.type === "attestation_changed" ? (action.enabled ? "You let this device's members ask Maris to attest values against their command output" : "You turned attestation off")
         : action.type === "tools_changed" ? (action.enabled ? `You gave this device's members Maris's collaboration tools${action.pull ? ", reading other members' messages with them" : ""}` : "You took Maris's collaboration tools away; members publish with blocks")
         : `You ${action.confirmed ? "confirmed" : "rejected"} ${decided ?? "a member"}'s decisions`;
       const who = entry.host ? text.replace(/^You /, `The user on ${link?.deviceLabel ?? "the other device"} `) : text;

@@ -2257,6 +2257,28 @@ fn codex_activity(method: &str, message: &Value) -> Vec<NativeActivityV1> {
     activity
 }
 
+/// A finished `commandExecution` item as attestation evidence: its id, its
+/// exact command, how it ended, and the output Codex aggregated. Only asked
+/// for (and only of the exact turn) where the collaboration turned
+/// attestation on; Core reduces the output to hashes at once.
+fn codex_command_evidence(message: &Value) -> Option<NativeActivityV1> {
+    let item = message.pointer("/params/item")?;
+    if item.get("type").and_then(Value::as_str) != Some("commandExecution") {
+        return None;
+    }
+    let status = item.get("status").and_then(Value::as_str)?;
+    if !matches!(status, "completed" | "failed") {
+        return None;
+    }
+    Some(NativeActivityV1::CommandOutput {
+        invocation: item.get("id").and_then(Value::as_str)?.to_owned(),
+        command: item.get("command").and_then(Value::as_str)?.to_owned(),
+        exit: item.get("exitCode").and_then(Value::as_i64),
+        failed: status == "failed",
+        output: item.get("aggregatedOutput").and_then(Value::as_str).unwrap_or("").to_owned(),
+    })
+}
+
 fn names_exact_turn(message: &Value, thread_id: &str, turn_id: &str) -> bool {
     message.pointer("/params/threadId").and_then(Value::as_str) == Some(thread_id)
         && message.pointer("/params/turnId").and_then(Value::as_str) == Some(turn_id)
@@ -2964,6 +2986,11 @@ impl CodexAppServerV1 {
                 (Some("item/completed"), None) => {
                     if names_exact_turn(&message, thread_id, &turn_id) {
                         response.observe_item(message.pointer("/params/item"));
+                        if progress.wants_command_evidence() {
+                            if let Some(evidence) = codex_command_evidence(&message) {
+                                progress.activity(evidence);
+                            }
+                        }
                     }
                 }
                 // Another thread's or turn's end on this connection (Codex
@@ -3056,6 +3083,11 @@ impl CodexAppServerV1 {
                     }
                     if method == "item/completed" {
                         response.observe_item(message.pointer("/params/item"));
+                        if progress.wants_command_evidence() {
+                            if let Some(evidence) = codex_command_evidence(&message) {
+                                progress.activity(evidence);
+                            }
+                        }
                     }
                 }
             }
@@ -4597,6 +4629,28 @@ mod tests {
         assert_eq!(codex_activity("item/completed", &item("item/completed", compaction)), vec![NativeActivityV1::Compacted]);
         let compacted = json!({"method": "thread/compacted", "params": {"threadId": "t", "turnId": "u"}});
         assert_eq!(codex_activity("thread/compacted", &compacted), vec![NativeActivityV1::Compacted]);
+    }
+
+    #[test]
+    fn a_finished_command_is_evidence_with_its_id_exact_command_and_output() {
+        let item = |value: Value| json!({"method": "item/completed", "params": {"threadId": "t", "turnId": "u", "item": value}});
+        let command = json!({"type": "commandExecution", "id": "c7", "command": "/bin/zsh -lc 'shasum -a 256 data.bin'",
+                             "status": "completed", "exitCode": 0, "aggregatedOutput": "9d84  data.bin\n"});
+        assert_eq!(
+            codex_command_evidence(&item(command)),
+            Some(NativeActivityV1::CommandOutput {
+                invocation: "c7".into(),
+                command: "/bin/zsh -lc 'shasum -a 256 data.bin'".into(),
+                exit: Some(0),
+                failed: false,
+                output: "9d84  data.bin\n".into(),
+            })
+        );
+        let running = json!({"type": "commandExecution", "id": "c8", "command": "ls", "status": "inProgress"});
+        assert_eq!(codex_command_evidence(&item(running)), None);
+        let declined = json!({"type": "commandExecution", "id": "c9", "command": "ls", "status": "declined"});
+        assert_eq!(codex_command_evidence(&item(declined)), None, "a declined command produced no output");
+        assert_eq!(codex_command_evidence(&item(json!({"type": "agentMessage", "id": "m"}))), None);
     }
 
     #[test]

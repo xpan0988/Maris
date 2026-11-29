@@ -1236,6 +1236,9 @@ struct ObservedV1 {
     /// Calls to Maris's collaboration tools, by tool call, until their
     /// result shows whether they were taken.
     pending_calls: HashMap<String, (String, Value)>,
+    /// The main agent's Bash calls, by tool call, until their result (only
+    /// where attestation is on).
+    pending_commands: HashMap<String, String>,
 }
 
 /// Bound on edits awaiting their result.
@@ -1245,6 +1248,58 @@ fn file_name_of(path: &str) -> String {
     Path::new(path)
         .file_name()
         .map_or_else(|| path.to_owned(), |name| name.to_string_lossy().into_owned())
+}
+
+/// The main agent's finished Bash calls as attestation evidence: the
+/// tool_use id, the exact command, whether its result was an error, and the
+/// result text Claude Code reported (stdout and stderr as the model saw
+/// them). Claude Code reports no exit code. Only asked for where the
+/// collaboration turned attestation on; Core reduces the text to hashes.
+fn claude_command_evidence(event: &Value, pending: &mut HashMap<String, String>) -> Vec<NativeActivityV1> {
+    let kind = event.get("type").and_then(Value::as_str);
+    if !matches!(kind, Some("assistant") | Some("user"))
+        || event.get("isReplay").and_then(Value::as_bool) == Some(true)
+        || event.get("parent_tool_use_id").is_some_and(|parent| !parent.is_null())
+    {
+        return Vec::new();
+    }
+    let mut evidence = Vec::new();
+    for block in event.pointer("/message/content").and_then(Value::as_array).into_iter().flatten() {
+        match (kind, block.get("type").and_then(Value::as_str)) {
+            (Some("assistant"), Some("tool_use")) if block.get("name").and_then(Value::as_str) == Some("Bash") => {
+                if let (Some(id), Some(command)) = (
+                    block.get("id").and_then(Value::as_str),
+                    block.pointer("/input/command").and_then(Value::as_str),
+                ) {
+                    if pending.len() < MAX_PENDING_EDITS {
+                        pending.insert(id.to_owned(), command.to_owned());
+                    }
+                }
+            }
+            (Some("user"), Some("tool_result")) => {
+                let Some(id) = block.get("tool_use_id").and_then(Value::as_str) else { continue };
+                let Some(command) = pending.remove(id) else { continue };
+                let output = match block.get("content") {
+                    Some(Value::String(text)) => text.clone(),
+                    Some(Value::Array(parts)) => parts
+                        .iter()
+                        .filter_map(|part| part.get("text").and_then(Value::as_str))
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    _ => String::new(),
+                };
+                evidence.push(NativeActivityV1::CommandOutput {
+                    invocation: id.to_owned(),
+                    command,
+                    exit: None,
+                    failed: block.get("is_error").and_then(Value::as_bool) == Some(true),
+                    output,
+                });
+            }
+            _ => {}
+        }
+    }
+    evidence
 }
 
 /// Calls to Maris's collaboration tools (`mcp__maris__<tool>`) whose result
@@ -1664,6 +1719,11 @@ impl ConversationRunV1 {
         }
         for activity in claude_collaboration_calls(&event, &mut observed.pending_calls) {
             progress.activity(activity);
+        }
+        if progress.wants_command_evidence() {
+            for activity in claude_command_evidence(&event, &mut observed.pending_commands) {
+                progress.activity(activity);
+            }
         }
         match event.get("type").and_then(Value::as_str) {
             Some("system") if event.get("subtype").and_then(Value::as_str) == Some("init") => {

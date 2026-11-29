@@ -103,6 +103,16 @@ pub(crate) fn definitions() -> Value {
             false,
         ),
         tool(
+            "attest",
+            "Ask Maris to attest that a value you publish appeared in the output of a command you ran in this turn (only where your user turned attestation on). Maris checks the last run of that command against what your harness reported, when your turn ends. It attests output membership, never that the value is right, and delivers nothing by itself.",
+            json!({
+                "value": text("The value, one line, as it appears in the output (a whole word or line)."),
+                "command": text("The command exactly as you ran it."),
+            }),
+            &["value", "command"],
+            false,
+        ),
+        tool(
             READ_TOOL,
             "Read your view of the collaboration as Maris wrote it before this turn: its members, the shared plan, summaries, and the messages to and from you.",
             json!({}),
@@ -134,6 +144,12 @@ fn call(tool: &str, arguments: &Value, view: &Path) -> (String, bool) {
         _ => Ok(act),
     });
     match checked {
+        // An attestation needs the turn's command output, which this
+        // server never sees: it is checked when the turn ends.
+        Ok(ActV1::Attest(_)) => (
+            "Requested. Maris checks it against this turn's command output when your turn ends, and tells you if it does not match.".into(),
+            false,
+        ),
         Ok(_) => (
             format!(
                 "Taken for this turn, within its limits ({MAX_PUBLISHED_MESSAGES} messages, 1 summary, 1 wait, 1 plan): Maris publishes it when your turn ends, under the collaboration's rules, as it would a block. One over a limit is not taken, and you are told."
@@ -278,11 +294,11 @@ mod tests {
         assert_eq!(answers[0]["result"]["serverInfo"]["name"], "maris");
         let tools = answers[1]["result"]["tools"].as_array().unwrap();
         let names: Vec<_> = tools.iter().map(|tool| tool["name"].as_str().unwrap().to_owned()).collect();
-        assert_eq!(names, ["message", "summary", "wait", "plan", "read"]);
+        assert_eq!(names, ["message", "summary", "wait", "plan", "attest", "read"]);
         // Read-only, as they are: so Claude Code's plan mode runs them.
         assert!(tools.iter().all(|tool| tool["annotations"]["readOnlyHint"] == true && tool["annotations"]["destructiveHint"] == false));
         assert_eq!(tools[0]["annotations"]["idempotentHint"], false, "two calls send two messages");
-        assert_eq!(tools[4]["annotations"]["idempotentHint"], true);
+        assert_eq!(tools[5]["annotations"]["idempotentHint"], true);
         let refused = |index: usize| answers[index]["result"]["isError"].as_bool().unwrap();
         let text = |index: usize| answers[index]["result"]["content"][0]["text"].as_str().unwrap().to_owned();
         assert!(!refused(2) && text(2).starts_with("Taken for this turn, within its limits"));
@@ -314,7 +330,7 @@ mod tests {
         }
         assert_eq!(
             CollaborationToolsV1::claude_allowed_tools(),
-            "mcp__maris__message,mcp__maris__summary,mcp__maris__wait,mcp__maris__plan,mcp__maris__read"
+            "mcp__maris__message,mcp__maris__summary,mcp__maris__wait,mcp__maris__plan,mcp__maris__attest,mcp__maris__read"
         );
         let overrides = tools.codex_overrides();
         assert_eq!(overrides[0], "mcp_servers.maris.command=\"/opt/Maris\"");

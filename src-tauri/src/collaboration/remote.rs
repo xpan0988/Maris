@@ -291,7 +291,8 @@ fn read_wire_entry(value: &Value) -> AppResult<IncomingV1> {
             | UserActionV1::Resumed
             | UserActionV1::Ended
             | UserActionV1::Released
-            | UserActionV1::ToolsChanged { .. } => true,
+            | UserActionV1::ToolsChanged { .. }
+            | UserActionV1::AttestationChanged { .. } => true,
             UserActionV1::PreferencesChanged { note } => bounded(note, 1024),
             UserActionV1::ExecutionChanged { alias, name } => {
                 alias.as_deref().is_none_or(valid_alias) && name.chars().count() <= 60
@@ -311,6 +312,9 @@ fn read_wire_entry(value: &Value) -> AppResult<IncomingV1> {
         | EntryBodyV1::PlanAccepted { .. }
         | EntryBodyV1::PlanAdopted { .. }
         | EntryBodyV1::PlanProgress { .. } => false,
+        // An attestation is what this device observed of its own member's
+        // turn: it never comes from the other device.
+        EntryBodyV1::Attested { .. } => false,
         EntryBodyV1::Wait { on, reason, .. } => {
             (on == USER_ALIAS || valid_alias(on)) && reason.chars().count() <= MAX_SUBJECT_CHARS
         }
@@ -811,6 +815,7 @@ impl CollaborationServiceV1 {
             plan_first: false,
             tools: false,
             pull: false,
+            attestation: false,
             phase: super::PhaseV1::Implementing,
             adopted: None,
             schema_version: SCHEMA_VERSION.into(),
@@ -1048,7 +1053,11 @@ impl CollaborationServiceV1 {
                         link.accepted = true;
                     }
                     // What waited for its acceptance goes now, history first.
-                    for known in item.entries.iter_mut().filter(|known| known.host.is_none() && known.outbox.is_none()) {
+                    for known in item
+                        .entries
+                        .iter_mut()
+                        .filter(|known| known.host.is_none() && known.outbox.is_none() && !super::device_private(&known.body))
+                    {
                         known.outbox = Some(OutboxV1::Pending);
                     }
                     let all: Vec<EntryV1> = item.entries.iter().filter(|known| known.host.is_none()).cloned().collect();

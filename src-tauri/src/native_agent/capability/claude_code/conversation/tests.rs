@@ -2611,7 +2611,7 @@ fn a_members_collaboration_tools_reach_claude_code_as_its_mcp_config_with_only_t
         claude_config: PathBuf::from("/data/collaboration-tools/abc/web.mcp.json"),
     };
     let member = service
-        .start_claude_code_member_task_with(&fixture.workspace, "Do the task", true, &NativeSessionOptionsV1::default(), None, Some(&tools))
+        .start_claude_code_member_task_with(&fixture.workspace, "Do the task", true, &NativeSessionOptionsV1::default(), None, Some(&tools), false)
         .unwrap();
     wait_terminal(&service, &member.task_id);
     wait_released(&service, &fixture.workspace);
@@ -2625,10 +2625,36 @@ fn a_members_collaboration_tools_reach_claude_code_as_its_mcp_config_with_only_t
     assert_eq!(runs.len(), 2, "{runs:?}");
     assert!(runs[0].contains("--mcp-config /data/collaboration-tools/abc/web.mcp.json"), "{}", runs[0]);
     assert!(
-        runs[0].contains("--allowedTools mcp__maris__message,mcp__maris__summary,mcp__maris__wait,mcp__maris__plan,mcp__maris__read"),
+        runs[0].contains("--allowedTools mcp__maris__message,mcp__maris__summary,mcp__maris__wait,mcp__maris__plan,mcp__maris__attest,mcp__maris__read"),
         "{}",
         runs[0]
     );
     assert!(!runs[0].contains("--strict-mcp-config"), "the user's own servers still load");
     assert!(!runs[1].contains("--mcp-config") && !runs[1].contains("--allowedTools"), "{}", runs[1]);
+}
+
+#[test]
+fn a_main_agent_bash_result_is_evidence_with_its_tool_use_id_and_exact_command() {
+    let mut pending = HashMap::new();
+    let ask = |id: &str, parent: Option<&str>| {
+        let mut event = serde_json::json!({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": id, "name": "Bash", "input": {"command": "shasum -a 256 data.bin"}}
+        ]}});
+        if let Some(parent) = parent { event["parent_tool_use_id"] = serde_json::json!(parent); }
+        event
+    };
+    let answer = |id: &str, content: serde_json::Value| serde_json::json!({"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": id, "is_error": false, "content": content}
+    ]}});
+    assert!(claude_command_evidence(&ask("b1", None), &mut pending).is_empty());
+    assert!(claude_command_evidence(&ask("b2", None), &mut pending).is_empty());
+    assert!(claude_command_evidence(&ask("b3", Some("task-1")), &mut pending).is_empty());
+    assert_eq!(pending.len(), 2, "a sub-agent's commands are not the member's");
+    assert_eq!(
+        claude_command_evidence(&answer("b1", serde_json::json!("bc30  data.bin")), &mut pending),
+        vec![NativeActivityV1::CommandOutput { invocation: "b1".into(), command: "shasum -a 256 data.bin".into(), exit: None, failed: false, output: "bc30  data.bin".into() }]
+    );
+    // The same command run again is a run of its own, by its own id.
+    let second = claude_command_evidence(&answer("b2", serde_json::json!([{"type": "text", "text": "f69b  data.bin"}])), &mut pending);
+    assert!(matches!(&second[..], [NativeActivityV1::CommandOutput { invocation, output, .. }] if invocation == "b2" && output == "f69b  data.bin"));
 }
