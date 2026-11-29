@@ -884,6 +884,12 @@ pub(crate) struct CollaborationServiceV1 {
     declines: Vec<(String, String, serde_json::Value)>,
     /// One outbox pass at a time on this Host (`remote::sync`).
     pub(crate) syncing: Arc<std::sync::atomic::AtomicBool>,
+    /// Members whose turn a scheduler pass is starting now, until that
+    /// start is recorded (`started`) or refused (`start_refused`): another
+    /// pass meanwhile does not start them a second time (X1: two passes
+    /// both started a member; the second was refused and paused it).
+    /// Process-local.
+    starting: std::collections::HashSet<(String, String)>,
     /// Tests: the app binary that serves the tools, since a test binary
     /// cannot (the bridge builds `pastey` beside it, as for the lifeline).
     #[cfg(test)]
@@ -1127,6 +1133,7 @@ impl CollaborationServiceV1 {
             invitations: BTreeMap::new(),
             declines: Vec::new(),
             syncing: Arc::default(),
+            starting: Default::default(),
             #[cfg(test)]
             tools_program: None,
             noted_waits: Default::default(),
@@ -3180,7 +3187,17 @@ impl CollaborationServiceV1 {
 
     /// A planned turn started as `task_id`.
     pub(crate) fn started(&mut self, plan: &StartPlanV1, task_id: &str) -> AppResult<()> {
+        self.starting.remove(&(plan.collaboration_id.clone(), plan.alias.clone()));
         self.started_at(plan, task_id, now())
+    }
+
+    /// The `plans` this scheduler pass may start: those no other pass is
+    /// starting now. Each stays claimed until `started` or `start_refused`.
+    pub(crate) fn claim_starts(&mut self, plans: Vec<StartPlanV1>) -> Vec<StartPlanV1> {
+        plans
+            .into_iter()
+            .filter(|plan| self.starting.insert((plan.collaboration_id.clone(), plan.alias.clone())))
+            .collect()
     }
 
     pub(crate) fn started_at(&mut self, plan: &StartPlanV1, task_id: &str, now: i64) -> AppResult<()> {
@@ -3251,6 +3268,7 @@ impl CollaborationServiceV1 {
     /// The native Agent service refused to start a planned turn. Its
     /// messages stay deliverable, and are given up after repeated refusals.
     pub(crate) fn start_refused(&mut self, plan: &StartPlanV1, reason: &str) -> AppResult<()> {
+        self.starting.remove(&(plan.collaboration_id.clone(), plan.alias.clone()));
         let mut given_up = false;
         for entry_id in &plan.entry_ids {
             let pending = self
@@ -4712,7 +4730,10 @@ pub(crate) fn drive(runtime: &HostRuntime) {
         let mut collaborations = runtime.collaborations.lock();
         let _ = collaborations.settle_grants(now());
         let natives = runtime.native_agents.lock();
-        collaborations.plan_starts(|workspace| natives.workspace_in_use(workspace))
+        let plans = collaborations.plan_starts(|workspace| natives.workspace_in_use(workspace));
+        // `drive` runs on the scheduler and after commands, sometimes at
+        // once: a member another pass is starting is left to that pass.
+        collaborations.claim_starts(plans)
     };
     for plan in plans {
         scan_before_turn(runtime, &plan.collaboration_id, &plan.alias, &plan.workspace);

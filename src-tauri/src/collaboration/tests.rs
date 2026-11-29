@@ -2212,3 +2212,27 @@ fn a_member_gets_the_tools_and_its_view_only_where_its_collaboration_uses_them()
     service.set_tools(&id, false).unwrap();
     assert!(service.member_tools(&id, "web").is_none());
 }
+
+#[test]
+fn a_member_another_scheduler_pass_is_starting_is_not_started_twice() {
+    // X1: `drive` ran after a command while the scheduler's pass was still
+    // between planning a member's turn and starting it; both started it,
+    // the second start was refused, and the member was paused.
+    let fixture = FixtureV1::new("claim");
+    let (mut service, id) = service_with(&fixture);
+    service.user_message(&id, "web", "Go.").unwrap();
+    let first = service.claim_starts(service.plan_starts(free));
+    assert_eq!(first.len(), 1);
+    // A second pass meanwhile plans the same turn, and leaves it.
+    assert!(service.claim_starts(service.plan_starts(free)).is_empty());
+    service.started(&first[0], "w1").unwrap();
+    assert!(!member(&service, &id, "web").paused);
+    // Released once recorded: a refused start is released too.
+    service.turn_ended(&ended("w1", ProviderV1::ClaudeCode, &fixture.web, Some("Done."))).unwrap();
+    service.user_message(&id, "web", "Again.").unwrap();
+    let again = service.claim_starts(service.plan_starts(free));
+    assert_eq!(again.len(), 1);
+    service.start_refused(&again[0], "the folder is busy").unwrap();
+    service.resume_member(&id, "web").ok();
+    assert_eq!(service.claim_starts(service.plan_starts(free)).len(), 1, "a refused start is no longer claimed");
+}
