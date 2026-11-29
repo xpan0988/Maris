@@ -203,6 +203,84 @@ impl PeerFolderContractV1 {
 /// One local lifecycle line per Native Agent transition, so a crash or a
 /// restart leaves evidence of how far a task got. Task identities and
 /// states only: never a workspace path, prompt, output or native content.
+/// What a native outcome makes of a task's record. A Stop wins a concurrent
+/// late completion: the observer still reports, to settle the stop's code.
+fn apply_native_outcome(
+    status: &mut NativeAgentTaskStatusV1,
+    outcome: NativeTurnOutcomeV1,
+    summary: Option<String>,
+    output: Option<OpaqueCapabilityPayloadV1>,
+) {
+    // Cancellation wins a concurrent late native completion.
+    // The observer still reaches this point to release its
+    // Host-private execution occupancy.
+    if status.state == NativeAgentTaskStateV1::Cancelled {
+        if outcome == NativeTurnOutcomeV1::Cancelled {
+            status.code = Some("native_agent_cancelled".into());
+        } else if status.code.as_deref() == Some(CANCEL_REQUESTED_CODE) {
+            status.code = Some(
+                if outcome == NativeTurnOutcomeV1::Unknown {
+                    // Nothing shows the native turn stopped:
+                    // the stop stays a request, never
+                    // "Stopped".
+                    "native_agent_cancel_delivery_uncertain"
+                } else {
+                    // The adapter observed its run end (it
+                    // finished, failed or was interrupted as
+                    // the stop arrived): nothing runs now.
+                    "native_agent_cancelled"
+                }
+                .into(),
+            );
+        }
+    } else {
+        match outcome {
+            NativeTurnOutcomeV1::Completed => {
+                status.state = NativeAgentTaskStateV1::Completed;
+                status.code = None;
+                status.result = summary;
+                status.output = output;
+            }
+            NativeTurnOutcomeV1::Failed => {
+                status.state = NativeAgentTaskStateV1::Failed;
+                status.code = Some("native_agent_failed".into());
+            }
+            NativeTurnOutcomeV1::Interrupted => {
+                status.state = NativeAgentTaskStateV1::Interrupted;
+                status.code = Some("native_agent_interrupted".into());
+            }
+            NativeTurnOutcomeV1::Cancelled => {
+                status.state = NativeAgentTaskStateV1::Cancelled;
+                status.code = Some("native_agent_cancelled".into());
+            }
+            NativeTurnOutcomeV1::Unknown => {
+                status.state = NativeAgentTaskStateV1::Interrupted;
+                status.code = Some("native_agent_outcome_unknown".into());
+            }
+            NativeTurnOutcomeV1::NotStarted => {
+                status.state = NativeAgentTaskStateV1::Failed;
+                status.code = Some(START_FAILED_CODE.into());
+                status.result = summary;
+            }
+            NativeTurnOutcomeV1::ConversationUnavailable => {
+                status.state = NativeAgentTaskStateV1::Failed;
+                status.code = Some(CONVERSATION_UNAVAILABLE_CODE.into());
+                status.result = summary;
+            }
+        }
+    }
+}
+
+/// The fixed reason code an adapter gave an unknown outcome (`unknown:<code>`
+/// in its summary), or nothing: never free text, so no native content can
+/// reach the lifecycle log through it.
+fn unknown_reason_of(summary: Option<&str>) -> Option<String> {
+    summary
+        .and_then(|summary| summary.strip_prefix(capability::codex::UNKNOWN_REASON_PREFIX))
+        .filter(|code| !code.is_empty() && code.len() <= 40 && code.chars().all(|c| c.is_ascii_lowercase() || c == '_'))
+        .map(str::to_owned)
+}
+
 fn log_native_lifecycle(event: &str, task_id: &str, detail: &str) {
     crate::logging::write_transfer_line(&native_lifecycle_line(event, task_id, detail));
 }
@@ -5619,77 +5697,28 @@ impl NativeAgentServiceV1 {
                 summary,
                 output,
             } = run.run(&progress);
+            let summary_reason = unknown_reason_of(summary.as_deref());
             let mut persisted_status = None;
             if let Ok(mut tasks) = tasks.lock() {
                 if let Some(status) = tasks.get_mut(&task_id) {
                     // The turn ended: nothing it asked can be answered now.
                     status.native_decisions.clear();
-                    // Cancellation wins a concurrent late native completion.
-                    // The observer still reaches this point to release its
-                    // Host-private execution occupancy.
-                    if status.state == NativeAgentTaskStateV1::Cancelled {
-                        if outcome == NativeTurnOutcomeV1::Cancelled {
-                            status.code = Some("native_agent_cancelled".into());
-                        } else if status.code.as_deref() == Some(CANCEL_REQUESTED_CODE) {
-                            status.code = Some(
-                                if outcome == NativeTurnOutcomeV1::Unknown {
-                                    // Nothing shows the native turn stopped:
-                                    // the stop stays a request, never
-                                    // "Stopped".
-                                    "native_agent_cancel_delivery_uncertain"
-                                } else {
-                                    // The adapter observed its run end (it
-                                    // finished, failed or was interrupted as
-                                    // the stop arrived): nothing runs now.
-                                    "native_agent_cancelled"
-                                }
-                                .into(),
-                            );
-                        }
-                    } else {
-                        match outcome {
-                            NativeTurnOutcomeV1::Completed => {
-                                status.state = NativeAgentTaskStateV1::Completed;
-                                status.code = None;
-                                status.result = summary;
-                                status.output = output;
-                            }
-                            NativeTurnOutcomeV1::Failed => {
-                                status.state = NativeAgentTaskStateV1::Failed;
-                                status.code = Some("native_agent_failed".into());
-                            }
-                            NativeTurnOutcomeV1::Interrupted => {
-                                status.state = NativeAgentTaskStateV1::Interrupted;
-                                status.code = Some("native_agent_interrupted".into());
-                            }
-                            NativeTurnOutcomeV1::Cancelled => {
-                                status.state = NativeAgentTaskStateV1::Cancelled;
-                                status.code = Some("native_agent_cancelled".into());
-                            }
-                            NativeTurnOutcomeV1::Unknown => {
-                                status.state = NativeAgentTaskStateV1::Interrupted;
-                                status.code = Some("native_agent_outcome_unknown".into());
-                            }
-                            NativeTurnOutcomeV1::NotStarted => {
-                                status.state = NativeAgentTaskStateV1::Failed;
-                                status.code = Some(START_FAILED_CODE.into());
-                                status.result = summary;
-                            }
-                            NativeTurnOutcomeV1::ConversationUnavailable => {
-                                status.state = NativeAgentTaskStateV1::Failed;
-                                status.code = Some(CONVERSATION_UNAVAILABLE_CODE.into());
-                                status.result = summary;
-                            }
-                        }
-                    }
+                    apply_native_outcome(status, outcome, summary, output);
                     persisted_status = Some(status.clone());
                 }
             }
+            // An unknown outcome's reason, where the adapter gave a fixed code
+            // (never native content).
+            let reason = (outcome == NativeTurnOutcomeV1::Unknown)
+                .then(|| summary_reason.as_deref())
+                .flatten()
+                .map(|code| format!(" reason={code}"))
+                .unwrap_or_default();
             log_native_lifecycle(
                 "turn_ended",
                 &task_id,
                 &format!(
-                    "outcome={outcome:?} {}",
+                    "outcome={outcome:?}{reason} {}",
                     persisted_status
                         .as_ref()
                         .map(lifecycle_state)
@@ -5703,8 +5732,34 @@ impl NativeAgentServiceV1 {
                 );
             }
             if outcome == NativeTurnOutcomeV1::Unknown {
-                // A different task must not overlap possible execution.
-                run.wait_until_observation_lost();
+                // A different task must not overlap possible execution: the
+                // run keeps observing, holding the folder, until the exact
+                // turn reports its own end or observation is lost. Never a
+                // deadline.
+                let resolved = run.resolve_after_unknown(&progress);
+                if let Ok(mut tasks) = tasks.lock() {
+                    if let Some(status) = tasks.get_mut(&task_id) {
+                        let uncertain = status.state == NativeAgentTaskStateV1::Interrupted
+                            && status.code.as_deref() == Some("native_agent_outcome_unknown");
+                        let stopping = status.state == NativeAgentTaskStateV1::Cancelled
+                            && status.code.as_deref() == Some(CANCEL_REQUESTED_CODE);
+                        if let Some(resolved) = resolved.filter(|_| uncertain || stopping) {
+                            let kind = resolved.kind;
+                            if uncertain {
+                                status.state = NativeAgentTaskStateV1::Running;
+                                status.code = None;
+                            }
+                            apply_native_outcome(status, kind, resolved.summary, resolved.output);
+                            log_native_lifecycle("turn_resolved", &task_id, &format!("outcome={kind:?} {}", lifecycle_state(status)));
+                            if let Some(paths) = durable_paths.as_ref() {
+                                NativeAgentServiceV1::persist_task_status_after_native_turn(paths, &task_id, status);
+                            }
+                        }
+                        // What the record says now (a Stop meanwhile, or the
+                        // resolution) is what the listener is told.
+                        persisted_status = Some(status.clone());
+                    }
+                }
             }
             // The run lets go of what it holds first: its occupancy of a
             // reused session, or a continuation's own app-server and with it
@@ -5804,6 +5859,31 @@ impl NativeAgentServiceV1 {
 
     /// Whether a task, movement or unresolved outcome holds `workspace`
     /// (or a folder inside or around it) now. Unreadable counts as held.
+    /// A task in `workspace` whose outcome Maris could not establish while
+    /// it may still be running: the folder is held for it until its exact
+    /// end is observed or observation is lost (`resolve_after_unknown`).
+    pub(crate) fn unresolved_turn(&self, workspace: &Path) -> Option<String> {
+        if !self.workspace_in_use(workspace) {
+            return None;
+        }
+        let tasks = self.tasks.lock().ok()?;
+        self.task_workspaces
+            .iter()
+            .filter(|(_, folder)| folder.as_path() == workspace)
+            .find_map(|(task_id, _)| {
+                tasks
+                    .get(task_id)
+                    .filter(|status| {
+                        status.state == NativeAgentTaskStateV1::Interrupted
+                            && matches!(
+                                status.code.as_deref(),
+                                Some("native_agent_outcome_unknown") | Some("native_agent_reconciliation_required")
+                            )
+                    })
+                    .map(|_| task_id.clone())
+            })
+    }
+
     pub(crate) fn workspace_in_use(&self, workspace: &Path) -> bool {
         self.workspace_has_authoritative_owner(workspace, None, None)
             .unwrap_or(true)
@@ -13102,18 +13182,6 @@ done
                 NativeAgentTaskStateV1::Cancelled,
             ),
             (
-                r#"{"method":"turn/completed","params":{"threadId":"other-thread","turn":{"id":"native-turn","items":[],"status":"completed","error":null}}}"#,
-                NativeAgentTaskStateV1::Interrupted,
-            ),
-            (
-                r#"{"method":"turn/completed","params":{"threadId":"native-thread","turn":{"id":"other-turn","items":[],"status":"completed","error":null}}}"#,
-                NativeAgentTaskStateV1::Interrupted,
-            ),
-            (
-                r#"{"method":"turn/completed","params":{}}"#,
-                NativeAgentTaskStateV1::Interrupted,
-            ),
-            (
                 r#"{"method":"turn/completed","params":{"threadId":"native-thread","turn":{"id":"native-turn","items":[],"status":"completed","error":{"message":"no"}}}}"#,
                 NativeAgentTaskStateV1::Interrupted,
             ),
@@ -13127,6 +13195,29 @@ done
             let terminal = wait_for_terminal(&service, &started.task_id);
             assert_eq!(terminal.state, expected, "case {index}");
             assert_ne!(terminal.state, NativeAgentTaskStateV1::Completed);
+            service.shutdown();
+            let _ = fs::remove_dir_all(root);
+        }
+    }
+
+    #[test]
+    fn a_terminal_report_that_names_no_turn_or_another_is_not_this_turns_end() {
+        // Codex runs its own threads on the connection (an auto-review, for
+        // one): their end is never this turn's, success or otherwise. The
+        // run keeps observing, and the folder stays held, until this exact
+        // turn reports its end (or observation is lost).
+        for terminal in [
+            r#"{"method":"turn/completed","params":{"threadId":"other-thread","turn":{"id":"native-turn","items":[],"status":"completed","error":null}}}"#,
+            r#"{"method":"turn/completed","params":{"threadId":"native-thread","turn":{"id":"other-turn","items":[],"status":"completed","error":null}}}"#,
+            r#"{"method":"turn/completed","params":{}}"#,
+        ] {
+            let (root, workspace, agent) = fixture_with_terminal(terminal);
+            let mut service = NativeAgentServiceV1::default();
+            let started = service.start_codex_task_with_executable(&agent, &workspace, "run").unwrap();
+            thread::sleep(Duration::from_millis(400));
+            let status = service.task_status(&started.task_id).unwrap();
+            assert_eq!(status.state, NativeAgentTaskStateV1::Running, "{terminal}");
+            assert!(service.workspace_occupant(&workspace.canonicalize().unwrap()).is_some());
             service.shutdown();
             let _ = fs::remove_dir_all(root);
         }
@@ -13203,6 +13294,34 @@ done
     }
 
     #[test]
+    fn only_a_fixed_reason_code_of_an_unknown_outcome_reaches_the_lifecycle_log() {
+        assert_eq!(unknown_reason_of(Some("unknown:turn_start_unacknowledged")).as_deref(), Some("turn_start_unacknowledged"));
+        for summary in [None, Some("Claude Code completed the turn."), Some("unknown:"), Some("unknown:rm -rf /"), Some("unknown:Secret_Token")] {
+            assert_eq!(unknown_reason_of(summary), None, "{summary:?}");
+        }
+        assert!(native_lifecycle_line("turn_resolved", "native-agent:t", "outcome=Completed").ends_with("outcome=Completed"));
+    }
+
+    #[test]
+    fn an_unresolved_turn_is_named_while_it_holds_its_folder_and_stop_ends_it() {
+        let (root, workspace, agent) = fixture_with_turn_start_behavior("");
+        let mut service = NativeAgentServiceV1::default();
+        let started = service.start_codex_task_with_executable(&agent, &workspace, "no ack").unwrap();
+        let unknown = wait_for_state(&service, &started.task_id, NativeAgentTaskStateV1::Interrupted);
+        assert_eq!(unknown.code.as_deref(), Some("native_agent_outcome_unknown"));
+        let folder = workspace.canonicalize().unwrap();
+        assert_eq!(service.unresolved_turn(&folder).as_deref(), Some(started.task_id.as_str()));
+        assert!(service.running_turn(&folder).is_none(), "not running: unresolved");
+        service.cancel_task(&started.task_id).unwrap();
+        wait_for_workspace_release(&service, &workspace);
+        assert_eq!(service.unresolved_turn(&folder), None);
+        // Its outcome was never inferred.
+        assert_eq!(service.task_status(&started.task_id).unwrap().state, NativeAgentTaskStateV1::Cancelled);
+        service.shutdown();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn explicit_cancel_terminates_an_uncertain_turn_start_and_releases_its_workspace() {
         let (root, workspace, agent) = fixture_with_turn_start_behavior("");
         let (fresh_root, _, fresh_agent) = fixture();
@@ -13240,6 +13359,76 @@ done
         service.shutdown();
         let _ = fs::remove_dir_all(root);
         let _ = fs::remove_dir_all(fresh_root);
+    }
+
+    /// Waits until the task reaches `state` (it may pass through others).
+    fn wait_for_state(service: &NativeAgentServiceV1, task_id: &str, state: NativeAgentTaskStateV1) -> NativeAgentTaskStatusV1 {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let status = service.task_status(task_id).unwrap();
+            if status.state == state || std::time::Instant::now() > deadline {
+                return status;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn a_late_turn_start_acknowledgement_then_the_exact_turns_end_resolves_an_unknown_outcome() {
+        // X2: the acknowledgement came after the bound, the turn was
+        // recorded as outcome unknown, and its folder stayed held although
+        // Codex then reported the exact turn completed. Now the observer
+        // learns the turn from the late acknowledgement and settles on that
+        // turn's own end; until then the folder is held.
+        let completed = r#"{"method":"turn/completed","params":{"threadId":"native-thread","turn":{"id":"native-turn","items":[{"type":"agentMessage","id":"m","text":"Done late."}],"status":"completed","error":null}}}"#;
+        let (root, workspace, agent) = fixture_with_turn_start_behavior(&format!(
+            "sleep 0.3; echo '{{\"id\":3,\"result\":{{\"turn\":{{\"id\":\"native-turn\"}}}}}}'; sleep 0.3; echo '{completed}'"
+        ));
+        let mut service = NativeAgentServiceV1::default();
+        let started = service.start_codex_task_with_executable(&agent, &workspace, "slow ack").unwrap();
+        let unknown = wait_for_state(&service, &started.task_id, NativeAgentTaskStateV1::Interrupted);
+        assert_eq!(unknown.code.as_deref(), Some("native_agent_outcome_unknown"));
+        assert!(service.workspace_occupant(&workspace.canonicalize().unwrap()).is_some(), "held while unresolved");
+        let resolved = wait_for_state(&service, &started.task_id, NativeAgentTaskStateV1::Completed);
+        assert_eq!(resolved.state, NativeAgentTaskStateV1::Completed, "{resolved:?}");
+        assert_eq!(resolved.code, None);
+        assert_eq!(text_output(&resolved).map(|(text, _)| text).as_deref(), Some("Done late."));
+        wait_for_workspace_release(&service, &workspace);
+        service.shutdown();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn another_threads_turn_end_on_the_connection_is_not_this_turns() {
+        let other = r#"{"method":"turn/completed","params":{"threadId":"guardian-thread","turn":{"id":"review","items":[],"status":"completed","error":null}}}"#;
+        let ours = r#"{"method":"turn/completed","params":{"threadId":"native-thread","turn":{"id":"native-turn","items":[],"status":"completed","error":null}}}"#;
+        let (root, workspace, agent) = fixture_with_turn_start_behavior(&format!(
+            "echo '{{\"id\":3,\"result\":{{\"turn\":{{\"id\":\"native-turn\"}}}}}}'; echo '{other}'; sleep 0.2; echo '{ours}'"
+        ));
+        let mut service = NativeAgentServiceV1::default();
+        let started = service.start_codex_task_with_executable(&agent, &workspace, "own end").unwrap();
+        let terminal = wait_for_terminal(&service, &started.task_id);
+        assert_eq!(terminal.state, NativeAgentTaskStateV1::Completed, "{terminal:?}");
+        service.shutdown();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_late_acknowledgement_without_the_turns_end_stays_unknown_until_observation_is_lost() {
+        // Never inferred from time: the turn's end never comes, the
+        // app-server exits, the outcome stays unknown and the folder is
+        // released only then.
+        let (root, workspace, agent) = fixture_with_turn_start_behavior(
+            "sleep 0.3; echo '{\"id\":3,\"result\":{\"turn\":{\"id\":\"native-turn\"}}}'; sleep 0.5; exit 0",
+        );
+        let mut service = NativeAgentServiceV1::default();
+        let started = service.start_codex_task_with_executable(&agent, &workspace, "never ends").unwrap();
+        let unknown = wait_for_state(&service, &started.task_id, NativeAgentTaskStateV1::Interrupted);
+        assert_eq!(unknown.code.as_deref(), Some("native_agent_outcome_unknown"));
+        wait_for_workspace_release(&service, &workspace);
+        let after = service.task_status(&started.task_id).unwrap();
+        assert_eq!((after.state, after.code.as_deref()), (NativeAgentTaskStateV1::Interrupted, Some("native_agent_outcome_unknown")));
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

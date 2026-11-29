@@ -872,6 +872,7 @@ impl NativeCapabilityAdapterV1 for CodexNativeAdapterV1 {
                 options: parsed.options,
                 execution,
                 tools,
+                unresolved: None,
             }),
         })
     }
@@ -995,6 +996,9 @@ struct CodexInvocationRunV1 {
     options: NativeSessionOptionsV1,
     /// A member's approval policy, reviewer and sandbox (R1).
     execution: Option<crate::native_agent::execution_profile::CodexExecutionV1>,
+    /// The thread (and turn, once acknowledged) of a turn whose outcome was
+    /// unknown and not stopped: what `resolve_after_unknown` watches for.
+    unresolved: Option<(String, Option<String>)>,
     /// Maris's collaboration tools, given to an app-server this run opens.
     /// A reused live session keeps what it was opened with: without the
     /// tools, the member publishes with text blocks.
@@ -1196,6 +1200,8 @@ impl NativeInvocationRunV1 for CodexInvocationRunV1 {
             .map(|execution| execution.turn_params(&self.workspace))
             .unwrap_or_default();
         let report = controller.run_turn_with(&thread_id, &self.prompt, None, &self.options, &execution, progress);
+        self.unresolved = (report.outcome == NativeTurnOutcomeV1::Unknown && !report.stop_requested)
+            .then(|| (thread_id.clone(), report.turn_id.clone()));
         // Windows ends a stopped turn's session (`end_after_stop`): no later
         // task may reuse it. Elsewhere the session is kept, as before.
         #[cfg(windows)]
@@ -1205,12 +1211,19 @@ impl NativeInvocationRunV1 for CodexInvocationRunV1 {
         if report.stop_requested && !controller.end_after_stop() {
             return NativeInvocationOutcomeV1 {
                 kind: NativeTurnOutcomeV1::Unknown,
-                summary: None,
+                summary: Some(UNKNOWN_REASON_PREFIX.to_owned() + "stop_unconfirmed"),
                 output: None,
             };
         }
         match report.outcome {
             NativeTurnOutcomeV1::Completed => report.response.into_completed_outcome(),
+            // An unknown outcome's summary is only its reason code: Core
+            // logs it and shows no summary for it.
+            NativeTurnOutcomeV1::Unknown => NativeInvocationOutcomeV1 {
+                kind: NativeTurnOutcomeV1::Unknown,
+                summary: Some(UNKNOWN_REASON_PREFIX.to_owned() + report.unknown_reason),
+                output: None,
+            },
             kind => NativeInvocationOutcomeV1 {
                 kind,
                 summary: None,
@@ -1226,6 +1239,18 @@ impl NativeInvocationRunV1 for CodexInvocationRunV1 {
         if let Some((controller, _)) = &self.session {
             controller.wait_until_observation_lost();
         }
+    }
+
+    fn resolve_after_unknown(&mut self, progress: &dyn NativeInvocationProgressV1) -> Option<NativeInvocationOutcomeV1> {
+        let (Some((controller, _)), Some((thread_id, turn_id))) = (self.session.clone(), self.unresolved.take()) else {
+            self.wait_until_observation_lost();
+            return None;
+        };
+        let report = controller.resolve_after_unknown(&thread_id, turn_id, progress)?;
+        Some(match report.outcome {
+            NativeTurnOutcomeV1::Completed => report.response.into_completed_outcome(),
+            kind => NativeInvocationOutcomeV1 { kind, summary: None, output: None },
+        })
     }
 }
 
@@ -1326,7 +1351,17 @@ struct CodexTurnReportV1 {
     response: CodexResponseCaptureV1,
     /// Pastey asked Codex to interrupt this turn (Stop, release or Burn).
     stop_requested: bool,
+    /// The turn's identity, once its `turn/start` was acknowledged.
+    turn_id: Option<String>,
+    /// For an unknown outcome: why, as a fixed code (`turn_start_unsent`,
+    /// `turn_start_unacknowledged`, `turn_start_without_turn_id`,
+    /// `session_state_unavailable`, `observation_lost`, `error_reply`,
+    /// `terminal_unrecognised`), for the lifecycle log only.
+    unknown_reason: &'static str,
 }
+
+/// Marks an unknown outcome's summary as a reason code (`unknown:<code>`).
+pub(in crate::native_agent) const UNKNOWN_REASON_PREFIX: &str = "unknown:";
 
 fn turn_start_ack_timeout() -> Duration {
     // A controlled test-only RPC bound proves acknowledgement ambiguity
@@ -2738,10 +2773,12 @@ impl CodexAppServerV1 {
         progress: &dyn NativeInvocationProgressV1,
     ) -> CodexTurnReportV1 {
         let mut response = CodexResponseCaptureV1::default();
-        let unknown = |response| CodexTurnReportV1 {
+        let unknown = |response, reason| CodexTurnReportV1 {
             outcome: NativeTurnOutcomeV1::Unknown,
             response,
             stop_requested: self.interrupt_requested.load(Ordering::Acquire),
+            turn_id: None,
+            unknown_reason: reason,
         };
         let mut params = json!({"threadId": thread_id, "input": [{"type": "text", "text": task}]});
         // Tags the turn in Codex's history, so its own record can later show
@@ -2765,7 +2802,7 @@ impl CodexAppServerV1 {
             .send(json!({"id": TURN_START_ID, "method": "turn/start", "params": params}))
             .is_err()
         {
-            return unknown(response);
+            return unknown(response, "turn_start_unsent");
         }
         let turn = match self.await_result(
             TURN_START_ID,
@@ -2775,7 +2812,7 @@ impl CodexAppServerV1 {
             Ok(turn) => turn,
             // The request may have reached Codex even though Pastey did not
             // receive its acknowledgement. Never retry or infer failure.
-            Err(_) => return unknown(response),
+            Err(_) => return unknown(response, "turn_start_unacknowledged"),
         };
         let Some(turn_id) = turn
             .pointer("/turn/id")
@@ -2783,7 +2820,7 @@ impl CodexAppServerV1 {
             .filter(|id| !id.is_empty())
             .map(str::to_owned)
         else {
-            return unknown(response);
+            return unknown(response, "turn_start_without_turn_id");
         };
         // The thread now runs with the chosen model, whatever the turn does.
         if let Some(model) = &options.model {
@@ -2797,7 +2834,7 @@ impl CodexAppServerV1 {
             .map(|mut active| *active = Some((thread_id.into(), turn_id.clone())))
             .is_err()
         {
-            return unknown(response);
+            return unknown(response, "session_state_unavailable");
         }
         // Cancellation may have been requested while turn/start was awaiting
         // its acknowledgement. Once its exact identity is known, issue the
@@ -2810,6 +2847,9 @@ impl CodexAppServerV1 {
         // This exact turn's file-change items, by item id.
         let mut file_changes: HashMap<String, Value> = HashMap::new();
         self.clear_decisions();
+        // Why the outcome is unknown, if it is: a fixed code for the
+        // lifecycle log, never native content.
+        let mut unknown_reason = "terminal_unrecognised";
         let outcome = loop {
             let message = match self.next_observation() {
                 Ok(ObservedLineV1::Message(message)) => message,
@@ -2819,7 +2859,10 @@ impl CodexAppServerV1 {
                 }
                 // App-server stdout/process observation disappeared before an
                 // exact terminal outcome. This is indeterminate, not failed.
-                Err(_) => break NativeTurnOutcomeV1::Unknown,
+                Err(_) => {
+                    unknown_reason = "observation_lost";
+                    break NativeTurnOutcomeV1::Unknown;
+                }
             };
             let method = message.get("method").and_then(Value::as_str);
             let request_id = message.get("id").filter(|id| !id.is_null());
@@ -2923,6 +2966,10 @@ impl CodexAppServerV1 {
                         response.observe_item(message.pointer("/params/item"));
                     }
                 }
+                // Another thread's or turn's end on this connection (Codex
+                // runs its own threads on it) is not this turn's: observing
+                // goes on until this exact turn reports its end.
+                (Some("turn/completed"), None) if !names_terminal_of(&message, thread_id, &turn_id) => {}
                 (Some("turn/completed"), None) => {
                     let outcome = codex_completed_turn_outcome(&message, thread_id, &turn_id);
                     if outcome == NativeTurnOutcomeV1::Completed && !response.has_answer() {
@@ -2944,6 +2991,7 @@ impl CodexAppServerV1 {
                 (None, Some(reply_id))
                     if matches!(reply_id.as_u64(), Some(TURN_INTERRUPT_ID | SHUTDOWN_ID)) => {}
                 (None, _) if message.get("error").is_some() => {
+                    unknown_reason = "error_reply";
                     break NativeTurnOutcomeV1::Unknown;
                 }
                 _ => {}
@@ -2959,6 +3007,67 @@ impl CodexAppServerV1 {
             outcome,
             response,
             stop_requested,
+            turn_id: Some(turn_id),
+            unknown_reason,
+        }
+    }
+
+    /// After a turn whose outcome was unknown: reads this session on until
+    /// the exact turn reports its own end (learning its identity from a
+    /// late `turn/start` acknowledgement when that had not arrived), and
+    /// returns that report; `None` once observation is lost. Activity and
+    /// the reply of the exact turn are captured as during the turn. A
+    /// decision request is never answered here (none can be shown).
+    fn resolve_after_unknown(
+        &self,
+        thread_id: &str,
+        mut turn_id: Option<String>,
+        progress: &dyn NativeInvocationProgressV1,
+    ) -> Option<CodexTurnReportV1> {
+        let mut response = CodexResponseCaptureV1::default();
+        loop {
+            let message = match self.next_observation() {
+                Ok(ObservedLineV1::Message(message)) => message,
+                Ok(ObservedLineV1::Malformed | ObservedLineV1::Oversized) => {
+                    response.mark_unreadable();
+                    continue;
+                }
+                Err(_) => return None,
+            };
+            let method = message.get("method").and_then(Value::as_str);
+            let request_id = message.get("id").filter(|id| !id.is_null());
+            if method.is_none() && request_id.and_then(Value::as_u64) == Some(TURN_START_ID) {
+                if let Some(id) = message.pointer("/result/turn/id").and_then(Value::as_str).filter(|id| !id.is_empty()) {
+                    turn_id.get_or_insert_with(|| id.to_owned());
+                }
+                continue;
+            }
+            if let (Some(method), Some(request_id)) = (method, request_id) {
+                if !NATIVE_DECISION_REQUESTS.contains(&method) {
+                    let _ = self.send(json!({"id": request_id, "error": {"code": -32601, "message": "Maris does not handle this request."}}));
+                }
+                continue;
+            }
+            let Some(turn) = turn_id.as_deref() else { continue };
+            if let Some(method) = method {
+                if names_exact_turn(&message, thread_id, turn) {
+                    for activity in codex_activity(method, &message) {
+                        progress.activity(activity);
+                    }
+                    if method == "item/completed" {
+                        response.observe_item(message.pointer("/params/item"));
+                    }
+                }
+            }
+            if method == Some("turn/completed") && names_terminal_of(&message, thread_id, turn) {
+                let outcome = codex_completed_turn_outcome(&message, thread_id, turn);
+                if outcome == NativeTurnOutcomeV1::Completed && !response.has_answer() {
+                    for item in message.pointer("/params/turn/items").and_then(Value::as_array).into_iter().flatten() {
+                        response.observe_item(Some(item));
+                    }
+                }
+                return Some(CodexTurnReportV1 { outcome, response, stop_requested: false, turn_id: Some(turn.to_owned()), unknown_reason: "terminal_unrecognised" });
+            }
         }
     }
 
@@ -3500,6 +3609,12 @@ fn process_table() -> Option<Vec<(u32, u32, String)>> {
 /// and Codex reports that turn as completed without an error.  Every other
 /// terminal shape is intentionally non-success so it cannot trigger a result
 /// scan, Return Transfer, apply, or global DONE.
+/// Whether a `turn/completed` names this exact thread and turn.
+fn names_terminal_of(message: &Value, thread_id: &str, turn_id: &str) -> bool {
+    message.pointer("/params/threadId").and_then(Value::as_str) == Some(thread_id)
+        && message.pointer("/params/turn/id").and_then(Value::as_str) == Some(turn_id)
+}
+
 fn codex_completed_turn_outcome(
     message: &Value,
     thread_id: &str,

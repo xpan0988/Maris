@@ -293,6 +293,15 @@ pub(crate) trait NativeInvocationRunV1: Send {
     /// After `Unknown`, blocks while the invocation might still be running,
     /// so its exclusivity key stays held.
     fn wait_until_observation_lost(&self);
+    /// After `Unknown`: keeps observing while the invocation might still be
+    /// running (its exclusivity key held throughout), and returns its
+    /// outcome if the exact turn's own terminal report arrives meanwhile,
+    /// or `None` once observation is lost. Resolution is an observed native
+    /// fact, never a deadline. By default: waits until observation is lost.
+    fn resolve_after_unknown(&mut self, _progress: &dyn NativeInvocationProgressV1) -> Option<NativeInvocationOutcomeV1> {
+        self.wait_until_observation_lost();
+        None
+    }
 }
 
 /// A mature Host capability invoked through the Native Agent lifecycle.
