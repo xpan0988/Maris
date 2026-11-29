@@ -313,6 +313,104 @@ How it runs:
 - a preview-only wake prompt whose content is pulled with `read` (X2 first);
 - a live run of either harness with the tools.
 
+### Design: attesting a value against observed harness output (2026-11-29, not built)
+
+**Goal.** Let a member ask Maris to state a fact about a value it published: that the value **appeared in the output its own harness reported** for one command, run in the same turn. The statement certifies nothing about whether the value is right, whether the command was the right one, or whether the harness reported truthfully. This is X3's mechanism, without X3's driver.
+
+**What it states**, and nothing more:
+
+> Value V appeared, as a whole token or a whole line, in the output that member M's harness reported for command C, run in M's turn T (native session S, invocation I), which ended with exit code E (Codex) or without an error (Claude Code). This is a runtime report.
+
+#### Do the native events suffice?
+
+Measured from the 0.170.0 app-server schema and the X1/X2 rollouts and transcripts. No model was run.
+
+| | Codex 0.170 app-server | Claude Code 2.1.332 `-p` |
+|---|---|---|
+| Invocation | `commandExecution` item `id` (and `processId`) | `tool_use` `id` of a `Bash` call |
+| Session and turn | every notification names `threadId` and `turnId` (Maris already matches them exactly) | the session id Maris chose; the run's own process; `parent_tool_use_id` marks a sub-agent |
+| Command | `command`, exactly as run, inside its shell wrapper (`/bin/zsh -lc '…'`) | `input.command` |
+| Output | `aggregatedOutput` on `item/completed` (stdout and stderr merged), also streamed as `item/commandExecution/outputDelta` | the `tool_result` text the model saw. Large outputs may be shortened or moved to a file. The transcript also keeps `toolUseResult.stdout`/`stderr`; whether `-p`'s stream-json carries it is **not measured** |
+| End | `exitCode`, `status` | `is_error` only: **no exit code** |
+| Code-mode | the commands that Codex's `exec` scripts start are `commandExecution` items (seen in X1/X2) | — |
+
+**Verdict:** the events suffice for foreground shell commands on both harnesses. Every fact needed to bind evidence to member, session, turn and invocation is already in the events Maris reads, and Maris already matches the turn exactly. Codex's `attestation/generate` is the client's identity token, not output attestation, so nothing native duplicates this.
+
+**What cannot be attested:**
+- a value computed inside a Codex `exec` script and returned to the model without a command printing it;
+- what Claude Code's Read, Grep or MCP tools return;
+- a background shell whose output is fetched later;
+- a sub-agent's commands, by the parity rule;
+- a user's own turn;
+- an earlier turn's command.
+
+#### Minimal design
+
+1. **Opt-in twice.**
+   - **The user's switch:** a per-collaboration setting, `attestation`, off by default. It is recorded in the Journal as the tools switch is. While it is off, adapters capture nothing new.
+   - **The member's request:** per value, as an act, `attest` (value, command). There is a tool `attest` and a block `pastey-attest`. At most 3 per turn, under the same per-turn rules as other acts. The member quotes the command itself, so Maris discloses no command text the member did not publish.
+2. **Capture, only while the switch is on and only for the exact turn's main agent.**
+   - **What is kept:** on each completed command invocation, the adapter passes on its invocation ref, exact command, exit or error flag, and the output, which Maris reduces at once to **BLAKE3 hashes of its normalised whole tokens and whole lines**. Normalising strips ANSI escapes, turns CRLF into LF, and trims.
+   - **Where:** in the turn's in-memory activity, beside the collaboration calls, never on the live card.
+   - **Bounds:** 64 invocations, 64 KiB read per output, and 4,096 hashes per invocation.
+   - **No raw output is retained,** not even in memory after its hashing. Nothing is logged, persisted or sent to a peer, and the hashes are dropped when the turn's acts are taken.
+3. **Matching, at the turn's end, deterministically.**
+   - **The command:** an invocation of this turn matches when its command equals the quoted one exactly, or equals the inner command of a recognised `<shell> -lc '<cmd>'` wrapper.
+   - **The value:** it must be a single line of 4 to 200 characters that renders faithfully. It is attested when its hash is among that invocation's token or line hashes.
+   - **More than one match:** the last matching invocation counts.
+4. **Recording.** A new Journal entry, `attested`, with basis **fact**. It holds:
+   - the value and the command, as the member published them;
+   - `matched`, with the exit code or error flag;
+   - an opaque invocation ref (`BLAKE3(native item id)[..12]`);
+   - its turn, through the existing `turn` entry and task id.
+
+   A failed request records why: no command of this turn matched; the value was not in its output; or no evidence, because attestation was off, Maris restarted, or the output was over the bound. Its author is told, as for a refused block. **No output and no output digest are stored.**
+5. **Showing.** Where a message or summary from the same turn contains V, its delivery adds one Maris line: "`V` appeared in the output of `C` (exit 0) in codex's same turn — a runtime report; it says nothing about whether V is right." The `read` view shows it too.
+6. **Replication.** It replicates to a linked device like a summary. Only the device running that member may write its `attested` entries. The invocation ref is opaque, and native ids stay Host-private.
+
+#### Privacy risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Command output holds secrets (tokens, env dumps, personal data) | Opt-in switch, off by default; output reduced to hashes on arrival; hashes held only during the turn, never persisted, logged or replicated |
+| Hashes of short, low-entropy tokens can be guessed | Never leave the process, and are gone at the turn's end; a value under 4 characters is refused |
+| The command text discloses paths or secrets | Maris records only the command the member itself quoted: no disclosure beyond the member's own act |
+| A peer probes another member's output ("is X in codex's output?") | Only the author can attest, and only its own turn |
+| The fact implies the value is correct | The wording, the basis (fact, runtime report) and the shown command make the scope explicit; `echo V` is visibly `echo V` |
+
+#### Verification limits
+
+- **A runtime report.** If the harness misreports its output, the attestation repeats the error. Maris does not re-run anything: no execution proxy.
+- **False negatives only, from:**
+  - truncated output (Claude Code's model-facing text; Codex's `aggregatedOutput` cap, which is not documented);
+  - PTY line wrapping;
+  - values split across tokens.
+- **Claude Code gives no exit code,** only an error flag.
+- **A late check.** The MCP `attest` call cannot be checked when it is made, because the server does not see the native events. A mistake is reported at the turn's end, so the in-turn correction X1 measured does not apply to attestation.
+- **Restarts.** A restart during the turn loses the evidence, and the request records "no evidence".
+
+#### Storage
+
+- **In memory, per running turn, only when on:** at most 64 invocations × 4,096 32-byte hashes ≈ 8 MiB in the worst case (typically a few KiB), plus the exact command strings (≤ 4 KiB each). Released when the turn's acts are taken.
+- **Persistent:** one Journal entry of about 0.5 KiB per attestation, at most 3 per turn.
+- **Unchanged:** the native stores and the lifecycle log.
+
+#### Trade-offs and choices left to the user
+
+1. **Hashes or raw output in memory.** Token and line hashes on arrival (recommended) keep no raw output even transiently, but attest only whole tokens or lines. Raw output held until the turn ends would allow any substring, but keeps secrets in memory for the whole turn.
+2. **Who supplies the command.** The member quoting it (recommended) discloses nothing new, but the member must quote it exactly. Maris recording its own bounded command label is easier for the member, but puts host-private command text into a replicated Journal.
+3. **Claude Code's source.** The `tool_result` text works today but can be shortened. `toolUseResult.stdout` is fuller, but needs a measurement that `-p`'s stream-json carries it.
+4. **Scope.** The same turn only (recommended: it binds the evidence) or a member's earlier turns (more useful, but needs retention across turns).
+
+Implementation would touch:
+- `published` (the act);
+- `activity` (`CommandOutput`, hashed);
+- both adapters (forward completed invocations of the exact turn while the switch is on);
+- `collaboration` (the switch, matching, the `attested` entry, its delivery line, remote validation);
+- deterministic tests per harness shape.
+
+No model run is needed until a live check.
+
 ## The Journal
 
 ### Entries
