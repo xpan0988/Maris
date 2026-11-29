@@ -344,6 +344,8 @@ async fn collaboration_screens_over_a_browser_bridge() {
     assert!(helper.is_file(), "build `pastey` first: cargo build");
     for runtime in [&pair.mac.runtime, &pair.windows.runtime] {
         runtime.native_agents.lock().add_installed_claude_code_conversation_for_test(&helper);
+        // The same binary serves Maris's collaboration tools.
+        runtime.collaborations.lock().tools_program = Some(helper.clone());
     }
     super::start_scheduler(&pair.mac.runtime);
     super::start_scheduler(&pair.windows.runtime);

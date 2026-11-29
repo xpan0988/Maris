@@ -884,6 +884,10 @@ pub(crate) struct CollaborationServiceV1 {
     declines: Vec<(String, String, serde_json::Value)>,
     /// One outbox pass at a time on this Host (`remote::sync`).
     pub(crate) syncing: Arc<std::sync::atomic::AtomicBool>,
+    /// Tests: the app binary that serves the tools, since a test binary
+    /// cannot (the bridge builds `pastey` beside it, as for the lifeline).
+    #[cfg(test)]
+    pub(crate) tools_program: Option<PathBuf>,
     /// Running turns whose native wait is already in the Journal
     /// (process-local: no native turn survives a restart).
     noted_waits: std::collections::HashSet<String>,
@@ -1123,6 +1127,8 @@ impl CollaborationServiceV1 {
             invitations: BTreeMap::new(),
             declines: Vec::new(),
             syncing: Arc::default(),
+            #[cfg(test)]
+            tools_program: None,
             noted_waits: Default::default(),
             execution_default: None,
             preferences: None,
@@ -3618,7 +3624,11 @@ impl CollaborationServiceV1 {
             return None;
         }
         let root = self.paths.as_ref()?.app_data_dir.join("collaboration-tools");
-        Some((tools::binding_for(&root, id, alias)?, member_view(item, member)))
+        #[cfg(test)]
+        let program = self.tools_program.clone().or_else(|| std::env::current_exe().ok())?;
+        #[cfg(not(test))]
+        let program = std::env::current_exe().ok()?;
+        Some((tools::binding_for(program, &root, id, alias), member_view(item, member)))
     }
 
     /// The user's authorised default, if any.

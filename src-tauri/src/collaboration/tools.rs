@@ -183,15 +183,14 @@ pub(crate) fn serve(input: impl BufRead, mut output: impl Write, view: &Path) {
 
 /// Where a member's tools live under Maris's data: its view and Claude
 /// Code's server file. Private to this device's user.
-pub(crate) fn binding_for(root: &Path, collaboration_id: &str, alias: &str) -> Option<CollaborationToolsV1> {
-    let program = std::env::current_exe().ok()?;
+pub(crate) fn binding_for(program: PathBuf, root: &Path, collaboration_id: &str, alias: &str) -> CollaborationToolsV1 {
     // A collaboration id is `collaboration:<uuid>`: a folder name of its own.
     let folder = root.join(&blake3::hash(collaboration_id.as_bytes()).to_hex()[..16]);
-    Some(CollaborationToolsV1 {
+    CollaborationToolsV1 {
         program,
         view: folder.join(format!("{alias}.view.md")),
         claude_config: folder.join(format!("{alias}.mcp.json")),
-    })
+    }
 }
 
 /// Writes `view` and Claude Code's server file for `tools` (owner-only).
@@ -288,7 +287,7 @@ mod tests {
     #[test]
     fn binding_files_are_private_and_name_the_server() {
         let folder = std::env::temp_dir().join(format!("maris-binding-{}", uuid::Uuid::new_v4()));
-        let tools = binding_for(&folder, "collaboration:1234", "web").unwrap();
+        let tools = binding_for(PathBuf::from("/opt/Maris"), &folder, "collaboration:1234", "web");
         write_binding(&tools, "view").unwrap();
         assert_eq!(std::fs::read_to_string(&tools.view).unwrap(), "view");
         let config: Value = serde_json::from_str(&std::fs::read_to_string(&tools.claude_config).unwrap()).unwrap();
@@ -304,7 +303,7 @@ mod tests {
             "mcp__maris__message,mcp__maris__summary,mcp__maris__wait,mcp__maris__plan,mcp__maris__read"
         );
         let overrides = tools.codex_overrides();
-        assert!(overrides[0].starts_with("mcp_servers.maris.command=\""));
+        assert_eq!(overrides[0], "mcp_servers.maris.command=\"/opt/Maris\"");
         assert!(overrides[1].contains(TOOLS_SERVER_ARG));
         assert_eq!(overrides[2], "mcp_servers.maris.default_tools_approval_mode=\"approve\"");
         let _ = std::fs::remove_dir_all(folder);
