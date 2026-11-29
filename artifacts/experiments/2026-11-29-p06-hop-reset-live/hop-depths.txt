@@ -1,0 +1,8 @@
+  20s claude->codex  recorded 1  old rule 1  Proposed split for p06 (plan r1 follows in my plan block)
+  28s codex->claude  recorded 1  old rule 1  Proposed split for P06
+  36s claude->codex  recorded 1  old rule 1  Please accept r2 so implementation can start
+ 107s claude->codex  recorded 1  old rule 1  Verified T=865 at Q=71 (full tier), schedule delta for combi
+ 112s codex->claude  recorded 1  old rule 1  Verified 36-Toffoli inverter and 873/69 stage
+ 150s claude->codex  recorded 1  old rule 2  Combined stage verified: T=801, Q=69 (full tier)
+ 170s codex->claude  recorded 1  old rule 2  Combined L=3 verified at 801/69
+ 176s codex->claude  recorded 2  old rule 3  Combined gate-stream hash matches across clones

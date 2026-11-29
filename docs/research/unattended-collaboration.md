@@ -458,7 +458,14 @@ Tests:
 - `collaboration::tests::a_turn_that_makes_progress_starts_the_depth_again_so_work_runs_until_its_grants_end` (P05's pattern uses both 4-turn grants; with 3 chatty replies after a stage, depths go 2, 1, 2, 3, 4, then 5 is refused);
 - the hop tests now use replies that only talk.
 
-Not checked live yet.
+### P06: the progress-aware hop limit live (2026-11-29)
+
+P06 (`artifacts/experiments/2026-11-29-p06-hop-reset-live/`) repeated P05's conditions on `589d4a1`.
+- **The rule behaved as specified.** Turns that made progress sent depth-1 messages after receiving one. The one turn without progress went to depth 2.
+- **The case P05 hit was not exercised.** The old rule would have reached only depth 3 here. The work ended on its own after 3 min 4 s (plan tasks done, grants left) before depth mattered. The bound on chatter also stayed untested live.
+- **Result:** the members combined claude's reverse schedule (865 T / 71 Q) with codex's inverter (873 / 69) into **801 T / 69 Q**. codex rebuilt it independently with a matching gate-stream hash. The observer regenerated both and confirmed full-tier L=3 PASS. That is below P02's 816 / 69.
+- **Framing:** 5.4 % / 6.1 % of context, against 4.0–5.0 % in P05 and 6.8–9.0 % in P01–P03. The one full note is spread over fewer turns in a short run.
+- **New defect:** claude's `git commit` needed an approval that no one could give in a headless turn, so its work stayed uncommitted, and Maris raised no attention. Whether the profile should allow commits in the member's own folder, or Maris should surface refused approvals, is open.
 
 ## Sources
 

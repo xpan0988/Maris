@@ -1,0 +1,1 @@
+589d4a1 Count a message's depth only since the last turn that made progress, so the hop limit ends chatter and not work (P05)
