@@ -1171,7 +1171,7 @@ fn member_view(item: &CollaborationV1, member: &MemberV1, delivering: &[String])
         Some((adopted, (proposal, _, _))) => {
             text.push_str(&format!("\n## Plan\n{}\n", plan::render(adopted, proposal, &progress_reports(item))));
             let ids: Vec<String> = proposal.tasks.iter().map(|task| task.id.clone()).collect();
-            let checks = deliverable_checks(item, &ids);
+            let checks = deliverable_checks(item, &ids, &member.alias);
             if !checks.is_empty() {
                 text.push_str(&format!("Maris's checks of deliverables: {}.\n", checks.join("; ")));
             }
@@ -3005,6 +3005,14 @@ impl CollaborationServiceV1 {
         if taken.is_empty() {
             return Ok(false);
         }
+        // An independent re-derivation reported done: agreement and contact.
+        for progress in taken.iter().filter(|progress| progress.done) {
+            let item = self.item(id)?;
+            if let Some((task, of)) = plan::independence(&proposal).into_iter().find(|(task, _)| task.id == progress.task) {
+                let line = independence_line(item, task, of, &verified);
+                verified.push(line);
+            }
+        }
         self.append(id, Some(alias), BasisV1::Claim, EntryBodyV1::PlanProgress { items: taken, verified }, None)?;
         // A task reported done whose deliverable Maris could not find is the
         // member's claim only (P06: work left uncommitted because a commit
@@ -3061,7 +3069,7 @@ impl CollaborationServiceV1 {
                         // What Maris found of those deliverables (a file's
                         // SHA-256, a commit's presence), to check against.
                         {
-                            let checks = deliverable_checks(self.item(id)?, &task.after);
+                            let checks = deliverable_checks(self.item(id)?, &task.after, &task.owner);
                             if checks.is_empty() { String::new() } else { format!("\nMaris's checks of them: {}.", checks.join("; ")) }
                         }
                     ),
@@ -5294,10 +5302,15 @@ fn verify_file(folder: &Path, path: &str, task: &str) -> (bool, String) {
     }
 }
 
-/// Maris's checks of the latest `done` reports of `tasks`, in order.
-fn deliverable_checks(item: &CollaborationV1, tasks: &[String]) -> Vec<String> {
+/// Maris's checks of the latest `done` reports of `tasks`, in order, as
+/// `viewer` may see them: a deliverable that `viewer` committed to re-derive
+/// independently is withheld until it reported that task done (the
+/// independence budget).
+fn deliverable_checks(item: &CollaborationV1, tasks: &[String], viewer: &str) -> Vec<String> {
+    let withheld = withheld_from(item, viewer);
     tasks
         .iter()
+        .filter(|task| !withheld.contains(task))
         .filter_map(|task| {
             item.entries.iter().rev().find_map(|entry| match &entry.body {
                 EntryBodyV1::PlanProgress { verified, .. } => {
@@ -5307,6 +5320,51 @@ fn deliverable_checks(item: &CollaborationV1, tasks: &[String]) -> Vec<String> {
             })
         })
         .collect()
+}
+
+/// The tasks whose deliverables `viewer` must not be handed yet: those it
+/// committed to re-derive independently, in a task not yet reported done.
+fn withheld_from(item: &CollaborationV1, viewer: &str) -> Vec<String> {
+    let Some((proposal, _, _)) = item.record.adopted.and_then(|adopted| revision(item, adopted)) else {
+        return Vec::new();
+    };
+    let done: Vec<String> = progress_reports(item).into_iter().filter(|(_, report)| report.done).map(|(_, report)| report.task).collect();
+    plan::independence(proposal)
+        .into_iter()
+        .filter(|(task, _)| task.owner == viewer && !done.contains(&task.id))
+        .map(|(_, of)| of.id.clone())
+        .collect()
+}
+
+/// What Maris records when an independent re-derivation is reported done:
+/// whether its deliverable's SHA-256 agrees with the original's, and how
+/// many messages the original's owner delivered to it while it was open (a
+/// measure, never a judgement of whether either is right).
+fn independence_line(item: &CollaborationV1, task: &plan::TaskV1, of: &plan::TaskV1, verified: &[String]) -> String {
+    let digest = |line: &str| line.split("SHA-256 ").nth(1).and_then(|rest| rest.split_whitespace().next()).map(str::to_owned);
+    let mine = verified.iter().find(|line| line.starts_with(&format!("task {}: ", task.id))).and_then(|line| digest(line));
+    let theirs = deliverable_checks(item, std::slice::from_ref(&of.id), "").first().and_then(|line| digest(line));
+    let agreement = match (mine, theirs) {
+        (Some(mine), Some(theirs)) if mine == theirs => format!("its file has the same SHA-256 as {}'s deliverable", of.id),
+        (Some(_), Some(_)) => format!("its file's SHA-256 differs from {}'s deliverable", of.id),
+        _ => format!("no two file digests to compare with {}'s deliverable", of.id),
+    };
+    let adopted_at = item.entries.iter().rev().find_map(|entry| matches!(entry.body, EntryBodyV1::PlanAdopted { .. }).then_some(entry.at)).unwrap_or(0);
+    let contact = item
+        .entries
+        .iter()
+        .filter(|entry| entry.at >= adopted_at)
+        .filter(|entry| matches!(entry.status, Some(StatusV1::Included { .. })))
+        .filter(|entry| matches!(&entry.body, EntryBodyV1::Message { from, to, .. } if *from == of.owner && *to == task.owner))
+        .count();
+    format!(
+        "task {}: independent of {}: {agreement}; {} received {contact} message{} from {} while it was open",
+        task.id,
+        of.id,
+        task.owner,
+        if contact == 1 { "" } else { "s" },
+        of.owner
+    )
 }
 
 /// Whether `commit` exists in the repository at `folder`, and that as a
@@ -5385,7 +5443,7 @@ fn progress_reports(item: &CollaborationV1) -> Vec<(String, plan::ProgressV1)> {
 const PLANNING_RULES: &str = "Propose a plan for the whole collaboration, or accept one, by ending your answer with a block (after any messages):\n\
      ```pastey-plan\n\
      understanding: <the objective as you understand it>\n\
-     task <id>: <what> | owner=<member> | paths=<path claims, comma separated> | after=<task ids> | deliver=<what it hands over>\n\
+     task <id>: <what> | owner=<member> | paths=<path claims, comma separated> | after=<task ids> | deliver=<what it hands over> | independent=<a task it re-derives without using its result>\n\
      integration: <how separately built work comes together>\n\
      ```\n\
      or, to accept revision rN as it stands and commit to your tasks in it: ```pastey-plan accept=rN@<digest>``` (a block with an empty body), with the digest Maris shows for that revision.\n\
@@ -5480,9 +5538,15 @@ fn plan_section(item: &CollaborationV1, member: &MemberV1) -> PlanSectionV1 {
                 &member.plan_rules_seen,
                 "Report progress with ```pastey-plan``` `done:` or `blocked:` lines, as described earlier.\n".to_owned(),
             );
+            let independent: Vec<String> = plan::independence(proposal)
+                .into_iter()
+                .filter(|(task, _)| task.owner == member.alias)
+                .map(|(task, of)| format!("{} re-derives {} independently: do not use {}'s deliverable, or ask {} for it, until you report {} done", task.id, of.id, of.id, of.owner, task.id))
+                .collect();
             let text = format!(
-                "{state}Your commitments: {}.\n{rules}",
+                "{state}Your commitments: {}.\n{}{rules}",
                 if mine.is_empty() { "none (help only when asked)".to_owned() } else { mine.join(", ") },
+                if independent.is_empty() { String::new() } else { format!("Independence: {}.\n", independent.join("; ")) },
             );
             PlanSectionV1 { text, rules: rules_digest, state: state_digest }
         }

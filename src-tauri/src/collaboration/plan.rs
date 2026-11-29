@@ -32,6 +32,12 @@ pub(crate) struct TaskV1 {
     pub(crate) after: Vec<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) deliver: String,
+    /// The task this one re-derives independently (the independence
+    /// budget): its owner commits not to use that task's deliverable or ask
+    /// for it before reporting this one done, and Maris withholds its own
+    /// record of that deliverable from the owner meanwhile.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) independent: String,
 }
 
 /// One member's proposal for the whole collaboration.
@@ -134,6 +140,7 @@ pub(crate) fn parse(info: &str, body: &str) -> Result<PlanBlockV1, String> {
                     "paths" => task.paths = list(value),
                     "after" => task.after = list(value),
                     "deliver" => task.deliver = value.trim().to_owned(),
+                    "independent" => task.independent = value.trim().to_owned(),
                     other => return Err(format!("task {id} has an unknown field `{other}`")),
                 }
             }
@@ -251,6 +258,21 @@ pub(crate) fn problems(proposal: &ProposalV1, owners: &[OwnerAbilityV1<'_>]) -> 
                 problems.push(format!("task {} depends on \"{dependency}\", which is not in the plan", task.id));
             }
         }
+        if !task.independent.is_empty() {
+            match proposal.tasks.iter().find(|other| other.id == task.independent) {
+                None => problems.push(format!("task {} is independent of \"{}\", which is not in the plan", task.id, task.independent)),
+                Some(other) if other.id == task.id => problems.push(format!("task {} cannot be independent of itself", task.id)),
+                Some(other) if other.owner == task.owner => problems.push(format!(
+                    "task {} re-derives {} independently, but {} owns both: independence needs another member",
+                    task.id, other.id, task.owner
+                )),
+                Some(other) if task.after.contains(&other.id) => problems.push(format!(
+                    "task {} is independent of {} but waits for it (after={}): it would start from its result",
+                    task.id, other.id, other.id
+                )),
+                Some(_) => {}
+            }
+        }
     }
     if let Some(cycle) = dependency_cycle(proposal) {
         problems.push(format!("tasks depend on each other in a cycle: {}", cycle.join(" → ")));
@@ -273,6 +295,19 @@ pub(crate) fn problems(proposal: &ProposalV1, owners: &[OwnerAbilityV1<'_>]) -> 
         }
     }
     problems
+}
+
+/// The plan's independence budget: each task that re-derives another one
+/// independently, with the task it is independent of.
+pub(crate) fn independence(proposal: &ProposalV1) -> Vec<(&TaskV1, &TaskV1)> {
+    proposal
+        .tasks
+        .iter()
+        .filter_map(|task| {
+            let of = proposal.tasks.iter().find(|other| other.id == task.independent && other.owner != task.owner)?;
+            Some((task, of))
+        })
+        .collect()
 }
 
 /// A dependency cycle among tasks, if any (Kahn's algorithm leaves it).
@@ -327,13 +362,14 @@ pub(crate) fn render(revision: u32, proposal: &ProposalV1, progress: &[(String, 
             })
             .unwrap_or_default();
         text.push_str(&format!(
-            "- {}: {} | owner={}{}{}{}{state}\n",
+            "- {}: {} | owner={}{}{}{}{}{state}\n",
             task.id,
             task.title,
             task.owner,
             if task.paths.is_empty() { String::new() } else { format!(" | paths={}", task.paths.join(",")) },
             if task.after.is_empty() { String::new() } else { format!(" | after={}", task.after.join(",")) },
             if task.deliver.is_empty() { String::new() } else { format!(" | deliver={}", task.deliver) },
+            if task.independent.is_empty() { String::new() } else { format!(" | independent={}", task.independent) },
         ));
     }
     if !proposal.integration.is_empty() {
@@ -359,6 +395,15 @@ mod tests {
         assert_eq!(proposal.tasks[1].after, vec!["split".to_owned()]);
         assert!(problems(&proposal, &owners()).is_empty());
         assert_eq!(parse("accept=r3", "").unwrap(), PlanBlockV1::Accept(3, None));
+        // The independence budget: a task that re-derives another.
+        let PlanBlockV1::Proposal(proposal) = parse("", "task build: Build it | owner=api | deliver=out.txt\ntask check: Build it again | owner=web | independent=build\ntask self: x | owner=api | independent=build\ntask lean: y | owner=web | after=build | independent=build").unwrap() else { panic!() };
+        let owners = [OwnerAbilityV1 { alias: "api", can_edit: true, folder: None }, OwnerAbilityV1 { alias: "web", can_edit: true, folder: None }];
+        let found = problems(&proposal, &owners);
+        assert!(found.iter().any(|problem| problem.contains("task self re-derives build independently, but api owns both")), "{found:?}");
+        assert!(found.iter().any(|problem| problem.contains("task lean is independent of build but waits for it")), "{found:?}");
+        assert!(!found.iter().any(|problem| problem.starts_with("task check")), "{found:?}");
+        assert!(render(1, &proposal, &[]).contains("check: Build it again | owner=web | independent=build"));
+        assert_eq!(independence(&proposal).iter().map(|(task, of)| (task.id.as_str(), of.id.as_str())).collect::<Vec<_>>(), [("check", "build"), ("lean", "build")]);
         assert_eq!(parse("accept=r3@ABCDEF012345", "").unwrap(), PlanBlockV1::Accept(3, Some("abcdef012345".into())));
         assert!(parse("accept=r3@abc", "").unwrap_err().contains("12-character digest"));
         assert_eq!(

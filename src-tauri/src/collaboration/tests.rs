@@ -2524,3 +2524,54 @@ fn an_attestation_by_tool_is_the_same_fact_as_by_block() {
     assert_eq!(journal(true), by_block);
     assert!(matches!(&by_block[..], [(EntryBodyV1::Attested { matched: true, .. }, BasisV1::Fact)]), "{by_block:?}");
 }
+
+#[test]
+fn an_independent_rederivation_is_kept_from_the_original_and_its_agreement_recorded() {
+    use sha2::Digest;
+    const INDEPENDENT: &str = "```pastey-plan\nunderstanding: build the table, and check it independently\ntask build: Build the table | owner=api | deliver=out/table.txt\ntask check: Build the table again | owner=web | independent=build | deliver=out/table.txt\nintegration: compare the digests\n```\n";
+    let fixture = FixtureV1::new("independence");
+    let (mut service, id) = plan_first(&fixture);
+    service.user_message(&id, "api", "Plan.").unwrap();
+    let plans = service.plan_starts(free);
+    assert!(plans[0].prompt.contains("independent=<a task it re-derives"), "{}", plans[0].prompt);
+    service.started(&plans[0], "p1").unwrap();
+    service.turn_ended(&ended("p1", ProviderV1::Codex, &fixture.api, Some(INDEPENDENT))).unwrap();
+    let plans = service.plan_starts(free);
+    let web = plans.iter().find(|plan| plan.alias == "web").unwrap();
+    service.started(web, "p2").unwrap();
+    service.turn_ended(&ended("p2", ProviderV1::ClaudeCode, &fixture.web, Some("```pastey-plan accept=r1\n```\n"))).unwrap();
+    assert_eq!(service.item(&id).unwrap().record.phase, PhaseV1::Implementing);
+    // web is told its commitment.
+    service.user_message(&id, "web", "Start.").unwrap();
+    let plans = service.plan_starts(free);
+    let web = plans.iter().find(|plan| plan.alias == "web").unwrap();
+    assert!(web.prompt.contains("check re-derives build independently: do not use build's deliverable"), "{}", web.prompt);
+    // api delivers first; its digest is withheld from web while check is open.
+    let table = b"1 2 3\n";
+    let expected = format!("{:x}", sha2::Sha256::digest(table));
+    for folder in [&fixture.api, &fixture.web] {
+        std::fs::create_dir_all(folder.join("out")).unwrap();
+        std::fs::write(folder.join("out/table.txt"), table).unwrap();
+    }
+    service.turn_ended(&ended("i1", ProviderV1::Codex, &fixture.api, Some("```pastey-plan\ndone: build artifact=file:out/table.txt\n```\n"))).unwrap();
+    let view_of = |service: &CollaborationServiceV1, alias: &str| {
+        let item = service.item(&id).unwrap();
+        super::member_view(item, item.member(alias).unwrap(), &[])
+    };
+    let web_view = view_of(&service, "web");
+    assert!(!web_view.contains(&expected), "withheld from the independent owner: {web_view}");
+    let api_view = view_of(&service, "api");
+    assert!(api_view.contains(&expected), "{api_view}");
+    // web re-derives it and reports done: agreement and contact recorded.
+    service.turn_ended(&ended("w1", ProviderV1::ClaudeCode, &fixture.web, Some("```pastey-plan\ndone: check artifact=file:out/table.txt\n```\n"))).unwrap();
+    let lines: Vec<String> = entries(&service, &id)
+        .into_iter()
+        .filter_map(|entry| match entry.body { EntryBodyV1::PlanProgress { verified, .. } => Some(verified), _ => None })
+        .flatten()
+        .collect();
+    let independence = lines.iter().find(|line| line.starts_with("task check: independent of build")).expect("recorded");
+    assert!(independence.contains("same SHA-256 as build's deliverable") && independence.contains("web received 0 messages from api"), "{independence}");
+    // Once done, the original's digest is no longer withheld.
+    let web_view = view_of(&service, "web");
+    assert!(web_view.contains(&expected), "{web_view}");
+}
