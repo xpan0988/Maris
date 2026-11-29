@@ -1723,6 +1723,16 @@ pub fn set_collaboration_tools(
     collaboration_view(&state, &collaboration_id)
 }
 
+/// A collaboration's communication and execution, measured from its Journal:
+/// counts and times only, no content.
+#[tauri::command]
+pub fn get_collaboration_metrics(
+    collaboration_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::collaboration::metrics::CollaborationMetricsV1, String> {
+    state.collaborations.lock().metrics(&collaboration_id).map_err(|error| error.message())
+}
+
 /// Lets this device's members ask Maris to attest published values against
 /// their own harness's command output, or no longer (off by default).
 #[tauri::command]

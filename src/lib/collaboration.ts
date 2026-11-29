@@ -248,7 +248,9 @@ export interface TurnActivity {
 export type GrantEnd = "used_up" | "expired" | "withdrawn" | "collaboration_ended";
 
 export type CollaborationEntryBody =
-  | { type: "turn"; taskId: string; origin: "collaboration" | "user"; state: CollaborationTaskState; code?: string; automatic?: boolean; activity?: TurnActivity; files?: FileState }
+  | { type: "turn"; taskId: string; origin: "collaboration" | "user"; state: CollaborationTaskState; code?: string; automatic?: boolean; activity?: TurnActivity; files?: FileState;
+      /** When Maris saw it start, and how many acts each binding carried. */
+      startedAt?: number; acts?: { blocks: number; tools: number } }
   | { type: "message"; from: string; to: string; subject: string; body: string; hop: number }
   | { type: "summary"; summary: PublishedSummary }
   | { type: "attention"; text: string }
@@ -491,6 +493,11 @@ export function checkCollaborationReadiness(collaborationId: string): Promise<Me
 }
 
 /** Releases the collaboration once every member is ready (checked again). */
+/** A collaboration's communication and execution, measured from its Journal (counts and times only). */
+export function getCollaborationMetrics(collaborationId: string): Promise<Record<string, unknown>> {
+  return invoke("get_collaboration_metrics", { collaborationId });
+}
+
 /** Lets this device's members ask Maris to attest published values against their own harness's command output. */
 export function setCollaborationAttestation(collaborationId: string, enabled: boolean): Promise<CollaborationView> {
   return invoke("set_collaboration_attestation", { collaborationId, enabled });

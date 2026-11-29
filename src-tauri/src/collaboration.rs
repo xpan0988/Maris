@@ -47,6 +47,7 @@ use crate::native_agent::execution_profile::ExecutionProfileV1;
 use crate::storage::{self, AppPaths};
 
 pub(crate) mod manifest;
+pub(crate) mod metrics;
 pub(crate) mod remote;
 
 use manifest::{FileChangesV1, FileStateV1, ManifestV1, ScanV1};
@@ -352,6 +353,14 @@ pub(crate) fn device_private(body: &EntryBodyV1) -> bool {
     )
 }
 
+/// The acts one turn carried, by binding.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TurnActsV1 {
+    pub(crate) blocks: u32,
+    pub(crate) tools: u32,
+}
+
 /// Which native invocation an attestation was checked against.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -609,6 +618,15 @@ pub(crate) enum EntryBodyV1 {
         /// Pastey did not scan at its end).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         files: Option<FileStateV1>,
+        /// When Maris saw it start (seconds), for the collaboration's
+        /// timings; absent when Maris was not running at its start.
+        #[serde(default, rename = "startedAt", skip_serializing_if = "Option::is_none")]
+        started_at: Option<i64>,
+        /// How many acts its reply's blocks and its tool calls each carried
+        /// (before the per-turn rules and de-duplication): which binding it
+        /// used. Counts only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        acts: Option<TurnActsV1>,
     },
     /// From a member (an Agent's block) or from the user.
     Message {
@@ -960,6 +978,8 @@ pub(crate) struct CollaborationServiceV1 {
     /// Each member's folder when its current turn started (in memory: a
     /// restart loses it, and that turn's file state is unavailable).
     start_scans: HashMap<(String, String), ScanV1>,
+    /// When each member's current turn started (process-local).
+    turn_started: HashMap<(String, String), i64>,
     /// Seals a linked collaboration's records at rest (`remote`).
     master_key: Option<[u8; 32]>,
     sealing_keys: std::cell::RefCell<HashMap<String, Option<[u8; 32]>>>,
@@ -1240,6 +1260,7 @@ impl CollaborationServiceV1 {
             items: BTreeMap::new(),
             last_manifests: HashMap::new(),
             start_scans: HashMap::new(),
+            turn_started: HashMap::new(),
             master_key,
             sealing_keys: Default::default(),
             invitations: BTreeMap::new(),
@@ -2258,6 +2279,7 @@ impl CollaborationServiceV1 {
         if self.item(id)?.member(alias).is_none() {
             return Ok(());
         }
+        self.turn_started.insert((id.to_owned(), alias.to_owned()), now());
         if let (Some(last), Ok(now)) = (self.last_manifest(id, alias), scan.as_ref()) {
             let changes = manifest::diff(&last, now);
             if !changes.is_empty() {
@@ -2401,6 +2423,21 @@ impl CollaborationServiceV1 {
             }
             self.save_record(&id)?;
         }
+        let started_at = self.turn_started.remove(&(id.clone(), alias.clone()));
+        // Which binding carried the turn's acts, before the per-turn rules.
+        let acts = (ended.state == NativeAgentTaskStateV1::Completed).then(|| {
+            let blocks = ended.output.as_ref().and_then(OpaqueCapabilityPayloadV1::published_blocks).map_or(0, |text| {
+                text.messages.len() + usize::from(text.summary.is_some()) + usize::from(text.wait.is_some()) + usize::from(text.plan.is_some()) + text.attests.len()
+            });
+            let tools = ended.activity.as_ref().map_or(0, |activity| {
+                activity
+                    .collaboration_calls
+                    .iter()
+                    .filter(|(tool, arguments)| crate::native_agent::published::act_from_call(tool, arguments).is_ok())
+                    .count()
+            });
+            TurnActsV1 { blocks: blocks as u32, tools: tools as u32 }
+        }).filter(|acts| acts.blocks + acts.tools > 0);
         self.append(
             &id,
             Some(&alias),
@@ -2413,6 +2450,8 @@ impl CollaborationServiceV1 {
                 automatic,
                 activity: ended.activity.as_ref().map(TurnActivityV1::from),
                 files,
+                started_at,
+                acts,
             },
             None,
         )?;
@@ -3849,6 +3888,12 @@ impl CollaborationServiceV1 {
         self.save_record(id)?;
         self.append(id, None, BasisV1::User, EntryBodyV1::User { action: UserActionV1::ToolsChanged { enabled, pull } }, None)
             .map(|_| ())
+    }
+
+    /// The collaboration's communication and execution, measured from its
+    /// Journal (counts and times only).
+    pub(crate) fn metrics(&self, id: &str) -> AppResult<metrics::CollaborationMetricsV1> {
+        Ok(metrics::metrics(self.item(id)?))
     }
 
     /// Lets this device's members ask Maris to attest published values

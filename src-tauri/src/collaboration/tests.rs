@@ -2574,4 +2574,52 @@ fn an_independent_rederivation_is_kept_from_the_original_and_its_agreement_recor
     // Once done, the original's digest is no longer withheld.
     let web_view = view_of(&service, "web");
     assert!(web_view.contains(&expected), "{web_view}");
+    // Measured: two verified deliverables, one digest both delivered, and
+    // the independent agreement with no contact.
+    let metrics = service.metrics(&id).unwrap();
+    assert_eq!((metrics.deliverables.verified, metrics.deliverables.shared_digests), (2, 1));
+    assert_eq!(
+        metrics.deliverables.independence,
+        vec![super::metrics::IndependenceMetricV1 { task: "check".into(), of: "build".into(), agreed: Some(true), contact: 0 }]
+    );
+}
+
+#[test]
+fn a_collaborations_communication_and_execution_are_measured_from_its_journal_alone() {
+    let fixture = FixtureV1::new("metrics");
+    let (mut service, id) = service_with(&fixture);
+    // api's turn: Maris saw it start; its reply publishes a message and a
+    // summary with blocks; its harness reported activity.
+    service.turn_starting(&id, "api", manifest::scan(&fixture.api)).unwrap();
+    let mut activity = TaskActivityV1::new(0);
+    activity.apply(NativeActivityV1::Started { id: "c".into(), label: "cargo test".into(), command: true }, None);
+    activity.apply(NativeActivityV1::Finished { id: "c".into(), failed: true }, None);
+    activity.apply(NativeActivityV1::Denied { label: "git push".into() }, None);
+    service.turn_ended(&TurnEndedV1 { activity: Some(activity), ..ended("a1", ProviderV1::Codex, &fixture.api, Some(TO_WEB)) }).unwrap();
+    // The user approves it; web's turn delivers it.
+    let message = entries(&service, &id).into_iter().find(|entry| matches!(&entry.body, EntryBodyV1::Message { to, .. } if to == "web")).unwrap();
+    service.approve(&id, &[message.id]).unwrap();
+    let plans = service.plan_starts(free);
+    service.turn_starting(&id, "web", manifest::scan(&fixture.web)).unwrap();
+    service.started(&plans[0], "w1").unwrap();
+    // web answers through the tools.
+    let mut activity = TaskActivityV1::new(0);
+    activity.apply(NativeActivityV1::CollaborationCall { tool: "summary".into(), arguments: serde_json::json!({"done": "table on cursors"}) }, None);
+    activity.apply(NativeActivityV1::CollaborationCall { tool: "message".into(), arguments: serde_json::json!({"to": "Web!", "subject": "x", "body": "y"}) }, None);
+    service.turn_ended(&TurnEndedV1 { activity: Some(activity), ..ended("w1", ProviderV1::ClaudeCode, &fixture.web, Some("Done.")) }).unwrap();
+    let metrics = service.metrics(&id).unwrap();
+    let api = metrics.members.iter().find(|member| member.alias == "api").unwrap();
+    assert_eq!((api.turns, api.completed_turns, api.commands, api.failed_commands, api.denied), (1, 1, 1, 1, 1));
+    assert_eq!((api.acts_by_blocks, api.acts_by_tools, api.messages_sent, api.summaries), (2, 0, 1, 1));
+    let web = metrics.members.iter().find(|member| member.alias == "web").unwrap();
+    assert_eq!((web.acts_by_blocks, web.acts_by_tools, web.summaries), (0, 1, 1), "a refused call is no act");
+    assert_eq!((metrics.messages.between_members, metrics.messages.delivered), (1, 1));
+    assert_eq!(metrics.messages.delivery_seconds.count, 1, "measured from the delivering turn's observed start");
+    assert_eq!(metrics.messages.deepest_hop, 1);
+    assert_eq!(metrics.acts.summaries, 2);
+    // Counts and times only: no message text, command or value.
+    let shown = serde_json::to_string(&metrics).unwrap();
+    for content in ["OrdersTable", "cargo test", "git push", "table on cursors"] {
+        assert!(!shown.contains(content), "{content} in {shown}");
+    }
 }
