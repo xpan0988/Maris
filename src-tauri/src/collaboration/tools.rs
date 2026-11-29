@@ -50,12 +50,19 @@ pub(crate) fn run_if_requested() -> bool {
     true
 }
 
-fn tool(name: &str, description: &str, properties: Value, required: &[&str], read_only: bool) -> Value {
+/// Every tool is annotated read-only, because none changes anything: an
+/// act tool only checks its call and answers, and Maris takes the act at
+/// the turn's end from the harness's report, as it takes a block from the
+/// reply. The annotation lets Claude Code's `plan` mode (Maris's read-only
+/// planning turn) run them: without it, `-p` denied the call there even
+/// with `--allowedTools` (plan-mode probe, 2026-11-29), while the same act
+/// as a block was allowed. It allows nothing in the member's folder.
+fn tool(name: &str, description: &str, properties: Value, required: &[&str], idempotent: bool) -> Value {
     json!({
         "name": name,
         "description": description,
         "inputSchema": {"type": "object", "properties": properties, "required": required, "additionalProperties": false},
-        "annotations": {"readOnlyHint": read_only, "destructiveHint": false, "idempotentHint": read_only, "openWorldHint": false},
+        "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": idempotent, "openWorldHint": false},
     })
 }
 
@@ -267,8 +274,13 @@ mod tests {
         );
         assert_eq!(answers.len(), 12, "the notification is not answered");
         assert_eq!(answers[0]["result"]["serverInfo"]["name"], "maris");
-        let names: Vec<_> = answers[1]["result"]["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap().to_owned()).collect();
+        let tools = answers[1]["result"]["tools"].as_array().unwrap();
+        let names: Vec<_> = tools.iter().map(|tool| tool["name"].as_str().unwrap().to_owned()).collect();
         assert_eq!(names, ["message", "summary", "wait", "plan", "read"]);
+        // Read-only, as they are: so Claude Code's plan mode runs them.
+        assert!(tools.iter().all(|tool| tool["annotations"]["readOnlyHint"] == true && tool["annotations"]["destructiveHint"] == false));
+        assert_eq!(tools[0]["annotations"]["idempotentHint"], false, "two calls send two messages");
+        assert_eq!(tools[4]["annotations"]["idempotentHint"], true);
         let refused = |index: usize| answers[index]["result"]["isError"].as_bool().unwrap();
         let text = |index: usize| answers[index]["result"]["content"][0]["text"].as_str().unwrap().to_owned();
         assert!(!refused(2) && text(2).starts_with("Taken for this turn"));

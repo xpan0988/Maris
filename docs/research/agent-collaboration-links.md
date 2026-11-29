@@ -301,6 +301,7 @@ What stays the same:
 How it runs:
 - **The server is Maris's own executable,** started by the harness as `Maris --maris-collaboration-tools <view>`. It holds no authority: it decides nothing about members, approvals or grants, and writes nothing. Identity is the turn Maris runs, because the call appears in that turn's own native event stream, so no token is needed.
 - **Claude Code:** `--mcp-config <file>` and `--allowedTools` naming only the five `mcp__maris__*` tools (M0: `-p` denies a tool call that is not allowed). The user's own MCP servers still load.
+- **Read-only annotation:** every tool is annotated `readOnlyHint: true`, because none changes anything. Claude Code's `plan` mode (the planning turn) denies a call to any other tool, even an allowed one (plan-mode probe, 2026-11-29).
 - **Codex:** process-only `-c mcp_servers.maris.*` with `default_tools_approval_mode="approve"` (M0: no client request). The user's `config.toml` is untouched.
 - **Files:** `<app data>/collaboration-tools/<collaboration digest>/<alias>.view.md` and `.mcp.json`, owner-only, rewritten before each of the member's turns.
 

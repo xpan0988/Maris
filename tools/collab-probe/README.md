@@ -32,6 +32,16 @@ A new `claude -p` session, then two `--resume` runs with `--mcp-config`: one wit
 - whether the user's settings changed.
 
 ```bash
+python3 -I tools/collab-probe/plan_mode_probe.py <out-dir> [<maris binary>]
+```
+
+Whether a `claude -p` turn in `plan` permission mode (Maris's read-only planning turn) runs an MCP tool passed with `--mcp-config` and `--allowedTools`, and whether the tool's `readOnlyHint` decides it. The tool is `plan_stub.py`, or, with a Maris binary, Maris's own collaboration tools. Results (2026-11-29, Claude Code 2.1.332) are in `results/2026-11-29-macos-plan-mode.jsonl`:
+- **`plan` mode, `readOnlyHint: false`:** the tool was listed and called, and then denied (`permission_denials`), despite `--allowedTools`.
+- **`plan` mode, `readOnlyHint: true`:** the call reached the server.
+- **`acceptEdits`:** it ran either way.
+- **Maris's tools:** once annotated read-only, they ran in `plan` mode.
+
+```bash
 python3 -I tools/collab-probe/probe.py claude-inbound
 python3 -I tools/collab-probe/probe.py claude-inbound refuse
 ```
