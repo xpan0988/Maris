@@ -613,7 +613,13 @@ pub(crate) enum EntryBodyV1 {
         problems: Vec<String>,
     },
     /// A member accepted revision `revision` and committed to its own tasks.
-    PlanAccepted { revision: u32 },
+    PlanAccepted {
+        revision: u32,
+        /// The content it accepted (`plan::content_digest`), recorded by
+        /// Maris; absent in entries from before it was kept.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        digest: Option<String>,
+    },
     /// Every member accepted `revision` and it validated (or the user
     /// adopted it): the shared plan.
     PlanAdopted {
@@ -1030,7 +1036,7 @@ fn note(record: &CollaborationRecordV1, member: &MemberV1) -> String {
 const PULL_PARAGRAPH: &str = "A message from another member arrives as one line with its sender and subject; its text is in your view. Read it with `read` when you need it.\n\n";
 
 /// What the note says of the collaboration tools, where a member has them.
-const TOOLS_PARAGRAPH: &str = "Maris's `maris` tools carry the same acts as the blocks below: `message` (to, subject, body), `wait` (on, for, until), `summary` (done, decisions, open, next) and `plan` (`plan`: the lines of a plan block, or `accept`: rN), under the same rules. Each call is checked at once: a refused call says why, so correct it and call again. What a call publishes reaches the others when your turn ends, as a block would. `read` shows your view of the collaboration as Maris wrote it before this turn. Prefer the tools; if they are not available in a turn, use the blocks.\n\n";
+const TOOLS_PARAGRAPH: &str = "Maris's `maris` tools carry the same acts as the blocks below: `message` (to, subject, body), `wait` (on, for, until), `summary` (done, decisions, open, next) and `plan` (`plan`: the lines of a plan block, or `accept`: rN@<digest>), under the same rules. Each call is checked at once: a refused call says why, so correct it and call again. What a call publishes reaches the others when your turn ends, as a block would. `read` shows your view of the collaboration as Maris wrote it before this turn. Prefer the tools; if they are not available in a turn, use the blocks.\n\n";
 
 /// The note `member`'s next turn carries, with its digest: the note in
 /// full when the member has not had this version of it, else a short
@@ -2547,6 +2553,7 @@ impl CollaborationServiceV1 {
                     .collect();
                 let problems = plan::problems(&proposal, &abilities);
                 let rendered = plan::render(revision, &proposal, &[]).replacen("Shared plan", "Plan proposal", 1);
+                let proposal_for_notice = proposal.clone();
                 self.append(
                     id,
                     Some(alias),
@@ -2573,12 +2580,15 @@ impl CollaborationServiceV1 {
                         id,
                         &other,
                         &format!("Plan proposal r{revision} from {alias}"),
-                        &format!("{rendered}{checks}\nAccept it as it stands with ```pastey-plan accept=r{revision}``` (and so commit to your tasks in it), or propose a revision."),
+                        &format!(
+                            "{rendered}{checks}\nAccept it as it stands with ```pastey-plan accept=r{revision}@{digest}``` (and so commit to your tasks in it), or propose a revision.",
+                            digest = plan::content_digest(&proposal_for_notice)
+                        ),
                     )?;
                 }
                 Ok(true)
             }
-            plan::PlanBlockV1::Accept(wanted) => {
+            plan::PlanBlockV1::Accept(wanted, digest) => {
                 // After adoption an acceptance is stale: a turn that began
                 // while planning ends after the plan converged (P01, P03).
                 // Accepting the shared plan again changes nothing; accepting
@@ -2594,15 +2604,27 @@ impl CollaborationServiceV1 {
                     }
                     return Ok(false);
                 }
-                if revision(self.item(id)?, wanted).is_none() {
+                let Some((proposal, _, _)) = revision(self.item(id)?, wanted) else {
                     self.attention(id, Some(alias), format!("{alias} accepted plan r{wanted}, which does not exist."))?;
+                    return Ok(false);
+                };
+                // Bound to content: an acceptance that names a digest commits
+                // only to exactly that content (two devices may number
+                // concurrent proposals alike).
+                let actual = plan::content_digest(proposal);
+                if let Some(digest) = digest.as_deref().filter(|digest| *digest != actual) {
+                    self.tell_author(
+                        id,
+                        alias,
+                        format!("{REFUSED_BLOCK}a plan acceptance from {alias}: r{wanted}'s content is {actual}, not {digest}, so it is not the revision you read. Read r{wanted} again and accept it with its digest, or propose a revision."),
+                    )?;
                     return Ok(false);
                 }
                 if let Some(member) = self.item_mut(id)?.member_mut(alias) {
                     member.stance = Some(wanted);
                 }
                 self.save_record(id)?;
-                self.append(id, Some(alias), BasisV1::Claim, EntryBodyV1::PlanAccepted { revision: wanted }, None)?;
+                self.append(id, Some(alias), BasisV1::Claim, EntryBodyV1::PlanAccepted { revision: wanted, digest: Some(actual) }, None)?;
                 Ok(true)
             }
             plan::PlanBlockV1::Progress(items) => self.take_progress(id, alias, items),
@@ -5067,7 +5089,7 @@ const PLANNING_RULES: &str = "Propose a plan for the whole collaboration, or acc
      task <id>: <what> | owner=<member> | paths=<path claims, comma separated> | after=<task ids> | deliver=<what it hands over>\n\
      integration: <how separately built work comes together>\n\
      ```\n\
-     or, to accept revision rN as it stands and commit to your tasks in it: ```pastey-plan accept=rN``` (a block with an empty body).\n\
+     or, to accept revision rN as it stands and commit to your tasks in it: ```pastey-plan accept=rN@<digest>``` (a block with an empty body), with the digest Maris shows for that revision.\n\
      Implementation starts when every member accepted the same revision and Maris found no structural problem in it. Negotiate with messages; decide responsibilities between you.";
 
 /// The fixed instructions of the implementation phase (R5), sent in full once.
@@ -5119,6 +5141,7 @@ fn plan_section(item: &CollaborationV1, member: &MemberV1) -> PlanSectionV1 {
             let mut state_digest = String::new();
             if let Some((revision, proposal, problems)) = latest_revision(item) {
                 let mut state = plan::render(revision, proposal, &[]).replacen("Shared plan", "Latest proposal", 1);
+                state.push_str(&format!("To accept it as it stands: accept=r{revision}@{}\n", plan::content_digest(proposal)));
                 if problems.is_empty() {
                     state.push_str("Maris's checks: no structural problem.\n");
                 } else {

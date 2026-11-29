@@ -97,8 +97,8 @@ pub(crate) fn definitions() -> Value {
         ),
         tool(
             "plan",
-            &format!("Propose the collaboration's plan (`plan`: its lines, as the note describes) or accept a revision as it stands (`accept`: such as r2); one of the two. At most one per turn, {} KiB.", MAX_PLAN_BYTES / 1024),
-            json!({"plan": text("The plan's lines: understanding, task, integration (proposal), or done/blocked lines (progress)."), "accept": text("The revision you accept, such as r2.")}),
+            &format!("Propose the collaboration's plan (`plan`: its lines, as the note describes) or accept a revision as it stands (`accept`: such as r2@<digest>, the digest Maris shows for it); one of the two. At most one per turn, {} KiB.", MAX_PLAN_BYTES / 1024),
+            json!({"plan": text("The plan's lines: understanding, task, integration (proposal), or done/blocked lines (progress)."), "accept": text("The revision you accept, with the digest Maris shows for it, such as r2@3f9c0a1b2c4d.")}),
             &[],
             false,
         ),

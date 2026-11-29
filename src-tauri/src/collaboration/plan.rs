@@ -49,8 +49,9 @@ pub(crate) struct ProposalV1 {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum PlanBlockV1 {
     Proposal(ProposalV1),
-    /// Accepts revision `n` (and commits to its own tasks in it).
-    Accept(u32),
+    /// Accepts revision `n` (and commits to its own tasks in it); with a
+    /// digest, only if `n` is exactly the content that digest names.
+    Accept(u32, Option<String>),
     /// Implementation progress on tasks of the shared plan.
     Progress(Vec<ProgressV1>),
 }
@@ -80,14 +81,35 @@ fn list(value: &str) -> Vec<String> {
         .collect()
 }
 
-/// Reads a block's info (`accept=r3`) and body. Errors are plain sentences.
+/// Characters of a revision's content digest.
+pub(crate) const DIGEST_CHARS: usize = 12;
+
+/// The digest of a proposal's content (what accepting it commits to),
+/// independent of the number it was given: two devices may number
+/// concurrent proposals alike, but their content differs.
+pub(crate) fn content_digest(proposal: &ProposalV1) -> String {
+    let canonical = serde_json::to_vec(proposal).unwrap_or_default();
+    blake3::hash(&canonical).to_hex()[..DIGEST_CHARS].to_owned()
+}
+
+/// Reads a block's info (`accept=r3`, or `accept=r3@<digest>`) and body.
+/// Errors are plain sentences.
 pub(crate) fn parse(info: &str, body: &str) -> Result<PlanBlockV1, String> {
     if let Some(accept) = info.split_whitespace().find_map(|part| part.strip_prefix("accept=")) {
-        let number = accept
+        let (number, digest) = match accept.split_once('@') {
+            Some((number, digest)) => (number, Some(digest)),
+            None => (accept, None),
+        };
+        let number = number
             .trim_start_matches(['r', 'R'])
             .parse::<u32>()
             .map_err(|_| format!("`accept={accept}` names no plan revision (like r2)"))?;
-        return Ok(PlanBlockV1::Accept(number));
+        if let Some(digest) = digest {
+            if digest.len() != DIGEST_CHARS || !digest.chars().all(|c| c.is_ascii_hexdigit()) {
+                return Err(format!("`accept={accept}`: after @ comes the revision's {DIGEST_CHARS}-character digest, as Maris shows it"));
+            }
+        }
+        return Ok(PlanBlockV1::Accept(number, digest.map(str::to_ascii_lowercase)));
     }
     let mut proposal = ProposalV1::default();
     let mut progress = Vec::new();
@@ -336,7 +358,9 @@ mod tests {
         assert_eq!(proposal.tasks.len(), 2);
         assert_eq!(proposal.tasks[1].after, vec!["split".to_owned()]);
         assert!(problems(&proposal, &owners()).is_empty());
-        assert_eq!(parse("accept=r3", "").unwrap(), PlanBlockV1::Accept(3));
+        assert_eq!(parse("accept=r3", "").unwrap(), PlanBlockV1::Accept(3, None));
+        assert_eq!(parse("accept=r3@ABCDEF012345", "").unwrap(), PlanBlockV1::Accept(3, Some("abcdef012345".into())));
+        assert!(parse("accept=r3@abc", "").unwrap_err().contains("12-character digest"));
         assert_eq!(
             parse("", "done: split artifact=exp/codex@abc123\nblocked: ui waiting for the split").unwrap(),
             PlanBlockV1::Progress(vec![

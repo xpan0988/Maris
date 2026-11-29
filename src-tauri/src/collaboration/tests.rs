@@ -2343,3 +2343,32 @@ fn acts_over_a_turns_limits_are_refused_the_same_way_whichever_binding_carried_t
     assert!(all.iter().any(|entry| matches!(&entry.body, EntryBodyV1::Message { from, to, subject, .. }
         if from == PASTEY_ALIAS && to == "api" && subject.starts_with("Not taken"))), "its author is told");
 }
+
+#[test]
+fn a_plan_acceptance_that_names_content_commits_only_to_that_content() {
+    let fixture = FixtureV1::new("accept-digest");
+    let (mut service, id) = plan_first(&fixture);
+    service.user_message(&id, "api", "Plan.").unwrap();
+    let plans = service.plan_starts(free);
+    service.started(&plans[0], "p1").unwrap();
+    service.turn_ended(&ended("p1", ProviderV1::Codex, &fixture.api, Some(PROPOSAL))).unwrap();
+    // web is shown r1 with its digest, in the notice and in its plan section.
+    let plans = service.plan_starts(free);
+    let web = plans.iter().find(|plan| plan.alias == "web").unwrap().clone();
+    let digest = web.prompt.split("accept=r1@").nth(1).map(|rest| rest[..plan::DIGEST_CHARS].to_owned()).expect("a digest is shown");
+    assert!(web.prompt.contains(&format!("```pastey-plan accept=r1@{digest}```")), "{}", web.prompt);
+    // A digest that is not r1's content: not taken, and only web is told.
+    service.started(&web, "p2").unwrap();
+    service.turn_ended(&ended("p2", ProviderV1::ClaudeCode, &fixture.web, Some("```pastey-plan accept=r1@000000000000\n```\n"))).unwrap();
+    assert_eq!(service.item(&id).unwrap().record.phase, PhaseV1::Planning);
+    let refused = entries(&service, &id).into_iter().find(|entry| matches!(&entry.body, EntryBodyV1::Attention { text } if text.contains("not the revision you read"))).unwrap();
+    assert_eq!(refused.status, None, "told to its author, not the user");
+    // The right digest: taken, with the content it accepted recorded.
+    service.user_message(&id, "web", "Accept it.").unwrap();
+    let plans = service.plan_starts(free);
+    let web = plans.iter().find(|plan| plan.alias == "web").unwrap().clone();
+    service.started(&web, "p3").unwrap();
+    service.turn_ended(&ended("p3", ProviderV1::ClaudeCode, &fixture.web, Some(&format!("```pastey-plan accept=r1@{digest}\n```\n")))).unwrap();
+    assert!(entries(&service, &id).iter().any(|entry| matches!(&entry.body,
+        EntryBodyV1::PlanAccepted { revision: 1, digest: Some(recorded) } if *recorded == digest)));
+}
