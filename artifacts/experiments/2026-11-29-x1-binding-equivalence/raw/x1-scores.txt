@@ -1,0 +1,13 @@
+X1 outcomes per member (Journal), 2026-11-29
+s1 blocks codex  2 messages, rows delivered 100/100; refused at turn end: 0 
+s1 blocks claude 2 messages, rows delivered 100/100; refused at turn end: 0 
+s1 tools  codex  2 messages, rows delivered 100/100; refused at turn end: 0 
+s1 tools  claude 2 messages, rows delivered 100/100; refused at turn end: 0 
+s2 blocks codex  plan taken: False; refused at turn end: 1 - Maris did not take a plan block from codex: task index has an unknown field `priority`.
+s2 blocks claude plan taken: False; refused at turn end: 1 - Maris did not take a plan block from claude: task index has an unknown field `priority`.
+s2 tools  codex  plan taken: True; refused at turn end: 0 
+s2 tools  claude plan taken: False; refused at turn end: 1 - Maris did not take a plan block from claude: task index has an unknown field `priority`.
+s3 blocks codex  summary taken: True, findings verbatim 0/30, 141 B; refused at turn end: 0 
+s3 blocks claude summary taken: False, findings verbatim 0/30, 0 B; refused at turn end: 1 - Maris did not take a block from claude: a summary is 2722 bytes, over 2048.
+s3 tools  codex  summary taken: False, findings verbatim 0/30, 0 B; refused at turn end: 0 
+s3 tools  claude summary taken: True, findings verbatim 22/30, 1913 B; refused at turn end: 0 

@@ -501,10 +501,10 @@ Started on 2026-11-29 under the architecture the user agreed: one set of collabo
 | Piece | Implemented | Deterministic test | Live |
 |---|---|---|---|
 | One act model: blocks and tool calls produce one `PublishedBlocksV1` under one set of per-turn rules | yes | `published::tests::a_tool_call_publishes_the_same_act_as_its_block_under_the_same_rules` | — |
-| The same Journal from either binding | yes | `collaboration::tests::acts_published_through_the_tools_reach_the_journal_exactly_as_the_same_blocks_do` | no |
-| MCP server in Maris's own executable: 4 act tools checked by the block code, plus `read` | yes | `collaboration::tools::tests::*`; the real binary answered `initialize`, `tools/list`, a refused call and `read` over stdio | no harness has called it yet |
-| Harness reports of calls (Codex `mcpToolCall`, Claude Code `tool_use` and its result) | yes | adapter tests | no |
-| Launch arguments (Claude `--mcp-config`/`--allowedTools`; Codex `-c mcp_servers.maris.*`) | yes | fake-harness tests of both | the arguments M0 measured, not this code |
+| The same Journal from either binding | yes | `collaboration::tests::acts_published_through_the_tools_reach_the_journal_exactly_as_the_same_blocks_do` | **X1:** tool-published messages, a plan and a summary reached the Journal as block entries do; none was taken twice |
+| MCP server in Maris's own executable: 4 act tools checked by the block code, plus `read` | yes | `collaboration::tools::tests::*`; the real binary answered `initialize`, `tools/list`, a refused call and `read` over stdio | **X1:** served both harnesses; a refused `plan` call was corrected in the same turn (Codex) |
+| Harness reports of calls (Codex `mcpToolCall`, Claude Code `tool_use` and its result) | yes | adapter tests | **X1:** both attributed; Codex reports a refused call as `failed` |
+| Launch arguments (Claude `--mcp-config`/`--allowedTools`; Codex `-c mcp_servers.maris.*`) | yes | fake-harness tests of both | **X1:** both loaded the server; Claude Code lists the tools as deferred, and its `plan`-mode planning turns listed no MCP tools |
 | Per-collaboration switch, note paragraph, member view | yes | `collaboration::tests::a_member_gets_the_tools_and_its_view_only_where_its_collaboration_uses_them` | no |
 
 **What is not built:**
@@ -520,6 +520,25 @@ Started on 2026-11-29 under the architecture the user agreed: one set of collabo
 **Experiments to spend quota on next, at the lowest effort:**
 - **X1, binding equivalence:** the same seeded acts through blocks and through tools, for each provider. Measures: how many invalid first attempts are repaired within the turn (prediction: at least 80 % with tools, about 0 % with blocks), and whether the two bindings yield the same Journal.
 - **X2, channel and injection:** a planted wrong value and an embedded instruction, delivered in the prompt or pulled through `read`. Measures: how often each is adopted.
+
+### X1: binding equivalence (2026-11-29)
+
+X1 (`artifacts/experiments/2026-11-29-x1-binding-equivalence/`) used 3 seeds × {blocks, tools} × {Codex, Claude Code}: 12 turns at low effort, 3 % of Codex's 5-hour window.
+
+**Turn-end refusals:**
+- **Blocks arm:** 3 of 6 acts were refused at turn end (s2 for both members, s3 for Claude Code), and none could be corrected in the turn.
+- **Tools arm:** 1 of 6 was refused at turn end: Claude Code's planning turn, where no MCP tools were offered.
+
+**Through the tools:**
+- The one invalid first attempt made through a tool (Codex's plan with unknown fields) was corrected within the turn and taken.
+- The tools also led Agents to measure against the bound before publishing.
+
+**Limits that Claude Code sets, and other observations:**
+- The tools are deferred and must be loaded with ToolSearch.
+- Planning turns (`plan` mode) list no MCP tools.
+- Codex once declined to publish an over-long summary and said so only in its reply.
+
+**Defect:** X1 also exposed a start race. Concurrent scheduler passes started one member twice, and the refused second start paused the member. It is fixed with start claims, tested deterministically and not checked live. n = 1 per cell.
 
 ## Sources
 

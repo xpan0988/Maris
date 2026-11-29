@@ -1,0 +1,1 @@
+6ec6818 Serve the collaboration tools from the built app binary in the development bridge, as its Claude Code lifeline is
