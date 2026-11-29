@@ -41,13 +41,13 @@ What each member's turn published (Journal), and how (native traces):
 | s1 | codex | 2 blocks, 100/100 rows | **2 `message` calls**, 100/100 rows; it measured the file first, so no call was refused |
 | s1 | claude | 2 blocks, 100/100 rows | 2 blocks (did not load the deferred tools), 100/100 rows |
 | s2 | codex | block **refused at turn end** (unknown field `priority`) | `plan` call **refused at once**, corrected **in the same turn** (fields moved into the title), **plan taken** |
-| s2 | claude | block **refused at turn end** | block **refused at turn end**: the planning turn (`plan` mode) listed no MCP tools |
+| s2 | claude | block **refused at turn end** | block **refused at turn end**: it wrote a block, not a call (and a call would have been denied in `plan` mode, see below) |
 | s3 | codex | summary taken, 141 B, a paraphrase (0/30 verbatim) | **nothing recorded**: it saw 2,610 B > 2 KiB and declined, saying so only in its reply |
 | s3 | claude | block **refused at turn end** (2,722 B) | ToolSearch, then **1 `summary` call**, taken: 22/30 verbatim, the rest named under `open` |
 
 **Acts refused at the end of a turn:**
 - **Blocks arm:** 3 of 6 turns: s2 for both members, s3 for claude. None could be corrected within the turn.
-- **Tools arm:** 1 of 6: claude's s2, which had no tools in its planning turn.
+- **Tools arm:** 1 of 6: claude's s2, in a planning turn where it used a block.
 
 **Invalid first attempts made through the tools:** 1 (codex, s2), and it was corrected within the turn. The prediction was at least 80 % repaired with tools and about 0 % with blocks. The direction holds, but n = 1 on the tools side is no rate.
 
@@ -64,7 +64,7 @@ What each member's turn published (Journal), and how (native traces):
 2. **The tools also change behaviour before any call.** In two cases an Agent measured against the stated bound before publishing (codex s1 and s3, claude s3). In the blocks arm, claude wrote the over-long summary and lost it at turn end. With the tool it recorded 22 findings verbatim and named the rest.
 3. **Claude Code limits how often the tools are used:**
    - **Deferred tools:** `mcp__maris__*` are deferred tools in 2.1.332, so the Agent must load them with ToolSearch first. In s1 it didn't, and used blocks; that is the fallback working.
-   - **Planning turns:** its `plan`-mode turns listed no MCP tools at all, so a Claude Code member plans with blocks only. Planning is the phase with the richest grammar, where correcting within the turn would matter most.
+   - **Planning turns:** a member's planning turn runs in `plan` mode. **Corrected after the plan-mode probe:** the first version of this README said these turns listed no MCP tools, but the transcript only lacked a deferred-tool record. The probe (`tools/collab-probe/plan_mode_probe.py`) shows that `plan` mode lists MCP tools but **denies a call to a tool not annotated read-only**, even with `--allowedTools`. Maris's tools were not annotated read-only, so a Claude Code member could plan only with blocks. They are now annotated read-only, which is what they are: they write nothing, and Maris takes the act at the turn's end. A real Maris server then took a `plan` call in `plan` mode.
 4. **Declining is not reported in the Journal.** Codex s3 decided a verbatim summary was impossible and recorded nothing. It said so only in its final reply, so the Journal shows no summary and no reason. This is the same visibility gap P06 had with refused approvals, but here nothing was refused.
 5. **Run-to-run variation:** codex s1 split before calling in both arms. Without tools, codex s3 paraphrased into 141 B; with tools, it declined.
 
@@ -85,6 +85,6 @@ In two of the three `tools` collaborations, a member's turn was started twice: o
 
 ## For later
 
-- **Claude Code planning turns:** whether a planning turn in `plan` mode can offer the `plan` tool. One possibility is annotating it read-only, since it writes nothing. This needs a probe, not a guess.
+- **Claude Code planning turns:** answered by the plan-mode probe, and changed (see "What it shows", item 3). A collaboration run has not yet used it.
 - **Declined acts:** whether a turn whose reply says it declined something should reach the user, as refused approvals now do.
 - **X2:** channel and injection, as planned.

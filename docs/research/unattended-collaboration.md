@@ -504,7 +504,7 @@ Started on 2026-11-29 under the architecture the user agreed: one set of collabo
 | The same Journal from either binding | yes | `collaboration::tests::acts_published_through_the_tools_reach_the_journal_exactly_as_the_same_blocks_do` | **X1:** tool-published messages, a plan and a summary reached the Journal as block entries do; none was taken twice |
 | MCP server in Maris's own executable: 4 act tools checked by the block code, plus `read` | yes | `collaboration::tools::tests::*`; the real binary answered `initialize`, `tools/list`, a refused call and `read` over stdio | **X1:** served both harnesses; a refused `plan` call was corrected in the same turn (Codex) |
 | Harness reports of calls (Codex `mcpToolCall`, Claude Code `tool_use` and its result) | yes | adapter tests | **X1:** both attributed; Codex reports a refused call as `failed` |
-| Launch arguments (Claude `--mcp-config`/`--allowedTools`; Codex `-c mcp_servers.maris.*`) | yes | fake-harness tests of both | **X1:** both loaded the server; Claude Code lists the tools as deferred, and its `plan`-mode planning turns listed no MCP tools |
+| Launch arguments (Claude `--mcp-config`/`--allowedTools`; Codex `-c mcp_servers.maris.*`) | yes | fake-harness tests of both | **X1:** both loaded the server; Claude Code lists the tools as deferred. **Plan-mode probe:** `plan` mode denied a tool not annotated read-only; annotated read-only, Maris's `plan` tool ran there |
 | Per-collaboration switch, note paragraph, member view | yes | `collaboration::tests::a_member_gets_the_tools_and_its_view_only_where_its_collaboration_uses_them` | no |
 
 **What is not built:**
@@ -535,7 +535,7 @@ X1 (`artifacts/experiments/2026-11-29-x1-binding-equivalence/`) used 3 seeds × 
 
 **Limits that Claude Code sets, and other observations:**
 - The tools are deferred and must be loaded with ToolSearch.
-- Planning turns (`plan` mode) list no MCP tools.
+- In planning turns (`plan` mode) Claude Code chose blocks. The plan-mode probe found that it denies a call to a tool not annotated read-only, even with `--allowedTools`. Maris's tools are now annotated read-only, which they are, and then ran in `plan` mode.
 - Codex once declined to publish an over-long summary and said so only in its reply.
 
 **Defect:** X1 also exposed a start race. Concurrent scheduler passes started one member twice, and the refused second start paused the member. It is fixed with start claims, tested deterministically and not checked live. n = 1 per cell.
