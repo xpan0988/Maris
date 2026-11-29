@@ -592,6 +592,32 @@ On 2026-11-29 the user closed X2 as inconclusive, kept pull off by default, and 
 - **File deliverables by SHA-256** (`05b3a95`). `done: <task> artifact=file:<path>` has Maris hash the file in the author's own folder when the turn ends: read only, contained in the folder, at most 16 MiB. The digest is recorded as a fact and shown to the owners that depend on the task. This is attestation of an artifact: Maris states what a member's file contains, apart from the member's word, and a member in another clone can compare its reproduction against it. Test: `a_file_deliverable_is_recorded_by_its_sha256_and_shown_to_the_owners_that_depend_on_it`, including `..`, absolute paths and a link that leads outside the folder.
 - **Designed, not built: attesting a value against command output** (X3's form; `agent-collaboration-links.md`, "Design: attesting a value against observed harness output", 2026-11-29). It would need Maris to keep at least hashes of what members' commands print. That is the disclosure decision X3 left open, and the user's constraint is not to capture command output unnecessarily. The file route attests the same kind of result whenever the member writes it to a file.
 
+### Attestation, the independence budget and Journal metrics (2026-11-29)
+
+The user approved the attestation design's four recommended choices and set three conditions: repeated identical commands are told apart by invocation identity; no approval or disclosure bypass; evidence of output membership, never of correctness. They then asked for the independence budget and the unified instrumentation from the original roadmap, with deterministic tests and no live runs until the engineering is done.
+
+| Piece | Commit | Deterministic tests | Live |
+|---|---|---|---|
+| Attestation: opt-in per collaboration and per value; evidence held as in-memory hashes of whole tokens and lines; the **last run** of the quoted command checked, named by its invocation (run k of n, opaque reference); a fact that delivers nothing by itself and travels only with a delivered message or summary of that turn; device-private | ffa640c | `an_attestation_names_the_run_it_checked_and_only_the_last_run_of_a_command_counts`, `an_attestation_reaches_another_member_only_with_its_delivered_message_and_never_claims_correctness`, `an_attestation_by_tool_is_the_same_fact_as_by_block`, `command_evidence_keeps_hashes_of_whole_tokens_and_lines_per_invocation`, both adapters' evidence tests | no |
+| Independence budget: `independent=<task>`; the original's record withheld from that owner until it is done; agreement (SHA-256) and contact recorded at done | f1c624d | `an_independent_rederivation_is_kept_from_the_original_and_its_agreement_recorded`, `plan::tests` | no |
+| Journal metrics: per member, messages (delivery latency from the observed start of the delivering turn), acts by binding, refusals, attestations, deliverables, independence; `turn` entries record `startedAt` and `acts` | 5cfd468 | `a_collaborations_communication_and_execution_are_measured_from_its_journal_alone`, and the metrics part of the independence test | no |
+
+**Side fixes:**
+- Activity during an unknown outcome's observation is now kept, so a resolved turn's tool calls are no longer lost.
+- Device-private entries (the tools and attestation switches, attestations) are no longer queued when a link is accepted.
+
+**Limits:**
+- **Attestation:** it checks only commands whose output the harness reports (not Codex `exec` script values, Claude Code's Read or Grep, background shells or sub-agents). Claude Code gives no exit code. An `attest` call is checked only at the turn's end.
+- **Independence:**
+  - **Not enforced:** it is measured, never enforced. Messages are not held, and a member that reads the original's folder or asks for it is visible only through the contact count and its own reports.
+  - **What is withheld:** only Maris's own record of the deliverable.
+- **Metrics:** timings exist only for turns whose start Maris saw, so a restart leaves gaps.
+
+**What a live run would check next, once quota allows:**
+- that the turn's `startedAt` and acts by binding appear in a real run's metrics;
+- an attestation of a real verifier line (for example `T=801`);
+- whether members use `independent=` when the plan rules offer it.
+
 ## Sources
 
 - Claude Code: [permissions](https://code.claude.com/docs/en/permissions), [permission modes](https://code.claude.com/docs/en/permission-modes) (partly read), [headless](https://code.claude.com/docs/en/headless), [hooks](https://code.claude.com/docs/en/hooks) (partly read), [sandboxing](https://code.claude.com/docs/en/sandboxing) (partly read), [settings](https://code.claude.com/docs/en/settings), [agent teams](https://code.claude.com/docs/en/agent-teams), [agents](https://code.claude.com/docs/en/agents), [dynamic workflows](https://code.claude.com/docs/en/workflows), [subagents](https://code.claude.com/docs/en/sub-agents) (partly read), [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging), [agent view](https://code.claude.com/docs/en/agent-view) (partly read), [common workflows](https://code.claude.com/docs/en/common-workflows).
