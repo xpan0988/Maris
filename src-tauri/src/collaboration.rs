@@ -1100,6 +1100,11 @@ fn member_view(item: &CollaborationV1, member: &MemberV1, delivering: &[String])
     match record.adopted.and_then(|adopted| revision(item, adopted).map(|found| (adopted, found))) {
         Some((adopted, (proposal, _, _))) => {
             text.push_str(&format!("\n## Plan\n{}\n", plan::render(adopted, proposal, &progress_reports(item))));
+            let ids: Vec<String> = proposal.tasks.iter().map(|task| task.id.clone()).collect();
+            let checks = deliverable_checks(item, &ids);
+            if !checks.is_empty() {
+                text.push_str(&format!("Maris's checks of deliverables: {}.\n", checks.join("; ")));
+            }
         }
         None => {
             if let Some((latest, proposal, problems)) = latest_revision(item) {
@@ -2847,9 +2852,10 @@ impl CollaborationServiceV1 {
             }
             if progress.done {
                 if let Some(folder) = workspace.as_ref() {
-                    let (found, line) = match progress.detail.split_once('@') {
-                        Some((_, commit)) => verify_commit(folder, commit.trim(), &progress.task),
-                        None => (false, format!("task {}: no artifact named as <branch>@<commit>; not checked", progress.task)),
+                    let (found, line) = match (progress.detail.strip_prefix(FILE_ARTIFACT), progress.detail.split_once('@')) {
+                        (Some(path), _) => verify_file(folder, path.trim(), &progress.task),
+                        (None, Some((_, commit))) => verify_commit(folder, commit.trim(), &progress.task),
+                        (None, None) => (false, format!("task {}: no artifact named as <branch>@<commit> or file:<path>; not checked", progress.task)),
                     };
                     if !found {
                         unverified.push(line.clone());
@@ -2911,10 +2917,16 @@ impl CollaborationServiceV1 {
                     &task.owner,
                     &format!("Ready: task {}", task.id),
                     &format!(
-                        "Everything task {} ({}) depends on is reported done: {}. It is yours to do now.",
+                        "Everything task {} ({}) depends on is reported done: {}. It is yours to do now.{}",
                         task.id,
                         task.title,
-                        task.after.join(", ")
+                        task.after.join(", "),
+                        // What Maris found of those deliverables (a file's
+                        // SHA-256, a commit's presence), to check against.
+                        {
+                            let checks = deliverable_checks(self.item(id)?, &task.after);
+                            if checks.is_empty() { String::new() } else { format!("\nMaris's checks of them: {}.", checks.join("; ")) }
+                        }
                     ),
                 )?;
             }
@@ -5010,6 +5022,62 @@ fn chrono_free_date(seconds: i64) -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
+/// A `done` artifact that names a file in the member's own folder.
+const FILE_ARTIFACT: &str = "file:";
+/// The largest deliverable file Maris hashes.
+const MAX_ARTIFACT_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The SHA-256 of the file `path` names in `folder`, as a plain fact line
+/// for the Journal: the deliverable's content, bound to the moment the
+/// turn ended, which a member in another clone can compare with its own.
+/// Read only; never outside the folder (no `..`, no absolute path, no link
+/// that leads out), and at most `MAX_ARTIFACT_BYTES`.
+fn verify_file(folder: &Path, path: &str, task: &str) -> (bool, String) {
+    use sha2::Digest;
+    let relative = Path::new(path);
+    let plain = !path.is_empty()
+        && path.len() <= 512
+        && relative.is_relative()
+        && relative.components().all(|part| matches!(part, std::path::Component::Normal(_)));
+    let shown = bound_text(path, 120);
+    if !plain {
+        return (false, format!("task {task}: \"{shown}\" is not a path inside its folder; not checked"));
+    }
+    let (Ok(root), Ok(file)) = (folder.canonicalize(), folder.join(relative).canonicalize()) else {
+        return (false, format!("task {task}: file {shown} was not found in its folder"));
+    };
+    let metadata = std::fs::metadata(&file);
+    match metadata {
+        Ok(metadata) if file.starts_with(&root) && metadata.is_file() && metadata.len() <= MAX_ARTIFACT_BYTES => {
+            let mut hasher = sha2::Sha256::new();
+            let read = std::fs::File::open(&file).and_then(|mut handle| std::io::copy(&mut handle, &mut hasher));
+            match read {
+                Ok(bytes) => (true, format!("task {task}: file {shown} in its folder has SHA-256 {:x} ({bytes} bytes)", hasher.finalize())),
+                Err(_) => (false, format!("task {task}: file {shown} could not be read")),
+            }
+        }
+        Ok(metadata) if file.starts_with(&root) && metadata.is_file() => {
+            (false, format!("task {task}: file {shown} is over {} MiB; not checked", MAX_ARTIFACT_BYTES / (1024 * 1024)))
+        }
+        _ => (false, format!("task {task}: file {shown} was not found in its folder")),
+    }
+}
+
+/// Maris's checks of the latest `done` reports of `tasks`, in order.
+fn deliverable_checks(item: &CollaborationV1, tasks: &[String]) -> Vec<String> {
+    tasks
+        .iter()
+        .filter_map(|task| {
+            item.entries.iter().rev().find_map(|entry| match &entry.body {
+                EntryBodyV1::PlanProgress { verified, .. } => {
+                    verified.iter().find(|line| line.starts_with(&format!("task {task}: "))).cloned()
+                }
+                _ => None,
+            })
+        })
+        .collect()
+}
+
 /// Whether `commit` exists in the repository at `folder`, and that as a
 /// plain fact line for the Journal (bounded; read only).
 fn verify_commit(folder: &Path, commit: &str, task: &str) -> (bool, String) {
@@ -5093,7 +5161,7 @@ const PLANNING_RULES: &str = "Propose a plan for the whole collaboration, or acc
      Implementation starts when every member accepted the same revision and Maris found no structural problem in it. Negotiate with messages; decide responsibilities between you.";
 
 /// The fixed instructions of the implementation phase (R5), sent in full once.
-const IMPLEMENTING_RULES: &str = "Report progress by ending an answer with ```pastey-plan``` lines `done: <task> artifact=<branch>@<commit>` or `blocked: <task> <why>`; owners of tasks that depend on yours are told when theirs are ready. To change the plan, propose a new revision (planning starts again).\n";
+const IMPLEMENTING_RULES: &str = "Report progress by ending an answer with ```pastey-plan``` lines `done: <task> artifact=<branch>@<commit>` (a commit in your repository) or `done: <task> artifact=file:<path>` (a file in your folder, whose SHA-256 Maris records for the others to compare), or `blocked: <task> <why>`; owners of tasks that depend on yours are told when theirs are ready, with what Maris found of your deliverable. To change the plan, propose a new revision (planning starts again).\n";
 
 /// What a plan-first collaboration tells `member` on a turn (R5), with the
 /// digests of what it carries in full (empty: not carried, because the

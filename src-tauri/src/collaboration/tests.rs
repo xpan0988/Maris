@@ -2372,3 +2372,48 @@ fn a_plan_acceptance_that_names_content_commits_only_to_that_content() {
     assert!(entries(&service, &id).iter().any(|entry| matches!(&entry.body,
         EntryBodyV1::PlanAccepted { revision: 1, digest: Some(recorded) } if *recorded == digest)));
 }
+
+#[test]
+fn a_file_deliverable_is_recorded_by_its_sha256_and_shown_to_the_owners_that_depend_on_it() {
+    use sha2::Digest;
+    let fixture = FixtureV1::new("file-artifact");
+    let (mut service, id) = plan_first(&fixture);
+    service.user_message(&id, "api", "Plan.").unwrap();
+    let plans = service.plan_starts(free);
+    service.started(&plans[0], "p1").unwrap();
+    service.turn_ended(&ended("p1", ProviderV1::Codex, &fixture.api, Some(PROPOSAL))).unwrap();
+    let plans = service.plan_starts(free);
+    let web = plans.iter().find(|plan| plan.alias == "web").unwrap();
+    service.started(web, "p2").unwrap();
+    service.turn_ended(&ended("p2", ProviderV1::ClaudeCode, &fixture.web, Some("```pastey-plan accept=r1\n```\n"))).unwrap();
+    assert_eq!(service.item(&id).unwrap().record.phase, PhaseV1::Implementing);
+    // api delivers a file in its own folder.
+    std::fs::create_dir_all(fixture.api.join("out")).unwrap();
+    std::fs::write(fixture.api.join("out/lib.txt"), b"split crate v1\n").unwrap();
+    let expected = format!("{:x}", sha2::Sha256::digest(b"split crate v1\n"));
+    let plans = service.plan_starts(free);
+    let api = plans.iter().find(|plan| plan.alias == "api").unwrap();
+    assert!(api.prompt.contains("artifact=file:<path>"), "{}", api.prompt);
+    service.started(api, "i1").unwrap();
+    service.turn_ended(&ended("i1", ProviderV1::Codex, &fixture.api, Some("Done.\n\n```pastey-plan\ndone: split artifact=file:out/lib.txt\n```\n"))).unwrap();
+    let all = entries(&service, &id);
+    assert!(all.iter().any(|entry| matches!(&entry.body, EntryBodyV1::PlanProgress { verified, .. }
+        if verified.iter().any(|line| line.contains(&expected) && line.contains("out/lib.txt")))), "{all:?}");
+    assert!(!all.iter().any(|entry| matches!(&entry.body, EntryBodyV1::Attention { text } if text.contains("unverified"))));
+    // web, whose task depends on it, is told the digest to compare with.
+    let ready = all.iter().find_map(|entry| match &entry.body {
+        EntryBodyV1::Message { to, subject, body, .. } if to == "web" && subject == "Ready: task ui" => Some(body.clone()),
+        _ => None,
+    }).unwrap();
+    assert!(ready.contains(&expected), "{ready}");
+    // Paths that leave the folder are never read.
+    let outside = fixture.api.parent().unwrap().join("outside.txt");
+    std::fs::write(&outside, b"secret").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, fixture.api.join("out/link.txt")).unwrap();
+    for path in ["../outside.txt", "/etc/hosts", "out/link.txt"] {
+        let (found, line) = super::verify_file(&fixture.api, path, "split");
+        assert!(!found, "{path}: {line}");
+        assert!(!line.contains("SHA-256"), "{line}");
+    }
+}
