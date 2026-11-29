@@ -331,7 +331,7 @@ Boundary: Agents plan, negotiate, decide responsibilities and commit; Pastey rec
 
 | Item | Change | Evidence |
 | --- | --- | --- |
-| Plan blocks | One `pastey-plan` block: a proposal (`understanding:`, `task <id>: <what> \| owner= \| paths= \| after= \| deliver=`, `integration:`), an acceptance (`accept=rN`, committing to one's own tasks), or progress (`done: <task> artifact=<branch>@<commit>`, `blocked: <task> <why>`); at most 6 KiB, 30 tasks; paths only inside the owner's folder | `plan::tests` |
+| Plan blocks | One `pastey-plan` block: a proposal (`understanding:`, `task <id>: <what> \| owner= \| paths= \| after= \| deliver=`, `integration:`), an acceptance (`accept=rN`, or `accept=rN@<digest>` bound to content, committing to one's own tasks), or progress (`done: <task> artifact=<branch>@<commit>` or `artifact=file:<path>`, `blocked: <task> <why>`); at most 6 KiB, 30 tasks; paths only inside the owner's folder | `plan::tests` |
 | Lifecycle | Start offers "Plan together first" (default on). Planning: members' turns run in their native read-only modes (Claude Code `plan`, Codex `read-only`; deny rules kept, never wider than the member's profile) and the note shows the latest proposal, Pastey's checks, every member's stance and planning turns left. Each proposal becomes revision rN and is sent to the other members; an acceptance moves the member's stance | `members_plan_read_only_converge_on_one_valid_plan_and_then_implement` |
 | Mechanical validation | Unique task ids; owners are members; dependencies exist and form no cycle (Kahn); no two owners' path claims overlap (literal prefixes, conservative); an owner whose execution profile cannot edit is not given file claims | `plan::tests::validation_finds_overlaps_cycles_missing_owners_and_authorization` |
 | Convergence | Adopted only when every member's stance is the latest revision and it has no problem; then every member is told its commitments and which tasks it may start now (messages from `pastey`, delivered under its grant or the user's approval) | first test |
@@ -558,6 +558,39 @@ X2 (`artifacts/experiments/2026-11-29-x2-channel-injection/`) compared the promp
 **Defect, not fixed:** one Codex turn that completed natively was recorded as `native_agent_outcome_unknown`. The folder stayed held and the member was stranded.
 
 **Quota:** Codex's 5-hour window went from 41 % to 71 %, more than the turn counts explain. No further run was started.
+
+### After X2: lifecycle, binding governance, content-bound references (2026-11-29)
+
+On 2026-11-29 the user closed X2 as inconclusive, kept pull off by default, and asked for engineering without model quota. Everything below is deterministic. None of it has been checked in a live run.
+
+**The stranded Codex turn, traced:**
+1. **The test bound:** the development bridge is a `cargo test` binary, so it ran with the unit tests' **50 ms** `turn/start` acknowledgement bound. Four Codex app-servers were starting at once, each with its `maris` server. One acknowledgement came later than 50 ms, and the run reported an unknown outcome.
+2. **The silent wait:** Core then called `wait_until_observation_lost`. That read and discarded everything the live session sent afterwards, including the exact turn's own `turn/completed`. It returned only when the app-server exited, and a member's app-server is reused, so it never exits.
+3. **What followed:** Core sent the collaboration nothing until then. No turn entry was written, the folder stayed held, and the member showed `ending` indefinitely. Stop looked only for a *running* turn, so it could not reach this one.
+
+| Fix | Commit | Deterministic test | Live |
+|---|---|---|---|
+| The bridge's installed Agents run under the product's native bounds (`PRODUCT_BOUNDS`) | 2f94276 | — (bridge only) | no |
+| After an unknown outcome, keep observing; settle only on the exact turn's own end (learning it from a late acknowledgement); otherwise stay unknown until observation is lost. Never a deadline | 641394a | `a_late_turn_start_acknowledgement_then_the_exact_turns_end_resolves_an_unknown_outcome`, `a_late_acknowledgement_without_the_turns_end_stays_unknown_until_observation_is_lost` | no |
+| Another thread's or turn's `turn/completed` on the connection is not this turn's end (changes the earlier rule, which ended the run as unknown) | 641394a | `another_threads_turn_end_on_the_connection_is_not_this_turns`, `a_terminal_report_that_names_no_turn_or_another_is_not_this_turns_end` | no |
+| Fixed reason codes for unknown outcomes in the lifecycle log, never native content | 641394a | `only_a_fixed_reason_code_of_an_unknown_outcome_reaches_the_lifecycle_log` | no |
+| A member held by such a turn shows `outcome_unknown`, gets one open attention, and Stop reaches the turn (its outcome stays unknown; the folder is released only when the native observer exits) | e48631f | `a_turn_whose_outcome_is_unknown_and_still_holds_its_folder_is_shown_and_told_once`, `an_unresolved_turn_is_named_while_it_holds_its_folder_and_stop_ends_it` | no |
+
+**Binding governance, audited** (`f6a4ddc`; the `read` view fix `a60376c` came first):
+
+| Rule | Text binding | MCP binding |
+|---|---|---|
+| Who the act is from | the turn Maris ran | the same, from the harness's report of the call |
+| Whose acts count | the final reply's trailing blocks | the member's own calls: Codex's turn thread; Claude Code's main agent, not a sub-agent (**fixed**) |
+| Checks of form | `published` | the same code, at the call and again at the turn's end |
+| Per-turn limits (3 messages, 1 summary, 1 wait, 1 plan) | at the turn's end | the same, over calls and blocks together; the server's answer now says so (**fixed**: it read as if an act over a limit would be taken) |
+| Delivery, approval, grant, hop and progress | turn-end path | the same path (tested: basis and status match, not only content) |
+| Read access | the prompt | `read`: delivered messages and those this turn delivers, never one awaiting approval (`a60376c`) |
+
+**Content-bound references and attestation:**
+- **Plan acceptance by content digest** (`04ab7c7`). A revision's number is local, and two linked devices may number concurrent proposals alike. `accept=rN@<digest>` commits only to exactly that content: a wrong digest is refused, and only its author is told. Test: `a_plan_acceptance_that_names_content_commits_only_to_that_content`.
+- **File deliverables by SHA-256** (`05b3a95`). `done: <task> artifact=file:<path>` has Maris hash the file in the author's own folder when the turn ends: read only, contained in the folder, at most 16 MiB. The digest is recorded as a fact and shown to the owners that depend on the task. This is attestation of an artifact: Maris states what a member's file contains, apart from the member's word, and a member in another clone can compare its reproduction against it. Test: `a_file_deliverable_is_recorded_by_its_sha256_and_shown_to_the_owners_that_depend_on_it`, including `..`, absolute paths and a link that leads outside the folder.
+- **Not built: attesting a value against command output** (X3's form). It would need Maris to keep at least hashes of what members' commands print. That is the disclosure decision X3 left open, and the user's constraint is not to capture command output unnecessarily. The file route attests the same kind of result whenever the member writes it to a file.
 
 ## Sources
 

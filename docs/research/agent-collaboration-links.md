@@ -307,8 +307,9 @@ How it runs:
 
 **Switch:** off by default. It is set per collaboration (`set_collaboration_tools`), recorded in the Journal (`tools_changed`), and changes the note, which every member then gets in full. It stays off until X1 measures it against blocks.
 
+**Since built (2026-11-29):** content-bound references (accepting a revision by digest; file deliverables by SHA-256), and only the member's own calls counting (no Claude Code sub-agent's).
+
 **Not yet:**
-- content-bound references (accepting a revision by digest);
 - a preview-only wake prompt whose content is pulled with `read` (X2 first);
 - a live run of either harness with the tools.
 
