@@ -1216,6 +1216,7 @@ fn a_members_model_and_effort_reach_every_turn_the_collaboration_starts() {
 fn waiting_on_approval(_: &Path) -> MemberRuntimeV1 {
     MemberRuntimeV1 {
         busy: true,
+        unresolved: None,
         live: Some(crate::native_agent::RunningTurnV1 {
             task_id: "t1".into(),
             capability_id: CODEX_CAPABILITY_ID.into(),
@@ -1559,6 +1560,7 @@ fn the_watchdog_tells_a_provider_failure_and_an_unknown_outcome_apart() {
     // Running and quiet is working, not failed.
     let quiet = |_: &Path| MemberRuntimeV1 {
         busy: true,
+        unresolved: None,
         live: Some(crate::native_agent::RunningTurnV1 {
             task_id: "t3".into(),
             capability_id: CODEX_CAPABILITY_ID.into(),
@@ -2283,4 +2285,35 @@ fn the_view_shows_a_message_only_once_delivered_and_pull_announces_it_without_it
     let plans = service.plan_starts(free);
     let web = plans.iter().find(|plan| plan.alias == "web").unwrap();
     assert!(web.prompt.contains("OrdersTable still sends offset"), "{}", web.prompt);
+}
+
+#[test]
+fn a_turn_whose_outcome_is_unknown_and_still_holds_its_folder_is_shown_and_told_once() {
+    // X2: Codex finished but Maris could not confirm it; the member's folder
+    // stayed held and it showed "ending" with nothing in the Journal.
+    let fixture = FixtureV1::new("unresolved");
+    let (mut service, id) = service_with(&fixture);
+    let held = |_: &Path| MemberRuntimeV1 { busy: true, live: None, unresolved: Some("native-agent:t9".into()) };
+    let view = service.view(&id, held).unwrap();
+    let api = view.summary.members.iter().find(|member| member.member.alias == "api").unwrap();
+    assert!(matches!(api.condition, MemberConditionV1::OutcomeUnknown), "{:?}", api.condition);
+    // Plainly busy (a turn ending normally) is still "ending".
+    let ending = |_: &Path| MemberRuntimeV1 { busy: true, live: None, unresolved: None };
+    let view = service.view(&id, ending).unwrap();
+    assert!(matches!(view.summary.members[0].condition, MemberConditionV1::Ending));
+    // Told once, as something only the user can act on.
+    let folder = fixture.api.clone();
+    service.note_unresolved_turns(&[(folder.clone(), "native-agent:t9".into())]).unwrap();
+    service.note_unresolved_turns(&[(folder, "native-agent:t9".into())]).unwrap();
+    let told: Vec<_> = entries(&service, &id)
+        .into_iter()
+        .filter(|entry| matches!(&entry.body, EntryBodyV1::Attention { text } if text.starts_with("Maris cannot tell how api's turn ended")))
+        .collect();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].status, Some(StatusV1::Open));
+    assert!(matches!(&told[0].body, EntryBodyV1::Attention { text } if text.contains("folder stays held") && text.contains("Stop api")));
+    assert!(service.needs_you_items(idle).iter().any(|item| item.text.starts_with("Maris cannot tell")));
+    // Nothing starts there meanwhile: the folder is busy.
+    service.user_message(&id, "api", "Go on.").unwrap();
+    assert!(service.plan_starts(|_| true).is_empty());
 }

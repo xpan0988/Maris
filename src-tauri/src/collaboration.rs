@@ -737,6 +737,9 @@ pub(crate) struct StartPlanV1 {
 pub(crate) struct MemberRuntimeV1 {
     pub(crate) busy: bool,
     pub(crate) live: Option<RunningTurnV1>,
+    /// A turn whose outcome Maris could not establish, which may still be
+    /// running: its folder stays held for it (its task id).
+    pub(crate) unresolved: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -3851,6 +3854,35 @@ impl CollaborationServiceV1 {
         Ok(())
     }
 
+    /// A member's turn whose outcome Maris could not establish and that
+    /// still holds its folder: one attention per turn. The folder stays held
+    /// (Maris never infers that it ended); Stop ends its native session.
+    pub(crate) fn note_unresolved_turns(&mut self, unresolved: &[(PathBuf, String)]) -> AppResult<()> {
+        for (folder, task_id) in unresolved {
+            if !self.noted_waits.insert(format!("unresolved:{task_id}")) {
+                continue;
+            }
+            let found = self.items.values().find_map(|item| {
+                item.record
+                    .members
+                    .iter()
+                    .find(|member| !member.remote && Path::new(&member.workspace) == folder)
+                    .filter(|_| item.record.state != CollaborationStateV1::Ended)
+                    .map(|member| (item.record.id.clone(), member.alias.clone()))
+            });
+            if let Some((id, alias)) = found {
+                self.attention(
+                    &id,
+                    Some(&alias),
+                    format!(
+                        "Maris cannot tell how {alias}'s turn ended: its Agent did not confirm it. The turn may still be running, so its folder stays held and no turn starts there until the Agent reports that turn's end. Stop {alias} to end its session; the turn's outcome then stays unknown."
+                    ),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn notification_settings(&self) -> notify::NotificationSettingsV1 {
         self.notification_settings.clone()
     }
@@ -3954,8 +3986,8 @@ impl CollaborationServiceV1 {
                 .members
                 .iter()
                 .map(|member| {
-                    let MemberRuntimeV1 { busy, live } = runtime(Path::new(&member.workspace));
-                    let condition = condition_of(item, member, busy, live.as_ref(), now());
+                    let MemberRuntimeV1 { busy, live, unresolved } = runtime(Path::new(&member.workspace));
+                    let condition = condition_of(item, member, busy, live.as_ref(), unresolved.is_some(), now());
                     MemberViewV1 {
                         member: member.clone(),
                         busy,
@@ -4751,6 +4783,17 @@ pub(crate) fn drive(runtime: &HostRuntime) {
             .collect()
     };
     let _ = runtime.collaborations.lock().note_quiet_turns(&quiet);
+    // Turns whose outcome Maris could not establish, still holding their
+    // folder: told to the user once, who alone can end them (Stop).
+    let unresolved: Vec<(PathBuf, String)> = {
+        let workspaces = runtime.collaborations.lock().member_workspaces();
+        let natives = runtime.native_agents.lock();
+        workspaces
+            .into_iter()
+            .filter_map(|workspace| natives.unresolved_turn(&workspace).map(|task_id| (workspace, task_id)))
+            .collect()
+    };
+    let _ = runtime.collaborations.lock().note_unresolved_turns(&unresolved);
     let waits: Vec<(PathBuf, String)> = {
         let workspaces = runtime.collaborations.lock().member_workspaces();
         let natives = runtime.native_agents.lock();
@@ -4864,6 +4907,7 @@ pub(crate) fn member_runtime(runtime: &HostRuntime) -> impl Fn(&Path) -> MemberR
                 let state = MemberRuntimeV1 {
                     busy: natives.workspace_in_use(&workspace),
                     live: natives.running_turn(&workspace),
+                    unresolved: natives.unresolved_turn(&workspace),
                 };
                 (workspace, state)
             })
@@ -4878,16 +4922,22 @@ fn condition_of(
     member: &MemberV1,
     busy: bool,
     live: Option<&RunningTurnV1>,
+    unresolved: bool,
     now: i64,
 ) -> MemberConditionV1 {
     if let Some(live) = live {
-        let runtime = MemberRuntimeV1 { busy, live: Some(live.clone()) };
+        let runtime = MemberRuntimeV1 { busy, live: Some(live.clone()), unresolved: None };
         if pending_decisions(&runtime) > 0 {
             return MemberConditionV1::ApprovalWait;
         }
         return MemberConditionV1::Working {
             quiet_minutes: live.activity.as_ref().map(|activity| (now - activity.last_at.max(activity.since)).max(0) / 60),
         };
+    }
+    // Held for a turn whose outcome Maris could not establish (X2): not
+    // "ending", which would never end on its own.
+    if unresolved {
+        return MemberConditionV1::OutcomeUnknown;
     }
     if busy {
         return MemberConditionV1::Ending;

@@ -1475,11 +1475,16 @@ pub fn stop_collaboration_member(
         .map_err(|error| error.message())?;
     {
         let mut natives = state.native_agents.lock();
-        let running = natives
+        // A running turn, or one whose outcome is unknown and that still
+        // holds the folder: Stop is what resolves it (its outcome stays
+        // unknown; nothing is inferred).
+        let task_id = natives
             .running_turn(&folder)
+            .map(|running| running.task_id)
+            .or_else(|| natives.unresolved_turn(&folder))
             .ok_or_else(|| format!("No turn of {alias} is running."))?;
         natives
-            .cancel_task(&running.task_id)
+            .cancel_task(&task_id)
             .map_err(|error| error.message())?;
     }
     collaboration_view(&state, &collaboration_id)
