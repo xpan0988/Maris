@@ -494,6 +494,33 @@ On 2026-11-29 the user closed the phase that optimised the text binding: end-of-
 
 **What the phase did not change:** the cost of coupling every act to the end of a turn. Errors are repaired a turn later, and acceptance refers to a revision number. That is the next phase's subject, below.
 
+### Next phase: one act model, two bindings (2026-11-29)
+
+Started on 2026-11-29 under the architecture the user agreed: one set of collaboration acts, a single Collaboration MCP binding for Codex and Claude Code, and text blocks kept as the fallback. Design: `agent-collaboration-links.md`, "The MCP binding".
+
+| Piece | Implemented | Deterministic test | Live |
+|---|---|---|---|
+| One act model: blocks and tool calls produce one `PublishedBlocksV1` under one set of per-turn rules | yes | `published::tests::a_tool_call_publishes_the_same_act_as_its_block_under_the_same_rules` | — |
+| The same Journal from either binding | yes | `collaboration::tests::acts_published_through_the_tools_reach_the_journal_exactly_as_the_same_blocks_do` | no |
+| MCP server in Maris's own executable: 4 act tools checked by the block code, plus `read` | yes | `collaboration::tools::tests::*`; the real binary answered `initialize`, `tools/list`, a refused call and `read` over stdio | no harness has called it yet |
+| Harness reports of calls (Codex `mcpToolCall`, Claude Code `tool_use` and its result) | yes | adapter tests | no |
+| Launch arguments (Claude `--mcp-config`/`--allowedTools`; Codex `-c mcp_servers.maris.*`) | yes | fake-harness tests of both | the arguments M0 measured, not this code |
+| Per-collaboration switch, note paragraph, member view | yes | `collaboration::tests::a_member_gets_the_tools_and_its_view_only_where_its_collaboration_uses_them` | no |
+
+**What is not built:**
+- a UI toggle (the switch is an IPC command for now);
+- acceptance by digest;
+- a preview-only wake prompt.
+
+**Known limits:**
+- A Codex member whose live app-server was opened without the tools keeps publishing with blocks until that session closes.
+- A refused call that the Agent never corrects is not reported to the user; the Agent was told during its turn.
+- Calls made in a turn that ended while Maris was not running are lost with that turn's activity.
+
+**Experiments to spend quota on next, at the lowest effort:**
+- **X1, binding equivalence:** the same seeded acts through blocks and through tools, for each provider. Measures: how many invalid first attempts are repaired within the turn (prediction: at least 80 % with tools, about 0 % with blocks), and whether the two bindings yield the same Journal.
+- **X2, channel and injection:** a planted wrong value and an embedded instruction, delivered in the prompt or pulled through `read`. Measures: how often each is adopted.
+
 ## Sources
 
 - Claude Code: [permissions](https://code.claude.com/docs/en/permissions), [permission modes](https://code.claude.com/docs/en/permission-modes) (partly read), [headless](https://code.claude.com/docs/en/headless), [hooks](https://code.claude.com/docs/en/hooks) (partly read), [sandboxing](https://code.claude.com/docs/en/sandboxing) (partly read), [settings](https://code.claude.com/docs/en/settings), [agent teams](https://code.claude.com/docs/en/agent-teams), [agents](https://code.claude.com/docs/en/agents), [dynamic workflows](https://code.claude.com/docs/en/workflows), [subagents](https://code.claude.com/docs/en/sub-agents) (partly read), [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging), [agent view](https://code.claude.com/docs/en/agent-view) (partly read), [common workflows](https://code.claude.com/docs/en/common-workflows).

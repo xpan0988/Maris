@@ -281,17 +281,35 @@ Since your last turn: api finished 1 turn (completed, 1 file changed); you: 0 op
 - **The "since your last turn" digest** is deterministic and at most 2 KiB. It lists other members' turn outcomes and changed-file counts, the subjects of new summaries, and anything open that is addressed to this member.
 - **A hard limit.** The envelope arrives as a user turn. No supported client interface marks it as third-party, so the framing is text the Agent may or may not honor.
 
-### Later: MCP tools
+### The MCP binding (2026-11-29)
 
-Two tools could come later, where M0's facts make them workable:
-- a per-run `send` tool, as an alternative to message blocks;
-- a read-only `journal` tool, so an Agent can look up details its briefing left out.
+Decided after the Text Binding phase closed: **one set of acts, two bindings.** The acts are message, summary, wait and plan. Their meaning, bounds and governance are defined once. Two ways carry them:
 
-M0 measured what they would need:
-- Codex runs a per-process MCP tool without a prompt with `approve`.
-- Claude needs `--allowedTools`, and keeps the session on `--resume`.
+| | Text binding (every provider) | MCP binding (Codex and Claude Code, where the collaboration uses it) |
+| --- | --- | --- |
+| How an act is written | A fenced `pastey-*` block at the very end of the final reply | A call to Maris's `maris` tools during the turn: `message`, `summary`, `wait`, `plan` |
+| When it is checked | At the turn's end; a refusal reaches the author a turn later | When it is called, by the same code (`published::act_from_call`, `plan::parse`); a refused call is a tool error the Agent can correct in the same turn |
+| When it takes effect | At the turn's end | At the turn's end, from the harness's own report of the call (Codex `mcpToolCall`, Claude Code `tool_use` and its result), checked again |
+| Reading | The prompt Maris writes | Also `read`: the member's view as Maris wrote it before the turn |
 
-Neither tool is in V1.
+What stays the same:
+- **One act model.** Both bindings produce one `PublishedBlocksV1` under the same per-turn rules: 3 messages, 1 summary, 1 wait, 1 plan.
+- **One turn-end path.** It decides recipients, approvals, grants, hops, progress, plans and refusals, through the same code. An act a turn carried both ways, word for word, is taken once.
+- **Text is the universal fallback.** Every provider keeps it. It covers a turn whose harness has no tools, such as a reused Codex session opened without them, a remote member, or a user's own turn in the member's conversation.
+- **No mid-turn delivery.** A call publishes nothing until the turn ends. `read` is a read the Agent starts. Nothing is pushed into a running turn (user decision, 2026-11-29: Agent-initiated reads during a turn are allowed; unsolicited mid-turn injection is not).
+
+How it runs:
+- **The server is Maris's own executable,** started by the harness as `Maris --maris-collaboration-tools <view>`. It holds no authority: it decides nothing about members, approvals or grants, and writes nothing. Identity is the turn Maris runs, because the call appears in that turn's own native event stream, so no token is needed.
+- **Claude Code:** `--mcp-config <file>` and `--allowedTools` naming only the five `mcp__maris__*` tools (M0: `-p` denies a tool call that is not allowed). The user's own MCP servers still load.
+- **Codex:** process-only `-c mcp_servers.maris.*` with `default_tools_approval_mode="approve"` (M0: no client request). The user's `config.toml` is untouched.
+- **Files:** `<app data>/collaboration-tools/<collaboration digest>/<alias>.view.md` and `.mcp.json`, owner-only, rewritten before each of the member's turns.
+
+**Switch:** off by default. It is set per collaboration (`set_collaboration_tools`), recorded in the Journal (`tools_changed`), and changes the note, which every member then gets in full. It stays off until X1 measures it against blocks.
+
+**Not yet:**
+- content-bound references (accepting a revision by digest);
+- a preview-only wake prompt whose content is pulled with `read` (X2 first);
+- a live run of either harness with the tools.
 
 ## The Journal
 
@@ -502,7 +520,7 @@ A member who joins gets a briefing as its first turn's prompt. Pastey compiles i
 Scope, safety and depth:
 - **Scope:** the briefing holds only entries the new member's device may see, under the disclosure rules above.
 - **Safety:** other Agents' statements are quoted and labelled, because they are an injection path into the new member. The new member's own native permissions apply.
-- **More detail:** later, a read-only `journal` MCP tool ([Later: MCP tools](#later-mcp-tools)). Until then, a member that needs more asks a member or `user` with a message.
+- **More detail:** where the collaboration uses the MCP binding, the read-only `read` tool ([The MCP binding](#the-mcp-binding-2026-11-29)); otherwise a member that needs more asks a member or `user` with a message.
 
 ## Native integration
 
@@ -705,7 +723,7 @@ Variations:
    5. On the other device, approve it: its first turn runs there, with the briefing. Its reply's blocks reach the Mac, where a message to the Mac's member waits for approval.
    6. Take the other device offline, send a message from the Mac, and see "waiting for" it; bring it back and see it delivered within 30 s.
    7. Burn the Bridge on one device: the other device's members and entries disappear on both sides, and the invited device's copy is gone.
-7. **Later.** A read-only `journal` MCP tool; a per-run `send` tool where it helps; a DeepSeek adapter, which needs only the base adapter and an M1a-style measurement.
+7. **Later.** A DeepSeek adapter, which needs only the base adapter and an M1a-style measurement. The MCP binding (`read` and the act tools) was built on 2026-11-29 ([The MCP binding](#the-mcp-binding-2026-11-29)).
 
 ## M0 results (macOS, 2026-11-18)
 
@@ -722,7 +740,7 @@ Each turn read a four-file fixture, with the link note Pastey would add.
 | Codex | 20 of 20 | 0 of 20 | 8 of 20 (12 `info`) | 44 s / 13 s |
 | Claude Code | 20 of 20 | 0 of 20 | 20 of 20 | 20 s / 6 s |
 
-- **Both Agents pass M0's bar.** The trailer block is enough for V1 on both providers, so the MCP tool stays optional (later).
+- **Both Agents pass M0's bar.** The trailer block is enough for V1 on both providers. The MCP tool was optional then; it became the second binding on 2026-11-29 ([The MCP binding](#the-mcp-binding-2026-11-29)).
 - **`kind` is not a reliable trigger.** Codex wrote the same finding as `info` when it framed its work as a report-only review, and as `request` when it phrased the finding as an instruction. Under the rule that `info` never starts a turn, 12 of Codex's 20 needed changes would not have started the peer's turn. That is safe, but loses most of the autonomy. This revision therefore lets addressing decide ([Bounds](#bounds)).
 - **The control changed.** It differs from the one first planned ("no link note"). Pastey extracts blocks only in linked sessions, so the false positive that matters is a linked session with nothing to send.
 - **Not tested:** long agentic turns, other models, and larger or messier tasks. The fixture was small and read-only, and the turns were short. Codex threads were `ephemeral` and Claude runs used `--no-session-persistence`, so the user's history was left alone. No Codex run asked for an approval.
