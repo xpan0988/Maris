@@ -2077,3 +2077,66 @@ fn a_refusal_recorded_under_the_old_product_name_still_reaches_its_author() {
     );
     assert_eq!(refused_block("web's turn failed"), None);
 }
+
+#[test]
+fn refused_approvals_and_unverified_deliverables_reach_the_user_without_widening_anything() {
+    // P06: claude's `git add … && git commit …` needed an approval nobody
+    // could give in a headless turn; it then reported its task done as
+    // "uncommitted", and nothing told the user.
+    let fixture = FixtureV1::new("refused-approval");
+    let (mut service, id) = plan_first(&fixture);
+    service.user_message(&id, "api", "Plan.").unwrap();
+    let plans = service.plan_starts(free);
+    service.started(&plans[0], "p1").unwrap();
+    service.turn_ended(&ended("p1", ProviderV1::Codex, &fixture.api, Some(PROPOSAL))).unwrap();
+    let plans = service.plan_starts(free);
+    let web = plans.iter().find(|plan| plan.alias == "web").unwrap();
+    service.started(web, "p2").unwrap();
+    service.turn_ended(&ended("p2", ProviderV1::ClaudeCode, &fixture.web, Some("```pastey-plan accept=r1\n```\n"))).unwrap();
+    let plans = service.plan_starts(free);
+    let api = plans.iter().find(|plan| plan.alias == "api").unwrap().clone();
+    let execution_before = api.execution.clone();
+    service.started(&api, "i1").unwrap();
+    let mut activity = TaskActivityV1::new(0);
+    activity.apply(NativeActivityV1::Started { id: "c".into(), label: "verify".into(), command: true }, None);
+    activity.apply(NativeActivityV1::Finished { id: "c".into(), failed: false }, None);
+    activity.apply(NativeActivityV1::Denied { label: format!("git -C {} add work", fixture.api.display()) }, None);
+    activity.apply(NativeActivityV1::Denied { label: "git commit -qm \"split\"".into() }, None);
+    let reply = "Split done.\n\n```pastey-plan\ndone: split artifact=working-tree@uncommitted (commit not permitted)\n```\n";
+    service
+        .turn_ended(&TurnEndedV1 { activity: Some(activity), ..ended("i1", ProviderV1::Codex, &fixture.api, Some(reply)) })
+        .unwrap();
+    let attentions = |service: &CollaborationServiceV1| -> Vec<String> {
+        entries(service, &id)
+            .into_iter()
+            .filter_map(|entry| match (entry.body, entry.status) {
+                (EntryBodyV1::Attention { text }, Some(StatusV1::Open)) => Some(text),
+                _ => None,
+            })
+            .collect()
+    };
+    let shown = attentions(&service);
+    // The refusal, with what was refused (paths inside the folder hidden).
+    let refused = shown.iter().find(|text| text.starts_with("api's harness refused 2 actions")).expect("refusal shown");
+    assert!(refused.contains("`git commit -qm \"split\"`") && !refused.contains(&*fixture.api.to_string_lossy()), "{refused}");
+    assert!(refused.contains("Maris neither answers approvals nor widens permissions"), "{refused}");
+    // The turn keeps the count; the member is not paused for it.
+    assert!(entries(&service, &id).iter().any(|entry| matches!(&entry.body,
+        EntryBodyV1::Turn { activity: Some(activity), .. } if activity.denied == 2)));
+    assert!(!member(&service, &id, "api").paused);
+    // The task done without a deliverable Maris can find: told once.
+    let unverified = |shown: &[String]| shown.iter().filter(|text| text.starts_with("api reported task split done, but its deliverable is unverified")).count();
+    assert_eq!(unverified(&shown), 1, "{shown:?}");
+    assert!(shown.iter().any(|text| text.contains("is not a commit id")), "{shown:?}");
+    // Reported again: no second notice. A refusal-free turn adds no refusal.
+    service.user_message(&id, "api", "Go on.").unwrap();
+    let plans = service.plan_starts(free);
+    let api = plans.iter().find(|plan| plan.alias == "api").unwrap().clone();
+    // Nothing about the member's permissions changed.
+    assert_eq!(api.execution, execution_before);
+    service.started(&api, "i2").unwrap();
+    service.turn_ended(&ended("i2", ProviderV1::Codex, &fixture.api, Some(reply))).unwrap();
+    let shown = attentions(&service);
+    assert_eq!(unverified(&shown), 1, "{shown:?}");
+    assert_eq!(shown.iter().filter(|text| text.contains("harness refused")).count(), 1);
+}

@@ -342,6 +342,14 @@ pub(crate) struct TurnActivityV1 {
     pub(crate) files_changed: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) files: Vec<String>,
+    /// Actions its harness refused because they needed an approval that
+    /// was not given (the labels go to the user's attention, not here).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub(crate) denied: u32,
+}
+
+fn is_zero_u32(count: &u32) -> bool {
+    *count == 0
 }
 
 impl From<&TaskActivityV1> for TurnActivityV1 {
@@ -352,6 +360,7 @@ impl From<&TaskActivityV1> for TurnActivityV1 {
             failed_commands: activity.failed_commands,
             files_changed: activity.files_changed,
             files: activity.files.iter().take(MAX_TURN_FILES).cloned().collect(),
+            denied: activity.denied,
         }
     }
 }
@@ -2251,6 +2260,34 @@ impl CollaborationServiceV1 {
                 ),
             )?;
         }
+        // Actions the harness refused for want of an approval (P06: a
+        // `git commit` under acceptEdits in a headless turn). Maris answers
+        // no approval and widens no permission; the user is told what was
+        // refused, so work that depended on it is not taken as delivered.
+        if let Some(activity) = ended.activity.as_ref().filter(|activity| activity.denied > 0) {
+            let shown = activity
+                .denied_labels
+                .iter()
+                .map(|label| format!("`{}`", redact_paths(label, workspace)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let more = activity.denied as usize - activity.denied_labels.len().min(activity.denied as usize);
+            let what = match (activity.denied, more) {
+                (1, _) => format!("1 action that needed an approval: {shown}"),
+                (count, 0) => format!("{count} actions that needed an approval: {shown}"),
+                (count, more) => format!("{count} actions that needed an approval: {shown} and {more} more"),
+            };
+            self.attention(
+                &id,
+                Some(&alias),
+                bound_text(
+                    &format!(
+                        "{alias}'s harness refused {what}. No one could approve it during this turn, and Maris neither answers approvals nor widens permissions, so what depended on it (a commit, a download) may be missing. Do it yourself, or allow it in {alias}'s execution profile."
+                    ),
+                    MAX_ATTENTION_BYTES,
+                ),
+            )?;
+        }
         if origin == TurnOriginV1::Collaboration && !not_started {
             let pause = match ended.state {
                 NativeAgentTaskStateV1::Cancelled => Some("its turn was stopped".to_owned()),
@@ -2651,6 +2688,7 @@ impl CollaborationServiceV1 {
         };
         let workspace = item.member(alias).filter(|member| !member.remote).map(|member| PathBuf::from(&member.workspace));
         let mut verified = Vec::new();
+        let mut unverified = Vec::new();
         let mut taken = Vec::new();
         for progress in items {
             if !proposal.tasks.iter().any(|task| task.id == progress.task) {
@@ -2658,8 +2696,15 @@ impl CollaborationServiceV1 {
                 continue;
             }
             if progress.done {
-                if let (Some((_, commit)), Some(folder)) = (progress.detail.split_once('@'), workspace.as_ref()) {
-                    verified.push(verify_commit(folder, commit.trim(), &progress.task));
+                if let Some(folder) = workspace.as_ref() {
+                    let (found, line) = match progress.detail.split_once('@') {
+                        Some((_, commit)) => verify_commit(folder, commit.trim(), &progress.task),
+                        None => (false, format!("task {}: no artifact named as <branch>@<commit>; not checked", progress.task)),
+                    };
+                    if !found {
+                        unverified.push(line.clone());
+                    }
+                    verified.push(line);
                 }
             }
             taken.push(progress);
@@ -2668,6 +2713,27 @@ impl CollaborationServiceV1 {
             return Ok(false);
         }
         self.append(id, Some(alias), BasisV1::Claim, EntryBodyV1::PlanProgress { items: taken, verified }, None)?;
+        // A task reported done whose deliverable Maris could not find is the
+        // member's claim only (P06: work left uncommitted because a commit
+        // needed an approval): the user is told once per task.
+        for line in unverified {
+            let task = line.split_once(':').map_or(line.as_str(), |(task, _)| task).to_owned();
+            let prefix = format!("{alias} reported {task} done, but its deliverable is unverified");
+            let told = self.item(id)?.entries.iter().any(|entry| {
+                matches!(&entry.body, EntryBodyV1::Attention { text } if text.starts_with(&prefix))
+            });
+            if !told {
+                let reason = line.split_once(": ").map_or(line.as_str(), |(_, reason)| reason);
+                self.attention(
+                    id,
+                    Some(alias),
+                    bound_text(
+                        &format!("{prefix}: {reason}. Until you check it, treat it as incomplete; the tasks that depend on it go ahead on {alias}'s word."),
+                        MAX_ATTENTION_BYTES,
+                    ),
+                )?;
+            }
+        }
         let done: Vec<String> = progress_reports(self.item(id)?)
             .into_iter()
             .filter(|(_, item)| item.done)
@@ -4663,12 +4729,12 @@ fn chrono_free_date(seconds: i64) -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
-/// Whether `commit` exists in the repository at `folder`, as a plain fact
-/// line for the Journal (bounded; read only).
-fn verify_commit(folder: &Path, commit: &str, task: &str) -> String {
+/// Whether `commit` exists in the repository at `folder`, and that as a
+/// plain fact line for the Journal (bounded; read only).
+fn verify_commit(folder: &Path, commit: &str, task: &str) -> (bool, String) {
     let valid = !commit.is_empty() && commit.len() <= 64 && commit.chars().all(|c| c.is_ascii_hexdigit());
     if !valid {
-        return format!("task {task}: \"{commit}\" is not a commit id; not checked");
+        return (false, format!("task {task}: \"{}\" is not a commit id; not checked", bound_text(commit, 120)));
     }
     let found = crate::native_agent::run_bounded(
         Path::new("git"),
@@ -4676,9 +4742,9 @@ fn verify_commit(folder: &Path, commit: &str, task: &str) -> String {
         std::time::Duration::from_secs(5),
     );
     match found {
-        Some((true, _)) => format!("task {task}: commit {commit} exists in its repository"),
-        Some((false, _)) => format!("task {task}: commit {commit} was not found in its repository"),
-        None => format!("task {task}: commit {commit} could not be checked"),
+        Some((true, _)) => (true, format!("task {task}: commit {commit} exists in its repository")),
+        Some((false, _)) => (false, format!("task {task}: commit {commit} was not found in its repository")),
+        None => (false, format!("task {task}: commit {commit} could not be checked")),
     }
 }
 

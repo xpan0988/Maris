@@ -30,6 +30,9 @@ const RECENT_ACTIONS: usize = 3;
 pub(crate) const MAX_TRACKED_FILES: usize = 50;
 /// Action ids remembered to pair a start with its end.
 const MAX_TRACKED_ACTIONS: usize = 512;
+/// Labels kept of actions the harness refused for want of an approval;
+/// more are only counted.
+pub(crate) const MAX_DENIED_LABELS: usize = 3;
 
 /// One fact an adapter reports while its invocation runs.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -52,6 +55,12 @@ pub(crate) enum NativeActivityV1 {
     /// `contextCompaction`, Claude Code `compact_boundary`): what earlier
     /// turns told the Agent may now survive only as its own summary.
     Compacted,
+    /// The harness refused an action because it needed an approval that was
+    /// not given: Claude Code `-p` denies whatever would prompt and reports
+    /// it in its result's `permission_denials`; Codex reports the item
+    /// `declined` (by its auto-review or by the user). Not a failure of the
+    /// Agent's work, and not something Maris answers or widens.
+    Denied { label: String },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -111,10 +120,19 @@ pub(crate) struct TaskActivityV1 {
     /// The harness compacted the session's context during this turn.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) compacted: bool,
+    /// Actions refused for want of an approval, and the first few labels.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) denied: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) denied_labels: Vec<String>,
     #[serde(skip)]
     open: HashMap<String, bool>,
     #[serde(skip)]
     seen_files: std::collections::HashSet<String>,
+}
+
+fn is_zero(count: &u32) -> bool {
+    *count == 0
 }
 
 fn bounded(text: &str) -> String {
@@ -202,6 +220,13 @@ impl TaskActivityV1 {
                 }
             }
             NativeActivityV1::Compacted => self.compacted = true,
+            NativeActivityV1::Denied { label } => {
+                self.denied = self.denied.saturating_add(1);
+                let label = bounded(&label);
+                if self.denied_labels.len() < MAX_DENIED_LABELS && !self.denied_labels.contains(&label) {
+                    self.denied_labels.push(label);
+                }
+            }
             NativeActivityV1::FilesChanged(paths) => {
                 for path in paths {
                     let shown = display_path(&path, workspace);
@@ -267,6 +292,17 @@ mod tests {
         activity.apply(NativeActivityV1::Compacted, None);
         assert!(activity.compacted);
         assert_eq!(activity.actions, 4);
+    }
+
+    #[test]
+    fn refused_approvals_are_counted_and_a_few_labels_kept() {
+        let mut activity = TaskActivityV1::new(0);
+        for label in ["git add work", "git add work", "git commit -qm x\nmore", "curl a", "curl b"] {
+            activity.apply(NativeActivityV1::Denied { label: label.into() }, None);
+        }
+        assert_eq!(activity.denied, 5);
+        assert_eq!(activity.denied_labels, vec!["git add work", "git commit -qm x…", "curl a"]);
+        assert_eq!(activity.actions, 0, "a refusal is reported, not counted as an action");
     }
 
     #[test]

@@ -1243,6 +1243,27 @@ fn claude_activity(event: &Value, pending_edits: &mut HashMap<String, Vec<PathBu
         activity.push(NativeActivityV1::Compacted);
         return activity;
     }
+    // `-p` has no one to ask: whatever would prompt is denied, the Agent is
+    // told so, and the result lists it (`permission_denials`: `tool_name`,
+    // `tool_use_id`, `tool_input`).
+    if kind == Some("result") {
+        for denial in event.get("permission_denials").and_then(Value::as_array).into_iter().flatten() {
+            let tool = denial.get("tool_name").and_then(Value::as_str).unwrap_or("a tool");
+            let input = denial.get("tool_input").unwrap_or(&Value::Null);
+            let field = |key: &str| input.get(key).and_then(Value::as_str);
+            let label = match tool {
+                "Bash" => field("command").unwrap_or("a command").to_owned(),
+                "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => format!(
+                    "{tool} {}",
+                    field("file_path").or_else(|| field("notebook_path")).map(file_name_of).unwrap_or_default()
+                ),
+                "WebFetch" => format!("WebFetch {}", field("url").unwrap_or("")),
+                other => other.to_owned(),
+            };
+            activity.push(NativeActivityV1::Denied { label });
+        }
+        return activity;
+    }
     if !matches!(kind, Some("assistant") | Some("user"))
         || event.get("isReplay").and_then(Value::as_bool) == Some(true)
     {

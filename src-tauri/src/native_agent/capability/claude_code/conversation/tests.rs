@@ -2537,3 +2537,31 @@ fn a_compaction_of_the_sessions_context_is_reported() {
     let init = serde_json::json!({"type": "system", "subtype": "init", "session_id": "s"});
     assert!(claude_activity(&init, &mut pending).is_empty());
 }
+
+#[test]
+fn actions_denied_for_want_of_an_approval_are_reported_from_the_result() {
+    let mut pending = HashMap::new();
+    // The result `-p` prints when it denied what would have prompted (P06:
+    // a `git add … && git commit …` under acceptEdits).
+    let result = serde_json::json!({
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 9,
+        "session_id": "s",
+        "result": "done",
+        "permission_denials": [
+            {"tool_name": "Bash", "tool_use_id": "t1", "tool_input": {"command": "git add work results && git commit -qm \"keepY\""}},
+            {"tool_name": "Write", "tool_use_id": "t2", "tool_input": {"file_path": "/w/.git/hooks/pre-commit", "content": "x"}}
+        ]
+    });
+    assert_eq!(
+        claude_activity(&result, &mut pending),
+        vec![
+            NativeActivityV1::Denied { label: "git add work results && git commit -qm \"keepY\"".into() },
+            NativeActivityV1::Denied { label: "Write pre-commit".into() },
+        ]
+    );
+    let clean = serde_json::json!({"type": "result", "subtype": "success", "permission_denials": []});
+    assert!(claude_activity(&clean, &mut pending).is_empty());
+}

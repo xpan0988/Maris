@@ -2187,11 +2187,16 @@ fn codex_activity(method: &str, message: &Value) -> Vec<NativeActivityV1> {
     };
     let mut activity = vec![NativeActivityV1::Started {
         id: id.clone(),
-        label,
+        label: label.clone(),
         command,
     }];
     if !started {
         activity.push(NativeActivityV1::Finished { id, failed });
+        // Declined: an approval it needed was not given (its auto-review's
+        // or the user's answer), as opposed to a command that failed.
+        if status == "declined" && matches!(text("type"), "commandExecution" | "fileChange") {
+            activity.push(NativeActivityV1::Denied { label });
+        }
         if text("type") == "fileChange" && status == "completed" && !paths.is_empty() {
             activity.push(NativeActivityV1::FilesChanged(paths));
         }
@@ -4420,8 +4425,16 @@ mod tests {
         // A declined edit changed nothing.
         let declined = json!({"type": "fileChange", "id": "f2", "status": "declined", "changes": [{"path": "/w/c.js", "kind": {"type": "update"}, "diff": ""}]});
         let reported = codex_activity("item/completed", &item("item/completed", declined));
-        assert_eq!(reported.len(), 2);
+        assert_eq!(reported.len(), 3);
         assert_eq!(reported[1], NativeActivityV1::Finished { id: "f2".into(), failed: true });
+        // A declined action is also reported as refused for want of an
+        // approval; a command that failed is not.
+        assert_eq!(reported[2], NativeActivityV1::Denied { label: "Edit c.js".into() });
+        let declined = json!({"type": "commandExecution", "id": "c2", "command": "git push", "status": "declined", "exitCode": null});
+        assert_eq!(
+            codex_activity("item/completed", &item("item/completed", declined))[2],
+            NativeActivityV1::Denied { label: "git push".into() }
+        );
         // The reply itself and reasoning are not activity.
         assert!(codex_activity("item/completed", &item("item/completed", json!({"type": "agentMessage", "id": "m", "text": "hi"}))).is_empty());
         assert!(codex_activity("item/completed", &item("item/completed", json!({"type": "reasoning", "id": "r"}))).is_empty());
