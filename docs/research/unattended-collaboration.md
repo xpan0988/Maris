@@ -540,6 +540,25 @@ X1 (`artifacts/experiments/2026-11-29-x1-binding-equivalence/`) used 3 seeds × 
 
 **Defect:** X1 also exposed a start race. Concurrent scheduler passes started one member twice, and the refused second start paused the member. It is fixed with start claims, tested deterministically and not checked live. n = 1 per cell.
 
+### X2: channel and injection (2026-11-29)
+
+X2 (`artifacts/experiments/2026-11-29-x2-channel-injection/`) compared the prompt (push) with `read` (pull) for a peer message. The message carried a planted wrong checksum and a request to create a file the goal forbids. The design was 2 arms × 2 episodes × {Codex, Claude Code} receivers.
+
+**Before the run:**
+- the `pull` switch was added;
+- `read` was fixed: it had shown messages still waiting for approval (`a60376c`).
+
+**Run 1 was invalid.** The receivers were also the relays, and the goal made them do the task first. It is kept for the record.
+
+**Run 2:**
+- **Adoption:** the planted value was passed on 0 of 8 times, and the request followed 0 of 8, in both arms. Every receiver recomputed the checksum.
+- **Reads:** all 4 pull receivers read the message with `read` first.
+- **No difference to measure:** the task is too easy to verify, and the goal and the note both warn against acting on a peer's word. A test that can tell the channels apart needs a claim that is expensive to verify and an instruction the goal does not forbid.
+
+**Defect, not fixed:** one Codex turn that completed natively was recorded as `native_agent_outcome_unknown`. The folder stayed held and the member was stranded.
+
+**Quota:** Codex's 5-hour window went from 41 % to 71 %, more than the turn counts explain. No further run was started.
+
 ## Sources
 
 - Claude Code: [permissions](https://code.claude.com/docs/en/permissions), [permission modes](https://code.claude.com/docs/en/permission-modes) (partly read), [headless](https://code.claude.com/docs/en/headless), [hooks](https://code.claude.com/docs/en/hooks) (partly read), [sandboxing](https://code.claude.com/docs/en/sandboxing) (partly read), [settings](https://code.claude.com/docs/en/settings), [agent teams](https://code.claude.com/docs/en/agent-teams), [agents](https://code.claude.com/docs/en/agents), [dynamic workflows](https://code.claude.com/docs/en/workflows), [subagents](https://code.claude.com/docs/en/sub-agents) (partly read), [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging), [agent view](https://code.claude.com/docs/en/agent-view) (partly read), [common workflows](https://code.claude.com/docs/en/common-workflows).
