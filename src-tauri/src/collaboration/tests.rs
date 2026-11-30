@@ -2710,3 +2710,44 @@ fn a_codex_command_left_running_after_its_turn_is_shown_to_the_user() {
     service.turn_ended(&turn_with("t3", ProviderV1::ClaudeCode, &fixture.web, false)).unwrap();
     assert_eq!(unfinished(&service).len(), 1);
 }
+
+#[test]
+fn a_rederivation_finished_before_its_original_has_its_agreement_recorded_when_the_original_is_done() {
+    // X4: run in parallel, the independent task was often reported done
+    // first, and its record said "no two file digests to compare" for good.
+    const INDEPENDENT: &str = "```pastey-plan\nunderstanding: build the table, and check it independently\ntask build: Build the table | owner=api | deliver=out/table.txt\ntask check: Build the table again | owner=web | independent=build | deliver=out/table.txt\nintegration: compare the digests\n```\n";
+    let fixture = FixtureV1::new("independence-first");
+    let (mut service, id) = plan_first(&fixture);
+    service.user_message(&id, "api", "Plan.").unwrap();
+    let plans = service.plan_starts(free);
+    service.started(&plans[0], "p1").unwrap();
+    service.turn_ended(&ended("p1", ProviderV1::Codex, &fixture.api, Some(INDEPENDENT))).unwrap();
+    let plans = service.plan_starts(free);
+    let web = plans.iter().find(|plan| plan.alias == "web").unwrap();
+    service.started(web, "p2").unwrap();
+    service.turn_ended(&ended("p2", ProviderV1::ClaudeCode, &fixture.web, Some("```pastey-plan accept=r1\n```\n"))).unwrap();
+    for (folder, bytes) in [(&fixture.api, b"1 2 3\n"), (&fixture.web, b"1 2 4\n")] {
+        std::fs::create_dir_all(folder.join("out")).unwrap();
+        std::fs::write(folder.join("out/table.txt"), bytes).unwrap();
+    }
+    // web finishes first: nothing to compare yet.
+    service.turn_ended(&ended("w1", ProviderV1::ClaudeCode, &fixture.web, Some("```pastey-plan\ndone: check artifact=file:out/table.txt\n```\n"))).unwrap();
+    // api finishes after, and messages web: not contact, check was closed.
+    let done = "Done.\n\n```pastey-message to=web\nsubject: build\n\nbuild is done.\n```\n\n```pastey-plan\ndone: build artifact=file:out/table.txt\n```\n";
+    service.turn_ended(&ended("i1", ProviderV1::Codex, &fixture.api, Some(done))).unwrap();
+    let lines: Vec<String> = entries(&service, &id)
+        .into_iter()
+        .filter_map(|entry| match entry.body { EntryBodyV1::PlanProgress { verified, .. } => Some(verified), _ => None })
+        .flatten()
+        .filter(|line| line.starts_with("task check: independent of build"))
+        .collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[0].contains("no two file digests"), "{}", lines[0]);
+    assert!(lines[1].contains("its file's SHA-256 differs from build's deliverable") && lines[1].contains("web received 0 messages from api"), "{}", lines[1]);
+    // The metrics keep the later record only.
+    let metrics = service.metrics(&id).unwrap();
+    assert_eq!(
+        metrics.deliverables.independence,
+        vec![super::metrics::IndependenceMetricV1 { task: "check".into(), of: "build".into(), agreed: Some(false), contact: 0 }]
+    );
+}

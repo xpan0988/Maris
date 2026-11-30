@@ -3099,11 +3099,25 @@ impl CollaborationServiceV1 {
             return Ok(false);
         }
         // An independent re-derivation reported done: agreement and contact.
+        // Run in parallel, the re-derivation may finish first (X4: 4 of 10):
+        // its agreement is then recorded when the original is reported done,
+        // with contact counted only while the re-derivation was open.
         for progress in taken.iter().filter(|progress| progress.done) {
             let item = self.item(id)?;
-            if let Some((task, of)) = plan::independence(&proposal).into_iter().find(|(task, _)| task.id == progress.task) {
-                let line = independence_line(item, task, of, &verified);
+            let pairs = plan::independence(&proposal);
+            if let Some((task, of)) = pairs.iter().find(|(task, _)| task.id == progress.task) {
+                let line = independence_line(item, task, of, &verified, None);
                 verified.push(line);
+            }
+            for (task, of) in pairs.iter().filter(|(_, of)| of.id == progress.task) {
+                let done_at = item.entries.iter().find_map(|entry| match &entry.body {
+                    EntryBodyV1::PlanProgress { items, .. } if items.iter().any(|report| report.task == task.id && report.done) => Some(entry.at),
+                    _ => None,
+                });
+                if let Some(done_at) = done_at {
+                    let line = independence_line(item, task, of, &verified, Some(done_at));
+                    verified.push(line);
+                }
             }
         }
         self.append(id, Some(alias), BasisV1::Claim, EntryBodyV1::PlanProgress { items: taken, verified }, None)?;
@@ -5465,14 +5479,30 @@ fn withheld_from(item: &CollaborationV1, viewer: &str) -> Vec<String> {
         .collect()
 }
 
-/// What Maris records when an independent re-derivation is reported done:
-/// whether its deliverable's SHA-256 agrees with the original's, and how
-/// many messages the original's owner delivered to it while it was open (a
-/// measure, never a judgement of whether either is right).
-fn independence_line(item: &CollaborationV1, task: &plan::TaskV1, of: &plan::TaskV1, verified: &[String]) -> String {
-    let digest = |line: &str| line.split("SHA-256 ").nth(1).and_then(|rest| rest.split_whitespace().next()).map(str::to_owned);
-    let mine = verified.iter().find(|line| line.starts_with(&format!("task {}: ", task.id))).and_then(|line| digest(line));
-    let theirs = deliverable_checks(item, std::slice::from_ref(&of.id), "").first().and_then(|line| digest(line));
+/// What Maris records when an independent re-derivation and its original
+/// are both reported done (at whichever comes second): whether the two
+/// deliverables' SHA-256 agree, and how many messages the original's owner
+/// delivered to the re-derivation's owner while it was open, up to
+/// `closed_at` when it was reported done earlier (a measure, never a
+/// judgement of whether either is right). `verified` holds this report's
+/// own checks, not yet in the Journal.
+fn independence_line(item: &CollaborationV1, task: &plan::TaskV1, of: &plan::TaskV1, verified: &[String], closed_at: Option<i64>) -> String {
+    let digest = |line: &str| {
+        line.split("SHA-256 ")
+            .nth(1)
+            .and_then(|rest| rest.split_whitespace().next())
+            .filter(|word| word.len() == 64 && word.chars().all(|c| c.is_ascii_hexdigit()))
+            .map(str::to_owned)
+    };
+    let digest_of = |task_id: &str| {
+        verified
+            .iter()
+            .find(|line| line.starts_with(&format!("task {task_id}: ")) && !line.contains(": independent of "))
+            .and_then(|line| digest(line))
+            .or_else(|| deliverable_checks(item, &[task_id.to_owned()], "").first().and_then(|line| digest(line)))
+    };
+    let mine = digest_of(&task.id);
+    let theirs = digest_of(&of.id);
     let agreement = match (mine, theirs) {
         (Some(mine), Some(theirs)) if mine == theirs => format!("its file has the same SHA-256 as {}'s deliverable", of.id),
         (Some(_), Some(_)) => format!("its file's SHA-256 differs from {}'s deliverable", of.id),
@@ -5482,7 +5512,7 @@ fn independence_line(item: &CollaborationV1, task: &plan::TaskV1, of: &plan::Tas
     let contact = item
         .entries
         .iter()
-        .filter(|entry| entry.at >= adopted_at)
+        .filter(|entry| entry.at >= adopted_at && closed_at.is_none_or(|closed| entry.at <= closed))
         .filter(|entry| matches!(entry.status, Some(StatusV1::Included { .. })))
         .filter(|entry| matches!(&entry.body, EntryBodyV1::Message { from, to, .. } if *from == of.owner && *to == task.owner))
         .count();

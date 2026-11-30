@@ -234,6 +234,9 @@ pub(crate) fn metrics(item: &CollaborationV1) -> CollaborationMetricsV1 {
                             .and_then(|rest| rest.split_whitespace().next())
                             .and_then(|count| count.parse().ok())
                             .unwrap_or(0);
+                        // A later record of the same pair (made when the
+                        // original finished second) supersedes the first.
+                        out.deliverables.independence.retain(|known| !(known.task == task && known.of == of));
                         out.deliverables.independence.push(IndependenceMetricV1 { task: task.to_owned(), of, agreed, contact });
                     } else if line.contains(" exists in its repository") || line.contains(" has SHA-256 ") {
                         out.deliverables.verified += 1;
