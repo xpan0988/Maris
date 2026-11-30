@@ -1380,6 +1380,11 @@ fn profile_facts_say_what_a_member_can_and_cannot_do() {
     let claude = readiness::profile_facts(ProviderV1::ClaudeCode, Some(&unattended));
     assert!(claude.iter().all(|fact| fact.basis == readiness::FactBasisV1::Configured));
     assert!(claude.iter().any(|fact| fact.text.contains("runs shell commands without asking, inside Claude Code's sandbox")));
+    // LV: Claude Code still asks about inline programs, and a headless turn
+    // declines them; the fact says so and how to avoid it.
+    assert!(claude.iter().any(|fact| fact.text.contains("except those Claude Code still asks about, which are declined")
+        && fact.text.contains("`python3 -c`")
+        && fact.text.contains("put the program in a file and run the file")));
     assert!(claude.iter().any(|fact| fact.text.contains("may not: Bash(git push)")));
     let codex = readiness::profile_facts(ProviderV1::Codex, Some(&unattended));
     assert!(codex.iter().any(|fact| fact.text.contains("network off: cannot download packages")));

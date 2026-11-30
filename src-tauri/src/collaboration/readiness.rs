@@ -98,7 +98,7 @@ pub(crate) fn profile_facts(provider: ProviderV1, profile: Option<&ExecutionProf
             }
             if claude.sandbox && claude.sandbox_auto_allow {
                 facts.push(configured(format!(
-                    "runs shell commands without asking, inside Claude Code's sandbox: writes only in its folder{}; network only to {}",
+                    "runs shell commands without asking, inside Claude Code's sandbox, except those Claude Code still asks about, which are declined: inline programs such as `awk '…'` or `python3 -c` (seen with 2.1.332; put the program in a file and run the file); writes only in its folder{}; network only to {}",
                     if claude.allow_write.is_empty() { String::new() } else { format!(" and {}", claude.allow_write.join(", ")) },
                     if claude.allowed_domains.is_empty() { "no host".into() } else { claude.allowed_domains.join(", ") },
                 )));

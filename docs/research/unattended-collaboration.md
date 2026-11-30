@@ -638,7 +638,7 @@ The user asked for a lightweight live validation before X4, with two Claude Code
 **A finding about the profile.** Under "Unattended engineering", Claude Code 2.1.332 still asks approval for inline `awk '…'` and `python3 -c "…"` programs, while running script files and `node -e` without asking. In a headless turn those refusals stand.
 - **What Maris did:** it surfaced them and widened nothing.
 - **What it cost:** b was blocked until the user suggested a script file.
-- **Still overstated:** the readiness fact "runs shell commands without asking, inside Claude Code's sandbox (configured)" claims more than this.
+- **Readiness wording, fixed after LV:** the fact "runs shell commands without asking, inside Claude Code's sandbox (configured)" claimed more than this. It now names the exception: inline programs, which are declined. It also says what to do instead: put the program in a file and run the file. Tested only (`profile_facts_say_what_a_member_can_and_cannot_do`).
 
 **Readiness:**
 - **For X4:** the Claude Code side of attestation, independence and metrics works live. What X4 must establish is Codex's evidence path and parity across harnesses, as nothing here exercised them. A design that relies on computed values should expect Claude Code to refuse inline programs.

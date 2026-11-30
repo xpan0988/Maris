@@ -106,7 +106,7 @@ Every count was checked against the Journal by hand (`c1-metrics.json`, `c2-metr
 - **The Claude Code harness asks for approval for inline programs.** Under the profile's sandbox auto-allow, Claude Code 2.1.332 still asked for approval for `awk '…'` and `python3 -c "…"`. It ran `node -e`, `python3 tick.py` and `python3 compute_stats.py` without asking.
   - **Effect here:** in a headless turn the refusals stand. a worked around them; b was blocked until the user's message.
   - **What Maris did:** it surfaced each refusal and widened nothing.
-  - **Still inaccurate:** the readiness fact "runs shell commands without asking, inside Claude Code's sandbox (configured)" overstates this.
+  - **Readiness wording:** the fact "runs shell commands without asking, inside Claude Code's sandbox (configured)" overstated this. It was fixed after LV to name the inline-program exception and the script-file route.
 - **Steered, not spontaneous:** the attest values and the plan were dictated. This verifies the mechanisms, not whether Agents choose to use attestation or `independent=` on their own.
 - **Covered here:** one model, at low effort and n = 1, with Claude Code only.
 - **Not covered here:**
