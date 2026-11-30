@@ -1498,6 +1498,22 @@ fn members_waiting_on_each_other_are_flagged_at_once() {
     assert_eq!(cycle.len(), 1);
     assert!(cycle[0].needs_user());
     assert!(matches!(&cycle[0].body, EntryBodyV1::Attention { text } if text.contains("web → api → web")));
+    // X4: a turn that tells the member waiting on it, then waits on that
+    // member, closes no cycle: its message ends the other's wait and starts
+    // its next turn.
+    let fixture = FixtureV1::new("wait-answered");
+    let (mut service, id) = service_with(&fixture);
+    service.user_message(&id, "api", "Start.").unwrap();
+    service.user_message(&id, "web", "Start.").unwrap();
+    turn(&mut service, &fixture, "t1", "web", &wait_on("api", "2h"));
+    let answer = format!("t1 is done.\n\n```pastey-message to=web\nsubject: t1 done\n\nHere it is.\n```\n\n{}", wait_on("web", "2h").trim_start_matches("Blocked.\n\n"));
+    turn(&mut service, &fixture, "t2", "api", &answer);
+    assert!(
+        !entries(&service, &id).iter().any(|entry| matches!(&entry.body, EntryBodyV1::Attention { text } if text.contains("wait on each other"))),
+        "no cycle: web's wait was answered in the same turn"
+    );
+    assert!(entries(&service, &id).iter().any(|entry| matches!(&entry.body, EntryBodyV1::Wait { on, .. } if on == "api")
+        && entry.status == Some(StatusV1::Resolved)), "web's wait on api ended with api's message");
     // A wait on the user needs the user, and the user's message ends it.
     let fixture = FixtureV1::new("wait-user");
     let (mut service, id) = service_with(&fixture);

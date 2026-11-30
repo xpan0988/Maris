@@ -2575,6 +2575,7 @@ impl CollaborationServiceV1 {
                         None,
                     )?;
                 }
+                let waits = blocks.wait.is_some();
                 if let Some(wait) = blocks.wait {
                     self.declare_wait(&id, &alias, wait)?;
                 }
@@ -2593,6 +2594,14 @@ impl CollaborationServiceV1 {
                 };
                 for message in blocks.messages {
                     self.publish_message(&id, &alias, message, hop)?;
+                }
+                // Only now, with this turn's messages delivered (each ends the
+                // wait its recipient had on this member), is a cycle of waits
+                // known to hold (X4: a turn that reported t1 done, told b and
+                // then waited on b was flagged while b's wait on it was about
+                // to end).
+                if waits {
+                    self.flag_wait_cycle(&id, &alias)?;
                 }
                 let evidence = ended.activity.as_ref().map(|activity| activity.command_evidence.as_slice()).unwrap_or_default();
                 for request in blocks.attests {
@@ -3172,9 +3181,9 @@ impl CollaborationServiceV1 {
     }
 
     /// Records `alias`'s declared wait: on a member it needs nobody (the
-    /// member's message ends it); on `user` it needs the user. A wait that
-    /// closes a cycle of members waiting on each other is flagged at once:
-    /// nobody in it will answer until one of them is told to go ahead.
+    /// member's message ends it); on `user` it needs the user. The turn's
+    /// end then checks it for a cycle (`flag_wait_cycle`), once the turn's
+    /// own messages are delivered.
     fn declare_wait(&mut self, id: &str, alias: &str, wait: crate::native_agent::PublishedWaitV1) -> AppResult<()> {
         let item = self.item(id)?;
         if wait.on != USER_ALIAS && (wait.on == alias || item.member(&wait.on).is_none()) {
@@ -3196,17 +3205,34 @@ impl CollaborationServiceV1 {
             },
             Some(status),
         )?;
-        if let Some(cycle) = wait_cycle(self.item(id)?, alias) {
-            self.attention(
-                id,
-                Some(alias),
-                format!(
-                    "Members wait on each other: {}. None of them will answer while all wait; tell one of them to go ahead, or answer for one.",
-                    cycle.join(" → ")
-                ),
-            )?;
-        }
         Ok(())
+    }
+
+    /// Flags a cycle of members waiting on each other that `alias`'s wait
+    /// closed: nobody in it will answer until one of them is told to go
+    /// ahead. A cycle in which a member already has a message that starts
+    /// its next turn (from a member, Maris's "Ready" or the user) is not
+    /// flagged: that turn ends its wait.
+    fn flag_wait_cycle(&mut self, id: &str, alias: &str) -> AppResult<()> {
+        let item = self.item(id)?;
+        let Some(cycle) = wait_cycle(item, alias) else { return Ok(()) };
+        let woken = |member: &str| {
+            item.entries.iter().any(|entry| {
+                matches!(&entry.body, EntryBodyV1::Message { to, .. } if to == member)
+                    && matches!(entry.status, Some(StatusV1::Auto { .. } | StatusV1::Approved { .. } | StatusV1::Scheduled { .. }))
+            })
+        };
+        if cycle.iter().any(|member| woken(member)) {
+            return Ok(());
+        }
+        self.attention(
+            id,
+            Some(alias),
+            format!(
+                "Members wait on each other: {}. None of them will answer while all wait; tell one of them to go ahead, or answer for one.",
+                cycle.join(" → ")
+            ),
+        )
     }
 
     /// Ends waits whose deadline passed (R3), each with an item for the
