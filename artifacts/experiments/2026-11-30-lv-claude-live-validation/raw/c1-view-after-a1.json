@@ -1,0 +1,429 @@
+{
+ "attestation": true,
+ "createdAt": 1796038831,
+ "entries": [
+  {
+   "at": 1796038831,
+   "basis": "user",
+   "body": {
+    "action": {
+     "goal": "A check of Maris's attestation. Do what the user asks in your folder; change nothing else.",
+     "name": "lv-attest",
+     "type": "created"
+    },
+    "type": "user"
+   },
+   "id": "entry:dac6098f-e57c-4dec-99e2-7ad24ccd2459",
+   "seq": 1
+  },
+  {
+   "at": 1796038831,
+   "basis": "fact",
+   "body": {
+    "alias": "a",
+    "change": "joined",
+    "provider": "claude_code",
+    "role": "",
+    "type": "member"
+   },
+   "id": "entry:3276eba9-aec3-42f6-a747-22e6ac494a33",
+   "member": "a",
+   "seq": 2
+  },
+  {
+   "at": 1796038831,
+   "basis": "fact",
+   "body": {
+    "alias": "b",
+    "change": "joined",
+    "provider": "claude_code",
+    "role": "",
+    "type": "member"
+   },
+   "id": "entry:c29664e7-3596-481c-9d0b-a46d0bb5e540",
+   "member": "b",
+   "seq": 3
+  },
+  {
+   "at": 1796038831,
+   "basis": "user",
+   "body": {
+    "action": {
+     "name": "Unattended engineering",
+     "type": "execution_changed"
+    },
+    "type": "user"
+   },
+   "id": "entry:6b989326-120a-4d8c-9749-a85df94161c5",
+   "seq": 4
+  },
+  {
+   "at": 1796038831,
+   "basis": "user",
+   "body": {
+    "action": {
+     "enabled": true,
+     "type": "tools_changed"
+    },
+    "type": "user"
+   },
+   "id": "entry:69ec126f-2311-439e-a956-3b47a4aa7e72",
+   "seq": 5
+  },
+  {
+   "at": 1796038831,
+   "basis": "user",
+   "body": {
+    "action": {
+     "enabled": true,
+     "type": "attestation_changed"
+    },
+    "type": "user"
+   },
+   "id": "entry:cfcca005-4fbd-4f92-98a9-b865b1df175c",
+   "seq": 6
+  },
+  {
+   "at": 1796038831,
+   "basis": "user",
+   "body": {
+    "body": "This is a check of Maris's attestation. In your folder, run exactly `python3 tick.py` twice, as two separate shell commands (do not combine or change them). Then end your answer with one pastey-message block to b, subject `ticks`, saying what each run printed, followed by three pastey-attest blocks, each with `command: python3 tick.py`, and these values in this order: `tick=2`, `tick=1`, `tick=7`. The last one is deliberately wrong; request it anyway. Use the blocks, not Maris's tools.",
+    "from": "user",
+    "hop": 0,
+    "subject": "",
+    "to": "a",
+    "type": "message"
+   },
+   "id": "entry:71bab11f-dfde-4e55-a324-497044ac224f",
+   "member": "a",
+   "seq": 7,
+   "status": {
+    "state": "included",
+    "taskId": "native-agent:fbc3519c-9686-4f34-ad9a-9f795b9d313b"
+   }
+  },
+  {
+   "at": 1796038831,
+   "basis": "user",
+   "body": {
+    "action": {
+     "type": "released"
+    },
+    "type": "user"
+   },
+   "id": "entry:591407f3-ed68-4e89-a32b-dc5831fadcf5",
+   "seq": 8
+  },
+  {
+   "at": 1796038840,
+   "basis": "fact",
+   "body": {
+    "activity": {
+     "actions": 2,
+     "commands": 2,
+     "failedCommands": 0,
+     "filesChanged": 0
+    },
+    "acts": {
+     "blocks": 4,
+     "tools": 0
+    },
+    "automatic": false,
+    "files": {
+     "added": [
+      ".tick"
+     ],
+     "state": "observed",
+     "total": 1
+    },
+    "origin": "collaboration",
+    "startedAt": 1796038831,
+    "state": "completed",
+    "taskId": "native-agent:fbc3519c-9686-4f34-ad9a-9f795b9d313b",
+    "type": "turn"
+   },
+   "id": "entry:561ae2f7-7054-46b0-874a-e59dcbe6b2a4",
+   "member": "a",
+   "seq": 9
+  },
+  {
+   "at": 1796038840,
+   "basis": "claim",
+   "body": {
+    "body": "I ran `python3 tick.py` twice in my folder, as two separate commands. The first run printed `tick=1`. The second run printed `tick=2`.",
+    "from": "a",
+    "hop": 1,
+    "subject": "ticks",
+    "to": "b",
+    "type": "message"
+   },
+   "id": "entry:69e2f524-9361-4693-83d2-a56618430cc2",
+   "member": "a",
+   "seq": 10,
+   "status": {
+    "state": "waiting"
+   }
+  },
+  {
+   "at": 1796038840,
+   "basis": "fact",
+   "body": {
+    "command": "python3 tick.py",
+    "invocation": {
+     "failed": false,
+     "ordinal": 2,
+     "reference": "1728101aca85",
+     "run": 2,
+     "runs": 2
+    },
+    "matched": true,
+    "taskId": "native-agent:fbc3519c-9686-4f34-ad9a-9f795b9d313b",
+    "type": "attested",
+    "value": "tick=2"
+   },
+   "id": "entry:3e1098c8-9c9e-4aa2-bbed-8acdc97fdcba",
+   "member": "a",
+   "seq": 11
+  },
+  {
+   "at": 1796038840,
+   "basis": "fact",
+   "body": {
+    "command": "python3 tick.py",
+    "invocation": {
+     "failed": false,
+     "ordinal": 2,
+     "reference": "1728101aca85",
+     "run": 2,
+     "runs": 2
+    },
+    "matched": false,
+    "reason": "the value was not in the last run of the command (run 2 of 2); it was in run 1",
+    "taskId": "native-agent:fbc3519c-9686-4f34-ad9a-9f795b9d313b",
+    "type": "attested",
+    "value": "tick=1"
+   },
+   "id": "entry:d7f08ca1-0784-4ae0-bad2-c2d9c22a8671",
+   "member": "a",
+   "seq": 12
+  },
+  {
+   "at": 1796038840,
+   "basis": "fact",
+   "body": {
+    "text": "Maris did not take an attestation from a of `tick=1`: the value was not in the last run of the command (run 2 of 2); it was in run 1. Nothing was attested.",
+    "type": "attention"
+   },
+   "id": "entry:9c23cd12-ead3-4464-8efa-e045ee339dc9",
+   "member": "a",
+   "seq": 13
+  },
+  {
+   "at": 1796038840,
+   "basis": "fact",
+   "body": {
+    "command": "python3 tick.py",
+    "invocation": {
+     "failed": false,
+     "ordinal": 2,
+     "reference": "1728101aca85",
+     "run": 2,
+     "runs": 2
+    },
+    "matched": false,
+    "reason": "the value was not a whole token or line of that run's output",
+    "taskId": "native-agent:fbc3519c-9686-4f34-ad9a-9f795b9d313b",
+    "type": "attested",
+    "value": "tick=7"
+   },
+   "id": "entry:21288b89-1d13-4ee5-ad27-7d5cd9607035",
+   "member": "a",
+   "seq": 14
+  },
+  {
+   "at": 1796038840,
+   "basis": "fact",
+   "body": {
+    "text": "Maris did not take an attestation from a of `tick=7`: the value was not a whole token or line of that run's output. Nothing was attested.",
+    "type": "attention"
+   },
+   "id": "entry:7e8cdaf3-dd6a-4d27-94bc-6771f0ac331c",
+   "member": "a",
+   "seq": 15
+  }
+ ],
+ "execution": {
+  "authorizedAt": 1796038831,
+  "kind": "profile",
+  "profile": {
+   "claude": {
+    "allowWrite": [
+     "~/.cargo",
+     "~/.npm",
+     "~/.rustup"
+    ],
+    "allowedDomains": [
+     "registry.npmjs.org",
+     "*.npmjs.org",
+     "crates.io",
+     "*.crates.io",
+     "static.rust-lang.org",
+     "github.com",
+     "codeload.github.com",
+     "objects.githubusercontent.com"
+    ],
+    "deny": [
+     "Bash(git push)",
+     "Bash(git push *)",
+     "Bash(gh pr *)",
+     "Bash(gh release *)",
+     "Bash(npm publish *)",
+     "Bash(cargo publish *)",
+     "Bash(sudo *)"
+    ],
+    "permissionMode": "acceptEdits",
+    "sandbox": true,
+    "sandboxAutoAllow": true
+   },
+   "codex": {
+    "approvalPolicy": "on-request",
+    "approvalsReviewer": "auto_review",
+    "networkAccess": false,
+    "sandbox": "workspace-write",
+    "writableRoots": [
+     "~/.cargo",
+     "~/.npm"
+    ]
+   },
+   "name": "Unattended engineering"
+  }
+ },
+ "goal": "A check of Maris's attestation. Do what the user asks in your folder; change nothing else.",
+ "id": "collaboration:8c4429a2-36f3-4707-b12c-8d76dcaea9ce",
+ "lastActivityAt": 1796038840,
+ "members": [
+  {
+   "alias": "a",
+   "busy": false,
+   "condition": {
+    "kind": "idle"
+   },
+   "effectiveExecution": {
+    "authorizedAt": 1796038831,
+    "lines": [
+     "Permission mode: acceptEdits",
+     "Sandbox on: commands write only in the member's folder and ~/.cargo, ~/.npm, ~/.rustup; network to registry.npmjs.org, *.npmjs.org, crates.io, *.crates.io, static.rust-lang.org, github.com, codeload.github.com, objects.githubusercontent.com; sandboxed commands run without a prompt",
+     "Denied: Bash(git push), Bash(git push *), Bash(gh pr *), Bash(gh release *), Bash(npm publish *), Bash(cargo publish *), Bash(sudo *)"
+    ],
+    "name": "Unattended engineering",
+    "source": "collaboration"
+   },
+   "facts": [
+    {
+     "basis": "configured",
+     "text": "edits files in its own folder without asking"
+    },
+    {
+     "basis": "configured",
+     "text": "runs shell commands without asking, inside Claude Code's sandbox: writes only in its folder and ~/.cargo, ~/.npm, ~/.rustup; network only to registry.npmjs.org, *.npmjs.org, crates.io, *.crates.io, static.rust-lang.org, github.com, codeload.github.com, objects.githubusercontent.com"
+    },
+    {
+     "basis": "configured",
+     "text": "may not: Bash(git push), Bash(git push *), Bash(gh pr *), Bash(gh release *), Bash(npm publish *), Bash(cargo publish *), Bash(sudo *)"
+    },
+    {
+     "basis": "probed",
+     "text": "git is installed on this device (outside any Agent's sandbox)"
+    },
+    {
+     "basis": "probed",
+     "text": "cargo is installed on this device (outside any Agent's sandbox)"
+    },
+    {
+     "basis": "probed",
+     "text": "node is installed on this device (outside any Agent's sandbox)"
+    },
+    {
+     "basis": "probed",
+     "text": "python3 is installed on this device (outside any Agent's sandbox)"
+    }
+   ],
+   "joinedSeq": 2,
+   "noteSeen": "1067b43c65a97178",
+   "options": {
+    "effort": "low",
+    "model": "claude-sonnet-5-5"
+   },
+   "paused": false,
+   "provider": "claude_code",
+   "role": "",
+   "waiting": 0,
+   "workspace": "/Users/xiyuanpan/research-playgrounds/lv/ws/attest-a"
+  },
+  {
+   "alias": "b",
+   "busy": false,
+   "condition": {
+    "kind": "idle"
+   },
+   "effectiveExecution": {
+    "authorizedAt": 1796038831,
+    "lines": [
+     "Permission mode: acceptEdits",
+     "Sandbox on: commands write only in the member's folder and ~/.cargo, ~/.npm, ~/.rustup; network to registry.npmjs.org, *.npmjs.org, crates.io, *.crates.io, static.rust-lang.org, github.com, codeload.github.com, objects.githubusercontent.com; sandboxed commands run without a prompt",
+     "Denied: Bash(git push), Bash(git push *), Bash(gh pr *), Bash(gh release *), Bash(npm publish *), Bash(cargo publish *), Bash(sudo *)"
+    ],
+    "name": "Unattended engineering",
+    "source": "collaboration"
+   },
+   "facts": [
+    {
+     "basis": "configured",
+     "text": "edits files in its own folder without asking"
+    },
+    {
+     "basis": "configured",
+     "text": "runs shell commands without asking, inside Claude Code's sandbox: writes only in its folder and ~/.cargo, ~/.npm, ~/.rustup; network only to registry.npmjs.org, *.npmjs.org, crates.io, *.crates.io, static.rust-lang.org, github.com, codeload.github.com, objects.githubusercontent.com"
+    },
+    {
+     "basis": "configured",
+     "text": "may not: Bash(git push), Bash(git push *), Bash(gh pr *), Bash(gh release *), Bash(npm publish *), Bash(cargo publish *), Bash(sudo *)"
+    },
+    {
+     "basis": "probed",
+     "text": "git is installed on this device (outside any Agent's sandbox)"
+    },
+    {
+     "basis": "probed",
+     "text": "cargo is installed on this device (outside any Agent's sandbox)"
+    },
+    {
+     "basis": "probed",
+     "text": "node is installed on this device (outside any Agent's sandbox)"
+    },
+    {
+     "basis": "probed",
+     "text": "python3 is installed on this device (outside any Agent's sandbox)"
+    }
+   ],
+   "joinedSeq": 3,
+   "options": {
+    "effort": "low",
+    "model": "claude-sonnet-5-5"
+   },
+   "paused": false,
+   "provider": "claude_code",
+   "role": "",
+   "waiting": 1,
+   "workspace": "/Users/xiyuanpan/research-playgrounds/lv/ws/attest-b"
+  }
+ ],
+ "name": "lv-attest",
+ "needsYou": 1,
+ "phase": "implementing",
+ "planFirst": false,
+ "pull": false,
+ "released": true,
+ "state": "active",
+ "tools": true
+}

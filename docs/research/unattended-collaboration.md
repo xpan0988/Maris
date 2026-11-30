@@ -618,6 +618,32 @@ The user approved the attestation design's four recommended choices and set thre
 - an attestation of a real verifier line (for example `T=801`);
 - whether members use `independent=` when the plan rules offer it.
 
+### LV: attestation, independence and metrics live, Claude Code only (2026-11-30)
+
+The user asked for a lightweight live validation before X4, with two Claude Code sessions per collaboration through the real runtime, no Codex, and low effort with bounded grants. Evidence is in `artifacts/experiments/2026-11-30-lv-claude-live-validation/`. The run used 10 Claude Code turns in 3 minutes, with the attest values and the plan dictated by the user.
+
+| Behaviour | Status |
+|---|---|
+| Attestation matched on the last run, named "run 2 of 2" with its invocation reference | **live-verified** (blocks) |
+| A value only in an earlier run refused, the refusal naming that run; a wrong value refused; each with a "Not taken" attention | **live-verified** |
+| The `attest` tool records the same fact as the block | **live-verified** (Claude Code) |
+| Approval boundary: while a's attested message waited, b's prompt and `read` view had nothing of it; after approval it arrived with only the matched attestation line | **live-verified** |
+| Plan with `independent=` proposed, accepted by content digest and adopted | **live-verified** |
+| t1's record withheld from b: "Ready" carried only t3's check, and no prompt of b's held t1's digest or values | **live-verified** |
+| Agreement (same SHA-256, checked by the observer against the expected bytes) and contact (1 message) recorded | **live-verified** |
+| Metrics: turn seconds, acts by binding, delivery latency (33 s with approval, 1 s automatic), attestations, independence, refused approvals | **live-verified** against the Journal by hand |
+| `filesObserved` (Maris's scans) beside `filesChanged` (harness-reported edits); a refused attestation no longer also counted as a refused act | fixed after LV, **tested only** (`metrics_count_files_maris_saw_change_and_each_refused_attestation_once`) |
+| Codex evidence and attestation, cross-harness parity, the plan tool in plan mode, linked devices | **not covered** |
+
+**A finding about the profile.** Under "Unattended engineering", Claude Code 2.1.332 still asks approval for inline `awk '…'` and `python3 -c "…"` programs, while running script files and `node -e` without asking. In a headless turn those refusals stand.
+- **What Maris did:** it surfaced them and widened nothing.
+- **What it cost:** b was blocked until the user suggested a script file.
+- **Still overstated:** the readiness fact "runs shell commands without asking, inside Claude Code's sandbox (configured)" claims more than this.
+
+**Readiness:**
+- **For X4:** the Claude Code side of attestation, independence and metrics works live. What X4 must establish is Codex's evidence path and parity across harnesses, as nothing here exercised them. A design that relies on computed values should expect Claude Code to refuse inline programs.
+- **For cross-device integration:** not exercised. Attestations and the tools switch are device-private by design, and are tested only deterministically to be withheld from a link.
+
 ## Sources
 
 - Claude Code: [permissions](https://code.claude.com/docs/en/permissions), [permission modes](https://code.claude.com/docs/en/permission-modes) (partly read), [headless](https://code.claude.com/docs/en/headless), [hooks](https://code.claude.com/docs/en/hooks) (partly read), [sandboxing](https://code.claude.com/docs/en/sandboxing) (partly read), [settings](https://code.claude.com/docs/en/settings), [agent teams](https://code.claude.com/docs/en/agent-teams), [agents](https://code.claude.com/docs/en/agents), [dynamic workflows](https://code.claude.com/docs/en/workflows), [subagents](https://code.claude.com/docs/en/sub-agents) (partly read), [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging), [agent view](https://code.claude.com/docs/en/agent-view) (partly read), [common workflows](https://code.claude.com/docs/en/common-workflows).

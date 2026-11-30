@@ -1,0 +1,1 @@
+67d3e4b Record attestation, the independence budget and Journal metrics, with what is implemented, tested and not live-verified

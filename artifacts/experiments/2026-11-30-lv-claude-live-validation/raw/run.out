@@ -1,0 +1,24 @@
+22:40:31 c1 released collaboration:8c4429a2-36f3-4707-b12c-8d76dcaea9ce
+create_collaboration: The goal is over 300 characters.
+--- relaunch with LV_C1 (C2's goal was over 300 characters) ---
+22:40:56 c1 released collaboration:8c4429a2-36f3-4707-b12c-8d76dcaea9ce
+On branch main
+nothing to commit, working tree clean
+Traceback (most recent call last):
+  File "/Users/xiyuanpan/research-playgrounds/lv/evidence/run.py", line 86, in <module>
+    git_folder(p, {"numbers.txt": NUMBERS, "README.md": "LV fixture.\n"})
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/xiyuanpan/research-playgrounds/lv/evidence/run.py", line 42, in git_folder
+    subprocess.run(["git", "-c", "user.name=observer", "-c", "user.email=observer@localhost", "commit", "-qm", "lv fixture"], cwd=path, check=True)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['git', '-c', 'user.name=observer', '-c', 'user.email=observer@localhost', 'commit', '-qm', 'lv fixture']' returned non-zero exit status 1.
+--- relaunch 2 (C2 fixture folders recreated) ---
+22:41:03 c1 released collaboration:8c4429a2-36f3-4707-b12c-8d76dcaea9ce
+22:41:03 c2 released collaboration:b13bccb7-4dab-428c-89e8-beea03cdada5
+22:41:03 c1 a done; a->b messages: [('entry:69e2f524-9361-4693-83d2-a56618430cc2', 'waiting')]
+22:41:13 c1 b done; approving ['entry:69e2f524-9361-4693-83d2-a56618430cc2']
+22:41:19 c1 done
+22:43:29 ALL DONE

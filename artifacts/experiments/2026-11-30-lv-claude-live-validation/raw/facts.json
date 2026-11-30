@@ -1,0 +1,43 @@
+{
+ "numbers": {
+  "count": 400,
+  "sum": 18268573,
+  "max": 99915,
+  "evens": 205,
+  "stats_txt": "count=400\nsum=18268573\nmax=99915\n",
+  "stats_sha256": "49ead1e5ca0e2ba18ddfa0c7a8b22fc53a49b67aaeb124601a3e9e1f5e61f4ac"
+ },
+ "c1": {
+  "id": "collaboration:8c4429a2-36f3-4707-b12c-8d76dcaea9ce",
+  "folders": {
+   "a": "/Users/xiyuanpan/research-playgrounds/lv/ws/attest-a",
+   "b": "/Users/xiyuanpan/research-playgrounds/lv/ws/attest-b"
+  },
+  "b_view_before_approval": null,
+  "approved": [
+   "entry:69e2f524-9361-4693-83d2-a56618430cc2"
+  ],
+  "b_view_after_approval": null
+ },
+ "c2": {
+  "id": "collaboration:b13bccb7-4dab-428c-89e8-beea03cdada5",
+  "folders": {
+   "a": "/Users/xiyuanpan/research-playgrounds/lv/ws/indep-a",
+   "b": "/Users/xiyuanpan/research-playgrounds/lv/ws/indep-b"
+  },
+  "files": {
+   "a/stats.txt": {
+    "sha256": "49ead1e5ca0e2ba18ddfa0c7a8b22fc53a49b67aaeb124601a3e9e1f5e61f4ac",
+    "text": "count=400\nsum=18268573\nmax=99915\n"
+   },
+   "a/evens.txt": {
+    "sha256": "e44945eb12504151b68e8fff99c08f563d1a85a64328ee298599223b579950a7",
+    "text": "evens=205\n"
+   },
+   "b/stats.txt": {
+    "sha256": "49ead1e5ca0e2ba18ddfa0c7a8b22fc53a49b67aaeb124601a3e9e1f5e61f4ac",
+    "text": "count=400\nsum=18268573\nmax=99915\n"
+   }
+  }
+ }
+}
