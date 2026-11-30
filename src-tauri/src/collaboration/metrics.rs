@@ -24,7 +24,12 @@ pub(crate) struct MemberMetricsV1 {
     pub(crate) failed_commands: u32,
     /// Actions its harness refused for want of an approval.
     pub(crate) denied: u32,
+    /// Files its harness reported editing (a command that writes a file
+    /// is not among them).
     pub(crate) files_changed: u32,
+    /// Paths Maris's own scans found changed between its turns' start and
+    /// end, however they changed.
+    pub(crate) files_observed: u32,
     /// Acts its turns carried by each binding (before the per-turn rules).
     pub(crate) acts_by_blocks: u32,
     pub(crate) acts_by_tools: u32,
@@ -78,7 +83,8 @@ pub(crate) struct ActMetricsV1 {
     pub(crate) plan_proposals: u32,
     pub(crate) plan_acceptances: u32,
     pub(crate) progress_reports: u32,
-    /// Blocks or acts Maris did not take, as told to the user.
+    /// Blocks or acts Maris did not take, as told to the user (a refused
+    /// attestation is counted under `attestations_not_matched` only).
     pub(crate) refused: u32,
     pub(crate) attestations_matched: u32,
     pub(crate) attestations_not_matched: u32,
@@ -147,7 +153,7 @@ pub(crate) fn metrics(item: &CollaborationV1) -> CollaborationMetricsV1 {
     for entry in &item.entries {
         let member = entry.member.as_deref().and_then(|alias| out.members.iter().position(|member| member.alias == alias));
         match &entry.body {
-            EntryBodyV1::Turn { state, automatic, activity, started_at, acts, .. } => {
+            EntryBodyV1::Turn { state, automatic, activity, started_at, acts, files, .. } => {
                 if let Some(index) = member {
                     let row = &mut out.members[index];
                     row.turns += 1;
@@ -162,6 +168,9 @@ pub(crate) fn metrics(item: &CollaborationV1) -> CollaborationMetricsV1 {
                         row.failed_commands += activity.failed_commands;
                         row.denied += activity.denied;
                         row.files_changed += activity.files_changed;
+                    }
+                    if let Some(super::manifest::FileStateV1::Observed { changes }) = files {
+                        row.files_observed += changes.total;
                     }
                     if let Some(acts) = acts {
                         row.acts_by_blocks += acts.blocks;
@@ -235,7 +244,7 @@ pub(crate) fn metrics(item: &CollaborationV1) -> CollaborationMetricsV1 {
                 }
             }
             EntryBodyV1::Attention { text } if entry.basis == BasisV1::Fact => {
-                if text.starts_with("Maris did not take ") {
+                if text.starts_with("Maris did not take ") && !text.starts_with("Maris did not take an attestation ") {
                     out.acts.refused += 1;
                 }
                 if text.contains("but its deliverable is unverified") {

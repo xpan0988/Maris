@@ -2610,6 +2610,7 @@ fn a_collaborations_communication_and_execution_are_measured_from_its_journal_al
     let metrics = service.metrics(&id).unwrap();
     let api = metrics.members.iter().find(|member| member.alias == "api").unwrap();
     assert_eq!((api.turns, api.completed_turns, api.commands, api.failed_commands, api.denied), (1, 1, 1, 1, 1));
+    assert_eq!((api.files_changed, api.files_observed), (0, 0));
     assert_eq!((api.acts_by_blocks, api.acts_by_tools, api.messages_sent, api.summaries), (2, 0, 1, 1));
     let web = metrics.members.iter().find(|member| member.alias == "web").unwrap();
     assert_eq!((web.acts_by_blocks, web.acts_by_tools, web.summaries), (0, 1, 1), "a refused call is no act");
@@ -2622,4 +2623,26 @@ fn a_collaborations_communication_and_execution_are_measured_from_its_journal_al
     for content in ["OrdersTable", "cargo test", "git push", "table on cursors"] {
         assert!(!shown.contains(content), "{content} in {shown}");
     }
+}
+
+/// LV (2026-11-30): a command wrote a file the harness reported no edit
+/// for, so `filesChanged` read 0 while Maris's own scan saw it; and a
+/// refused attestation was counted twice, as a refused act and as an
+/// attestation not matched.
+#[test]
+fn metrics_count_files_maris_saw_change_and_each_refused_attestation_once() {
+    let fixture = FixtureV1::new("metrics-lv");
+    let (mut service, id) = service_with(&fixture);
+    service.set_attestation(&id, true).unwrap();
+    service.turn_starting(&id, "api", manifest::scan(&fixture.api)).unwrap();
+    // The command creates a file; the harness reports it only as a command.
+    std::fs::write(fixture.api.join(".tick"), "1").unwrap();
+    let reply = "Ran it.\n\n```pastey-attest\nvalue: tick=7\ncommand: python3 tick.py\n```\n";
+    service
+        .turn_ended_observed(&evidence_turn("a1", ProviderV1::Codex, &fixture.api, reply, &[("b1", "python3 tick.py", "tick=1\n")]), Some(manifest::scan(&fixture.api)))
+        .unwrap();
+    let metrics = service.metrics(&id).unwrap();
+    let api = metrics.members.iter().find(|member| member.alias == "api").unwrap();
+    assert_eq!((api.files_changed, api.files_observed), (0, 1), "edits the harness reported, and what Maris's scans saw");
+    assert_eq!((metrics.acts.attestations_not_matched, metrics.acts.refused), (1, 0), "a refused attestation is counted once");
 }
