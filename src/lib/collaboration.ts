@@ -113,6 +113,7 @@ export type MemberCondition =
   | { kind: "ending" }
   | { kind: "dependency_wait"; on: string; reason: string; until: number }
   | { kind: "provider_failure" }
+  | { kind: "throttled"; until: number }
   | { kind: "outcome_unknown" }
   | { kind: "paused" };
 
@@ -774,6 +775,7 @@ export function memberStateLabel(member: CollaborationMember): string {
     case "ending": return member.paused ? "Paused · its last turn is still ending" : "Busy · a turn is ending, or another task holds its folder";
     case "dependency_wait": return `Waiting for ${member.condition.on}: ${member.condition.reason}`;
     case "provider_failure": return "Paused · its last turn failed before doing anything (often a usage limit, sign-in or model)";
+    case "throttled": return `Held back · this device's limit of 30 automatic turns an hour is reached; its next turn can start at ${new Date(member.condition.until * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
     case "outcome_unknown": return "Outcome unknown · Maris cannot tell what its last turn did, and will not run it again";
     default: break;
   }

@@ -763,6 +763,14 @@ fn the_device_starts_at_most_thirty_automatic_turns_an_hour() {
         .turn_ended(&ended("t1", ProviderV1::Codex, &fixture.api, Some(TO_WEB)))
         .unwrap();
     assert!(service.plan_starts_at(start, free).is_empty());
+    // X4: the member held back says so, and when a turn may start, instead
+    // of showing as idle with messages waiting.
+    assert!(
+        matches!(condition(&service, &id, "web"), MemberConditionV1::Throttled { until } if (until - (start - 60 * 29 + HOUR)).abs() <= 2),
+        "{:?}",
+        condition(&service, &id, "web")
+    );
+    assert!(matches!(condition(&service, &id, "api"), MemberConditionV1::Idle), "api has nothing waiting for it");
     // An hour on, the device's bound has room again.
     let later = start + HOUR;
     let plans = service.plan_starts_at(later, free);

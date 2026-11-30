@@ -868,6 +868,10 @@ pub(crate) enum MemberConditionV1 {
     /// Its last turn failed before doing anything (often the provider: a
     /// usage limit, a sign-in, a model); it is paused.
     ProviderFailure,
+    /// Messages wait for its automatic turn, its grant allows one, but this
+    /// device's hourly bound on automatic turns holds it back until `until`
+    /// (X4: the stall had shown as idle).
+    Throttled { until: i64 },
     /// Pastey cannot tell how its last turn ended; it is never run again.
     OutcomeUnknown,
     Paused,
@@ -2246,6 +2250,23 @@ impl CollaborationServiceV1 {
             self.end_grant(&id, &alias, reason)?;
         }
         Ok(())
+    }
+
+    /// When this device's hourly bound on automatic turns next lets one
+    /// start, while the bound is reached (none: a turn may start now).
+    fn auto_turns_resume_at(&self, now: i64) -> Option<i64> {
+        let mut starts: Vec<i64> = self
+            .items
+            .values()
+            .flat_map(|item| item.record.members.iter())
+            .flat_map(|member| member.auto_starts.iter().copied())
+            .filter(|at| now - *at < HOUR)
+            .collect();
+        if starts.len() < MAX_AUTO_TURNS_PER_HOUR {
+            return None;
+        }
+        starts.sort_unstable();
+        Some(starts[starts.len() - MAX_AUTO_TURNS_PER_HOUR] + HOUR)
     }
 
     /// Automatic turns started on this device within the hour before `now`.
@@ -4269,6 +4290,8 @@ impl CollaborationServiceV1 {
     }
 
     fn summary_of(&self, item: &CollaborationV1, runtime: &impl Fn(&Path) -> MemberRuntimeV1) -> CollaborationSummaryV1 {
+        let now = now();
+        let throttled_until = self.auto_turns_resume_at(now);
         CollaborationSummaryV1 {
             id: item.record.id.clone(),
             name: item.record.name.clone(),
@@ -4280,7 +4303,7 @@ impl CollaborationServiceV1 {
                 .iter()
                 .map(|member| {
                     let MemberRuntimeV1 { busy, live, unresolved } = runtime(Path::new(&member.workspace));
-                    let condition = condition_of(item, member, busy, live.as_ref(), unresolved.is_some(), now());
+                    let condition = condition_of(item, member, busy, live.as_ref(), unresolved.is_some(), throttled_until, now);
                     MemberViewV1 {
                         member: member.clone(),
                         busy,
@@ -5221,6 +5244,7 @@ fn condition_of(
     busy: bool,
     live: Option<&RunningTurnV1>,
     unresolved: bool,
+    throttled_until: Option<i64>,
     now: i64,
 ) -> MemberConditionV1 {
     if let Some(live) = live {
@@ -5258,6 +5282,16 @@ fn condition_of(
             }
             _ => MemberConditionV1::Paused,
         };
+    }
+    // Held back only by the device's hourly bound: say so, not "idle".
+    if let Some(until) = throttled_until {
+        if item.record.released
+            && item.record.state == CollaborationStateV1::Active
+            && member.grant.as_ref().is_some_and(|grant| grant.usable(now))
+            && item.entries.iter().any(|entry| entry.addressed_to(&member.alias) && matches!(entry.status, Some(StatusV1::Auto { .. })))
+        {
+            return MemberConditionV1::Throttled { until };
+        }
     }
     let wait = item.entries.iter().rev().find_map(|entry| match (&entry.body, &entry.status) {
         (EntryBodyV1::Wait { on, reason, until }, Some(StatusV1::Pending) | Some(StatusV1::Open))
