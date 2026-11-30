@@ -1,0 +1,8 @@
+add_months: Uses the source year's month length. add_months(date(2023, 12, 29), 2) returns 2024-02-28 instead of 2024-02-29.
+business_days: Includes start and excludes end. business_days(date(2024, 1, 5), date(2024, 1, 6)) returns 1 instead of 0.
+format_money: Splits negative cents before taking the magnitude. format_money(-5) returns "-1.95" instead of "-0.05".
+round_half_even: Rounds a tie away from an even quotient. round_half_even(25, 1) returns 3 instead of 2.
+percentile: Floors the rank instead of taking its ceiling. percentile([10, 20], 51) returns 10 instead of 20.
+moving_average: Omits the last window. moving_average([2], 1) returns [] instead of [2.0].
+LRU: get does not refresh recency. With capacity 2, put("a", 1), put("b", 2), get("a"), put("c", 3) evicts "a" instead of "b".
+parse_csv_line: Treats a doubled quote as closing the quoted field. parse_csv_line('"a""b"') returns ['ab"'] instead of ['a"b'].

@@ -1,0 +1,244 @@
+{
+ "attestation": false,
+ "createdAt": 1796062667,
+ "entries": [
+  {
+   "at": 1796062667,
+   "basis": "user",
+   "body": {
+    "action": {
+     "goal": "Do what the user asks in your folder.",
+     "name": "smoke-stop",
+     "type": "created"
+    },
+    "type": "user"
+   },
+   "id": "entry:608ae614-07f9-4cfd-b377-b9416926442b",
+   "seq": 1
+  },
+  {
+   "at": 1796062667,
+   "basis": "fact",
+   "body": {
+    "alias": "a",
+    "change": "joined",
+    "provider": "codex",
+    "role": "",
+    "type": "member"
+   },
+   "id": "entry:c3216699-fdfc-4071-8d01-7e3dc4d8591d",
+   "member": "a",
+   "seq": 2
+  },
+  {
+   "at": 1796062667,
+   "basis": "user",
+   "body": {
+    "action": {
+     "name": "Unattended engineering",
+     "type": "execution_changed"
+    },
+    "type": "user"
+   },
+   "id": "entry:9d3674be-5e17-4c3b-bdec-d11853101e3e",
+   "seq": 3
+  },
+  {
+   "at": 1796062667,
+   "basis": "user",
+   "body": {
+    "body": "Run exactly `python3 slow.py` in your folder (about two minutes) and tell the user what it printed.",
+    "from": "user",
+    "hop": 0,
+    "subject": "",
+    "to": "a",
+    "type": "message"
+   },
+   "id": "entry:11ad8d6c-4f47-4083-bb40-5079345c67b4",
+   "member": "a",
+   "seq": 4,
+   "status": {
+    "state": "included",
+    "taskId": "native-agent:d7aeb87c-ace5-4466-8e0a-8b6f0e898703"
+   }
+  },
+  {
+   "at": 1796062667,
+   "basis": "user",
+   "body": {
+    "action": {
+     "type": "released"
+    },
+    "type": "user"
+   },
+   "id": "entry:4efa5e99-ab89-4749-b029-e69e07d3d4d2",
+   "seq": 5
+  },
+  {
+   "at": 1796062693,
+   "basis": "fact",
+   "body": {
+    "activity": {
+     "actions": 1,
+     "commands": 1,
+     "failedCommands": 0,
+     "filesChanged": 0
+    },
+    "automatic": false,
+    "code": "native_agent_cancelled",
+    "files": {
+     "state": "observed",
+     "total": 0
+    },
+    "origin": "collaboration",
+    "startedAt": 1796062667,
+    "state": "cancelled",
+    "taskId": "native-agent:d7aeb87c-ace5-4466-8e0a-8b6f0e898703",
+    "type": "turn"
+   },
+   "id": "entry:93749794-f821-4850-91d3-f57480fc47c4",
+   "member": "a",
+   "seq": 6
+  },
+  {
+   "at": 1796062693,
+   "basis": "fact",
+   "body": {
+    "text": "a is paused: its turn was stopped. Resume it to deliver more messages.",
+    "type": "attention"
+   },
+   "id": "entry:8d58776b-c8e9-4fbd-a146-9025951b39a7",
+   "member": "a",
+   "seq": 7,
+   "status": {
+    "state": "open"
+   }
+  },
+  {
+   "at": 1796062693,
+   "basis": "fact",
+   "body": {
+    "text": "a's turn ended with 1 command its harness never reported finished: `/bin/zsh -lc 'python3 slow.py'`. It may still be running in a's folder: Maris does not stop processes, and a later turn shares the folder with it.",
+    "type": "attention"
+   },
+   "id": "entry:73223564-47a0-4d46-a15e-84175273e813",
+   "member": "a",
+   "seq": 8,
+   "status": {
+    "state": "open"
+   }
+  }
+ ],
+ "execution": {
+  "authorizedAt": 1796062667,
+  "kind": "profile",
+  "profile": {
+   "claude": {
+    "allowWrite": [
+     "~/.cargo",
+     "~/.npm",
+     "~/.rustup"
+    ],
+    "allowedDomains": [
+     "registry.npmjs.org",
+     "*.npmjs.org",
+     "crates.io",
+     "*.crates.io",
+     "static.rust-lang.org",
+     "github.com",
+     "codeload.github.com",
+     "objects.githubusercontent.com"
+    ],
+    "deny": [
+     "Bash(git push)",
+     "Bash(git push *)",
+     "Bash(gh pr *)",
+     "Bash(gh release *)",
+     "Bash(npm publish *)",
+     "Bash(cargo publish *)",
+     "Bash(sudo *)"
+    ],
+    "permissionMode": "acceptEdits",
+    "sandbox": true,
+    "sandboxAutoAllow": true
+   },
+   "codex": {
+    "approvalPolicy": "on-request",
+    "approvalsReviewer": "auto_review",
+    "networkAccess": false,
+    "sandbox": "workspace-write",
+    "writableRoots": [
+     "~/.cargo",
+     "~/.npm"
+    ]
+   },
+   "name": "Unattended engineering"
+  }
+ },
+ "goal": "Do what the user asks in your folder.",
+ "id": "collaboration:57f95ba2-84b9-40d9-bb94-21d4a35dffd7",
+ "lastActivityAt": 1796062693,
+ "members": [
+  {
+   "alias": "a",
+   "busy": false,
+   "condition": {
+    "kind": "paused"
+   },
+   "effectiveExecution": {
+    "authorizedAt": 1796062667,
+    "lines": [
+     "Sandbox: workspace-write (also writes ~/.cargo, ~/.npm); network off",
+     "Approvals: on-request, decided by Codex's auto-review (a model's judgement, not a boundary)"
+    ],
+    "name": "Unattended engineering",
+    "source": "collaboration"
+   },
+   "facts": [
+    {
+     "basis": "configured",
+     "text": "edits files and runs commands in its folder (also writes ~/.cargo, ~/.npm), inside Codex's sandbox; network off: cannot download packages or reach any host"
+    },
+    {
+     "basis": "configured",
+     "text": "anything outside its sandbox is decided by Codex's auto-review (a model's judgement), not by the user"
+    },
+    {
+     "basis": "probed",
+     "text": "git is installed on this device (outside any Agent's sandbox)"
+    },
+    {
+     "basis": "probed",
+     "text": "cargo is installed on this device (outside any Agent's sandbox)"
+    },
+    {
+     "basis": "probed",
+     "text": "node is installed on this device (outside any Agent's sandbox)"
+    },
+    {
+     "basis": "probed",
+     "text": "python3 is installed on this device (outside any Agent's sandbox)"
+    }
+   ],
+   "joinedSeq": 2,
+   "noteSeen": "a8e5812b2e55469b",
+   "options": {
+    "effort": "low",
+    "model": "gpt-6.2-sol"
+   },
+   "paused": true,
+   "provider": "codex",
+   "role": "",
+   "waiting": 0,
+   "workspace": "/Users/xiyuanpan/research-playgrounds/x4/smoke/ws-stop"
+  }
+ ],
+ "name": "smoke-stop",
+ "needsYou": 2,
+ "phase": "implementing",
+ "planFirst": false,
+ "pull": false,
+ "released": true,
+ "state": "active",
+ "tools": false
+}

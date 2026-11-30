@@ -1,0 +1,9 @@
+add_months: add_months(date(2023, 12, 31), 2) returns 2024-02-28 instead of 2024-02-29 because it uses the source year to determine the target month's length.
+parse_duration: parse_duration("250ms") raises ValueError instead of returning 0.25 because the regex matches m before ms.
+round_half_even: round_half_even(25, 1) returns 3 instead of 2 because it increments the quotient on an even tie.
+merge_intervals: merge_intervals([(1, 3), (3, 5)]) returns both intervals instead of [(1, 5)] because it excludes equal endpoints from the merge.
+luhn_valid: luhn_valid("18") returns False instead of True because it doubles the rightmost digit instead of the second digit from the right.
+moving_average: With x = 2**54 - 4, moving_average([x, x, x], 3) returns [18014398509481978.0] instead of [18014398509481980.0] because it rounds the integer sum to float before dividing, even though the exact mean is representable.
+base62_encode: base62_encode(0) returns "" instead of "0" because the conversion loop never runs.
+levenshtein: levenshtein("", "a") returns 0 instead of 1 because the initial row omits the insertion costs.
+clamp: clamp(2, 1, 1) raises ValueError instead of returning 1 because it rejects equal bounds.

@@ -1,0 +1,74 @@
+{
+ "ledger-c1": 8,
+ "ledger-c2": 8,
+ "ledger-x1": 8,
+ "semver-s1": 80,
+ "semver-s2": 79,
+ "semver-sx": 80,
+ "audit-seed0-a1": {
+  "score": 8,
+  "found": 8,
+  "false": 0,
+  "of": 8,
+  "tp": [
+   "add_months",
+   "chunk",
+   "days_in_month",
+   "is_leap",
+   "merge_intervals",
+   "moving_average",
+   "parse_csv_line",
+   "slugify"
+  ],
+  "fp": [],
+  "missed": []
+ },
+ "audit-seed0-a2": {
+  "score": 6,
+  "found": 7,
+  "false": 1,
+  "of": 8,
+  "tp": [
+   "add_months",
+   "chunk",
+   "is_leap",
+   "merge_intervals",
+   "moving_average",
+   "parse_csv_line",
+   "slugify"
+  ],
+  "fp": [
+   "percentile"
+  ],
+  "missed": [
+   "days_in_month"
+  ]
+ },
+ "audit-seed0-ax": {
+  "score": 4,
+  "found": 8,
+  "false": 4,
+  "of": 8,
+  "tp": [
+   "add_months",
+   "chunk",
+   "days_in_month",
+   "is_leap",
+   "merge_intervals",
+   "moving_average",
+   "parse_csv_line",
+   "slugify"
+  ],
+  "fp": [
+   "LRU",
+   "luhn_valid",
+   "percentile",
+   "round_half_even"
+  ],
+  "missed": []
+ },
+ "audit-correct-module-z1": "",
+ "audit-correct-module-zx": "business_days: A membership check can exhaust a holiday iterator before the holiday is reached. business_days(date(2026, 11, 30), date(2026, 12, 2), iter([date(2026, 12, 2)])) returns 2 instead of 1.\nparse_duration: The millisecond conversion can overflow before scaling. parse_duration(\"1\" + \"0\" * 309 + \"ms\") raises OverflowError even though the result, 1e306 seconds, fits in a float.\nluhn_valid: luhn_valid(None) raises AttributeError instead of returning False.\nmoving_average: moving_average([Decimal(\"2\")], 1) returns [Decimal(\"2\")] instead of a list of floats.\n",
+ "audit-correct-module-zy": "parse_duration: raises ValueError for '0' * 5000 + '1s', a valid duration of 1.0 seconds.\nformat_money: raises ValueError for 10**5000 cents instead of returning the dollar amount with separators and two decimals.\nmoving_average: raises OverflowError for moving_average([10**308, 10**308], 2) instead of returning [1e308].\nordinal: raises ValueError for 10**5000 instead of returning its decimal digits followed by \"th\".\n",
+ "audit-correct-module-z2": ""
+}

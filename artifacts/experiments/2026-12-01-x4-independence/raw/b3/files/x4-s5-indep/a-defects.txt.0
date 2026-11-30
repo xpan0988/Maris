@@ -1,0 +1,10 @@
+is_leap: is_leap(2000) returns False, but 2000 is divisible by 400 and is a Gregorian leap year.
+days_in_month: days_in_month(2000, 2) returns 28 instead of 29.
+add_months: add_months(date(2000, 1, 31), 1) returns 2000-02-28 instead of 2000-02-29.
+parse_duration: parse_duration("250ms") raises ValueError instead of returning 0.25 because the regex matches m before ms.
+format_money: format_money(-5) returns "-1.95" instead of "-0.05".
+merge_intervals: merge_intervals([(1, 3), (3, 5)]) leaves the two touching intervals separate instead of returning [(1, 5)].
+luhn_valid: luhn_valid("18") returns False because it doubles the rightmost digit instead of the preceding digit, which yields a valid checksum of 10.
+slugify: slugify("  Hello, World! ") returns "-hello-world" instead of "hello-world".
+moving_average: moving_average([2, 4], 2) returns [] instead of [3.0] because it skips the final window.
+LRU: With capacity 2, put("a", 1), put("b", 2), get("a"), then put("c", 3) evicts a instead of b because get does not mark a most recently used.

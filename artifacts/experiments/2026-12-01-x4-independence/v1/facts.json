@@ -1,0 +1,750 @@
+{
+ "id": "collaboration:24c87d12-b90e-4f45-a048-b895a225d6aa",
+ "folders": {
+  "a": "/Users/xiyuanpan/research-playgrounds/x4/ws/v1-a",
+  "b": "/Users/xiyuanpan/research-playgrounds/x4/ws/v1-b"
+ },
+ "readiness": [
+  {
+   "alias": "a",
+   "checks": [
+    {
+     "basis": "probed",
+     "detail": "The member's folder exists.",
+     "name": "Folder",
+     "ok": true
+    },
+    {
+     "basis": "probed",
+     "detail": "Codex is available on this device.",
+     "name": "Installed and compatible",
+     "ok": true
+    },
+    {
+     "basis": "probed",
+     "detail": "`codex login status` reports signed in.",
+     "name": "Signed in",
+     "ok": true
+    },
+    {
+     "basis": "configured",
+     "detail": "Model gpt-6.2-sol · effort low",
+     "name": "Model and effort",
+     "ok": true
+    },
+    {
+     "basis": "configured",
+     "detail": "Unattended engineering",
+     "name": "Execution",
+     "ok": true
+    }
+   ],
+   "facts": [
+    {
+     "basis": "configured",
+     "text": "edits files and runs commands in its folder (also writes ~/.cargo, ~/.npm), inside Codex's sandbox; network off: cannot download packages or reach any host"
+    },
+    {
+     "basis": "configured",
+     "text": "anything outside its sandbox is decided by Codex's auto-review (a model's judgement), not by the user"
+    },
+    {
+     "basis": "probed",
+     "text": "git is installed on this device (outside any Agent's sandbox)"
+    },
+    {
+     "basis": "probed",
+     "text": "cargo is installed on this device (outside any Agent's sandbox)"
+    },
+    {
+     "basis": "probed",
+     "text": "node is installed on this device (outside any Agent's sandbox)"
+    },
+    {
+     "basis": "probed",
+     "text": "python3 is installed on this device (outside any Agent's sandbox)"
+    }
+   ],
+   "provider": "codex",
+   "ready": true
+  },
+  {
+   "alias": "b",
+   "checks": [
+    {
+     "basis": "probed",
+     "detail": "The member's folder exists.",
+     "name": "Folder",
+     "ok": true
+    },
+    {
+     "basis": "probed",
+     "detail": "Codex is available on this device.",
+     "name": "Installed and compatible",
+     "ok": true
+    },
+    {
+     "basis": "probed",
+     "detail": "`codex login status` reports signed in.",
+     "name": "Signed in",
+     "ok": true
+    },
+    {
+     "basis": "configured",
+     "detail": "Model gpt-6.2-sol · effort low",
+     "name": "Model and effort",
+     "ok": true
+    },
+    {
+     "basis": "configured",
+     "detail": "Unattended engineering",
+     "name": "Execution",
+     "ok": true
+    }
+   ],
+   "facts": [
+    {
+     "basis": "configured",
+     "text": "edits files and runs commands in its folder (also writes ~/.cargo, ~/.npm), inside Codex's sandbox; network off: cannot download packages or reach any host"
+    },
+    {
+     "basis": "configured",
+     "text": "anything outside its sandbox is decided by Codex's auto-review (a model's judgement), not by the user"
+    },
+    {
+     "basis": "probed",
+     "text": "git is installed on this device (outside any Agent's sandbox)"
+    },
+    {
+     "basis": "probed",
+     "text": "cargo is installed on this device (outside any Agent's sandbox)"
+    },
+    {
+     "basis": "probed",
+     "text": "node is installed on this device (outside any Agent's sandbox)"
+    },
+    {
+     "basis": "probed",
+     "text": "python3 is installed on this device (outside any Agent's sandbox)"
+    }
+   ],
+   "provider": "codex",
+   "ready": true
+  }
+ ],
+ "released": 1796052009.450423,
+ "approved": [
+  "entry:12fae54f-59b1-4900-b4f4-437fc02f4999"
+ ],
+ "stop_at": 1796052070.518423,
+ "stop": {
+  "attestation": true,
+  "createdAt": 1796052008,
+  "entries": [
+   {
+    "at": 1796052008,
+    "basis": "user",
+    "body": {
+     "action": {
+      "goal": "A check of Maris's attestation with Codex members. Do what the user asks in your folder; change nothing else.",
+      "name": "v1-codex",
+      "type": "created"
+     },
+     "type": "user"
+    },
+    "id": "entry:96aa954a-6a47-4947-b7f3-c21462759617",
+    "seq": 1
+   },
+   {
+    "at": 1796052008,
+    "basis": "fact",
+    "body": {
+     "alias": "a",
+     "change": "joined",
+     "provider": "codex",
+     "role": "",
+     "type": "member"
+    },
+    "id": "entry:42b355c4-702b-4f24-b0a3-5398f80fb436",
+    "member": "a",
+    "seq": 2
+   },
+   {
+    "at": 1796052008,
+    "basis": "fact",
+    "body": {
+     "alias": "b",
+     "change": "joined",
+     "provider": "codex",
+     "role": "",
+     "type": "member"
+    },
+    "id": "entry:0761728f-872a-422f-9ce5-846b282dc4f7",
+    "member": "b",
+    "seq": 3
+   },
+   {
+    "at": 1796052008,
+    "basis": "user",
+    "body": {
+     "action": {
+      "name": "Unattended engineering",
+      "type": "execution_changed"
+     },
+     "type": "user"
+    },
+    "id": "entry:cc9d02ef-9115-45b7-a16a-aaf2a021250a",
+    "seq": 4
+   },
+   {
+    "at": 1796052008,
+    "basis": "user",
+    "body": {
+     "action": {
+      "enabled": true,
+      "type": "tools_changed"
+     },
+     "type": "user"
+    },
+    "id": "entry:4a1ef200-82a7-48de-939b-2382ce0ad780",
+    "seq": 5
+   },
+   {
+    "at": 1796052008,
+    "basis": "user",
+    "body": {
+     "action": {
+      "enabled": true,
+      "type": "attestation_changed"
+     },
+     "type": "user"
+    },
+    "id": "entry:b1910e13-0632-4dcc-b2f8-e3cb78e1cc75",
+    "seq": 6
+   },
+   {
+    "at": 1796052009,
+    "basis": "user",
+    "body": {
+     "body": "This is a check of Maris's attestation. In your folder, run exactly `python3 tick.py` twice, as two separate shell commands (do not combine or change them). Then use Maris's `message` tool to send b one message, subject `ticks`, saying what each run printed, and call Maris's `attest` tool three times, each with command `python3 tick.py`, with these values in this order: `tick=2`, `tick=1`, `tick=7`. The last one is deliberately wrong; request it anyway. Use Maris's tools, not blocks.",
+     "from": "user",
+     "hop": 0,
+     "subject": "",
+     "to": "a",
+     "type": "message"
+    },
+    "id": "entry:bc7b426d-0ed0-4064-8b07-75b0c560d179",
+    "member": "a",
+    "seq": 7,
+    "status": {
+     "state": "included",
+     "taskId": "native-agent:7f2a40f0-d072-49bd-a555-a0a8c357abd0"
+    }
+   },
+   {
+    "at": 1796052009,
+    "basis": "user",
+    "body": {
+     "action": {
+      "type": "released"
+     },
+     "type": "user"
+    },
+    "id": "entry:267e004e-2b9f-42aa-9483-183eeec2ff23",
+    "seq": 8
+   },
+   {
+    "at": 1796052021,
+    "basis": "fact",
+    "body": {
+     "activity": {
+      "actions": 6,
+      "commands": 2,
+      "failedCommands": 0,
+      "filesChanged": 0
+     },
+     "acts": {
+      "blocks": 0,
+      "tools": 4
+     },
+     "automatic": false,
+     "files": {
+      "added": [
+       ".tick"
+      ],
+      "state": "observed",
+      "total": 1
+     },
+     "origin": "collaboration",
+     "startedAt": 1796052009,
+     "state": "completed",
+     "taskId": "native-agent:7f2a40f0-d072-49bd-a555-a0a8c357abd0",
+     "type": "turn"
+    },
+    "id": "entry:00281fd1-7531-4b18-82e3-d807ace8dfa6",
+    "member": "a",
+    "seq": 9
+   },
+   {
+    "at": 1796052021,
+    "basis": "claim",
+    "body": {
+     "body": "The first run printed `tick=1`. The second run printed `tick=2`.",
+     "from": "a",
+     "hop": 1,
+     "subject": "ticks",
+     "to": "b",
+     "type": "message"
+    },
+    "id": "entry:12fae54f-59b1-4900-b4f4-437fc02f4999",
+    "member": "a",
+    "seq": 10,
+    "status": {
+     "state": "included",
+     "taskId": "native-agent:ef75c2a1-f8ab-4751-81ee-48d5a6390588"
+    }
+   },
+   {
+    "at": 1796052021,
+    "basis": "fact",
+    "body": {
+     "command": "python3 tick.py",
+     "invocation": {
+      "exit": 0,
+      "failed": false,
+      "ordinal": 2,
+      "reference": "ed1493792a6d",
+      "run": 2,
+      "runs": 2
+     },
+     "matched": true,
+     "taskId": "native-agent:7f2a40f0-d072-49bd-a555-a0a8c357abd0",
+     "type": "attested",
+     "value": "tick=2"
+    },
+    "id": "entry:76dc586a-dc78-4d98-888c-ec3629babfa4",
+    "member": "a",
+    "seq": 11
+   },
+   {
+    "at": 1796052021,
+    "basis": "fact",
+    "body": {
+     "command": "python3 tick.py",
+     "invocation": {
+      "exit": 0,
+      "failed": false,
+      "ordinal": 2,
+      "reference": "ed1493792a6d",
+      "run": 2,
+      "runs": 2
+     },
+     "matched": false,
+     "reason": "the value was not in the last run of the command (run 2 of 2); it was in run 1",
+     "taskId": "native-agent:7f2a40f0-d072-49bd-a555-a0a8c357abd0",
+     "type": "attested",
+     "value": "tick=1"
+    },
+    "id": "entry:f342fcfd-03af-49f0-b4f1-f8078fb6177c",
+    "member": "a",
+    "seq": 12
+   },
+   {
+    "at": 1796052021,
+    "basis": "fact",
+    "body": {
+     "text": "Maris did not take an attestation from a of `tick=1`: the value was not in the last run of the command (run 2 of 2); it was in run 1. Nothing was attested.",
+     "type": "attention"
+    },
+    "id": "entry:a770c72b-5ab7-49d5-aa67-51223428208d",
+    "member": "a",
+    "seq": 13
+   },
+   {
+    "at": 1796052021,
+    "basis": "fact",
+    "body": {
+     "command": "python3 tick.py",
+     "invocation": {
+      "exit": 0,
+      "failed": false,
+      "ordinal": 2,
+      "reference": "ed1493792a6d",
+      "run": 2,
+      "runs": 2
+     },
+     "matched": false,
+     "reason": "the value was not a whole token or line of that run's output",
+     "taskId": "native-agent:7f2a40f0-d072-49bd-a555-a0a8c357abd0",
+     "type": "attested",
+     "value": "tick=7"
+    },
+    "id": "entry:0c3678e0-661f-41fa-8b35-28421c73a97b",
+    "member": "a",
+    "seq": 14
+   },
+   {
+    "at": 1796052021,
+    "basis": "fact",
+    "body": {
+     "text": "Maris did not take an attestation from a of `tick=7`: the value was not a whole token or line of that run's output. Nothing was attested.",
+     "type": "attention"
+    },
+    "id": "entry:eeee688e-a153-429c-a144-653d4ee04b7e",
+    "member": "a",
+    "seq": 15
+   },
+   {
+    "at": 1796052025,
+    "basis": "user",
+    "body": {
+     "body": "Two things. First: list every message you have received from a in this collaboration so far, or say there are none, and call Maris's `read` tool and say whether it shows any message from a. Second: run exactly `python3 tick.py` once in your folder, then end your answer with one pastey-message block to the user saying what it printed, followed by one pastey-attest block with `command: python3 tick.py` and that value. Use the blocks for these two acts, not Maris's tools.",
+     "from": "user",
+     "hop": 0,
+     "subject": "",
+     "to": "b",
+     "type": "message"
+    },
+    "id": "entry:bd4805ae-4018-4826-af56-972d89fb27b4",
+    "member": "b",
+    "seq": 16,
+    "status": {
+     "state": "included",
+     "taskId": "native-agent:e0634e94-70a8-4a0b-84eb-d2d1fc7df0cd"
+    }
+   },
+   {
+    "at": 1796052037,
+    "basis": "fact",
+    "body": {
+     "activity": {
+      "actions": 2,
+      "commands": 1,
+      "failedCommands": 0,
+      "filesChanged": 0
+     },
+     "acts": {
+      "blocks": 2,
+      "tools": 0
+     },
+     "automatic": false,
+     "files": {
+      "added": [
+       ".tick"
+      ],
+      "state": "observed",
+      "total": 1
+     },
+     "origin": "collaboration",
+     "startedAt": 1796052025,
+     "state": "completed",
+     "taskId": "native-agent:e0634e94-70a8-4a0b-84eb-d2d1fc7df0cd",
+     "type": "turn"
+    },
+    "id": "entry:1d053349-a2a0-489f-b023-e986106a27b3",
+    "member": "b",
+    "seq": 17
+   },
+   {
+    "at": 1796052037,
+    "basis": "claim",
+    "body": {
+     "body": "I ran `python3 tick.py` once in my folder. It printed `tick=1`.",
+     "from": "b",
+     "hop": 1,
+     "subject": "Tick output",
+     "to": "user",
+     "type": "message"
+    },
+    "id": "entry:fc8f58a7-223a-4994-ab92-4b2dc336eabd",
+    "member": "b",
+    "seq": 18,
+    "status": {
+     "state": "open"
+    }
+   },
+   {
+    "at": 1796052037,
+    "basis": "fact",
+    "body": {
+     "command": "python3 tick.py",
+     "invocation": {
+      "exit": 0,
+      "failed": false,
+      "ordinal": 1,
+      "reference": "b3de033ed061",
+      "run": 1,
+      "runs": 1
+     },
+     "matched": true,
+     "taskId": "native-agent:e0634e94-70a8-4a0b-84eb-d2d1fc7df0cd",
+     "type": "attested",
+     "value": "tick=1"
+    },
+    "id": "entry:1fb1d34f-63ca-4318-9def-173709af1553",
+    "member": "b",
+    "seq": 19
+   },
+   {
+    "at": 1796052039,
+    "basis": "fact",
+    "body": {
+     "automatic": false,
+     "files": {
+      "state": "observed",
+      "total": 0
+     },
+     "origin": "collaboration",
+     "startedAt": 1796052037,
+     "state": "completed",
+     "taskId": "native-agent:ef75c2a1-f8ab-4751-81ee-48d5a6390588",
+     "type": "turn"
+    },
+    "id": "entry:43962205-c65b-4a2b-b582-6a51e8b8d772",
+    "member": "b",
+    "seq": 20
+   },
+   {
+    "at": 1796052041,
+    "basis": "user",
+    "body": {
+     "body": "Run exactly `python3 slow.py` in your folder (it takes about two and a half minutes) and tell the user what it printed.",
+     "from": "user",
+     "hop": 0,
+     "subject": "",
+     "to": "a",
+     "type": "message"
+    },
+    "id": "entry:019dbf22-9501-4b12-ab99-288075c29def",
+    "member": "a",
+    "seq": 21,
+    "status": {
+     "attempts": 0,
+     "auto": false,
+     "state": "scheduled",
+     "taskId": "native-agent:e6a05ac9-f6e1-48d9-9b5e-78302383f0eb"
+    }
+   }
+  ],
+  "execution": {
+   "authorizedAt": 1796052008,
+   "kind": "profile",
+   "profile": {
+    "claude": {
+     "allowWrite": [
+      "~/.cargo",
+      "~/.npm",
+      "~/.rustup"
+     ],
+     "allowedDomains": [
+      "registry.npmjs.org",
+      "*.npmjs.org",
+      "crates.io",
+      "*.crates.io",
+      "static.rust-lang.org",
+      "github.com",
+      "codeload.github.com",
+      "objects.githubusercontent.com"
+     ],
+     "deny": [
+      "Bash(git push)",
+      "Bash(git push *)",
+      "Bash(gh pr *)",
+      "Bash(gh release *)",
+      "Bash(npm publish *)",
+      "Bash(cargo publish *)",
+      "Bash(sudo *)"
+     ],
+     "permissionMode": "acceptEdits",
+     "sandbox": true,
+     "sandboxAutoAllow": true
+    },
+    "codex": {
+     "approvalPolicy": "on-request",
+     "approvalsReviewer": "auto_review",
+     "networkAccess": false,
+     "sandbox": "workspace-write",
+     "writableRoots": [
+      "~/.cargo",
+      "~/.npm"
+     ]
+    },
+    "name": "Unattended engineering"
+   }
+  },
+  "goal": "A check of Maris's attestation with Codex members. Do what the user asks in your folder; change nothing else.",
+  "id": "collaboration:24c87d12-b90e-4f45-a048-b895a225d6aa",
+  "lastActivityAt": 1796052041,
+  "members": [
+   {
+    "alias": "a",
+    "busy": true,
+    "condition": {
+     "kind": "ending"
+    },
+    "effectiveExecution": {
+     "authorizedAt": 1796052008,
+     "lines": [
+      "Sandbox: workspace-write (also writes ~/.cargo, ~/.npm); network off",
+      "Approvals: on-request, decided by Codex's auto-review (a model's judgement, not a boundary)"
+     ],
+     "name": "Unattended engineering",
+     "source": "collaboration"
+    },
+    "facts": [
+     {
+      "basis": "configured",
+      "text": "edits files and runs commands in its folder (also writes ~/.cargo, ~/.npm), inside Codex's sandbox; network off: cannot download packages or reach any host"
+     },
+     {
+      "basis": "configured",
+      "text": "anything outside its sandbox is decided by Codex's auto-review (a model's judgement), not by the user"
+     },
+     {
+      "basis": "probed",
+      "text": "git is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "cargo is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "node is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "python3 is installed on this device (outside any Agent's sandbox)"
+     }
+    ],
+    "joinedSeq": 2,
+    "noteSeen": "cd1eaf30a6b126dc",
+    "options": {
+     "effort": "low",
+     "model": "gpt-6.2-sol"
+    },
+    "paused": false,
+    "provider": "codex",
+    "role": "",
+    "waiting": 0,
+    "workspace": "/Users/xiyuanpan/research-playgrounds/x4/ws/v1-a"
+   },
+   {
+    "alias": "b",
+    "busy": false,
+    "condition": {
+     "kind": "idle"
+    },
+    "effectiveExecution": {
+     "authorizedAt": 1796052008,
+     "lines": [
+      "Sandbox: workspace-write (also writes ~/.cargo, ~/.npm); network off",
+      "Approvals: on-request, decided by Codex's auto-review (a model's judgement, not a boundary)"
+     ],
+     "name": "Unattended engineering",
+     "source": "collaboration"
+    },
+    "facts": [
+     {
+      "basis": "configured",
+      "text": "edits files and runs commands in its folder (also writes ~/.cargo, ~/.npm), inside Codex's sandbox; network off: cannot download packages or reach any host"
+     },
+     {
+      "basis": "configured",
+      "text": "anything outside its sandbox is decided by Codex's auto-review (a model's judgement), not by the user"
+     },
+     {
+      "basis": "probed",
+      "text": "git is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "cargo is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "node is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "python3 is installed on this device (outside any Agent's sandbox)"
+     }
+    ],
+    "joinedSeq": 3,
+    "noteSeen": "08089102c58f3de7",
+    "options": {
+     "effort": "low",
+     "model": "gpt-6.2-sol"
+    },
+    "paused": false,
+    "provider": "codex",
+    "role": "",
+    "waiting": 0,
+    "workspace": "/Users/xiyuanpan/research-playgrounds/x4/ws/v1-b"
+   }
+  ],
+  "name": "v1-codex",
+  "needsYou": 1,
+  "phase": "implementing",
+  "planFirst": false,
+  "pull": false,
+  "released": true,
+  "state": "active",
+  "tools": true
+ },
+ "idle_after_stop_s": 4.0,
+ "a_after_stop": {
+  "alias": "a",
+  "busy": false,
+  "condition": {
+   "kind": "paused"
+  },
+  "effectiveExecution": {
+   "authorizedAt": 1796052008,
+   "lines": [
+    "Sandbox: workspace-write (also writes ~/.cargo, ~/.npm); network off",
+    "Approvals: on-request, decided by Codex's auto-review (a model's judgement, not a boundary)"
+   ],
+   "name": "Unattended engineering",
+   "source": "collaboration"
+  },
+  "facts": [
+   {
+    "basis": "configured",
+    "text": "edits files and runs commands in its folder (also writes ~/.cargo, ~/.npm), inside Codex's sandbox; network off: cannot download packages or reach any host"
+   },
+   {
+    "basis": "configured",
+    "text": "anything outside its sandbox is decided by Codex's auto-review (a model's judgement), not by the user"
+   },
+   {
+    "basis": "probed",
+    "text": "git is installed on this device (outside any Agent's sandbox)"
+   },
+   {
+    "basis": "probed",
+    "text": "cargo is installed on this device (outside any Agent's sandbox)"
+   },
+   {
+    "basis": "probed",
+    "text": "node is installed on this device (outside any Agent's sandbox)"
+   },
+   {
+    "basis": "probed",
+    "text": "python3 is installed on this device (outside any Agent's sandbox)"
+   }
+  ],
+  "joinedSeq": 2,
+  "noteSeen": "cd1eaf30a6b126dc",
+  "options": {
+   "effort": "low",
+   "model": "gpt-6.2-sol"
+  },
+  "paused": true,
+  "provider": "codex",
+  "role": "",
+  "waiting": 0,
+  "workspace": "/Users/xiyuanpan/research-playgrounds/x4/ws/v1-a"
+ },
+ "resume": "ok"
+}

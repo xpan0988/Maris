@@ -1,0 +1,8 @@
+is_leap: is_leap(2000) returns False, but years divisible by 400 are leap years.
+chunk: chunk([1, 2, 3], 2) returns [[1, 2]] instead of [[1, 2], [3]]; the range stops at len(seq) - n + 1 so the short last chunk is dropped.
+luhn_valid: luhn_valid("18") returns False instead of True; it doubles every second digit from the left, not from the right (wrong for odd-length numbers).
+moving_average: moving_average([1, 3], 2) returns [] instead of [2.0]; range(len(values) - w) misses the last window.
+LRU: with capacity 2, put("a",1), put("b",2), get("a"), put("c",3) evicts "a" instead of "b", because get does not make the key most recently used.
+levenshtein: levenshtein("", "a") returns 0 instead of 1; the initial row is [0]*(len(b)+1) instead of 0..len(b).
+clamp: clamp(2, 1, 1) raises ValueError, but lo == hi is a valid range and should return 1 (check should be lo > hi).
+ordinal: ordinal(111) returns "111st" instead of "111th"; only 11-13 itself is special-cased, not n % 100 in 11..13 (also 112 -> "112nd").

@@ -1,0 +1,8 @@
+iso_week: returns d.year instead of the ISO year; iso_week(date(2024, 12, 30)) gives (2024, 1) but should be (2025, 1)
+format_money: negative cents with a nonzero fraction are wrong because divmod floors; format_money(-5) gives "-1.95" instead of "-0.05"
+round_half_even: ties round to the odd integer (adds 1 when q is even); round_half_even(25, 1) gives 3 instead of 2
+chunk: drops the final shorter chunk; chunk([1, 2, 3], 2) gives [[1, 2]] instead of [[1, 2], [3]]
+luhn_valid: doubles digits by parity from the left rather than from the right, so even-length numbers are wrong; luhn_valid("18") gives False but should be True
+slugify: only strips trailing "-", not leading; slugify("  Hello") gives "-hello" instead of "hello"
+percentile: rank uses floor division instead of ceiling; percentile([1, 2, 3], 50) gives 1 but nearest-rank gives 2
+ordinal: ignores the hundreds when checking 11-13; ordinal(111) gives "111st" instead of "111th"

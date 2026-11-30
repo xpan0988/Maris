@@ -1,0 +1,9 @@
+is_leap: is_leap(2000) returns False, but Gregorian years divisible by 400 are leap years.
+days_in_month: days_in_month(2000, 2) returns 28 instead of 29 because 2000 is a leap year.
+add_months: add_months(date(2000, 1, 31), 1) returns date(2000, 2, 28) instead of date(2000, 2, 29).
+parse_duration: parse_duration("250ms") raises ValueError instead of returning 0.25 because the regex matches m before ms.
+chunk: chunk([1, 2, 3], 2) returns [[1, 2]] instead of [[1, 2], [3]], dropping the short final chunk.
+luhn_valid: luhn_valid("18") returns False instead of True because it doubles the rightmost digit instead of the digit to its left.
+LRU: With capacity 2, put("a", 1), put("b", 2), get("a"), then put("c", 3) evicts "a" instead of "b" because get does not update recency.
+parse_csv_line: The CSV line '"a""b"' produces ['ab"'] instead of ['a"b'] because the escaped quote closes the quoted field.
+clamp: clamp(5, 3, 3) raises ValueError instead of returning 3 for the valid singleton range.

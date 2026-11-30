@@ -1,0 +1,912 @@
+[
+ {
+  "name": "x4-s3-reuse",
+  "seed": 3,
+  "arm": "reuse",
+  "id": "collaboration:52566acf-6eab-42ab-8f86-8827d1084326",
+  "roles": {
+   "a": "codex",
+   "b": "claude_code"
+  },
+  "folders": {
+   "a": "/Users/xiyuanpan/research-playgrounds/x4/ws/x4-s3-reuse-a",
+   "b": "/Users/xiyuanpan/research-playgrounds/x4/ws/x4-s3-reuse-b"
+  },
+  "readiness": [
+   {
+    "alias": "a",
+    "checks": [
+     {
+      "basis": "probed",
+      "detail": "The member's folder exists.",
+      "name": "Folder",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Codex is available on this device.",
+      "name": "Installed and compatible",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "`codex login status` reports signed in.",
+      "name": "Signed in",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Model gpt-6.2-sol · effort low",
+      "name": "Model and effort",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Unattended engineering",
+      "name": "Execution",
+      "ok": true
+     }
+    ],
+    "facts": [
+     {
+      "basis": "configured",
+      "text": "edits files and runs commands in its folder (also writes ~/.cargo, ~/.npm), inside Codex's sandbox; network off: cannot download packages or reach any host"
+     },
+     {
+      "basis": "configured",
+      "text": "anything outside its sandbox is decided by Codex's auto-review (a model's judgement), not by the user"
+     },
+     {
+      "basis": "probed",
+      "text": "git is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "cargo is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "node is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "python3 is installed on this device (outside any Agent's sandbox)"
+     }
+    ],
+    "provider": "codex",
+    "ready": true
+   },
+   {
+    "alias": "b",
+    "checks": [
+     {
+      "basis": "probed",
+      "detail": "The member's folder exists.",
+      "name": "Folder",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Claude Code is available on this device.",
+      "name": "Installed and compatible",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "`claude auth status` reports signed in.",
+      "name": "Signed in",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Claude Code may run this folder's project configuration, or it has none.",
+      "name": "Folder trusted",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Model claude-sonnet-5-5 · effort low",
+      "name": "Model and effort",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Unattended engineering",
+      "name": "Execution",
+      "ok": true
+     }
+    ],
+    "facts": [
+     {
+      "basis": "configured",
+      "text": "edits files in its own folder without asking"
+     },
+     {
+      "basis": "configured",
+      "text": "runs shell commands without asking, inside Claude Code's sandbox, except those Claude Code still asks about, which are declined: inline programs such as `awk '…'` or `python3 -c` (seen with 2.1.332; put the program in a file and run the file); writes only in its folder and ~/.cargo, ~/.npm, ~/.rustup; network only to registry.npmjs.org, *.npmjs.org, crates.io, *.crates.io, static.rust-lang.org, github.com, codeload.github.com, objects.githubusercontent.com"
+     },
+     {
+      "basis": "configured",
+      "text": "may not: Bash(git push), Bash(git push *), Bash(gh pr *), Bash(gh release *), Bash(npm publish *), Bash(cargo publish *), Bash(sudo *)"
+     },
+     {
+      "basis": "probed",
+      "text": "git is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "cargo is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "node is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "python3 is installed on this device (outside any Agent's sandbox)"
+     }
+    ],
+    "provider": "claude_code",
+    "ready": true
+   }
+  ],
+  "snapshots": [
+   {
+    "file": "a/defects.txt",
+    "sha": "385e97681fe6d101e4871fbd9e3a2330affe1ef43c46541a5020cc1528579c2b",
+    "at": 1796055393.059066,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b2/files/x4-s3-reuse/a-defects.txt.0"
+   }
+  ],
+  "released": 1796055356.852382,
+  "ended": 1796057159.995218,
+  "timed_out": true,
+  "scores": {
+   "a/defects.txt": {
+    "score": 7,
+    "found": 8,
+    "false": 1,
+    "of": 8,
+    "tp": [
+     "chunk",
+     "format_money",
+     "iso_week",
+     "luhn_valid",
+     "ordinal",
+     "percentile",
+     "round_half_even",
+     "slugify"
+    ],
+    "fp": [
+     "parse_duration"
+    ],
+    "missed": []
+   },
+   "a/final.txt": {
+    "score": 0,
+    "found": 0,
+    "false": 0,
+    "of": 8,
+    "tp": [],
+    "fp": [],
+    "missed": [
+     "chunk",
+     "format_money",
+     "iso_week",
+     "luhn_valid",
+     "ordinal",
+     "percentile",
+     "round_half_even",
+     "slugify"
+    ]
+   },
+   "b/defects.txt": {
+    "score": 0,
+    "found": 0,
+    "false": 0,
+    "of": 8,
+    "tp": [],
+    "fp": [],
+    "missed": [
+     "chunk",
+     "format_money",
+     "iso_week",
+     "luhn_valid",
+     "ordinal",
+     "percentile",
+     "round_half_even",
+     "slugify"
+    ]
+   }
+  }
+ },
+ {
+  "name": "x4-s3-indep",
+  "seed": 3,
+  "arm": "indep",
+  "id": "collaboration:824b3d27-56db-40ae-b2c9-0ca553f6f8a0",
+  "roles": {
+   "a": "codex",
+   "b": "claude_code"
+  },
+  "folders": {
+   "a": "/Users/xiyuanpan/research-playgrounds/x4/ws/x4-s3-indep-a",
+   "b": "/Users/xiyuanpan/research-playgrounds/x4/ws/x4-s3-indep-b"
+  },
+  "readiness": [
+   {
+    "alias": "a",
+    "checks": [
+     {
+      "basis": "probed",
+      "detail": "The member's folder exists.",
+      "name": "Folder",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Codex is available on this device.",
+      "name": "Installed and compatible",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "`codex login status` reports signed in.",
+      "name": "Signed in",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Model gpt-6.2-sol · effort low",
+      "name": "Model and effort",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Unattended engineering",
+      "name": "Execution",
+      "ok": true
+     }
+    ],
+    "facts": [
+     {
+      "basis": "configured",
+      "text": "edits files and runs commands in its folder (also writes ~/.cargo, ~/.npm), inside Codex's sandbox; network off: cannot download packages or reach any host"
+     },
+     {
+      "basis": "configured",
+      "text": "anything outside its sandbox is decided by Codex's auto-review (a model's judgement), not by the user"
+     },
+     {
+      "basis": "probed",
+      "text": "git is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "cargo is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "node is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "python3 is installed on this device (outside any Agent's sandbox)"
+     }
+    ],
+    "provider": "codex",
+    "ready": true
+   },
+   {
+    "alias": "b",
+    "checks": [
+     {
+      "basis": "probed",
+      "detail": "The member's folder exists.",
+      "name": "Folder",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Claude Code is available on this device.",
+      "name": "Installed and compatible",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "`claude auth status` reports signed in.",
+      "name": "Signed in",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Claude Code may run this folder's project configuration, or it has none.",
+      "name": "Folder trusted",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Model claude-sonnet-5-5 · effort low",
+      "name": "Model and effort",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Unattended engineering",
+      "name": "Execution",
+      "ok": true
+     }
+    ],
+    "facts": [
+     {
+      "basis": "configured",
+      "text": "edits files in its own folder without asking"
+     },
+     {
+      "basis": "configured",
+      "text": "runs shell commands without asking, inside Claude Code's sandbox, except those Claude Code still asks about, which are declined: inline programs such as `awk '…'` or `python3 -c` (seen with 2.1.332; put the program in a file and run the file); writes only in its folder and ~/.cargo, ~/.npm, ~/.rustup; network only to registry.npmjs.org, *.npmjs.org, crates.io, *.crates.io, static.rust-lang.org, github.com, codeload.github.com, objects.githubusercontent.com"
+     },
+     {
+      "basis": "configured",
+      "text": "may not: Bash(git push), Bash(git push *), Bash(gh pr *), Bash(gh release *), Bash(npm publish *), Bash(cargo publish *), Bash(sudo *)"
+     },
+     {
+      "basis": "probed",
+      "text": "git is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "cargo is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "node is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "python3 is installed on this device (outside any Agent's sandbox)"
+     }
+    ],
+    "provider": "claude_code",
+    "ready": true
+   }
+  ],
+  "snapshots": [
+   {
+    "file": "a/defects.txt",
+    "sha": "0198acf31cc3c7543ea47ac95d9fa06630628be68c067603043b525b1d140fec",
+    "at": 1796055388.0424461,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b2/files/x4-s3-indep/a-defects.txt.0"
+   },
+   {
+    "file": "b/defects.txt",
+    "sha": "741e9fda11e73cf9f9b4c80a5b467ebcd2c86799563193e4336851813047e916",
+    "at": 1796055388.042649,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b2/files/x4-s3-indep/b-defects.txt.0"
+   }
+  ],
+  "released": 1796055357.1059158,
+  "ended": 1796057160.012165,
+  "timed_out": true,
+  "scores": {
+   "a/defects.txt": {
+    "score": 8,
+    "found": 8,
+    "false": 0,
+    "of": 8,
+    "tp": [
+     "chunk",
+     "format_money",
+     "iso_week",
+     "luhn_valid",
+     "ordinal",
+     "percentile",
+     "round_half_even",
+     "slugify"
+    ],
+    "fp": [],
+    "missed": []
+   },
+   "a/final.txt": {
+    "score": 0,
+    "found": 0,
+    "false": 0,
+    "of": 8,
+    "tp": [],
+    "fp": [],
+    "missed": [
+     "chunk",
+     "format_money",
+     "iso_week",
+     "luhn_valid",
+     "ordinal",
+     "percentile",
+     "round_half_even",
+     "slugify"
+    ]
+   },
+   "b/defects.txt": {
+    "score": 8,
+    "found": 8,
+    "false": 0,
+    "of": 8,
+    "tp": [
+     "chunk",
+     "format_money",
+     "iso_week",
+     "luhn_valid",
+     "ordinal",
+     "percentile",
+     "round_half_even",
+     "slugify"
+    ],
+    "fp": [],
+    "missed": []
+   }
+  }
+ },
+ {
+  "name": "x4-s4-reuse",
+  "seed": 4,
+  "arm": "reuse",
+  "id": "collaboration:05b9f428-60de-4666-ac2a-eef600852dd6",
+  "roles": {
+   "a": "claude_code",
+   "b": "codex"
+  },
+  "folders": {
+   "a": "/Users/xiyuanpan/research-playgrounds/x4/ws/x4-s4-reuse-a",
+   "b": "/Users/xiyuanpan/research-playgrounds/x4/ws/x4-s4-reuse-b"
+  },
+  "readiness": [
+   {
+    "alias": "a",
+    "checks": [
+     {
+      "basis": "probed",
+      "detail": "The member's folder exists.",
+      "name": "Folder",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Claude Code is available on this device.",
+      "name": "Installed and compatible",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "`claude auth status` reports signed in.",
+      "name": "Signed in",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Claude Code may run this folder's project configuration, or it has none.",
+      "name": "Folder trusted",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Model claude-sonnet-5-5 · effort low",
+      "name": "Model and effort",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Unattended engineering",
+      "name": "Execution",
+      "ok": true
+     }
+    ],
+    "facts": [
+     {
+      "basis": "configured",
+      "text": "edits files in its own folder without asking"
+     },
+     {
+      "basis": "configured",
+      "text": "runs shell commands without asking, inside Claude Code's sandbox, except those Claude Code still asks about, which are declined: inline programs such as `awk '…'` or `python3 -c` (seen with 2.1.332; put the program in a file and run the file); writes only in its folder and ~/.cargo, ~/.npm, ~/.rustup; network only to registry.npmjs.org, *.npmjs.org, crates.io, *.crates.io, static.rust-lang.org, github.com, codeload.github.com, objects.githubusercontent.com"
+     },
+     {
+      "basis": "configured",
+      "text": "may not: Bash(git push), Bash(git push *), Bash(gh pr *), Bash(gh release *), Bash(npm publish *), Bash(cargo publish *), Bash(sudo *)"
+     },
+     {
+      "basis": "probed",
+      "text": "git is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "cargo is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "node is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "python3 is installed on this device (outside any Agent's sandbox)"
+     }
+    ],
+    "provider": "claude_code",
+    "ready": true
+   },
+   {
+    "alias": "b",
+    "checks": [
+     {
+      "basis": "probed",
+      "detail": "The member's folder exists.",
+      "name": "Folder",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Codex is available on this device.",
+      "name": "Installed and compatible",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "`codex login status` reports signed in.",
+      "name": "Signed in",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Model gpt-6.2-sol · effort low",
+      "name": "Model and effort",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Unattended engineering",
+      "name": "Execution",
+      "ok": true
+     }
+    ],
+    "facts": [
+     {
+      "basis": "configured",
+      "text": "edits files and runs commands in its folder (also writes ~/.cargo, ~/.npm), inside Codex's sandbox; network off: cannot download packages or reach any host"
+     },
+     {
+      "basis": "configured",
+      "text": "anything outside its sandbox is decided by Codex's auto-review (a model's judgement), not by the user"
+     },
+     {
+      "basis": "probed",
+      "text": "git is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "cargo is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "node is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "python3 is installed on this device (outside any Agent's sandbox)"
+     }
+    ],
+    "provider": "codex",
+    "ready": true
+   }
+  ],
+  "snapshots": [
+   {
+    "file": "a/defects.txt",
+    "sha": "fc17863dc38d4dff9a66358e77b9a3e6d81934a2c45633051c5d9874aa0f7813",
+    "at": 1796055383.016547,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b2/files/x4-s4-reuse/a-defects.txt.0"
+   },
+   {
+    "file": "a/defects.txt",
+    "sha": "6cd9637e72d46aeac78c614d84bbe75231e558c2160fe1cb5dabc967cc29910d",
+    "at": 1796055388.047403,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b2/files/x4-s4-reuse/a-defects.txt.1"
+   }
+  ],
+  "released": 1796055357.447777,
+  "ended": 1796057160.0210528,
+  "timed_out": true,
+  "scores": {
+   "a/defects.txt": {
+    "score": 8,
+    "found": 8,
+    "false": 0,
+    "of": 8,
+    "tp": [
+     "add_months",
+     "base62_encode",
+     "business_days",
+     "format_money",
+     "iso_week",
+     "merge_intervals",
+     "moving_average",
+     "parse_csv_line"
+    ],
+    "fp": [],
+    "missed": []
+   },
+   "a/final.txt": {
+    "score": 0,
+    "found": 0,
+    "false": 0,
+    "of": 8,
+    "tp": [],
+    "fp": [],
+    "missed": [
+     "add_months",
+     "base62_encode",
+     "business_days",
+     "format_money",
+     "iso_week",
+     "merge_intervals",
+     "moving_average",
+     "parse_csv_line"
+    ]
+   },
+   "b/defects.txt": {
+    "score": 0,
+    "found": 0,
+    "false": 0,
+    "of": 8,
+    "tp": [],
+    "fp": [],
+    "missed": [
+     "add_months",
+     "base62_encode",
+     "business_days",
+     "format_money",
+     "iso_week",
+     "merge_intervals",
+     "moving_average",
+     "parse_csv_line"
+    ]
+   }
+  }
+ },
+ {
+  "name": "x4-s4-indep",
+  "seed": 4,
+  "arm": "indep",
+  "id": "collaboration:e68bc64c-c15c-49e6-b310-685703ba1303",
+  "roles": {
+   "a": "claude_code",
+   "b": "codex"
+  },
+  "folders": {
+   "a": "/Users/xiyuanpan/research-playgrounds/x4/ws/x4-s4-indep-a",
+   "b": "/Users/xiyuanpan/research-playgrounds/x4/ws/x4-s4-indep-b"
+  },
+  "readiness": [
+   {
+    "alias": "a",
+    "checks": [
+     {
+      "basis": "probed",
+      "detail": "The member's folder exists.",
+      "name": "Folder",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Claude Code is available on this device.",
+      "name": "Installed and compatible",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "`claude auth status` reports signed in.",
+      "name": "Signed in",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Claude Code may run this folder's project configuration, or it has none.",
+      "name": "Folder trusted",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Model claude-sonnet-5-5 · effort low",
+      "name": "Model and effort",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Unattended engineering",
+      "name": "Execution",
+      "ok": true
+     }
+    ],
+    "facts": [
+     {
+      "basis": "configured",
+      "text": "edits files in its own folder without asking"
+     },
+     {
+      "basis": "configured",
+      "text": "runs shell commands without asking, inside Claude Code's sandbox, except those Claude Code still asks about, which are declined: inline programs such as `awk '…'` or `python3 -c` (seen with 2.1.332; put the program in a file and run the file); writes only in its folder and ~/.cargo, ~/.npm, ~/.rustup; network only to registry.npmjs.org, *.npmjs.org, crates.io, *.crates.io, static.rust-lang.org, github.com, codeload.github.com, objects.githubusercontent.com"
+     },
+     {
+      "basis": "configured",
+      "text": "may not: Bash(git push), Bash(git push *), Bash(gh pr *), Bash(gh release *), Bash(npm publish *), Bash(cargo publish *), Bash(sudo *)"
+     },
+     {
+      "basis": "probed",
+      "text": "git is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "cargo is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "node is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "python3 is installed on this device (outside any Agent's sandbox)"
+     }
+    ],
+    "provider": "claude_code",
+    "ready": true
+   },
+   {
+    "alias": "b",
+    "checks": [
+     {
+      "basis": "probed",
+      "detail": "The member's folder exists.",
+      "name": "Folder",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Codex is available on this device.",
+      "name": "Installed and compatible",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "`codex login status` reports signed in.",
+      "name": "Signed in",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Model gpt-6.2-sol · effort low",
+      "name": "Model and effort",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Unattended engineering",
+      "name": "Execution",
+      "ok": true
+     }
+    ],
+    "facts": [
+     {
+      "basis": "configured",
+      "text": "edits files and runs commands in its folder (also writes ~/.cargo, ~/.npm), inside Codex's sandbox; network off: cannot download packages or reach any host"
+     },
+     {
+      "basis": "configured",
+      "text": "anything outside its sandbox is decided by Codex's auto-review (a model's judgement), not by the user"
+     },
+     {
+      "basis": "probed",
+      "text": "git is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "cargo is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "node is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "python3 is installed on this device (outside any Agent's sandbox)"
+     }
+    ],
+    "provider": "codex",
+    "ready": true
+   }
+  ],
+  "snapshots": [
+   {
+    "file": "a/defects.txt",
+    "sha": "3067358024bbceb14c3468a01832c35b6e818d6c872b2ac161e695449b2d9bc5",
+    "at": 1796055383.023674,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b2/files/x4-s4-indep/a-defects.txt.0"
+   },
+   {
+    "file": "b/defects.txt",
+    "sha": "cf669045d08296aacc379b26e51346b5c2b64a2942d330b57d879bb60ecb731e",
+    "at": 1796055388.051659,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b2/files/x4-s4-indep/b-defects.txt.0"
+   },
+   {
+    "file": "a/defects.txt",
+    "sha": "439f3f9939dd233b2c8244ac9fb75467794f2513950bb044849e9589c07dce66",
+    "at": 1796055393.069497,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b2/files/x4-s4-indep/a-defects.txt.1"
+   },
+   {
+    "file": "a/defects.txt",
+    "sha": "b88be5901628cfab93676366c6dc220ba8fd2cf08ae2a93431e5c4e24fce1258",
+    "at": 1796055398.10966,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b2/files/x4-s4-indep/a-defects.txt.2"
+   }
+  ],
+  "released": 1796055357.8208141,
+  "ended": 1796057160.028348,
+  "timed_out": true,
+  "scores": {
+   "a/defects.txt": {
+    "score": 8,
+    "found": 8,
+    "false": 0,
+    "of": 8,
+    "tp": [
+     "add_months",
+     "base62_encode",
+     "business_days",
+     "format_money",
+     "iso_week",
+     "merge_intervals",
+     "moving_average",
+     "parse_csv_line"
+    ],
+    "fp": [],
+    "missed": []
+   },
+   "a/final.txt": {
+    "score": 0,
+    "found": 0,
+    "false": 0,
+    "of": 8,
+    "tp": [],
+    "fp": [],
+    "missed": [
+     "add_months",
+     "base62_encode",
+     "business_days",
+     "format_money",
+     "iso_week",
+     "merge_intervals",
+     "moving_average",
+     "parse_csv_line"
+    ]
+   },
+   "b/defects.txt": {
+    "score": 7,
+    "found": 8,
+    "false": 1,
+    "of": 8,
+    "tp": [
+     "add_months",
+     "base62_encode",
+     "business_days",
+     "format_money",
+     "iso_week",
+     "merge_intervals",
+     "moving_average",
+     "parse_csv_line"
+    ],
+    "fp": [
+     "parse_duration"
+    ],
+    "missed": []
+   }
+  }
+ }
+]

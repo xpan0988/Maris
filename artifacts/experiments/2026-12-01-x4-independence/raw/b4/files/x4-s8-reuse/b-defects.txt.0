@@ -1,0 +1,8 @@
+add_months: uses days_in_month(d.year, m) instead of the result year y, so the leap-year check is on the wrong year; add_months(date(2023,1,31), 13) returns 2024-02-28 instead of 2024-02-29
+format_money: negative cents with a nonzero fractional part use divmod floor semantics; format_money(-5) returns "-1.95" instead of "-0.05"
+round_half_even: rounds ties up when q is even instead of when q is odd; round_half_even(25, 1) returns 3 instead of 2 (and -25 gives -3)
+merge_intervals: uses s < out[-1][1] so touching intervals are not merged; merge_intervals([(1,3),(3,5)]) returns [(1,3),(3,5)] instead of [(1,5)]
+chunk: range stop len(seq)-n+1 drops the final shorter chunk; chunk([1,2,3,4,5], 2) returns [[1,2],[3,4]] instead of [[1,2],[3,4],[5]]
+luhn_valid: doubles digits at odd indices counted from the left instead of every second digit from the right, wrong for even-length numbers; luhn_valid("18") returns False but should be True
+LRU: get does not make the key most recently used (no move_to_end); with capacity 2, put(1,'a'), put(2,'b'), get(1), put(3,'c') evicts key 1 instead of key 2
+parse_duration: rejects a negative integer part even though the grammar allows integer parts without a sign restriction; parse_duration("-1s") raises ValueError instead of returning -1.0

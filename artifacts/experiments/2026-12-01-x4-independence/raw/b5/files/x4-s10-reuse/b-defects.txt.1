@@ -1,0 +1,8 @@
+add_months: uses days_in_month(d.year, m) instead of the target year y, so add_months(date(2024,1,31), 13) looks up February of 2024 (29 days) and raises ValueError on date(2025,2,29); it should return 2025-02-28
+business_days: range(0, (end-start).days) counts start and excludes end, but the spec counts dates after start up to and including end; business_days(date(2024,1,5), date(2024,1,6)) returns 1 (Fri counted) but should be 0
+format_money: negative amounts with a nonzero cents part are wrong because divmod floors the negative number; format_money(-5) returns "-1.95" but should be "-0.05"
+round_half_even: rounds up on a tie when q is even instead of when q is odd; round_half_even(25, 1) returns 3 but should be 2
+percentile: rank = p*n//100 floors instead of taking the ceiling; percentile([1,2,3], 50) returns 1 but the nearest-rank value is 2
+moving_average: range(len(values) - w) is one window short; moving_average([1,2,3], 2) returns [1.5] but should be [1.5, 2.5]
+LRU: get does not make the key most recently used (no move_to_end); with capacity 2, put(1,'a'), put(2,'b'), get(1), put(3,'c') evicts key 1 but should evict key 2
+parse_csv_line: an escaped "" inside a quoted field closes the quote and drops the quote character; parse_csv_line('"a""b",c') returns ['ab"', 'c'] but should be ['a"b', 'c']

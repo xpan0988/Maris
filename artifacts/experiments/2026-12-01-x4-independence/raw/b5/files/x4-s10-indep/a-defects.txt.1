@@ -1,0 +1,8 @@
+add_months: days_in_month is called with d.year instead of the target year y; add_months(date(2023,1,31), 13) gives 2024-02-28 instead of 2024-02-29
+business_days: counts start and excludes end instead of counting after start through end; business_days(date(2024,1,6), date(2024,1,8)) (Sat to Mon) returns 0 instead of 1
+format_money: negative cents use divmod on the signed value, so format_money(-5) returns "-1.95" instead of "-0.05"
+round_half_even: rounds a tie up when the quotient is even instead of odd; round_half_even(25, 1) returns 3 instead of 2
+percentile: rank uses floor division instead of ceil; percentile([1, 2, 3], 50) returns 1 instead of 2
+moving_average: range(len(values) - w) omits the last window; moving_average([1, 2, 3], 2) returns [1.5] instead of [1.5, 2.5]
+LRU: get does not make the key most recently used; with capacity 2, put(1,'a'), put(2,'b'), get(1), put(3,'c') evicts 1 instead of 2
+parse_csv_line: inside quotes a doubled "" closes the quote instead of yielding a literal " and staying quoted; parse_csv_line('"a""b",c') returns ['ab,c'] instead of ['a"b', 'c']

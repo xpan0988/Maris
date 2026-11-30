@@ -1,0 +1,7 @@
+is_leap: ignores the 400-year rule, so is_leap(2000) returns False (should be True)
+parse_duration: regex alternation (h|m|s|ms) matches "m" before "ms", so parse_duration("250ms") raises ValueError instead of returning 0.25
+chunk: range stops at len(seq)-n+1, so the shorter last piece is dropped: chunk([1,2,3], 2) returns [[1, 2]] instead of [[1, 2], [3]]
+luhn_valid: doubles digits at odd indexes from the left instead of from the right, so even-length numbers are wrong: luhn_valid("18") returns False (should be True)
+LRU: get does not make the key most recently used: with capacity 2, put(1,'a'), put(2,'b'), get(1), put(3,'c') evicts key 1 instead of key 2
+parse_csv_line: inside quotes a doubled "" closes the quote and drops the character instead of yielding a literal quote and staying quoted: parse_csv_line('"a""b"') returns ['ab'] instead of ['a"b']
+clamp: raises ValueError when lo == hi (uses lo >= hi): clamp(5, 3, 3) raises instead of returning 3

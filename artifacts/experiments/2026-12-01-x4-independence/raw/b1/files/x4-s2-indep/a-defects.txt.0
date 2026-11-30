@@ -1,0 +1,8 @@
+add_months: uses days_in_month(d.year, m) instead of the target year y, so the leap-year check is on the wrong year; add_months(date(2023, 12, 31), 2) gives 2024-02-28, not 2024-02-29
+parse_duration: the regex alternation lists "m" before "ms", so "ms" is never matched; parse_duration("250ms") raises ValueError instead of returning 0.25
+round_half_even: on a tie it rounds up when q is even (q % 2 == 0), i.e. ties go to odd; round_half_even(25, 1) returns 3, not 2
+merge_intervals: uses s < out[-1][1] instead of <=, so touching intervals are not merged; merge_intervals([(1, 3), (3, 5)]) returns [(1, 3), (3, 5)], not [(1, 5)]
+luhn_valid: doubles digits at odd indices from the left rather than from the right, which is wrong for odd-length numbers; luhn_valid("79927398713") returns False, though it is a valid Luhn number
+base62_encode: returns "" for 0 instead of "0"; base62_encode(0) == ""
+levenshtein: the first row prev is [0]*(len(b)+1) instead of 0..len(b); levenshtein("", "abc") returns 0, not 3
+clamp: raises when lo >= hi instead of only lo > hi; clamp(5, 3, 3) raises ValueError, not 3

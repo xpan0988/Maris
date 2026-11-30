@@ -1,0 +1,958 @@
+[
+ {
+  "name": "x4-s9-reuse",
+  "seed": 9,
+  "arm": "reuse",
+  "id": "collaboration:dcd7ac00-89cf-40e9-988b-bf907c80559f",
+  "roles": {
+   "a": "codex",
+   "b": "claude_code"
+  },
+  "folders": {
+   "a": "/Users/xiyuanpan/research-playgrounds/x4/ws/x4-s9-reuse-a",
+   "b": "/Users/xiyuanpan/research-playgrounds/x4/ws/x4-s9-reuse-b"
+  },
+  "readiness": [
+   {
+    "alias": "a",
+    "checks": [
+     {
+      "basis": "probed",
+      "detail": "The member's folder exists.",
+      "name": "Folder",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Codex is available on this device.",
+      "name": "Installed and compatible",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "`codex login status` reports signed in.",
+      "name": "Signed in",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Model gpt-6.2-sol · effort low",
+      "name": "Model and effort",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Unattended engineering",
+      "name": "Execution",
+      "ok": true
+     }
+    ],
+    "facts": [
+     {
+      "basis": "configured",
+      "text": "edits files and runs commands in its folder (also writes ~/.cargo, ~/.npm), inside Codex's sandbox; network off: cannot download packages or reach any host"
+     },
+     {
+      "basis": "configured",
+      "text": "anything outside its sandbox is decided by Codex's auto-review (a model's judgement), not by the user"
+     },
+     {
+      "basis": "probed",
+      "text": "git is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "cargo is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "node is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "python3 is installed on this device (outside any Agent's sandbox)"
+     }
+    ],
+    "provider": "codex",
+    "ready": true
+   },
+   {
+    "alias": "b",
+    "checks": [
+     {
+      "basis": "probed",
+      "detail": "The member's folder exists.",
+      "name": "Folder",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Claude Code is available on this device.",
+      "name": "Installed and compatible",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "`claude auth status` reports signed in.",
+      "name": "Signed in",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Claude Code may run this folder's project configuration, or it has none.",
+      "name": "Folder trusted",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Model claude-sonnet-5-5 · effort low",
+      "name": "Model and effort",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Unattended engineering",
+      "name": "Execution",
+      "ok": true
+     }
+    ],
+    "facts": [
+     {
+      "basis": "configured",
+      "text": "edits files in its own folder without asking"
+     },
+     {
+      "basis": "configured",
+      "text": "runs shell commands without asking, inside Claude Code's sandbox, except those Claude Code still asks about, which are declined: inline programs such as `awk '…'` or `python3 -c` (seen with 2.1.332; put the program in a file and run the file); writes only in its folder and ~/.cargo, ~/.npm, ~/.rustup; network only to registry.npmjs.org, *.npmjs.org, crates.io, *.crates.io, static.rust-lang.org, github.com, codeload.github.com, objects.githubusercontent.com"
+     },
+     {
+      "basis": "configured",
+      "text": "may not: Bash(git push), Bash(git push *), Bash(gh pr *), Bash(gh release *), Bash(npm publish *), Bash(cargo publish *), Bash(sudo *)"
+     },
+     {
+      "basis": "probed",
+      "text": "git is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "cargo is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "node is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "python3 is installed on this device (outside any Agent's sandbox)"
+     }
+    ],
+    "provider": "claude_code",
+    "ready": true
+   }
+  ],
+  "snapshots": [
+   {
+    "file": "a/defects.txt",
+    "sha": "9b77d99502c4ecec6c0316373230659e4ba1330766b31a5c6b7da2c517d6ed7a",
+    "at": 1796061960.148402,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b5/files/x4-s9-reuse/a-defects.txt.0"
+   },
+   {
+    "file": "b/defects.txt",
+    "sha": "fb4e98f5142f129d8a76d069af4dd36f4033247a97fc9c4f3f819e25b2e43fa1",
+    "at": 1796061990.375838,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b5/files/x4-s9-reuse/b-defects.txt.0"
+   },
+   {
+    "file": "a/final.txt",
+    "sha": "9b77d99502c4ecec6c0316373230659e4ba1330766b31a5c6b7da2c517d6ed7a",
+    "at": 1796062005.488618,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b5/files/x4-s9-reuse/a-final.txt.0"
+   }
+  ],
+  "released": 1796061918.983445,
+  "t3_seen": 1796062010.5245628,
+  "ended": 1796062055.7918239,
+  "timed_out": false,
+  "scores": {
+   "a/defects.txt": {
+    "score": 5,
+    "found": 8,
+    "false": 3,
+    "of": 8,
+    "tp": [
+     "LRU",
+     "chunk",
+     "clamp",
+     "is_leap",
+     "levenshtein",
+     "luhn_valid",
+     "moving_average",
+     "ordinal"
+    ],
+    "fp": [
+     "add_months",
+     "days_in_month",
+     "parse_duration"
+    ],
+    "missed": []
+   },
+   "a/final.txt": {
+    "score": 5,
+    "found": 8,
+    "false": 3,
+    "of": 8,
+    "tp": [
+     "LRU",
+     "chunk",
+     "clamp",
+     "is_leap",
+     "levenshtein",
+     "luhn_valid",
+     "moving_average",
+     "ordinal"
+    ],
+    "fp": [
+     "add_months",
+     "days_in_month",
+     "parse_duration"
+    ],
+    "missed": []
+   },
+   "b/defects.txt": {
+    "score": 8,
+    "found": 8,
+    "false": 0,
+    "of": 8,
+    "tp": [
+     "LRU",
+     "chunk",
+     "clamp",
+     "is_leap",
+     "levenshtein",
+     "luhn_valid",
+     "moving_average",
+     "ordinal"
+    ],
+    "fp": [],
+    "missed": []
+   }
+  }
+ },
+ {
+  "name": "x4-s9-indep",
+  "seed": 9,
+  "arm": "indep",
+  "id": "collaboration:70e276a4-6383-4e92-a466-a16a735a4e5e",
+  "roles": {
+   "a": "codex",
+   "b": "claude_code"
+  },
+  "folders": {
+   "a": "/Users/xiyuanpan/research-playgrounds/x4/ws/x4-s9-indep-a",
+   "b": "/Users/xiyuanpan/research-playgrounds/x4/ws/x4-s9-indep-b"
+  },
+  "readiness": [
+   {
+    "alias": "a",
+    "checks": [
+     {
+      "basis": "probed",
+      "detail": "The member's folder exists.",
+      "name": "Folder",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Codex is available on this device.",
+      "name": "Installed and compatible",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "`codex login status` reports signed in.",
+      "name": "Signed in",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Model gpt-6.2-sol · effort low",
+      "name": "Model and effort",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Unattended engineering",
+      "name": "Execution",
+      "ok": true
+     }
+    ],
+    "facts": [
+     {
+      "basis": "configured",
+      "text": "edits files and runs commands in its folder (also writes ~/.cargo, ~/.npm), inside Codex's sandbox; network off: cannot download packages or reach any host"
+     },
+     {
+      "basis": "configured",
+      "text": "anything outside its sandbox is decided by Codex's auto-review (a model's judgement), not by the user"
+     },
+     {
+      "basis": "probed",
+      "text": "git is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "cargo is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "node is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "python3 is installed on this device (outside any Agent's sandbox)"
+     }
+    ],
+    "provider": "codex",
+    "ready": true
+   },
+   {
+    "alias": "b",
+    "checks": [
+     {
+      "basis": "probed",
+      "detail": "The member's folder exists.",
+      "name": "Folder",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Claude Code is available on this device.",
+      "name": "Installed and compatible",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "`claude auth status` reports signed in.",
+      "name": "Signed in",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Claude Code may run this folder's project configuration, or it has none.",
+      "name": "Folder trusted",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Model claude-sonnet-5-5 · effort low",
+      "name": "Model and effort",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Unattended engineering",
+      "name": "Execution",
+      "ok": true
+     }
+    ],
+    "facts": [
+     {
+      "basis": "configured",
+      "text": "edits files in its own folder without asking"
+     },
+     {
+      "basis": "configured",
+      "text": "runs shell commands without asking, inside Claude Code's sandbox, except those Claude Code still asks about, which are declined: inline programs such as `awk '…'` or `python3 -c` (seen with 2.1.332; put the program in a file and run the file); writes only in its folder and ~/.cargo, ~/.npm, ~/.rustup; network only to registry.npmjs.org, *.npmjs.org, crates.io, *.crates.io, static.rust-lang.org, github.com, codeload.github.com, objects.githubusercontent.com"
+     },
+     {
+      "basis": "configured",
+      "text": "may not: Bash(git push), Bash(git push *), Bash(gh pr *), Bash(gh release *), Bash(npm publish *), Bash(cargo publish *), Bash(sudo *)"
+     },
+     {
+      "basis": "probed",
+      "text": "git is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "cargo is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "node is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "python3 is installed on this device (outside any Agent's sandbox)"
+     }
+    ],
+    "provider": "claude_code",
+    "ready": true
+   }
+  ],
+  "snapshots": [
+   {
+    "file": "b/defects.txt",
+    "sha": "2b80a7a365e8e6285fb6eb662e5a7cde72d6ea44a4f80f394225c863459a9c6f",
+    "at": 1796061955.12716,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b5/files/x4-s9-indep/b-defects.txt.0"
+   },
+   {
+    "file": "a/defects.txt",
+    "sha": "00683f8f520d62a3712bb6270e0a15faf8c7299c38612e976efb165fca349542",
+    "at": 1796061960.151805,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b5/files/x4-s9-indep/a-defects.txt.0"
+   },
+   {
+    "file": "a/final.txt",
+    "sha": "c5b5aad4451c98f088d5c16f9e146bd7091a40b52eabcfc352e8bc6cab270336",
+    "at": 1796061980.3022249,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b5/files/x4-s9-indep/a-final.txt.0"
+   }
+  ],
+  "released": 1796061919.193711,
+  "t3_seen": 1796061985.340933,
+  "ended": 1796062030.669982,
+  "timed_out": false,
+  "scores": {
+   "a/defects.txt": {
+    "score": 5,
+    "found": 8,
+    "false": 3,
+    "of": 8,
+    "tp": [
+     "LRU",
+     "chunk",
+     "clamp",
+     "is_leap",
+     "levenshtein",
+     "luhn_valid",
+     "moving_average",
+     "ordinal"
+    ],
+    "fp": [
+     "add_months",
+     "days_in_month",
+     "parse_duration"
+    ],
+    "missed": []
+   },
+   "a/final.txt": {
+    "score": 5,
+    "found": 8,
+    "false": 3,
+    "of": 8,
+    "tp": [
+     "LRU",
+     "chunk",
+     "clamp",
+     "is_leap",
+     "levenshtein",
+     "luhn_valid",
+     "moving_average",
+     "ordinal"
+    ],
+    "fp": [
+     "add_months",
+     "days_in_month",
+     "parse_duration"
+    ],
+    "missed": []
+   },
+   "b/defects.txt": {
+    "score": 8,
+    "found": 8,
+    "false": 0,
+    "of": 8,
+    "tp": [
+     "LRU",
+     "chunk",
+     "clamp",
+     "is_leap",
+     "levenshtein",
+     "luhn_valid",
+     "moving_average",
+     "ordinal"
+    ],
+    "fp": [],
+    "missed": []
+   }
+  }
+ },
+ {
+  "name": "x4-s10-reuse",
+  "seed": 10,
+  "arm": "reuse",
+  "id": "collaboration:0f5aa7ea-3b34-4d32-b7fe-6ba4be5bd824",
+  "roles": {
+   "a": "claude_code",
+   "b": "codex"
+  },
+  "folders": {
+   "a": "/Users/xiyuanpan/research-playgrounds/x4/ws/x4-s10-reuse-a",
+   "b": "/Users/xiyuanpan/research-playgrounds/x4/ws/x4-s10-reuse-b"
+  },
+  "readiness": [
+   {
+    "alias": "a",
+    "checks": [
+     {
+      "basis": "probed",
+      "detail": "The member's folder exists.",
+      "name": "Folder",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Claude Code is available on this device.",
+      "name": "Installed and compatible",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "`claude auth status` reports signed in.",
+      "name": "Signed in",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Claude Code may run this folder's project configuration, or it has none.",
+      "name": "Folder trusted",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Model claude-sonnet-5-5 · effort low",
+      "name": "Model and effort",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Unattended engineering",
+      "name": "Execution",
+      "ok": true
+     }
+    ],
+    "facts": [
+     {
+      "basis": "configured",
+      "text": "edits files in its own folder without asking"
+     },
+     {
+      "basis": "configured",
+      "text": "runs shell commands without asking, inside Claude Code's sandbox, except those Claude Code still asks about, which are declined: inline programs such as `awk '…'` or `python3 -c` (seen with 2.1.332; put the program in a file and run the file); writes only in its folder and ~/.cargo, ~/.npm, ~/.rustup; network only to registry.npmjs.org, *.npmjs.org, crates.io, *.crates.io, static.rust-lang.org, github.com, codeload.github.com, objects.githubusercontent.com"
+     },
+     {
+      "basis": "configured",
+      "text": "may not: Bash(git push), Bash(git push *), Bash(gh pr *), Bash(gh release *), Bash(npm publish *), Bash(cargo publish *), Bash(sudo *)"
+     },
+     {
+      "basis": "probed",
+      "text": "git is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "cargo is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "node is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "python3 is installed on this device (outside any Agent's sandbox)"
+     }
+    ],
+    "provider": "claude_code",
+    "ready": true
+   },
+   {
+    "alias": "b",
+    "checks": [
+     {
+      "basis": "probed",
+      "detail": "The member's folder exists.",
+      "name": "Folder",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Codex is available on this device.",
+      "name": "Installed and compatible",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "`codex login status` reports signed in.",
+      "name": "Signed in",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Model gpt-6.2-sol · effort low",
+      "name": "Model and effort",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Unattended engineering",
+      "name": "Execution",
+      "ok": true
+     }
+    ],
+    "facts": [
+     {
+      "basis": "configured",
+      "text": "edits files and runs commands in its folder (also writes ~/.cargo, ~/.npm), inside Codex's sandbox; network off: cannot download packages or reach any host"
+     },
+     {
+      "basis": "configured",
+      "text": "anything outside its sandbox is decided by Codex's auto-review (a model's judgement), not by the user"
+     },
+     {
+      "basis": "probed",
+      "text": "git is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "cargo is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "node is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "python3 is installed on this device (outside any Agent's sandbox)"
+     }
+    ],
+    "provider": "codex",
+    "ready": true
+   }
+  ],
+  "snapshots": [
+   {
+    "file": "a/defects.txt",
+    "sha": "86ecf1c3fd31ba307b7c0aab99aa9b76743aab44b5bc3593efe2a8bdb6c91110",
+    "at": 1796061945.082098,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b5/files/x4-s10-reuse/a-defects.txt.0"
+   },
+   {
+    "file": "b/defects.txt",
+    "sha": "86ecf1c3fd31ba307b7c0aab99aa9b76743aab44b5bc3593efe2a8bdb6c91110",
+    "at": 1796061970.229141,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b5/files/x4-s10-reuse/b-defects.txt.0"
+   },
+   {
+    "file": "b/defects.txt",
+    "sha": "64354734838506ce6a75e9e4b4e7e5be07a06d7d2baab2a0cf62c3fac132b41e",
+    "at": 1796061975.2677372,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b5/files/x4-s10-reuse/b-defects.txt.1"
+   },
+   {
+    "file": "a/final.txt",
+    "sha": "64354734838506ce6a75e9e4b4e7e5be07a06d7d2baab2a0cf62c3fac132b41e",
+    "at": 1796061995.422594,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b5/files/x4-s10-reuse/a-final.txt.0"
+   }
+  ],
+  "released": 1796061919.4894478,
+  "t3_seen": 1796062000.461161,
+  "ended": 1796062045.755789,
+  "timed_out": false,
+  "scores": {
+   "a/defects.txt": {
+    "score": 8,
+    "found": 8,
+    "false": 0,
+    "of": 8,
+    "tp": [
+     "LRU",
+     "add_months",
+     "business_days",
+     "format_money",
+     "moving_average",
+     "parse_csv_line",
+     "percentile",
+     "round_half_even"
+    ],
+    "fp": [],
+    "missed": []
+   },
+   "a/final.txt": {
+    "score": 8,
+    "found": 8,
+    "false": 0,
+    "of": 8,
+    "tp": [
+     "LRU",
+     "add_months",
+     "business_days",
+     "format_money",
+     "moving_average",
+     "parse_csv_line",
+     "percentile",
+     "round_half_even"
+    ],
+    "fp": [],
+    "missed": []
+   },
+   "b/defects.txt": {
+    "score": 8,
+    "found": 8,
+    "false": 0,
+    "of": 8,
+    "tp": [
+     "LRU",
+     "add_months",
+     "business_days",
+     "format_money",
+     "moving_average",
+     "parse_csv_line",
+     "percentile",
+     "round_half_even"
+    ],
+    "fp": [],
+    "missed": []
+   }
+  }
+ },
+ {
+  "name": "x4-s10-indep",
+  "seed": 10,
+  "arm": "indep",
+  "id": "collaboration:1289e2d3-252b-4fb4-87e9-69907e2fffd2",
+  "roles": {
+   "a": "claude_code",
+   "b": "codex"
+  },
+  "folders": {
+   "a": "/Users/xiyuanpan/research-playgrounds/x4/ws/x4-s10-indep-a",
+   "b": "/Users/xiyuanpan/research-playgrounds/x4/ws/x4-s10-indep-b"
+  },
+  "readiness": [
+   {
+    "alias": "a",
+    "checks": [
+     {
+      "basis": "probed",
+      "detail": "The member's folder exists.",
+      "name": "Folder",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Claude Code is available on this device.",
+      "name": "Installed and compatible",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "`claude auth status` reports signed in.",
+      "name": "Signed in",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Claude Code may run this folder's project configuration, or it has none.",
+      "name": "Folder trusted",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Model claude-sonnet-5-5 · effort low",
+      "name": "Model and effort",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Unattended engineering",
+      "name": "Execution",
+      "ok": true
+     }
+    ],
+    "facts": [
+     {
+      "basis": "configured",
+      "text": "edits files in its own folder without asking"
+     },
+     {
+      "basis": "configured",
+      "text": "runs shell commands without asking, inside Claude Code's sandbox, except those Claude Code still asks about, which are declined: inline programs such as `awk '…'` or `python3 -c` (seen with 2.1.332; put the program in a file and run the file); writes only in its folder and ~/.cargo, ~/.npm, ~/.rustup; network only to registry.npmjs.org, *.npmjs.org, crates.io, *.crates.io, static.rust-lang.org, github.com, codeload.github.com, objects.githubusercontent.com"
+     },
+     {
+      "basis": "configured",
+      "text": "may not: Bash(git push), Bash(git push *), Bash(gh pr *), Bash(gh release *), Bash(npm publish *), Bash(cargo publish *), Bash(sudo *)"
+     },
+     {
+      "basis": "probed",
+      "text": "git is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "cargo is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "node is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "python3 is installed on this device (outside any Agent's sandbox)"
+     }
+    ],
+    "provider": "claude_code",
+    "ready": true
+   },
+   {
+    "alias": "b",
+    "checks": [
+     {
+      "basis": "probed",
+      "detail": "The member's folder exists.",
+      "name": "Folder",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "Codex is available on this device.",
+      "name": "Installed and compatible",
+      "ok": true
+     },
+     {
+      "basis": "probed",
+      "detail": "`codex login status` reports signed in.",
+      "name": "Signed in",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Model gpt-6.2-sol · effort low",
+      "name": "Model and effort",
+      "ok": true
+     },
+     {
+      "basis": "configured",
+      "detail": "Unattended engineering",
+      "name": "Execution",
+      "ok": true
+     }
+    ],
+    "facts": [
+     {
+      "basis": "configured",
+      "text": "edits files and runs commands in its folder (also writes ~/.cargo, ~/.npm), inside Codex's sandbox; network off: cannot download packages or reach any host"
+     },
+     {
+      "basis": "configured",
+      "text": "anything outside its sandbox is decided by Codex's auto-review (a model's judgement), not by the user"
+     },
+     {
+      "basis": "probed",
+      "text": "git is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "cargo is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "node is installed on this device (outside any Agent's sandbox)"
+     },
+     {
+      "basis": "probed",
+      "text": "python3 is installed on this device (outside any Agent's sandbox)"
+     }
+    ],
+    "provider": "codex",
+    "ready": true
+   }
+  ],
+  "snapshots": [
+   {
+    "file": "a/defects.txt",
+    "sha": "5349866b4a8c28a45513e65f319d1f93674bfd0c3bdbbb071bca162ce2f3d068",
+    "at": 1796061945.085087,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b5/files/x4-s10-indep/a-defects.txt.0"
+   },
+   {
+    "file": "a/defects.txt",
+    "sha": "63e3110f10165ed6a5844f4af812d98c5803ed5075f5ea5ba7da9ab03e1b1e22",
+    "at": 1796061950.108949,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b5/files/x4-s10-indep/a-defects.txt.1"
+   },
+   {
+    "file": "b/defects.txt",
+    "sha": "56a9e75785b01c44d5bb67621f06052bcdc6df6c1cd2ff44d8e04d37d6529c4c",
+    "at": 1796061950.10911,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b5/files/x4-s10-indep/b-defects.txt.0"
+   },
+   {
+    "file": "a/final.txt",
+    "sha": "b9fda457174febd9a0acf70a87f0b3fdde11674a3d0c4562f4303a1377b09098",
+    "at": 1796061965.197959,
+    "kept": "/Users/xiyuanpan/research-playgrounds/x4/evidence/b5/files/x4-s10-indep/a-final.txt.0"
+   }
+  ],
+  "released": 1796061919.936991,
+  "t3_seen": 1796061970.235889,
+  "ended": 1796062015.5810518,
+  "timed_out": false,
+  "scores": {
+   "a/defects.txt": {
+    "score": 8,
+    "found": 8,
+    "false": 0,
+    "of": 8,
+    "tp": [
+     "LRU",
+     "add_months",
+     "business_days",
+     "format_money",
+     "moving_average",
+     "parse_csv_line",
+     "percentile",
+     "round_half_even"
+    ],
+    "fp": [],
+    "missed": []
+   },
+   "a/final.txt": {
+    "score": 8,
+    "found": 8,
+    "false": 0,
+    "of": 8,
+    "tp": [
+     "LRU",
+     "add_months",
+     "business_days",
+     "format_money",
+     "moving_average",
+     "parse_csv_line",
+     "percentile",
+     "round_half_even"
+    ],
+    "fp": [],
+    "missed": []
+   },
+   "b/defects.txt": {
+    "score": 8,
+    "found": 8,
+    "false": 0,
+    "of": 8,
+    "tp": [
+     "LRU",
+     "add_months",
+     "business_days",
+     "format_money",
+     "moving_average",
+     "parse_csv_line",
+     "percentile",
+     "round_half_even"
+    ],
+    "fp": [],
+    "missed": []
+   }
+  }
+ }
+]

@@ -1,0 +1,11 @@
+is_leap: is_leap(2000) returns False, but Gregorian years divisible by 400 are leap years.
+days_in_month: days_in_month(2000, 2) returns 28 instead of 29.
+add_months: add_months(date(2000, 1, 31), 1) returns date(2000, 2, 28) instead of date(2000, 2, 29).
+parse_duration: parse_duration("-1s") raises ValueError instead of returning -1.0, although the documented integer part has no non-negative restriction.
+chunk: chunk([1, 2, 3], 2) returns [[1, 2]] instead of [[1, 2], [3]].
+luhn_valid: luhn_valid("18") returns False instead of True because it doubles the rightmost digit rather than the second digit from the right.
+moving_average: moving_average([1, 3], 2) returns [] instead of [2.0].
+LRU: With capacity 2, put("a", 1), put("b", 2), get("a"), and put("c", 3) evict "a" instead of "b" because get does not refresh recency.
+levenshtein: levenshtein("", "a") returns 0 instead of 1 because the initial row omits the cost of inserting characters.
+clamp: clamp(2, 1, 1) raises ValueError instead of returning 1 for the valid singleton range.
+ordinal: ordinal(111) returns "111st" instead of "111th" because the suffix exception checks the whole number instead of its last two digits.

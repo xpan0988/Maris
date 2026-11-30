@@ -1,0 +1,7 @@
+is_leap: is_leap(2000) returns False, but years divisible by 400 are Gregorian leap years.
+round_half_even: round_half_even(25, 1) returns 3 instead of 2 (it rounds up when q is even instead of when q is odd).
+merge_intervals: merge_intervals([(1, 3), (3, 5)]) returns [(1, 3), (3, 5)] instead of [(1, 5)] (touching intervals are not merged because of s < end).
+slugify: slugify("  Hello, World! ") returns "-hello-world" instead of "hello-world" (only rstrip, leading "-" kept).
+percentile: percentile([10, 20, 30], 50) returns 10 instead of 20 (rank uses floor, not ceil).
+base62_encode: base62_encode(0) returns "" instead of "0".
+ordinal: ordinal(111) returns "111st" instead of "111th" (only 11-13 are special-cased, not n % 100).

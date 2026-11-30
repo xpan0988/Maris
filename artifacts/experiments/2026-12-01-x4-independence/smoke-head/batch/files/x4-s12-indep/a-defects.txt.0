@@ -1,0 +1,8 @@
+is_leap: ignores the divisible-by-400 rule; is_leap(2000) returns False, should be True
+days_in_month: treats December as a 30-day month (lists 12 instead of 11); days_in_month(2023, 12) returns 30, should be 31, and days_in_month(2023, 11) returns 31, should be 30
+parse_duration: regex alternation tries "m" before "ms", so milliseconds never parse; parse_duration("250ms") raises ValueError, should return 0.25
+chunk: range stops at len(seq) - n + 1, dropping the shorter last piece; chunk([1,2,3], 2) returns [[1, 2]], should be [[1, 2], [3]]
+luhn_valid: doubles digits at odd indexes from the left instead of every second digit from the right; luhn_valid("059") is False, should be True (valid odd-length number)
+LRU: get does not make the key most recently used; with capacity 2, put(1,'a'), put(2,'b'), get(1), put(3,'c') evicts 1, should evict 2
+parse_csv_line: inside quotes, a doubled "" ends the quoted field instead of yielding one literal quote; parse_csv_line('"a""b"') returns ['ab'], should be ['a"b']
+clamp: rejects lo == hi (uses lo >= hi); clamp(5, 3, 3) raises ValueError, should return 3

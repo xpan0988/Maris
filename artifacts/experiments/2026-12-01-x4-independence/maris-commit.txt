@@ -1,0 +1,1 @@
+02f5f26 Say in a Claude Code member's readiness facts that inline programs such as awk or python3 -c are still asked about and declined, and that a script file runs (found in LV)

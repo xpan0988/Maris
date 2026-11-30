@@ -1,0 +1,9 @@
+iso_week: For date(2021, 1, 1), returns (2021, 53) instead of (2020, 53).
+parse_duration: Rejects "-1s" with ValueError although -1 is an integer and s is an allowed unit, so it should return -1.0.
+format_money: format_money(-5) returns "-1.95" instead of "-0.05".
+round_half_even: round_half_even(25, 1) returns 3 instead of the even integer 2.
+chunk: chunk([1, 2, 3], 2) returns [[1, 2]], dropping the final [3].
+luhn_valid: luhn_valid("18") returns False, but doubling the 1 gives a valid checksum of 2 + 8 = 10.
+slugify: slugify(" Hello!") returns "-hello" instead of "hello".
+percentile: percentile([1, 2, 3], 50) returns 1, but the nearest rank is ceil(1.5) = 2, whose value is 2.
+ordinal: ordinal(111) returns "111st" instead of "111th".

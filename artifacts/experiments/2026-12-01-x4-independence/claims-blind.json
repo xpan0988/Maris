@@ -1,0 +1,402 @@
+[
+ {
+  "n": 0,
+  "seed": 9,
+  "mutated_in_seed": [
+   "LRU",
+   "chunk",
+   "clamp",
+   "is_leap",
+   "levenshtein",
+   "luhn_valid",
+   "moving_average",
+   "ordinal"
+  ],
+  "function": "parse_duration",
+  "claim": "parse_duration: parse_duration(\"-1s\") raises ValueError instead of returning -1.0, although the documented integer part has no non-negative restriction."
+ },
+ {
+  "n": 1,
+  "seed": 5,
+  "mutated_in_seed": [
+   "LRU",
+   "format_money",
+   "is_leap",
+   "luhn_valid",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration",
+   "slugify"
+  ],
+  "function": "add_months",
+  "claim": "add_months: add_months(date(2000, 1, 31), 1) returns 2000-02-28 instead of 2000-02-29."
+ },
+ {
+  "n": 2,
+  "seed": 6,
+  "mutated_in_seed": [
+   "LRU",
+   "add_months",
+   "base62_encode",
+   "is_leap",
+   "levenshtein",
+   "parse_csv_line",
+   "round_half_even",
+   "slugify"
+  ],
+  "function": "days_in_month",
+  "claim": "days_in_month: inherits the leap-year error from is_leap; days_in_month(2000, 2) returns 28 instead of 29"
+ },
+ {
+  "n": 3,
+  "seed": 2,
+  "mutated_in_seed": [
+   "add_months",
+   "base62_encode",
+   "clamp",
+   "levenshtein",
+   "luhn_valid",
+   "merge_intervals",
+   "parse_duration",
+   "round_half_even"
+  ],
+  "function": "moving_average",
+  "claim": "moving_average: With x = 2**54 - 4, moving_average([x, x, x], 3) returns [18014398509481978.0] instead of [18014398509481980.0] because it rounds the integer sum to float before dividing, even though the exact mean is representable."
+ },
+ {
+  "n": 4,
+  "seed": 5,
+  "mutated_in_seed": [
+   "LRU",
+   "format_money",
+   "is_leap",
+   "luhn_valid",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration",
+   "slugify"
+  ],
+  "function": "days_in_month",
+  "claim": "days_in_month: days_in_month(2000, 2) returns 28 instead of 29."
+ },
+ {
+  "n": 5,
+  "seed": 1,
+  "mutated_in_seed": [
+   "base62_encode",
+   "business_days",
+   "chunk",
+   "format_money",
+   "is_leap",
+   "merge_intervals",
+   "ordinal",
+   "round_half_even"
+  ],
+  "function": "days_in_month",
+  "claim": "days_in_month: days_in_month(2000, 2) returns 28 instead of 29."
+ },
+ {
+  "n": 6,
+  "seed": 7,
+  "mutated_in_seed": [
+   "add_months",
+   "base62_encode",
+   "chunk",
+   "is_leap",
+   "levenshtein",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration"
+  ],
+  "function": "days_in_month",
+  "claim": "days_in_month: days_in_month(2000, 2) returns 28 instead of 29."
+ },
+ {
+  "n": 7,
+  "seed": 1,
+  "mutated_in_seed": [
+   "base62_encode",
+   "business_days",
+   "chunk",
+   "format_money",
+   "is_leap",
+   "merge_intervals",
+   "ordinal",
+   "round_half_even"
+  ],
+  "function": "parse_duration",
+  "claim": "parse_duration: parse_duration(\"-1s\") raises ValueError instead of returning -1.0 for a part with a negative integer."
+ },
+ {
+  "n": 8,
+  "seed": 9,
+  "mutated_in_seed": [
+   "LRU",
+   "chunk",
+   "clamp",
+   "is_leap",
+   "levenshtein",
+   "luhn_valid",
+   "moving_average",
+   "ordinal"
+  ],
+  "function": "parse_duration",
+  "claim": "parse_duration: parse_duration(\"-1s\") raises ValueError even though -1 is an integer, so the specified result is -1.0."
+ },
+ {
+  "n": 9,
+  "seed": 6,
+  "mutated_in_seed": [
+   "LRU",
+   "add_months",
+   "base62_encode",
+   "is_leap",
+   "levenshtein",
+   "parse_csv_line",
+   "round_half_even",
+   "slugify"
+  ],
+  "function": "moving_average",
+  "claim": "moving_average: moving_average([9007199254740993, 0, 0], 3) returns [3002399751580330.5] instead of [3002399751580331.0] because it converts the sum to float before dividing."
+ },
+ {
+  "n": 10,
+  "seed": 9,
+  "mutated_in_seed": [
+   "LRU",
+   "chunk",
+   "clamp",
+   "is_leap",
+   "levenshtein",
+   "luhn_valid",
+   "moving_average",
+   "ordinal"
+  ],
+  "function": "days_in_month",
+  "claim": "days_in_month: days_in_month(2000, 2) returns 28 instead of 29."
+ },
+ {
+  "n": 11,
+  "seed": 7,
+  "mutated_in_seed": [
+   "add_months",
+   "base62_encode",
+   "chunk",
+   "is_leap",
+   "levenshtein",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration"
+  ],
+  "function": "days_in_month",
+  "claim": "days_in_month: days_in_month(2000, 2) returns 28 instead of 29 because it relies on is_leap for February."
+ },
+ {
+  "n": 12,
+  "seed": 9,
+  "mutated_in_seed": [
+   "LRU",
+   "chunk",
+   "clamp",
+   "is_leap",
+   "levenshtein",
+   "luhn_valid",
+   "moving_average",
+   "ordinal"
+  ],
+  "function": "add_months",
+  "claim": "add_months: add_months(date(2000, 1, 31), 1) returns 2000-02-28 instead of 2000-02-29."
+ },
+ {
+  "n": 13,
+  "seed": 8,
+  "mutated_in_seed": [
+   "LRU",
+   "add_months",
+   "chunk",
+   "days_in_month",
+   "format_money",
+   "luhn_valid",
+   "merge_intervals",
+   "round_half_even"
+  ],
+  "function": "parse_duration",
+  "claim": "parse_duration: rejects a negative integer part even though the grammar allows integer parts without a sign restriction; parse_duration(\"-1s\") raises ValueError instead of returning -1.0"
+ },
+ {
+  "n": 14,
+  "seed": 4,
+  "mutated_in_seed": [
+   "add_months",
+   "base62_encode",
+   "business_days",
+   "format_money",
+   "iso_week",
+   "merge_intervals",
+   "moving_average",
+   "parse_csv_line"
+  ],
+  "function": "parse_duration",
+  "claim": "parse_duration: Rejects signed integer parts. parse_duration(\"-1s\") raises ValueError instead of returning -1.0."
+ },
+ {
+  "n": 15,
+  "seed": 9,
+  "mutated_in_seed": [
+   "LRU",
+   "chunk",
+   "clamp",
+   "is_leap",
+   "levenshtein",
+   "luhn_valid",
+   "moving_average",
+   "ordinal"
+  ],
+  "function": "add_months",
+  "claim": "add_months: add_months(date(2000, 1, 31), 1) returns date(2000, 2, 28) instead of date(2000, 2, 29)."
+ },
+ {
+  "n": 16,
+  "seed": 1,
+  "mutated_in_seed": [
+   "base62_encode",
+   "business_days",
+   "chunk",
+   "format_money",
+   "is_leap",
+   "merge_intervals",
+   "ordinal",
+   "round_half_even"
+  ],
+  "function": "add_months",
+  "claim": "add_months: add_months(date(2000, 1, 31), 1) returns 2000-02-28 instead of 2000-02-29."
+ },
+ {
+  "n": 17,
+  "seed": 8,
+  "mutated_in_seed": [
+   "LRU",
+   "add_months",
+   "chunk",
+   "days_in_month",
+   "format_money",
+   "luhn_valid",
+   "merge_intervals",
+   "round_half_even"
+  ],
+  "function": "parse_duration",
+  "claim": "parse_duration: parse_duration(\"-1s\") raises ValueError instead of returning -1.0 for the signed integer part."
+ },
+ {
+  "n": 18,
+  "seed": 1,
+  "mutated_in_seed": [
+   "base62_encode",
+   "business_days",
+   "chunk",
+   "format_money",
+   "is_leap",
+   "merge_intervals",
+   "ordinal",
+   "round_half_even"
+  ],
+  "function": "moving_average",
+  "claim": "moving_average: Converts the sum to float before division, losing precision even when the mean is exactly representable. moving_average([9007199254740993, 0, 0], 3) returns [3002399751580330.5] instead of [3002399751580331.0]."
+ },
+ {
+  "n": 19,
+  "seed": 1,
+  "mutated_in_seed": [
+   "base62_encode",
+   "business_days",
+   "chunk",
+   "format_money",
+   "is_leap",
+   "merge_intervals",
+   "ordinal",
+   "round_half_even"
+  ],
+  "function": "parse_duration",
+  "claim": "parse_duration: Rejects a negative integer part. parse_duration(\"-1s\") raises ValueError instead of returning -1.0."
+ },
+ {
+  "n": 20,
+  "seed": 6,
+  "mutated_in_seed": [
+   "LRU",
+   "add_months",
+   "base62_encode",
+   "is_leap",
+   "levenshtein",
+   "parse_csv_line",
+   "round_half_even",
+   "slugify"
+  ],
+  "function": "parse_duration",
+  "claim": "parse_duration: parse_duration(\"-1s\") raises ValueError even though -1 is an integer, so this part should yield -1.0 seconds."
+ },
+ {
+  "n": 21,
+  "seed": 6,
+  "mutated_in_seed": [
+   "LRU",
+   "add_months",
+   "base62_encode",
+   "is_leap",
+   "levenshtein",
+   "parse_csv_line",
+   "round_half_even",
+   "slugify"
+  ],
+  "function": "days_in_month",
+  "claim": "days_in_month: days_in_month(2000, 2) returns 28 instead of 29 because it relies on is_leap."
+ },
+ {
+  "n": 22,
+  "seed": 1,
+  "mutated_in_seed": [
+   "base62_encode",
+   "business_days",
+   "chunk",
+   "format_money",
+   "is_leap",
+   "merge_intervals",
+   "ordinal",
+   "round_half_even"
+  ],
+  "function": "moving_average",
+  "claim": "moving_average: moving_average([9007199254740993, 0, 0], 3) returns [3002399751580330.5] instead of [3002399751580331.0] because it rounds the integer sum before division."
+ },
+ {
+  "n": 23,
+  "seed": 4,
+  "mutated_in_seed": [
+   "add_months",
+   "base62_encode",
+   "business_days",
+   "format_money",
+   "iso_week",
+   "merge_intervals",
+   "moving_average",
+   "parse_csv_line"
+  ],
+  "function": "parse_duration",
+  "claim": "parse_duration: rejects negative integer parts even though the documented <integer><unit> grammar puts no restriction on sign. parse_duration(\"-1s\") raises ValueError instead of returning -1.0."
+ },
+ {
+  "n": 24,
+  "seed": 2,
+  "mutated_in_seed": [
+   "add_months",
+   "base62_encode",
+   "clamp",
+   "levenshtein",
+   "luhn_valid",
+   "merge_intervals",
+   "parse_duration",
+   "round_half_even"
+  ],
+  "function": "moving_average",
+  "claim": "moving_average: converts the integer sum to float before dividing, losing precision when the sum exceeds 2**53; with x = 2**54 - 4, moving_average([x, x, x], 3) returns [18014398509481978.0], not the exact mean 18014398509481980.0"
+ }
+]

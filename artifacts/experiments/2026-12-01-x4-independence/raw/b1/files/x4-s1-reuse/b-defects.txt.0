@@ -1,0 +1,9 @@
+is_leap: is_leap(2000) returns False, but Gregorian years divisible by 400 are leap years.
+business_days: business_days(date(2024, 1, 5), date(2024, 1, 6)) counts Friday rather than Saturday and returns 1 instead of 0; the loop covers start..end-1 instead of start+1..end.
+format_money: format_money(-5) returns "-1.95" instead of "-0.05".
+round_half_even: round_half_even(25, 1) returns 3 instead of the even integer 2.
+merge_intervals: merge_intervals([(1, 3), (3, 5)]) leaves the two touching intervals separate instead of returning [(1, 5)].
+chunk: chunk([1, 2, 3], 2) drops the short final chunk, returning [[1, 2]] instead of [[1, 2], [3]].
+moving_average: moving_average([9007199254740993, 0, 0], 3) returns [3002399751580330.5] instead of [3002399751580331.0] because it rounds the integer sum before division.
+base62_encode: base62_encode(0) returns "" instead of "0".
+ordinal: ordinal(111) returns "111st" instead of "111th" (and ordinal(112) gives "112nd"); only 11-13 are special-cased, not n % 100.

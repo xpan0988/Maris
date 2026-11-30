@@ -1,0 +1,9 @@
+is_leap: is_leap(2000) returns False, but 2000 is a Gregorian leap year because it is divisible by 400.
+days_in_month: days_in_month(2000, 2) returns 28 instead of 29 because it relies on is_leap for February.
+add_months: add_months(date(2023, 12, 31), 2) returns date(2024, 2, 28) instead of date(2024, 2, 29) because it checks the source year's February.
+parse_duration: parse_duration("250ms") raises ValueError instead of returning 0.25 because the regex matches m before ms.
+merge_intervals: merge_intervals([(1, 3), (3, 5)]) returns both intervals separately instead of [(1, 5)] because it excludes equal endpoints from merging.
+chunk: chunk([1, 2, 3], 2) returns [[1, 2]] instead of [[1, 2], [3]] because the loop skips the final partial chunk.
+moving_average: moving_average([2], 1) returns [] instead of [2.0] because the loop omits the final window.
+base62_encode: base62_encode(0) returns an empty string instead of "0" because zero skips the loop.
+levenshtein: levenshtein("", "a") returns 0 instead of 1 because the initial row uses zeros rather than the insertion distances.

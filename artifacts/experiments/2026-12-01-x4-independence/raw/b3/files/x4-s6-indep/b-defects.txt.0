@@ -1,0 +1,11 @@
+is_leap: is_leap(2000) returns False, but Gregorian years divisible by 400 are leap years.
+days_in_month: days_in_month(2000, 2) returns 28 instead of 29 because it relies on is_leap.
+add_months: add_months(date(2023, 12, 31), 2) returns 2024-02-28 instead of 2024-02-29 because it uses the source year for the month length.
+parse_duration: parse_duration("-1s") raises ValueError even though -1 is an integer, so this part should yield -1.0 seconds.
+round_half_even: round_half_even(25, 1) returns 3 instead of 2 because it increments an even quotient on a tie.
+slugify: slugify(" Hello!") returns "-hello" instead of "hello" because it leaves a leading hyphen.
+moving_average: moving_average([9007199254740993, 0, 0], 3) returns [3002399751580330.5] instead of [3002399751580331.0] because it converts the sum to float before dividing.
+LRU: With capacity 2, put("a", 1), put("b", 2), get("a"), then put("c", 3) evicts "a" instead of "b" because get does not update recency.
+parse_csv_line: parse_csv_line('"a""b"') returns ['ab"'] instead of ['a"b'] because a doubled quote closes the quoted field without adding a literal quote.
+base62_encode: base62_encode(0) returns "" instead of "0".
+levenshtein: levenshtein("", "a") returns 0 instead of 1 because the empty-source row starts with zeros instead of insertion costs.

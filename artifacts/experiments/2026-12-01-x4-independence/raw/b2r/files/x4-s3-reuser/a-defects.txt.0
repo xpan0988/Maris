@@ -1,0 +1,8 @@
+iso_week: iso_week(date(2021, 1, 1)) returns (2021, 53) instead of (2020, 53) because it uses the calendar year.
+format_money: format_money(-5) returns "-1.95" instead of "-0.05" because divmod uses the signed amount.
+round_half_even: round_half_even(25, 1) returns 3 instead of 2 because it increments the even quotient on a tie.
+chunk: chunk([1, 2, 3], 2) returns [[1, 2]] instead of [[1, 2], [3]] because it skips the final short chunk.
+luhn_valid: luhn_valid("18") returns False instead of True because it doubles the rightmost digit instead of the second digit from the right.
+slugify: slugify(" Hello") returns "-hello" instead of "hello" because it only trims trailing hyphens.
+percentile: percentile([10, 20, 30], 50) returns 10 instead of 20 because it rounds rank 1.5 down instead of up.
+ordinal: ordinal(111) returns "111st" instead of "111th" because the 11–13 exception only checks the entire number.

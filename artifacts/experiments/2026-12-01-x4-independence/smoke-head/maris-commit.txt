@@ -1,0 +1,1 @@
+0616619 Record an independent re-derivation's agreement when its original is reported done after it, counting contact only while it was open (found in X4: 4 of 10 parallel re-derivations finished first and were never compared)

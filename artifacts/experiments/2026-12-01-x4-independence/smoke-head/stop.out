@@ -1,0 +1,4 @@
+turn cancelled 
+attention  a is paused: its turn was stopped. Resume it to deliver more messages.
+attention  a's turn ended with 1 command its harness never reported finished: `/bin/zsh -lc 'python3 slow.py'`. It may still be running in a's folder: Maris does not stop processes, and a later turn shares the folder with it.
+slow.py alive: ['37996']

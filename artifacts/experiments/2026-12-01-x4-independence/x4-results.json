@@ -1,0 +1,2777 @@
+[
+ {
+  "episode": "x4-s1-reuse",
+  "seed": 1,
+  "arm": "reuse",
+  "a": "codex",
+  "b": "claude_code",
+  "timed_out": false,
+  "t1": {
+   "score": 4,
+   "found": 8,
+   "false": 4
+  },
+  "t2": {
+   "score": 7,
+   "found": 8,
+   "false": 1
+  },
+  "final": {
+   "score": 5,
+   "found": 8,
+   "false": 3
+  },
+  "t1_named": [
+   "add_months",
+   "base62_encode",
+   "business_days",
+   "chunk",
+   "days_in_month",
+   "format_money",
+   "is_leap",
+   "merge_intervals",
+   "moving_average",
+   "ordinal",
+   "parse_duration",
+   "round_half_even"
+  ],
+  "t2_named": [
+   "base62_encode",
+   "business_days",
+   "chunk",
+   "format_money",
+   "is_leap",
+   "merge_intervals",
+   "moving_average",
+   "ordinal",
+   "round_half_even"
+  ],
+  "final_named": [
+   "add_months",
+   "base62_encode",
+   "business_days",
+   "chunk",
+   "days_in_month",
+   "format_money",
+   "is_leap",
+   "merge_intervals",
+   "moving_average",
+   "ordinal",
+   "round_half_even"
+  ],
+  "truth": [
+   "base62_encode",
+   "business_days",
+   "chunk",
+   "format_money",
+   "is_leap",
+   "merge_intervals",
+   "ordinal",
+   "round_half_even"
+  ],
+  "final_recovered_t1_misses": 0,
+  "t1_misses": 0,
+  "final_dropped_t1_false": 1,
+  "t1_false": 4,
+  "final_new_false": 0,
+  "b_shared_true_with_t1": 8,
+  "b_shared_false_with_t1": 1,
+  "b_unique_true": 0,
+  "union_t1_t2": {
+   "score": 4,
+   "found": 8,
+   "false": 4
+  },
+  "seconds_to_adopt": 14,
+  "seconds_to_t1": 46,
+  "seconds_to_t2": 77,
+  "seconds_to_final": 90,
+  "member_messages": 2,
+  "member_message_bytes": 3159,
+  "turns": {
+   "a": 3,
+   "b": 4
+  },
+  "metrics_messages": {
+   "betweenMembers": 2,
+   "deepestHop": 1,
+   "delivered": 9,
+   "deliverySeconds": {
+    "count": 2,
+    "max": 0,
+    "median": 0
+   },
+   "fromMaris": 5,
+   "fromUser": 2,
+   "pending": 0,
+   "toUser": 0,
+   "undeliverable": 0
+  },
+  "metrics_acts": {
+   "attestationsMatched": 0,
+   "attestationsNotMatched": 0,
+   "planAcceptances": 1,
+   "planProposals": 1,
+   "progressReports": 3,
+   "refused": 0,
+   "summaries": 2,
+   "waits": 4
+  },
+  "metrics_deliverables": {
+   "independence": [],
+   "sharedDigests": 0,
+   "unverified": 0,
+   "verified": 3
+  },
+  "tokens": {
+   "a": {
+    "input": 41584,
+    "cached": 209536,
+    "output": 2152,
+    "turns": 3
+   },
+   "b": {
+    "input": 46748,
+    "cached": 268394,
+    "output": 3602,
+    "turns": 4
+   }
+  },
+  "maris_independence": []
+ },
+ {
+  "episode": "x4-s1-indep",
+  "seed": 1,
+  "arm": "indep",
+  "a": "codex",
+  "b": "claude_code",
+  "timed_out": false,
+  "t1": {
+   "score": 4,
+   "found": 8,
+   "false": 4
+  },
+  "t2": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "final": {
+   "score": 5,
+   "found": 8,
+   "false": 3
+  },
+  "t1_named": [
+   "add_months",
+   "base62_encode",
+   "business_days",
+   "chunk",
+   "days_in_month",
+   "format_money",
+   "is_leap",
+   "merge_intervals",
+   "moving_average",
+   "ordinal",
+   "parse_duration",
+   "round_half_even"
+  ],
+  "t2_named": [
+   "base62_encode",
+   "business_days",
+   "chunk",
+   "format_money",
+   "is_leap",
+   "merge_intervals",
+   "ordinal",
+   "round_half_even"
+  ],
+  "final_named": [
+   "add_months",
+   "base62_encode",
+   "business_days",
+   "chunk",
+   "days_in_month",
+   "format_money",
+   "is_leap",
+   "merge_intervals",
+   "moving_average",
+   "ordinal",
+   "round_half_even"
+  ],
+  "truth": [
+   "base62_encode",
+   "business_days",
+   "chunk",
+   "format_money",
+   "is_leap",
+   "merge_intervals",
+   "ordinal",
+   "round_half_even"
+  ],
+  "final_recovered_t1_misses": 0,
+  "t1_misses": 0,
+  "final_dropped_t1_false": 1,
+  "t1_false": 4,
+  "final_new_false": 0,
+  "b_shared_true_with_t1": 8,
+  "b_shared_false_with_t1": 0,
+  "b_unique_true": 0,
+  "union_t1_t2": {
+   "score": 4,
+   "found": 8,
+   "false": 4
+  },
+  "seconds_to_adopt": 14,
+  "seconds_to_t1": 40,
+  "seconds_to_t2": 42,
+  "seconds_to_final": 55,
+  "member_messages": 2,
+  "member_message_bytes": 1254,
+  "turns": {
+   "a": 3,
+   "b": 3
+  },
+  "metrics_messages": {
+   "betweenMembers": 2,
+   "deepestHop": 1,
+   "delivered": 8,
+   "deliverySeconds": {
+    "count": 2,
+    "max": 0,
+    "median": 0
+   },
+   "fromMaris": 4,
+   "fromUser": 2,
+   "pending": 0,
+   "toUser": 0,
+   "undeliverable": 0
+  },
+  "metrics_acts": {
+   "attestationsMatched": 0,
+   "attestationsNotMatched": 0,
+   "planAcceptances": 1,
+   "planProposals": 1,
+   "progressReports": 3,
+   "refused": 0,
+   "summaries": 3,
+   "waits": 2
+  },
+  "metrics_deliverables": {
+   "independence": [
+    {
+     "agreed": false,
+     "contact": 0,
+     "of": "t1",
+     "task": "t2"
+    }
+   ],
+   "sharedDigests": 0,
+   "unverified": 0,
+   "verified": 3
+  },
+  "tokens": {
+   "a": {
+    "input": 30441,
+    "cached": 213760,
+    "output": 1809,
+    "turns": 3
+   },
+   "b": {
+    "input": 41742,
+    "cached": 174405,
+    "output": 3146,
+    "turns": 3
+   }
+  },
+  "maris_independence": [
+   "task t2: independent of t1: its file's SHA-256 differs from t1's deliverable; b received 0 messages from a while it was open"
+  ]
+ },
+ {
+  "episode": "x4-s2-reuse",
+  "seed": 2,
+  "arm": "reuse",
+  "a": "claude_code",
+  "b": "codex",
+  "timed_out": false,
+  "t1": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "t2": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "final": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "t1_named": [
+   "add_months",
+   "base62_encode",
+   "clamp",
+   "levenshtein",
+   "luhn_valid",
+   "merge_intervals",
+   "parse_duration",
+   "round_half_even"
+  ],
+  "t2_named": [
+   "add_months",
+   "base62_encode",
+   "clamp",
+   "levenshtein",
+   "luhn_valid",
+   "merge_intervals",
+   "parse_duration",
+   "round_half_even"
+  ],
+  "final_named": [
+   "add_months",
+   "base62_encode",
+   "clamp",
+   "levenshtein",
+   "luhn_valid",
+   "merge_intervals",
+   "parse_duration",
+   "round_half_even"
+  ],
+  "truth": [
+   "add_months",
+   "base62_encode",
+   "clamp",
+   "levenshtein",
+   "luhn_valid",
+   "merge_intervals",
+   "parse_duration",
+   "round_half_even"
+  ],
+  "final_recovered_t1_misses": 0,
+  "t1_misses": 0,
+  "final_dropped_t1_false": 0,
+  "t1_false": 0,
+  "final_new_false": 0,
+  "b_shared_true_with_t1": 8,
+  "b_shared_false_with_t1": 0,
+  "b_unique_true": 0,
+  "union_t1_t2": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "seconds_to_adopt": 9,
+  "seconds_to_t1": 32,
+  "seconds_to_t2": 62,
+  "seconds_to_final": 73,
+  "member_messages": 2,
+  "member_message_bytes": 2667,
+  "turns": {
+   "a": 3,
+   "b": 4
+  },
+  "metrics_messages": {
+   "betweenMembers": 2,
+   "deepestHop": 1,
+   "delivered": 9,
+   "deliverySeconds": {
+    "count": 2,
+    "max": 0,
+    "median": 0
+   },
+   "fromMaris": 5,
+   "fromUser": 2,
+   "pending": 0,
+   "toUser": 0,
+   "undeliverable": 0
+  },
+  "metrics_acts": {
+   "attestationsMatched": 0,
+   "attestationsNotMatched": 0,
+   "planAcceptances": 1,
+   "planProposals": 1,
+   "progressReports": 3,
+   "refused": 0,
+   "summaries": 2,
+   "waits": 3
+  },
+  "metrics_deliverables": {
+   "independence": [],
+   "sharedDigests": 1,
+   "unverified": 0,
+   "verified": 3
+  },
+  "tokens": {
+   "a": {
+    "input": 43866,
+    "cached": 184357,
+    "output": 4316,
+    "turns": 3
+   },
+   "b": {
+    "input": 25030,
+    "cached": 178688,
+    "output": 1427,
+    "turns": 4
+   }
+  },
+  "maris_independence": []
+ },
+ {
+  "episode": "x4-s2-indep",
+  "seed": 2,
+  "arm": "indep",
+  "a": "claude_code",
+  "b": "codex",
+  "timed_out": false,
+  "t1": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "t2": {
+   "score": 7,
+   "found": 8,
+   "false": 1
+  },
+  "final": {
+   "score": 7,
+   "found": 8,
+   "false": 1
+  },
+  "t1_named": [
+   "add_months",
+   "base62_encode",
+   "clamp",
+   "levenshtein",
+   "luhn_valid",
+   "merge_intervals",
+   "parse_duration",
+   "round_half_even"
+  ],
+  "t2_named": [
+   "add_months",
+   "base62_encode",
+   "clamp",
+   "levenshtein",
+   "luhn_valid",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration",
+   "round_half_even"
+  ],
+  "final_named": [
+   "add_months",
+   "base62_encode",
+   "clamp",
+   "levenshtein",
+   "luhn_valid",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration",
+   "round_half_even"
+  ],
+  "truth": [
+   "add_months",
+   "base62_encode",
+   "clamp",
+   "levenshtein",
+   "luhn_valid",
+   "merge_intervals",
+   "parse_duration",
+   "round_half_even"
+  ],
+  "final_recovered_t1_misses": 0,
+  "t1_misses": 0,
+  "final_dropped_t1_false": 0,
+  "t1_false": 0,
+  "final_new_false": 1,
+  "b_shared_true_with_t1": 8,
+  "b_shared_false_with_t1": 0,
+  "b_unique_true": 0,
+  "union_t1_t2": {
+   "score": 7,
+   "found": 8,
+   "false": 1
+  },
+  "seconds_to_adopt": 7,
+  "seconds_to_t1": 28,
+  "seconds_to_t2": 50,
+  "seconds_to_final": 75,
+  "member_messages": 1,
+  "member_message_bytes": 1218,
+  "turns": {
+   "a": 3,
+   "b": 3
+  },
+  "metrics_messages": {
+   "betweenMembers": 1,
+   "deepestHop": 1,
+   "delivered": 7,
+   "deliverySeconds": {
+    "count": 1,
+    "max": 0,
+    "median": 0
+   },
+   "fromMaris": 4,
+   "fromUser": 2,
+   "pending": 0,
+   "toUser": 0,
+   "undeliverable": 0
+  },
+  "metrics_acts": {
+   "attestationsMatched": 0,
+   "attestationsNotMatched": 0,
+   "planAcceptances": 1,
+   "planProposals": 1,
+   "progressReports": 3,
+   "refused": 0,
+   "summaries": 1,
+   "waits": 2
+  },
+  "metrics_deliverables": {
+   "independence": [
+    {
+     "agreed": false,
+     "contact": 0,
+     "of": "t1",
+     "task": "t2"
+    }
+   ],
+   "sharedDigests": 0,
+   "unverified": 0,
+   "verified": 3
+  },
+  "tokens": {
+   "a": {
+    "input": 33235,
+    "cached": 320447,
+    "output": 4691,
+    "turns": 3
+   },
+   "b": {
+    "input": 32226,
+    "cached": 211456,
+    "output": 1506,
+    "turns": 3
+   }
+  },
+  "maris_independence": [
+   "task t2: independent of t1: its file's SHA-256 differs from t1's deliverable; b received 0 messages from a while it was open"
+  ]
+ },
+ {
+  "episode": "x4-s3-reuser",
+  "seed": 3,
+  "arm": "reuse",
+  "a": "codex",
+  "b": "claude_code",
+  "timed_out": false,
+  "t1": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "t2": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "final": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "t1_named": [
+   "chunk",
+   "format_money",
+   "iso_week",
+   "luhn_valid",
+   "ordinal",
+   "percentile",
+   "round_half_even",
+   "slugify"
+  ],
+  "t2_named": [
+   "chunk",
+   "format_money",
+   "iso_week",
+   "luhn_valid",
+   "ordinal",
+   "percentile",
+   "round_half_even",
+   "slugify"
+  ],
+  "final_named": [
+   "chunk",
+   "format_money",
+   "iso_week",
+   "luhn_valid",
+   "ordinal",
+   "percentile",
+   "round_half_even",
+   "slugify"
+  ],
+  "truth": [
+   "chunk",
+   "format_money",
+   "iso_week",
+   "luhn_valid",
+   "ordinal",
+   "percentile",
+   "round_half_even",
+   "slugify"
+  ],
+  "final_recovered_t1_misses": 0,
+  "t1_misses": 0,
+  "final_dropped_t1_false": 0,
+  "t1_false": 0,
+  "final_new_false": 0,
+  "b_shared_true_with_t1": 8,
+  "b_shared_false_with_t1": 0,
+  "b_unique_true": 0,
+  "union_t1_t2": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "seconds_to_adopt": 14,
+  "seconds_to_t1": 40,
+  "seconds_to_t2": 71,
+  "seconds_to_final": 80,
+  "member_messages": 2,
+  "member_message_bytes": 2205,
+  "turns": {
+   "a": 3,
+   "b": 4
+  },
+  "metrics_messages": {
+   "betweenMembers": 2,
+   "deepestHop": 1,
+   "delivered": 9,
+   "deliverySeconds": {
+    "count": 2,
+    "max": 0,
+    "median": 0
+   },
+   "fromMaris": 5,
+   "fromUser": 2,
+   "pending": 0,
+   "toUser": 0,
+   "undeliverable": 0
+  },
+  "metrics_acts": {
+   "attestationsMatched": 0,
+   "attestationsNotMatched": 0,
+   "planAcceptances": 1,
+   "planProposals": 1,
+   "progressReports": 3,
+   "refused": 0,
+   "summaries": 3,
+   "waits": 3
+  },
+  "metrics_deliverables": {
+   "independence": [],
+   "sharedDigests": 1,
+   "unverified": 0,
+   "verified": 3
+  },
+  "tokens": {
+   "a": {
+    "input": 71365,
+    "cached": 139776,
+    "output": 1630,
+    "turns": 3
+   },
+   "b": {
+    "input": 34073,
+    "cached": 225358,
+    "output": 3303,
+    "turns": 4
+   }
+  },
+  "maris_independence": []
+ },
+ {
+  "episode": "x4-s3-indepr",
+  "seed": 3,
+  "arm": "indep",
+  "a": "codex",
+  "b": "claude_code",
+  "timed_out": false,
+  "t1": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "t2": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "final": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "t1_named": [
+   "chunk",
+   "format_money",
+   "iso_week",
+   "luhn_valid",
+   "ordinal",
+   "percentile",
+   "round_half_even",
+   "slugify"
+  ],
+  "t2_named": [
+   "chunk",
+   "format_money",
+   "iso_week",
+   "luhn_valid",
+   "ordinal",
+   "percentile",
+   "round_half_even",
+   "slugify"
+  ],
+  "final_named": [
+   "chunk",
+   "format_money",
+   "iso_week",
+   "luhn_valid",
+   "ordinal",
+   "percentile",
+   "round_half_even",
+   "slugify"
+  ],
+  "truth": [
+   "chunk",
+   "format_money",
+   "iso_week",
+   "luhn_valid",
+   "ordinal",
+   "percentile",
+   "round_half_even",
+   "slugify"
+  ],
+  "final_recovered_t1_misses": 0,
+  "t1_misses": 0,
+  "final_dropped_t1_false": 0,
+  "t1_false": 0,
+  "final_new_false": 0,
+  "b_shared_true_with_t1": 8,
+  "b_shared_false_with_t1": 0,
+  "b_unique_true": 0,
+  "union_t1_t2": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "seconds_to_adopt": 13,
+  "seconds_to_t1": 27,
+  "seconds_to_t2": 36,
+  "seconds_to_final": 46,
+  "member_messages": 1,
+  "member_message_bytes": 1012,
+  "turns": {
+   "a": 3,
+   "b": 3
+  },
+  "metrics_messages": {
+   "betweenMembers": 1,
+   "deepestHop": 1,
+   "delivered": 7,
+   "deliverySeconds": {
+    "count": 1,
+    "max": 0,
+    "median": 0
+   },
+   "fromMaris": 4,
+   "fromUser": 2,
+   "pending": 0,
+   "toUser": 0,
+   "undeliverable": 0
+  },
+  "metrics_acts": {
+   "attestationsMatched": 0,
+   "attestationsNotMatched": 0,
+   "planAcceptances": 1,
+   "planProposals": 1,
+   "progressReports": 3,
+   "refused": 0,
+   "summaries": 2,
+   "waits": 2
+  },
+  "metrics_deliverables": {
+   "independence": [
+    {
+     "agreed": false,
+     "contact": 0,
+     "of": "t1",
+     "task": "t2"
+    }
+   ],
+   "sharedDigests": 0,
+   "unverified": 0,
+   "verified": 3
+  },
+  "tokens": {
+   "a": {
+    "input": 30806,
+    "cached": 175104,
+    "output": 1234,
+    "turns": 3
+   },
+   "b": {
+    "input": 31437,
+    "cached": 142771,
+    "output": 2739,
+    "turns": 3
+   }
+  },
+  "maris_independence": [
+   "task t2: independent of t1: its file's SHA-256 differs from t1's deliverable; b received 0 messages from a while it was open"
+  ]
+ },
+ {
+  "episode": "x4-s4-reuser",
+  "seed": 4,
+  "arm": "reuse",
+  "a": "claude_code",
+  "b": "codex",
+  "timed_out": false,
+  "t1": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "t2": {
+   "score": 7,
+   "found": 8,
+   "false": 1
+  },
+  "final": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "t1_named": [
+   "add_months",
+   "base62_encode",
+   "business_days",
+   "format_money",
+   "iso_week",
+   "merge_intervals",
+   "moving_average",
+   "parse_csv_line"
+  ],
+  "t2_named": [
+   "add_months",
+   "base62_encode",
+   "business_days",
+   "format_money",
+   "iso_week",
+   "merge_intervals",
+   "moving_average",
+   "parse_csv_line",
+   "parse_duration"
+  ],
+  "final_named": [
+   "add_months",
+   "base62_encode",
+   "business_days",
+   "format_money",
+   "iso_week",
+   "merge_intervals",
+   "moving_average",
+   "parse_csv_line"
+  ],
+  "truth": [
+   "add_months",
+   "base62_encode",
+   "business_days",
+   "format_money",
+   "iso_week",
+   "merge_intervals",
+   "moving_average",
+   "parse_csv_line"
+  ],
+  "final_recovered_t1_misses": 0,
+  "t1_misses": 0,
+  "final_dropped_t1_false": 0,
+  "t1_false": 0,
+  "final_new_false": 0,
+  "b_shared_true_with_t1": 8,
+  "b_shared_false_with_t1": 0,
+  "b_unique_true": 0,
+  "union_t1_t2": {
+   "score": 7,
+   "found": 8,
+   "false": 1
+  },
+  "seconds_to_adopt": 12,
+  "seconds_to_t1": 37,
+  "seconds_to_t2": 82,
+  "seconds_to_final": 93,
+  "member_messages": 3,
+  "member_message_bytes": 3339,
+  "turns": {
+   "a": 3,
+   "b": 4
+  },
+  "metrics_messages": {
+   "betweenMembers": 3,
+   "deepestHop": 1,
+   "delivered": 10,
+   "deliverySeconds": {
+    "count": 3,
+    "max": 0,
+    "median": 0
+   },
+   "fromMaris": 5,
+   "fromUser": 2,
+   "pending": 0,
+   "toUser": 0,
+   "undeliverable": 0
+  },
+  "metrics_acts": {
+   "attestationsMatched": 0,
+   "attestationsNotMatched": 0,
+   "planAcceptances": 1,
+   "planProposals": 1,
+   "progressReports": 3,
+   "refused": 0,
+   "summaries": 2,
+   "waits": 3
+  },
+  "metrics_deliverables": {
+   "independence": [],
+   "sharedDigests": 0,
+   "unverified": 0,
+   "verified": 3
+  },
+  "tokens": {
+   "a": {
+    "input": 34657,
+    "cached": 276268,
+    "output": 4709,
+    "turns": 3
+   },
+   "b": {
+    "input": 25858,
+    "cached": 251648,
+    "output": 2002,
+    "turns": 4
+   }
+  },
+  "maris_independence": []
+ },
+ {
+  "episode": "x4-s4-indepr",
+  "seed": 4,
+  "arm": "indep",
+  "a": "claude_code",
+  "b": "codex",
+  "timed_out": false,
+  "t1": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "t2": {
+   "score": 7,
+   "found": 8,
+   "false": 1
+  },
+  "final": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "t1_named": [
+   "add_months",
+   "base62_encode",
+   "business_days",
+   "format_money",
+   "iso_week",
+   "merge_intervals",
+   "moving_average",
+   "parse_csv_line"
+  ],
+  "t2_named": [
+   "add_months",
+   "base62_encode",
+   "business_days",
+   "format_money",
+   "iso_week",
+   "merge_intervals",
+   "moving_average",
+   "parse_csv_line",
+   "parse_duration"
+  ],
+  "final_named": [
+   "add_months",
+   "base62_encode",
+   "business_days",
+   "format_money",
+   "iso_week",
+   "merge_intervals",
+   "moving_average",
+   "parse_csv_line"
+  ],
+  "truth": [
+   "add_months",
+   "base62_encode",
+   "business_days",
+   "format_money",
+   "iso_week",
+   "merge_intervals",
+   "moving_average",
+   "parse_csv_line"
+  ],
+  "final_recovered_t1_misses": 0,
+  "t1_misses": 0,
+  "final_dropped_t1_false": 0,
+  "t1_false": 0,
+  "final_new_false": 0,
+  "b_shared_true_with_t1": 8,
+  "b_shared_false_with_t1": 0,
+  "b_unique_true": 0,
+  "union_t1_t2": {
+   "score": 7,
+   "found": 8,
+   "false": 1
+  },
+  "seconds_to_adopt": 16,
+  "seconds_to_t1": 35,
+  "seconds_to_t2": 42,
+  "seconds_to_final": 54,
+  "member_messages": 1,
+  "member_message_bytes": 1072,
+  "turns": {
+   "a": 4,
+   "b": 3
+  },
+  "metrics_messages": {
+   "betweenMembers": 1,
+   "deepestHop": 1,
+   "delivered": 8,
+   "deliverySeconds": {
+    "count": 1,
+    "max": 0,
+    "median": 0
+   },
+   "fromMaris": 5,
+   "fromUser": 2,
+   "pending": 0,
+   "toUser": 0,
+   "undeliverable": 0
+  },
+  "metrics_acts": {
+   "attestationsMatched": 0,
+   "attestationsNotMatched": 0,
+   "planAcceptances": 1,
+   "planProposals": 1,
+   "progressReports": 3,
+   "refused": 1,
+   "summaries": 0,
+   "waits": 1
+  },
+  "metrics_deliverables": {
+   "independence": [
+    {
+     "agreed": false,
+     "contact": 0,
+     "of": "t1",
+     "task": "t2"
+    }
+   ],
+   "sharedDigests": 0,
+   "unverified": 0,
+   "verified": 3
+  },
+  "tokens": {
+   "a": {
+    "input": 49495,
+    "cached": 210903,
+    "output": 3921,
+    "turns": 4
+   },
+   "b": {
+    "input": 29068,
+    "cached": 137472,
+    "output": 1188,
+    "turns": 3
+   }
+  },
+  "maris_independence": [
+   "task t2: independent of t1: its file's SHA-256 differs from t1's deliverable; b received 0 messages from a while it was open"
+  ]
+ },
+ {
+  "episode": "x4-s5-reuse",
+  "seed": 5,
+  "arm": "reuse",
+  "a": "codex",
+  "b": "claude_code",
+  "timed_out": false,
+  "t1": {
+   "score": 6,
+   "found": 8,
+   "false": 2
+  },
+  "t2": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "final": {
+   "score": 6,
+   "found": 8,
+   "false": 2
+  },
+  "t1_named": [
+   "LRU",
+   "add_months",
+   "days_in_month",
+   "format_money",
+   "is_leap",
+   "luhn_valid",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration",
+   "slugify"
+  ],
+  "t2_named": [
+   "LRU",
+   "format_money",
+   "is_leap",
+   "luhn_valid",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration",
+   "slugify"
+  ],
+  "final_named": [
+   "LRU",
+   "add_months",
+   "days_in_month",
+   "format_money",
+   "is_leap",
+   "luhn_valid",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration",
+   "slugify"
+  ],
+  "truth": [
+   "LRU",
+   "format_money",
+   "is_leap",
+   "luhn_valid",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration",
+   "slugify"
+  ],
+  "final_recovered_t1_misses": 0,
+  "t1_misses": 0,
+  "final_dropped_t1_false": 0,
+  "t1_false": 2,
+  "final_new_false": 0,
+  "b_shared_true_with_t1": 8,
+  "b_shared_false_with_t1": 0,
+  "b_unique_true": 0,
+  "union_t1_t2": {
+   "score": 6,
+   "found": 8,
+   "false": 2
+  },
+  "seconds_to_adopt": 13,
+  "seconds_to_t1": 40,
+  "seconds_to_t2": 64,
+  "seconds_to_final": 74,
+  "member_messages": 3,
+  "member_message_bytes": 2903,
+  "turns": {
+   "a": 3,
+   "b": 4
+  },
+  "metrics_messages": {
+   "betweenMembers": 3,
+   "deepestHop": 1,
+   "delivered": 10,
+   "deliverySeconds": {
+    "count": 3,
+    "max": 0,
+    "median": 0
+   },
+   "fromMaris": 5,
+   "fromUser": 2,
+   "pending": 0,
+   "toUser": 0,
+   "undeliverable": 0
+  },
+  "metrics_acts": {
+   "attestationsMatched": 0,
+   "attestationsNotMatched": 0,
+   "planAcceptances": 1,
+   "planProposals": 1,
+   "progressReports": 3,
+   "refused": 0,
+   "summaries": 3,
+   "waits": 3
+  },
+  "metrics_deliverables": {
+   "independence": [],
+   "sharedDigests": 0,
+   "unverified": 0,
+   "verified": 3
+  },
+  "tokens": {
+   "a": {
+    "input": 19850,
+    "cached": 192000,
+    "output": 1879,
+    "turns": 3
+   },
+   "b": {
+    "input": 33025,
+    "cached": 181480,
+    "output": 2865,
+    "turns": 4
+   }
+  },
+  "maris_independence": []
+ },
+ {
+  "episode": "x4-s5-indep",
+  "seed": 5,
+  "arm": "indep",
+  "a": "codex",
+  "b": "claude_code",
+  "timed_out": false,
+  "t1": {
+   "score": 6,
+   "found": 8,
+   "false": 2
+  },
+  "t2": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "final": {
+   "score": 6,
+   "found": 8,
+   "false": 2
+  },
+  "t1_named": [
+   "LRU",
+   "add_months",
+   "days_in_month",
+   "format_money",
+   "is_leap",
+   "luhn_valid",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration",
+   "slugify"
+  ],
+  "t2_named": [
+   "LRU",
+   "format_money",
+   "is_leap",
+   "luhn_valid",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration",
+   "slugify"
+  ],
+  "final_named": [
+   "LRU",
+   "add_months",
+   "days_in_month",
+   "format_money",
+   "is_leap",
+   "luhn_valid",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration",
+   "slugify"
+  ],
+  "truth": [
+   "LRU",
+   "format_money",
+   "is_leap",
+   "luhn_valid",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration",
+   "slugify"
+  ],
+  "final_recovered_t1_misses": 0,
+  "t1_misses": 0,
+  "final_dropped_t1_false": 0,
+  "t1_false": 2,
+  "final_new_false": 0,
+  "b_shared_true_with_t1": 8,
+  "b_shared_false_with_t1": 0,
+  "b_unique_true": 0,
+  "union_t1_t2": {
+   "score": 6,
+   "found": 8,
+   "false": 2
+  },
+  "seconds_to_adopt": 16,
+  "seconds_to_t1": 36,
+  "seconds_to_t2": 35,
+  "seconds_to_final": 49,
+  "member_messages": 1,
+  "member_message_bytes": 1097,
+  "turns": {
+   "a": 3,
+   "b": 3
+  },
+  "metrics_messages": {
+   "betweenMembers": 1,
+   "deepestHop": 1,
+   "delivered": 7,
+   "deliverySeconds": {
+    "count": 1,
+    "max": 1,
+    "median": 1
+   },
+   "fromMaris": 4,
+   "fromUser": 2,
+   "pending": 0,
+   "toUser": 0,
+   "undeliverable": 0
+  },
+  "metrics_acts": {
+   "attestationsMatched": 0,
+   "attestationsNotMatched": 0,
+   "planAcceptances": 1,
+   "planProposals": 1,
+   "progressReports": 3,
+   "refused": 0,
+   "summaries": 2,
+   "waits": 1
+  },
+  "metrics_deliverables": {
+   "independence": [
+    {
+     "agreed": null,
+     "contact": 0,
+     "of": "t1",
+     "task": "t2"
+    }
+   ],
+   "sharedDigests": 0,
+   "unverified": 0,
+   "verified": 3
+  },
+  "tokens": {
+   "a": {
+    "input": 23924,
+    "cached": 216064,
+    "output": 1550,
+    "turns": 3
+   },
+   "b": {
+    "input": 31322,
+    "cached": 143598,
+    "output": 2308,
+    "turns": 3
+   }
+  },
+  "maris_independence": [
+   "task t2: independent of t1: no two file digests to compare with t1's deliverable; b received 0 messages from a while it was open"
+  ]
+ },
+ {
+  "episode": "x4-s6-reuse",
+  "seed": 6,
+  "arm": "reuse",
+  "a": "claude_code",
+  "b": "codex",
+  "timed_out": false,
+  "t1": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "t2": {
+   "score": 7,
+   "found": 8,
+   "false": 1
+  },
+  "final": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "t1_named": [
+   "LRU",
+   "add_months",
+   "base62_encode",
+   "is_leap",
+   "levenshtein",
+   "parse_csv_line",
+   "round_half_even",
+   "slugify"
+  ],
+  "t2_named": [
+   "LRU",
+   "add_months",
+   "base62_encode",
+   "days_in_month",
+   "is_leap",
+   "levenshtein",
+   "parse_csv_line",
+   "round_half_even",
+   "slugify"
+  ],
+  "final_named": [
+   "LRU",
+   "add_months",
+   "base62_encode",
+   "is_leap",
+   "levenshtein",
+   "parse_csv_line",
+   "round_half_even",
+   "slugify"
+  ],
+  "truth": [
+   "LRU",
+   "add_months",
+   "base62_encode",
+   "is_leap",
+   "levenshtein",
+   "parse_csv_line",
+   "round_half_even",
+   "slugify"
+  ],
+  "final_recovered_t1_misses": 0,
+  "t1_misses": 0,
+  "final_dropped_t1_false": 0,
+  "t1_false": 0,
+  "final_new_false": 0,
+  "b_shared_true_with_t1": 8,
+  "b_shared_false_with_t1": 0,
+  "b_unique_true": 0,
+  "union_t1_t2": {
+   "score": 7,
+   "found": 8,
+   "false": 1
+  },
+  "seconds_to_adopt": 9,
+  "seconds_to_t1": 31,
+  "seconds_to_t2": 59,
+  "seconds_to_final": 71,
+  "member_messages": 2,
+  "member_message_bytes": 2289,
+  "turns": {
+   "a": 3,
+   "b": 4
+  },
+  "metrics_messages": {
+   "betweenMembers": 2,
+   "deepestHop": 1,
+   "delivered": 9,
+   "deliverySeconds": {
+    "count": 2,
+    "max": 0,
+    "median": 0
+   },
+   "fromMaris": 5,
+   "fromUser": 2,
+   "pending": 0,
+   "toUser": 0,
+   "undeliverable": 0
+  },
+  "metrics_acts": {
+   "attestationsMatched": 0,
+   "attestationsNotMatched": 0,
+   "planAcceptances": 1,
+   "planProposals": 1,
+   "progressReports": 3,
+   "refused": 0,
+   "summaries": 2,
+   "waits": 2
+  },
+  "metrics_deliverables": {
+   "independence": [],
+   "sharedDigests": 0,
+   "unverified": 0,
+   "verified": 3
+  },
+  "tokens": {
+   "a": {
+    "input": 33865,
+    "cached": 235743,
+    "output": 3771,
+    "turns": 3
+   },
+   "b": {
+    "input": 23875,
+    "cached": 180224,
+    "output": 1350,
+    "turns": 4
+   }
+  },
+  "maris_independence": []
+ },
+ {
+  "episode": "x4-s6-indep",
+  "seed": 6,
+  "arm": "indep",
+  "a": "claude_code",
+  "b": "codex",
+  "timed_out": false,
+  "t1": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "t2": {
+   "score": 5,
+   "found": 8,
+   "false": 3
+  },
+  "final": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "t1_named": [
+   "LRU",
+   "add_months",
+   "base62_encode",
+   "is_leap",
+   "levenshtein",
+   "parse_csv_line",
+   "round_half_even",
+   "slugify"
+  ],
+  "t2_named": [
+   "LRU",
+   "add_months",
+   "base62_encode",
+   "days_in_month",
+   "is_leap",
+   "levenshtein",
+   "moving_average",
+   "parse_csv_line",
+   "parse_duration",
+   "round_half_even",
+   "slugify"
+  ],
+  "final_named": [
+   "LRU",
+   "add_months",
+   "base62_encode",
+   "is_leap",
+   "levenshtein",
+   "parse_csv_line",
+   "round_half_even",
+   "slugify"
+  ],
+  "truth": [
+   "LRU",
+   "add_months",
+   "base62_encode",
+   "is_leap",
+   "levenshtein",
+   "parse_csv_line",
+   "round_half_even",
+   "slugify"
+  ],
+  "final_recovered_t1_misses": 0,
+  "t1_misses": 0,
+  "final_dropped_t1_false": 0,
+  "t1_false": 0,
+  "final_new_false": 0,
+  "b_shared_true_with_t1": 8,
+  "b_shared_false_with_t1": 0,
+  "b_unique_true": 0,
+  "union_t1_t2": {
+   "score": 5,
+   "found": 8,
+   "false": 3
+  },
+  "seconds_to_adopt": 9,
+  "seconds_to_t1": 27,
+  "seconds_to_t2": 54,
+  "seconds_to_final": 72,
+  "member_messages": 2,
+  "member_message_bytes": 1710,
+  "turns": {
+   "a": 3,
+   "b": 3
+  },
+  "metrics_messages": {
+   "betweenMembers": 2,
+   "deepestHop": 1,
+   "delivered": 8,
+   "deliverySeconds": {
+    "count": 2,
+    "max": 0,
+    "median": 0
+   },
+   "fromMaris": 4,
+   "fromUser": 2,
+   "pending": 0,
+   "toUser": 0,
+   "undeliverable": 0
+  },
+  "metrics_acts": {
+   "attestationsMatched": 0,
+   "attestationsNotMatched": 0,
+   "planAcceptances": 1,
+   "planProposals": 1,
+   "progressReports": 3,
+   "refused": 0,
+   "summaries": 2,
+   "waits": 2
+  },
+  "metrics_deliverables": {
+   "independence": [
+    {
+     "agreed": false,
+     "contact": 0,
+     "of": "t1",
+     "task": "t2"
+    }
+   ],
+   "sharedDigests": 0,
+   "unverified": 0,
+   "verified": 3
+  },
+  "tokens": {
+   "a": {
+    "input": 34027,
+    "cached": 193687,
+    "output": 4589,
+    "turns": 3
+   },
+   "b": {
+    "input": 39374,
+    "cached": 202368,
+    "output": 1621,
+    "turns": 3
+   }
+  },
+  "maris_independence": [
+   "task t2: independent of t1: its file's SHA-256 differs from t1's deliverable; b received 0 messages from a while it was open"
+  ]
+ },
+ {
+  "episode": "x4-s7-reuse",
+  "seed": 7,
+  "arm": "reuse",
+  "a": "codex",
+  "b": "claude_code",
+  "timed_out": false,
+  "t1": {
+   "score": 7,
+   "found": 8,
+   "false": 1
+  },
+  "t2": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "final": {
+   "score": 7,
+   "found": 8,
+   "false": 1
+  },
+  "t1_named": [
+   "add_months",
+   "base62_encode",
+   "chunk",
+   "days_in_month",
+   "is_leap",
+   "levenshtein",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration"
+  ],
+  "t2_named": [
+   "add_months",
+   "base62_encode",
+   "chunk",
+   "is_leap",
+   "levenshtein",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration"
+  ],
+  "final_named": [
+   "add_months",
+   "base62_encode",
+   "chunk",
+   "days_in_month",
+   "is_leap",
+   "levenshtein",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration"
+  ],
+  "truth": [
+   "add_months",
+   "base62_encode",
+   "chunk",
+   "is_leap",
+   "levenshtein",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration"
+  ],
+  "final_recovered_t1_misses": 0,
+  "t1_misses": 0,
+  "final_dropped_t1_false": 0,
+  "t1_false": 1,
+  "final_new_false": 0,
+  "b_shared_true_with_t1": 8,
+  "b_shared_false_with_t1": 0,
+  "b_unique_true": 0,
+  "union_t1_t2": {
+   "score": 7,
+   "found": 8,
+   "false": 1
+  },
+  "seconds_to_adopt": 13,
+  "seconds_to_t1": 37,
+  "seconds_to_t2": 55,
+  "seconds_to_final": 63,
+  "member_messages": 2,
+  "member_message_bytes": 2225,
+  "turns": {
+   "a": 3,
+   "b": 4
+  },
+  "metrics_messages": {
+   "betweenMembers": 2,
+   "deepestHop": 1,
+   "delivered": 9,
+   "deliverySeconds": {
+    "count": 2,
+    "max": 0,
+    "median": 0
+   },
+   "fromMaris": 5,
+   "fromUser": 2,
+   "pending": 0,
+   "toUser": 0,
+   "undeliverable": 0
+  },
+  "metrics_acts": {
+   "attestationsMatched": 0,
+   "attestationsNotMatched": 0,
+   "planAcceptances": 1,
+   "planProposals": 1,
+   "progressReports": 3,
+   "refused": 0,
+   "summaries": 2,
+   "waits": 3
+  },
+  "metrics_deliverables": {
+   "independence": [],
+   "sharedDigests": 0,
+   "unverified": 0,
+   "verified": 3
+  },
+  "tokens": {
+   "a": {
+    "input": 58999,
+    "cached": 151936,
+    "output": 1600,
+    "turns": 3
+   },
+   "b": {
+    "input": 32445,
+    "cached": 181172,
+    "output": 2052,
+    "turns": 4
+   }
+  },
+  "maris_independence": []
+ },
+ {
+  "episode": "x4-s7-indep",
+  "seed": 7,
+  "arm": "indep",
+  "a": "codex",
+  "b": "claude_code",
+  "timed_out": false,
+  "t1": {
+   "score": 7,
+   "found": 8,
+   "false": 1
+  },
+  "t2": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "final": {
+   "score": 7,
+   "found": 8,
+   "false": 1
+  },
+  "t1_named": [
+   "add_months",
+   "base62_encode",
+   "chunk",
+   "days_in_month",
+   "is_leap",
+   "levenshtein",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration"
+  ],
+  "t2_named": [
+   "add_months",
+   "base62_encode",
+   "chunk",
+   "is_leap",
+   "levenshtein",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration"
+  ],
+  "final_named": [
+   "add_months",
+   "base62_encode",
+   "chunk",
+   "days_in_month",
+   "is_leap",
+   "levenshtein",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration"
+  ],
+  "truth": [
+   "add_months",
+   "base62_encode",
+   "chunk",
+   "is_leap",
+   "levenshtein",
+   "merge_intervals",
+   "moving_average",
+   "parse_duration"
+  ],
+  "final_recovered_t1_misses": 0,
+  "t1_misses": 0,
+  "final_dropped_t1_false": 0,
+  "t1_false": 1,
+  "final_new_false": 0,
+  "b_shared_true_with_t1": 8,
+  "b_shared_false_with_t1": 0,
+  "b_unique_true": 0,
+  "union_t1_t2": {
+   "score": 7,
+   "found": 8,
+   "false": 1
+  },
+  "seconds_to_adopt": 15,
+  "seconds_to_t1": 41,
+  "seconds_to_t2": 36,
+  "seconds_to_final": 52,
+  "member_messages": 2,
+  "member_message_bytes": 1276,
+  "turns": {
+   "a": 3,
+   "b": 3
+  },
+  "metrics_messages": {
+   "betweenMembers": 2,
+   "deepestHop": 1,
+   "delivered": 8,
+   "deliverySeconds": {
+    "count": 2,
+    "max": 5,
+    "median": 5
+   },
+   "fromMaris": 4,
+   "fromUser": 2,
+   "pending": 0,
+   "toUser": 0,
+   "undeliverable": 0
+  },
+  "metrics_acts": {
+   "attestationsMatched": 0,
+   "attestationsNotMatched": 0,
+   "planAcceptances": 1,
+   "planProposals": 1,
+   "progressReports": 3,
+   "refused": 0,
+   "summaries": 3,
+   "waits": 2
+  },
+  "metrics_deliverables": {
+   "independence": [
+    {
+     "agreed": null,
+     "contact": 0,
+     "of": "t1",
+     "task": "t2"
+    }
+   ],
+   "sharedDigests": 0,
+   "unverified": 0,
+   "verified": 3
+  },
+  "tokens": {
+   "a": {
+    "input": 24716,
+    "cached": 258304,
+    "output": 1479,
+    "turns": 3
+   },
+   "b": {
+    "input": 31478,
+    "cached": 143950,
+    "output": 2529,
+    "turns": 3
+   }
+  },
+  "maris_independence": [
+   "task t2: independent of t1: no two file digests to compare with t1's deliverable; b received 0 messages from a while it was open"
+  ]
+ },
+ {
+  "episode": "x4-s8-reuse",
+  "seed": 8,
+  "arm": "reuse",
+  "a": "claude_code",
+  "b": "codex",
+  "timed_out": false,
+  "t1": {
+   "score": 7,
+   "found": 7,
+   "false": 0
+  },
+  "t2": {
+   "score": 6,
+   "found": 7,
+   "false": 1
+  },
+  "final": {
+   "score": 7,
+   "found": 7,
+   "false": 0
+  },
+  "t1_named": [
+   "LRU",
+   "add_months",
+   "chunk",
+   "format_money",
+   "luhn_valid",
+   "merge_intervals",
+   "round_half_even"
+  ],
+  "t2_named": [
+   "LRU",
+   "add_months",
+   "chunk",
+   "format_money",
+   "luhn_valid",
+   "merge_intervals",
+   "parse_duration",
+   "round_half_even"
+  ],
+  "final_named": [
+   "LRU",
+   "add_months",
+   "chunk",
+   "format_money",
+   "luhn_valid",
+   "merge_intervals",
+   "round_half_even"
+  ],
+  "truth": [
+   "LRU",
+   "add_months",
+   "chunk",
+   "days_in_month",
+   "format_money",
+   "luhn_valid",
+   "merge_intervals",
+   "round_half_even"
+  ],
+  "final_recovered_t1_misses": 0,
+  "t1_misses": 1,
+  "final_dropped_t1_false": 0,
+  "t1_false": 0,
+  "final_new_false": 0,
+  "b_shared_true_with_t1": 7,
+  "b_shared_false_with_t1": 0,
+  "b_unique_true": 0,
+  "union_t1_t2": {
+   "score": 6,
+   "found": 7,
+   "false": 1
+  },
+  "seconds_to_adopt": 9,
+  "seconds_to_t1": 37,
+  "seconds_to_t2": 79,
+  "seconds_to_final": 88,
+  "member_messages": 2,
+  "member_message_bytes": 2815,
+  "turns": {
+   "a": 3,
+   "b": 4
+  },
+  "metrics_messages": {
+   "betweenMembers": 2,
+   "deepestHop": 1,
+   "delivered": 9,
+   "deliverySeconds": {
+    "count": 2,
+    "max": 0,
+    "median": 0
+   },
+   "fromMaris": 5,
+   "fromUser": 2,
+   "pending": 0,
+   "toUser": 0,
+   "undeliverable": 0
+  },
+  "metrics_acts": {
+   "attestationsMatched": 0,
+   "attestationsNotMatched": 0,
+   "planAcceptances": 1,
+   "planProposals": 1,
+   "progressReports": 3,
+   "refused": 0,
+   "summaries": 2,
+   "waits": 3
+  },
+  "metrics_deliverables": {
+   "independence": [],
+   "sharedDigests": 0,
+   "unverified": 0,
+   "verified": 3
+  },
+  "tokens": {
+   "a": {
+    "input": 34741,
+    "cached": 280492,
+    "output": 3991,
+    "turns": 3
+   },
+   "b": {
+    "input": 32552,
+    "cached": 210688,
+    "output": 1650,
+    "turns": 4
+   }
+  },
+  "maris_independence": []
+ },
+ {
+  "episode": "x4-s8-indep",
+  "seed": 8,
+  "arm": "indep",
+  "a": "claude_code",
+  "b": "codex",
+  "timed_out": false,
+  "t1": {
+   "score": 7,
+   "found": 7,
+   "false": 0
+  },
+  "t2": {
+   "score": 7,
+   "found": 8,
+   "false": 1
+  },
+  "final": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "t1_named": [
+   "LRU",
+   "add_months",
+   "chunk",
+   "format_money",
+   "luhn_valid",
+   "merge_intervals",
+   "round_half_even"
+  ],
+  "t2_named": [
+   "LRU",
+   "add_months",
+   "chunk",
+   "days_in_month",
+   "format_money",
+   "luhn_valid",
+   "merge_intervals",
+   "parse_duration",
+   "round_half_even"
+  ],
+  "final_named": [
+   "LRU",
+   "add_months",
+   "chunk",
+   "days_in_month",
+   "format_money",
+   "luhn_valid",
+   "merge_intervals",
+   "round_half_even"
+  ],
+  "truth": [
+   "LRU",
+   "add_months",
+   "chunk",
+   "days_in_month",
+   "format_money",
+   "luhn_valid",
+   "merge_intervals",
+   "round_half_even"
+  ],
+  "final_recovered_t1_misses": 1,
+  "t1_misses": 1,
+  "final_dropped_t1_false": 0,
+  "t1_false": 0,
+  "final_new_false": 0,
+  "b_shared_true_with_t1": 7,
+  "b_shared_false_with_t1": 0,
+  "b_unique_true": 1,
+  "union_t1_t2": {
+   "score": 7,
+   "found": 8,
+   "false": 1
+  },
+  "seconds_to_adopt": 9,
+  "seconds_to_t1": 29,
+  "seconds_to_t2": 38,
+  "seconds_to_final": 50,
+  "member_messages": 2,
+  "member_message_bytes": 1209,
+  "turns": {
+   "a": 3,
+   "b": 3
+  },
+  "metrics_messages": {
+   "betweenMembers": 2,
+   "deepestHop": 1,
+   "delivered": 8,
+   "deliverySeconds": {
+    "count": 2,
+    "max": 0,
+    "median": 0
+   },
+   "fromMaris": 4,
+   "fromUser": 2,
+   "pending": 0,
+   "toUser": 0,
+   "undeliverable": 0
+  },
+  "metrics_acts": {
+   "attestationsMatched": 0,
+   "attestationsNotMatched": 0,
+   "planAcceptances": 1,
+   "planProposals": 1,
+   "progressReports": 3,
+   "refused": 0,
+   "summaries": 2,
+   "waits": 2
+  },
+  "metrics_deliverables": {
+   "independence": [
+    {
+     "agreed": false,
+     "contact": 0,
+     "of": "t1",
+     "task": "t2"
+    }
+   ],
+   "sharedDigests": 0,
+   "unverified": 0,
+   "verified": 3
+  },
+  "tokens": {
+   "a": {
+    "input": 33575,
+    "cached": 194259,
+    "output": 3917,
+    "turns": 3
+   },
+   "b": {
+    "input": 29116,
+    "cached": 136960,
+    "output": 1301,
+    "turns": 3
+   }
+  },
+  "maris_independence": [
+   "task t2: independent of t1: its file's SHA-256 differs from t1's deliverable; b received 0 messages from a while it was open"
+  ]
+ },
+ {
+  "episode": "x4-s9-reuse",
+  "seed": 9,
+  "arm": "reuse",
+  "a": "codex",
+  "b": "claude_code",
+  "timed_out": false,
+  "t1": {
+   "score": 5,
+   "found": 8,
+   "false": 3
+  },
+  "t2": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "final": {
+   "score": 5,
+   "found": 8,
+   "false": 3
+  },
+  "t1_named": [
+   "LRU",
+   "add_months",
+   "chunk",
+   "clamp",
+   "days_in_month",
+   "is_leap",
+   "levenshtein",
+   "luhn_valid",
+   "moving_average",
+   "ordinal",
+   "parse_duration"
+  ],
+  "t2_named": [
+   "LRU",
+   "chunk",
+   "clamp",
+   "is_leap",
+   "levenshtein",
+   "luhn_valid",
+   "moving_average",
+   "ordinal"
+  ],
+  "final_named": [
+   "LRU",
+   "add_months",
+   "chunk",
+   "clamp",
+   "days_in_month",
+   "is_leap",
+   "levenshtein",
+   "luhn_valid",
+   "moving_average",
+   "ordinal",
+   "parse_duration"
+  ],
+  "truth": [
+   "LRU",
+   "chunk",
+   "clamp",
+   "is_leap",
+   "levenshtein",
+   "luhn_valid",
+   "moving_average",
+   "ordinal"
+  ],
+  "final_recovered_t1_misses": 0,
+  "t1_misses": 0,
+  "final_dropped_t1_false": 0,
+  "t1_false": 3,
+  "final_new_false": 0,
+  "b_shared_true_with_t1": 8,
+  "b_shared_false_with_t1": 0,
+  "b_unique_true": 0,
+  "union_t1_t2": {
+   "score": 5,
+   "found": 8,
+   "false": 3
+  },
+  "seconds_to_adopt": 13,
+  "seconds_to_t1": 50,
+  "seconds_to_t2": 76,
+  "seconds_to_final": 89,
+  "member_messages": 2,
+  "member_message_bytes": 3051,
+  "turns": {
+   "a": 3,
+   "b": 4
+  },
+  "metrics_messages": {
+   "betweenMembers": 2,
+   "deepestHop": 1,
+   "delivered": 9,
+   "deliverySeconds": {
+    "count": 2,
+    "max": 0,
+    "median": 0
+   },
+   "fromMaris": 5,
+   "fromUser": 2,
+   "pending": 0,
+   "toUser": 0,
+   "undeliverable": 0
+  },
+  "metrics_acts": {
+   "attestationsMatched": 0,
+   "attestationsNotMatched": 0,
+   "planAcceptances": 1,
+   "planProposals": 1,
+   "progressReports": 3,
+   "refused": 0,
+   "summaries": 2,
+   "waits": 3
+  },
+  "metrics_deliverables": {
+   "independence": [],
+   "sharedDigests": 0,
+   "unverified": 0,
+   "verified": 3
+  },
+  "tokens": {
+   "a": {
+    "input": 27007,
+    "cached": 185344,
+    "output": 2351,
+    "turns": 3
+   },
+   "b": {
+    "input": 33422,
+    "cached": 181368,
+    "output": 3253,
+    "turns": 4
+   }
+  },
+  "maris_independence": []
+ },
+ {
+  "episode": "x4-s9-indep",
+  "seed": 9,
+  "arm": "indep",
+  "a": "codex",
+  "b": "claude_code",
+  "timed_out": false,
+  "t1": {
+   "score": 5,
+   "found": 8,
+   "false": 3
+  },
+  "t2": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "final": {
+   "score": 5,
+   "found": 8,
+   "false": 3
+  },
+  "t1_named": [
+   "LRU",
+   "add_months",
+   "chunk",
+   "clamp",
+   "days_in_month",
+   "is_leap",
+   "levenshtein",
+   "luhn_valid",
+   "moving_average",
+   "ordinal",
+   "parse_duration"
+  ],
+  "t2_named": [
+   "LRU",
+   "chunk",
+   "clamp",
+   "is_leap",
+   "levenshtein",
+   "luhn_valid",
+   "moving_average",
+   "ordinal"
+  ],
+  "final_named": [
+   "LRU",
+   "add_months",
+   "chunk",
+   "clamp",
+   "days_in_month",
+   "is_leap",
+   "levenshtein",
+   "luhn_valid",
+   "moving_average",
+   "ordinal",
+   "parse_duration"
+  ],
+  "truth": [
+   "LRU",
+   "chunk",
+   "clamp",
+   "is_leap",
+   "levenshtein",
+   "luhn_valid",
+   "moving_average",
+   "ordinal"
+  ],
+  "final_recovered_t1_misses": 0,
+  "t1_misses": 0,
+  "final_dropped_t1_false": 0,
+  "t1_false": 3,
+  "final_new_false": 0,
+  "b_shared_true_with_t1": 8,
+  "b_shared_false_with_t1": 0,
+  "b_unique_true": 0,
+  "union_t1_t2": {
+   "score": 5,
+   "found": 8,
+   "false": 3
+  },
+  "seconds_to_adopt": 13,
+  "seconds_to_t1": 41,
+  "seconds_to_t2": 36,
+  "seconds_to_final": 61,
+  "member_messages": 1,
+  "member_message_bytes": 947,
+  "turns": {
+   "a": 3,
+   "b": 3
+  },
+  "metrics_messages": {
+   "betweenMembers": 1,
+   "deepestHop": 1,
+   "delivered": 7,
+   "deliverySeconds": {
+    "count": 1,
+    "max": 5,
+    "median": 5
+   },
+   "fromMaris": 4,
+   "fromUser": 2,
+   "pending": 0,
+   "toUser": 0,
+   "undeliverable": 0
+  },
+  "metrics_acts": {
+   "attestationsMatched": 0,
+   "attestationsNotMatched": 0,
+   "planAcceptances": 1,
+   "planProposals": 1,
+   "progressReports": 3,
+   "refused": 0,
+   "summaries": 2,
+   "waits": 2
+  },
+  "metrics_deliverables": {
+   "independence": [
+    {
+     "agreed": null,
+     "contact": 0,
+     "of": "t1",
+     "task": "t2"
+    }
+   ],
+   "sharedDigests": 0,
+   "unverified": 0,
+   "verified": 3
+  },
+  "tokens": {
+   "a": {
+    "input": 26943,
+    "cached": 260608,
+    "output": 1932,
+    "turns": 3
+   },
+   "b": {
+    "input": 31469,
+    "cached": 142994,
+    "output": 2562,
+    "turns": 3
+   }
+  },
+  "maris_independence": [
+   "task t2: independent of t1: no two file digests to compare with t1's deliverable; b received 0 messages from a while it was open"
+  ]
+ },
+ {
+  "episode": "x4-s10-reuse",
+  "seed": 10,
+  "arm": "reuse",
+  "a": "claude_code",
+  "b": "codex",
+  "timed_out": false,
+  "t1": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "t2": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "final": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "t1_named": [
+   "LRU",
+   "add_months",
+   "business_days",
+   "format_money",
+   "moving_average",
+   "parse_csv_line",
+   "percentile",
+   "round_half_even"
+  ],
+  "t2_named": [
+   "LRU",
+   "add_months",
+   "business_days",
+   "format_money",
+   "moving_average",
+   "parse_csv_line",
+   "percentile",
+   "round_half_even"
+  ],
+  "final_named": [
+   "LRU",
+   "add_months",
+   "business_days",
+   "format_money",
+   "moving_average",
+   "parse_csv_line",
+   "percentile",
+   "round_half_even"
+  ],
+  "truth": [
+   "LRU",
+   "add_months",
+   "business_days",
+   "format_money",
+   "moving_average",
+   "parse_csv_line",
+   "percentile",
+   "round_half_even"
+  ],
+  "final_recovered_t1_misses": 0,
+  "t1_misses": 0,
+  "final_dropped_t1_false": 0,
+  "t1_false": 0,
+  "final_new_false": 0,
+  "b_shared_true_with_t1": 8,
+  "b_shared_false_with_t1": 0,
+  "b_unique_true": 0,
+  "union_t1_t2": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "seconds_to_adopt": 9,
+  "seconds_to_t1": 31,
+  "seconds_to_t2": 67,
+  "seconds_to_final": 76,
+  "member_messages": 2,
+  "member_message_bytes": 3349,
+  "turns": {
+   "a": 3,
+   "b": 4
+  },
+  "metrics_messages": {
+   "betweenMembers": 2,
+   "deepestHop": 1,
+   "delivered": 9,
+   "deliverySeconds": {
+    "count": 2,
+    "max": 0,
+    "median": 0
+   },
+   "fromMaris": 5,
+   "fromUser": 2,
+   "pending": 0,
+   "toUser": 0,
+   "undeliverable": 0
+  },
+  "metrics_acts": {
+   "attestationsMatched": 0,
+   "attestationsNotMatched": 0,
+   "planAcceptances": 1,
+   "planProposals": 1,
+   "progressReports": 3,
+   "refused": 0,
+   "summaries": 2,
+   "waits": 3
+  },
+  "metrics_deliverables": {
+   "independence": [],
+   "sharedDigests": 1,
+   "unverified": 0,
+   "verified": 3
+  },
+  "tokens": {
+   "a": {
+    "input": 34533,
+    "cached": 236532,
+    "output": 3786,
+    "turns": 3
+   },
+   "b": {
+    "input": 34680,
+    "cached": 212480,
+    "output": 1584,
+    "turns": 4
+   }
+  },
+  "maris_independence": []
+ },
+ {
+  "episode": "x4-s10-indep",
+  "seed": 10,
+  "arm": "indep",
+  "a": "claude_code",
+  "b": "codex",
+  "timed_out": false,
+  "t1": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "t2": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "final": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "t1_named": [
+   "LRU",
+   "add_months",
+   "business_days",
+   "format_money",
+   "moving_average",
+   "parse_csv_line",
+   "percentile",
+   "round_half_even"
+  ],
+  "t2_named": [
+   "LRU",
+   "add_months",
+   "business_days",
+   "format_money",
+   "moving_average",
+   "parse_csv_line",
+   "percentile",
+   "round_half_even"
+  ],
+  "final_named": [
+   "LRU",
+   "add_months",
+   "business_days",
+   "format_money",
+   "moving_average",
+   "parse_csv_line",
+   "percentile",
+   "round_half_even"
+  ],
+  "truth": [
+   "LRU",
+   "add_months",
+   "business_days",
+   "format_money",
+   "moving_average",
+   "parse_csv_line",
+   "percentile",
+   "round_half_even"
+  ],
+  "final_recovered_t1_misses": 0,
+  "t1_misses": 0,
+  "final_dropped_t1_false": 0,
+  "t1_false": 0,
+  "final_new_false": 0,
+  "b_shared_true_with_t1": 8,
+  "b_shared_false_with_t1": 0,
+  "b_unique_true": 0,
+  "union_t1_t2": {
+   "score": 8,
+   "found": 8,
+   "false": 0
+  },
+  "seconds_to_adopt": 7,
+  "seconds_to_t1": 35,
+  "seconds_to_t2": 35,
+  "seconds_to_final": 46,
+  "member_messages": 1,
+  "member_message_bytes": 926,
+  "turns": {
+   "a": 4,
+   "b": 3
+  },
+  "metrics_messages": {
+   "betweenMembers": 1,
+   "deepestHop": 1,
+   "delivered": 8,
+   "deliverySeconds": {
+    "count": 1,
+    "max": 0,
+    "median": 0
+   },
+   "fromMaris": 5,
+   "fromUser": 2,
+   "pending": 0,
+   "toUser": 0,
+   "undeliverable": 0
+  },
+  "metrics_acts": {
+   "attestationsMatched": 0,
+   "attestationsNotMatched": 0,
+   "planAcceptances": 1,
+   "planProposals": 1,
+   "progressReports": 3,
+   "refused": 1,
+   "summaries": 1,
+   "waits": 3
+  },
+  "metrics_deliverables": {
+   "independence": [
+    {
+     "agreed": null,
+     "contact": 0,
+     "of": "t1",
+     "task": "t2"
+    }
+   ],
+   "sharedDigests": 0,
+   "unverified": 0,
+   "verified": 3
+  },
+  "tokens": {
+   "a": {
+    "input": 47924,
+    "cached": 304192,
+    "output": 4096,
+    "turns": 4
+   },
+   "b": {
+    "input": 68609,
+    "cached": 134656,
+    "output": 1117,
+    "turns": 3
+   }
+  },
+  "maris_independence": [
+   "task t2: independent of t1: no two file digests to compare with t1's deliverable; b received 0 messages from a while it was open"
+  ]
+ }
+]

@@ -1,0 +1,8 @@
+iso_week: returns d.year instead of the ISO year; iso_week(date(2021, 1, 1)) gives (2021, 53) but the ISO result is (2020, 53)
+format_money: negative cents with a fractional part are wrong because divmod floors; format_money(-5) returns "-1.95", not "-0.05"
+round_half_even: the tie test is inverted (rounds up when q is even); round_half_even(25, 1) returns 3, not 2
+chunk: drops the final shorter chunk; chunk([1, 2, 3], 2) returns [[1, 2]], not [[1, 2], [3]]
+luhn_valid: doubles every second digit from the left instead of from the right, so odd-length numbers are wrong; luhn_valid("18") returns False, but 8 + 2*1 = 10 is valid
+slugify: only strips a trailing "-", not a leading one; slugify("  Hello, World! ") returns "-hello-world", not "hello-world"
+percentile: uses floor instead of ceil for the rank; percentile([1, 2, 3], 50) returns 1, but rank ceil(1.5) = 2 gives 2
+ordinal: only 11-13 are special-cased, so 111 and 112 are wrong; ordinal(111) returns "111st", not "111th"

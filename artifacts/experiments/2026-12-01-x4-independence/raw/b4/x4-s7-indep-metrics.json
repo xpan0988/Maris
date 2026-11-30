@@ -1,0 +1,77 @@
+{
+ "acts": {
+  "attestationsMatched": 0,
+  "attestationsNotMatched": 0,
+  "planAcceptances": 1,
+  "planProposals": 1,
+  "progressReports": 3,
+  "refused": 0,
+  "summaries": 3,
+  "waits": 2
+ },
+ "deliverables": {
+  "independence": [
+   {
+    "agreed": null,
+    "contact": 0,
+    "of": "t1",
+    "task": "t2"
+   }
+  ],
+  "sharedDigests": 0,
+  "unverified": 0,
+  "verified": 3
+ },
+ "members": [
+  {
+   "actions": 6,
+   "actsByBlocks": 7,
+   "actsByTools": 0,
+   "alias": "a",
+   "automaticTurns": 2,
+   "commands": 6,
+   "completedTurns": 3,
+   "denied": 0,
+   "failedCommands": 1,
+   "filesChanged": 0,
+   "filesObserved": 2,
+   "messagesSent": 1,
+   "summaries": 2,
+   "turnSeconds": 48,
+   "turns": 3
+  },
+  {
+   "actions": 3,
+   "actsByBlocks": 5,
+   "actsByTools": 0,
+   "alias": "b",
+   "automaticTurns": 2,
+   "commands": 0,
+   "completedTurns": 3,
+   "denied": 0,
+   "failedCommands": 0,
+   "filesChanged": 1,
+   "filesObserved": 1,
+   "messagesSent": 1,
+   "summaries": 1,
+   "turnSeconds": 30,
+   "turns": 3
+  }
+ ],
+ "messages": {
+  "betweenMembers": 2,
+  "deepestHop": 1,
+  "delivered": 8,
+  "deliverySeconds": {
+   "count": 2,
+   "max": 5,
+   "median": 5
+  },
+  "fromMaris": 4,
+  "fromUser": 2,
+  "pending": 0,
+  "toUser": 0,
+  "undeliverable": 0
+ },
+ "spanSeconds": 54
+}

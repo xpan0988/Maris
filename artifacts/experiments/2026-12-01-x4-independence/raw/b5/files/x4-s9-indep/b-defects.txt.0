@@ -1,0 +1,8 @@
+is_leap: ignores the 400-year rule; is_leap(2000) returns False, should be True
+chunk: drops the final shorter chunk; chunk([1, 2, 3], 2) returns [[1, 2]], should be [[1, 2], [3]]
+luhn_valid: doubles digits counted from the left instead of from the right, wrong for odd-length numbers; luhn_valid("18") returns False, should be True (also "79927398713" is valid but returns False)
+moving_average: range stops one window early; moving_average([1, 2, 3], 3) returns [], should be [2.0]
+LRU: get does not make the key most recently used; with capacity 2, put(1,'a'), put(2,'b'), get(1), put(3,'c') evicts key 1 instead of key 2
+levenshtein: first row initialised to zeros instead of 0..len(b); levenshtein("", "abc") returns 0, should be 3
+clamp: raises ValueError when lo == hi (uses lo >= hi); clamp(5, 3, 3) raises, should return 3
+ordinal: the 11-13 exception only applies to n itself, not n % 100; ordinal(111) returns "111st", should be "111th"

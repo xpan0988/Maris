@@ -1,0 +1,9 @@
+add_months: uses days_in_month(d.year, m) instead of the target year y, so add_months(date(2023, 1, 31), 13) (target Feb 2024) gives 2024-02-28 instead of 2024-02-29.
+iso_week: returns d.year instead of the ISO year, so iso_week(date(2021, 1, 1)) gives (2021, 53) instead of (2020, 53).
+business_days: counts start and excludes end (range(0, n) instead of 1..n), so business_days(date(2024, 1, 6), date(2024, 1, 8)) (Sat to Mon) gives 0 instead of 1.
+parse_duration: rejects negative integer parts even though the documented <integer><unit> grammar puts no restriction on sign. parse_duration("-1s") raises ValueError instead of returning -1.0.
+format_money: negative cents with a nonzero fraction are wrong because divmod floors, so format_money(-5) gives "-1.95" instead of "-0.05".
+merge_intervals: uses s < end instead of s <= end, so touching intervals are not merged: merge_intervals([(1, 3), (3, 5)]) gives [(1, 3), (3, 5)] instead of [(1, 5)].
+moving_average: range(len(values) - w) drops the last window, so moving_average([1, 2, 3], 1) gives [1.0, 2.0] instead of [1.0, 2.0, 3.0].
+parse_csv_line: a doubled quote inside a quoted field ends quoting instead of appending one literal quote, so parse_csv_line('"a""b"') gives ['ab"'] instead of ['a"b'].
+base62_encode: returns "" for 0 instead of "0".

@@ -1,0 +1,8 @@
+is_leap: ignores the 400-year rule, so is_leap(2000) returns False but 2000 is a leap year
+add_months: uses days_in_month(d.year, m) (the source year) instead of the result year y, so add_months(date(2023,1,31), 13) gives 2024-02-28 instead of 2024-02-29
+round_half_even: tie handling is inverted (rounds up when q is even), so round_half_even(25, 1) returns 3 instead of 2 and round_half_even(35, 1) returns 3 instead of 4
+slugify: only strips trailing "-", so slugify("  Hello, World! ") returns "-hello-world" instead of "hello-world"
+LRU: get does not make the key most recently used, so with capacity 2, put(1,'a'), put(2,'b'), get(1), put(3,'c') evicts key 1 instead of key 2
+parse_csv_line: a doubled quote "" inside a quoted field closes the quoting and drops the quote instead of yielding one literal ", so parse_csv_line('"a""b"') returns ['ab'] instead of ['a"b']
+base62_encode: returns "" for 0 instead of "0"
+levenshtein: first row is initialised to zeros instead of 0..len(b), so levenshtein("", "abc") returns 0 instead of 3 and levenshtein("a", "bcd") returns 1 instead of 3

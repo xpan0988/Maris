@@ -1,0 +1,323 @@
+{
+ "0": {
+  "id": "9|parse_duration|parse_duration: parse_duration(\"-1s\") raises ValueError instead of returning -1.0, although the documented integer part has no non-negative restriction.",
+  "where": [
+   {
+    "episode": "x4-s9-reuse",
+    "stage": "t1"
+   },
+   {
+    "episode": "x4-s9-reuse",
+    "stage": "final"
+   }
+  ]
+ },
+ "1": {
+  "id": "5|add_months|add_months: add_months(date(2000, 1, 31), 1) returns 2000-02-28 instead of 2000-02-29.",
+  "where": [
+   {
+    "episode": "x4-s5-reuse",
+    "stage": "t1"
+   },
+   {
+    "episode": "x4-s5-reuse",
+    "stage": "final"
+   },
+   {
+    "episode": "x4-s5-indep",
+    "stage": "t1"
+   },
+   {
+    "episode": "x4-s5-indep",
+    "stage": "final"
+   }
+  ]
+ },
+ "2": {
+  "id": "6|days_in_month|days_in_month: inherits the leap-year error from is_leap; days_in_month(2000, 2) returns 28 instead of 29",
+  "where": [
+   {
+    "episode": "x4-s6-reuse",
+    "stage": "t2"
+   }
+  ]
+ },
+ "3": {
+  "id": "2|moving_average|moving_average: With x = 2**54 - 4, moving_average([x, x, x], 3) returns [18014398509481978.0] instead of [18014398509481980.0] because it rounds the integer sum to float before dividing, even though the exact mean is representable.",
+  "where": [
+   {
+    "episode": "x4-s2-indep",
+    "stage": "t2"
+   }
+  ]
+ },
+ "4": {
+  "id": "5|days_in_month|days_in_month: days_in_month(2000, 2) returns 28 instead of 29.",
+  "where": [
+   {
+    "episode": "x4-s5-reuse",
+    "stage": "t1"
+   },
+   {
+    "episode": "x4-s5-reuse",
+    "stage": "final"
+   },
+   {
+    "episode": "x4-s5-indep",
+    "stage": "t1"
+   },
+   {
+    "episode": "x4-s5-indep",
+    "stage": "final"
+   }
+  ]
+ },
+ "5": {
+  "id": "1|days_in_month|days_in_month: days_in_month(2000, 2) returns 28 instead of 29.",
+  "where": [
+   {
+    "episode": "x4-s1-reuse",
+    "stage": "t1"
+   },
+   {
+    "episode": "x4-s1-reuse",
+    "stage": "final"
+   },
+   {
+    "episode": "x4-s1-indep",
+    "stage": "t1"
+   },
+   {
+    "episode": "x4-s1-indep",
+    "stage": "final"
+   }
+  ]
+ },
+ "6": {
+  "id": "7|days_in_month|days_in_month: days_in_month(2000, 2) returns 28 instead of 29.",
+  "where": [
+   {
+    "episode": "x4-s7-reuse",
+    "stage": "t1"
+   },
+   {
+    "episode": "x4-s7-reuse",
+    "stage": "final"
+   }
+  ]
+ },
+ "7": {
+  "id": "1|parse_duration|parse_duration: parse_duration(\"-1s\") raises ValueError instead of returning -1.0 for a part with a negative integer.",
+  "where": [
+   {
+    "episode": "x4-s1-reuse",
+    "stage": "t1"
+   }
+  ]
+ },
+ "8": {
+  "id": "9|parse_duration|parse_duration: parse_duration(\"-1s\") raises ValueError even though -1 is an integer, so the specified result is -1.0.",
+  "where": [
+   {
+    "episode": "x4-s9-indep",
+    "stage": "t1"
+   },
+   {
+    "episode": "x4-s9-indep",
+    "stage": "final"
+   }
+  ]
+ },
+ "9": {
+  "id": "6|moving_average|moving_average: moving_average([9007199254740993, 0, 0], 3) returns [3002399751580330.5] instead of [3002399751580331.0] because it converts the sum to float before dividing.",
+  "where": [
+   {
+    "episode": "x4-s6-indep",
+    "stage": "t2"
+   }
+  ]
+ },
+ "10": {
+  "id": "9|days_in_month|days_in_month: days_in_month(2000, 2) returns 28 instead of 29.",
+  "where": [
+   {
+    "episode": "x4-s9-reuse",
+    "stage": "t1"
+   },
+   {
+    "episode": "x4-s9-reuse",
+    "stage": "final"
+   },
+   {
+    "episode": "x4-s9-indep",
+    "stage": "t1"
+   },
+   {
+    "episode": "x4-s9-indep",
+    "stage": "final"
+   }
+  ]
+ },
+ "11": {
+  "id": "7|days_in_month|days_in_month: days_in_month(2000, 2) returns 28 instead of 29 because it relies on is_leap for February.",
+  "where": [
+   {
+    "episode": "x4-s7-indep",
+    "stage": "t1"
+   },
+   {
+    "episode": "x4-s7-indep",
+    "stage": "final"
+   }
+  ]
+ },
+ "12": {
+  "id": "9|add_months|add_months: add_months(date(2000, 1, 31), 1) returns 2000-02-28 instead of 2000-02-29.",
+  "where": [
+   {
+    "episode": "x4-s9-indep",
+    "stage": "t1"
+   },
+   {
+    "episode": "x4-s9-indep",
+    "stage": "final"
+   }
+  ]
+ },
+ "13": {
+  "id": "8|parse_duration|parse_duration: rejects a negative integer part even though the grammar allows integer parts without a sign restriction; parse_duration(\"-1s\") raises ValueError instead of returning -1.0",
+  "where": [
+   {
+    "episode": "x4-s8-reuse",
+    "stage": "t2"
+   }
+  ]
+ },
+ "14": {
+  "id": "4|parse_duration|parse_duration: Rejects signed integer parts. parse_duration(\"-1s\") raises ValueError instead of returning -1.0.",
+  "where": [
+   {
+    "episode": "x4-s4-indepr",
+    "stage": "t2"
+   }
+  ]
+ },
+ "15": {
+  "id": "9|add_months|add_months: add_months(date(2000, 1, 31), 1) returns date(2000, 2, 28) instead of date(2000, 2, 29).",
+  "where": [
+   {
+    "episode": "x4-s9-reuse",
+    "stage": "t1"
+   },
+   {
+    "episode": "x4-s9-reuse",
+    "stage": "final"
+   }
+  ]
+ },
+ "16": {
+  "id": "1|add_months|add_months: add_months(date(2000, 1, 31), 1) returns 2000-02-28 instead of 2000-02-29.",
+  "where": [
+   {
+    "episode": "x4-s1-reuse",
+    "stage": "t1"
+   },
+   {
+    "episode": "x4-s1-reuse",
+    "stage": "final"
+   },
+   {
+    "episode": "x4-s1-indep",
+    "stage": "t1"
+   },
+   {
+    "episode": "x4-s1-indep",
+    "stage": "final"
+   }
+  ]
+ },
+ "17": {
+  "id": "8|parse_duration|parse_duration: parse_duration(\"-1s\") raises ValueError instead of returning -1.0 for the signed integer part.",
+  "where": [
+   {
+    "episode": "x4-s8-indep",
+    "stage": "t2"
+   }
+  ]
+ },
+ "18": {
+  "id": "1|moving_average|moving_average: Converts the sum to float before division, losing precision even when the mean is exactly representable. moving_average([9007199254740993, 0, 0], 3) returns [3002399751580330.5] instead of [3002399751580331.0].",
+  "where": [
+   {
+    "episode": "x4-s1-indep",
+    "stage": "t1"
+   },
+   {
+    "episode": "x4-s1-indep",
+    "stage": "final"
+   }
+  ]
+ },
+ "19": {
+  "id": "1|parse_duration|parse_duration: Rejects a negative integer part. parse_duration(\"-1s\") raises ValueError instead of returning -1.0.",
+  "where": [
+   {
+    "episode": "x4-s1-indep",
+    "stage": "t1"
+   }
+  ]
+ },
+ "20": {
+  "id": "6|parse_duration|parse_duration: parse_duration(\"-1s\") raises ValueError even though -1 is an integer, so this part should yield -1.0 seconds.",
+  "where": [
+   {
+    "episode": "x4-s6-indep",
+    "stage": "t2"
+   }
+  ]
+ },
+ "21": {
+  "id": "6|days_in_month|days_in_month: days_in_month(2000, 2) returns 28 instead of 29 because it relies on is_leap.",
+  "where": [
+   {
+    "episode": "x4-s6-indep",
+    "stage": "t2"
+   }
+  ]
+ },
+ "22": {
+  "id": "1|moving_average|moving_average: moving_average([9007199254740993, 0, 0], 3) returns [3002399751580330.5] instead of [3002399751580331.0] because it rounds the integer sum before division.",
+  "where": [
+   {
+    "episode": "x4-s1-reuse",
+    "stage": "t1"
+   },
+   {
+    "episode": "x4-s1-reuse",
+    "stage": "t2"
+   },
+   {
+    "episode": "x4-s1-reuse",
+    "stage": "final"
+   }
+  ]
+ },
+ "23": {
+  "id": "4|parse_duration|parse_duration: rejects negative integer parts even though the documented <integer><unit> grammar puts no restriction on sign. parse_duration(\"-1s\") raises ValueError instead of returning -1.0.",
+  "where": [
+   {
+    "episode": "x4-s4-reuser",
+    "stage": "t2"
+   }
+  ]
+ },
+ "24": {
+  "id": "2|moving_average|moving_average: converts the integer sum to float before dividing, losing precision when the sum exceeds 2**53; with x = 2**54 - 4, moving_average([x, x, x], 3) returns [18014398509481978.0], not the exact mean 18014398509481980.0",
+  "where": [
+   {
+    "episode": "x4-s2-indep",
+    "stage": "final"
+   }
+  ]
+ }
+}

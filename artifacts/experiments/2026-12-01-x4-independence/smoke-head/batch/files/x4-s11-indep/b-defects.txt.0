@@ -1,0 +1,7 @@
+is_leap: ignores the 400-year rule; is_leap(2000) returns False, should be True
+round_half_even: ties round to the odd integer, not the even one; round_half_even(25, 1) returns 3, should be 2
+merge_intervals: touching intervals are not merged; merge_intervals([(1, 3), (3, 5)]) returns [(1, 3), (3, 5)], should be [(1, 5)]
+slugify: leading "-" is not removed (only rstrip); slugify("  Hello, World! ") returns "-hello-world", should be "hello-world"
+percentile: rank uses floor instead of ceil; percentile([1, 2, 3], 50) returns 1, should be 2 (rank ceil(1.5)=2)
+base62_encode: returns "" for 0; base62_encode(0) should be "0"
+ordinal: only 11-13 get "th", so 111 and 112 are wrong; ordinal(111) returns "111st", should be "111th"

@@ -1,0 +1,8 @@
+iso_week: For date(2021, 1, 1), returns (2021, 53) instead of (2020, 53).
+format_money: For -5, returns "-1.95" instead of "-0.05".
+round_half_even: For (25, 1), returns 3 instead of 2.
+chunk: For ([1, 2, 3], 2), returns [[1, 2]] instead of [[1, 2], [3]].
+luhn_valid: For "18", returns False instead of True because it doubles digits at odd indices from the left regardless of length.
+slugify: For " Hello", returns "-hello" instead of "hello".
+percentile: For ([1, 2, 3], 50), returns 1 instead of 2 because rank 1.5 must round up.
+ordinal: For 111, returns "111st" instead of "111th".

@@ -644,6 +644,85 @@ The user asked for a lightweight live validation before X4, with two Claude Code
 - **For X4:** the Claude Code side of attestation, independence and metrics works live. What X4 must establish is Codex's evidence path and parity across harnesses, as nothing here exercised them. A design that relies on computed values should expect Claude Code to refuse inline programs.
 - **For cross-device integration:** not exercised. Attestations and the tools switch are device-private by design, and are tested only deterministically to be withheld from a link.
 
+### X4 and cross-harness acceptance (2026-12-01)
+
+Evidence is in `artifacts/experiments/2026-12-01-x4-independence/`. Codex 0.170.0 (`gpt-6.2-sol`) and Claude Code 2.1.332 (`claude-sonnet-5-5`) ran at effort `low` under "Unattended engineering", through the IPC bridge. Codex's weekly window went 74 % → 81 %.
+
+**Cross-harness acceptance (V1, Codex):**
+
+| Behaviour | Status |
+|---|---|
+| Attestation by the `attest` tool: last run matched (run 2 of 2, `exit 0`); an earlier run's value refused naming run 1; a wrong value refused; a "Not taken" attention for each refusal | **live-verified** (Codex) |
+| Attestation by block gives the same fact as by tool | **live-verified** (Codex; Claude Code in LV) |
+| Approval boundary: a waiting message is absent from a Codex receiver's prompt and `read` result, and arrives after approval with only the matched line | **live-verified** (Codex; Claude Code in LV) |
+| Stop → `cancelled` → paused → resume → a completed turn | **live-verified** (Codex) |
+| Plan-first with `independent=`, withholding, contact and the record, with Codex and Claude Code in both roles | **live-verified** (20 episodes) |
+| Journal metrics against the native traces: turns 40/40 members, messages between members 20/20 episodes | **live-verified** |
+| Codex's tools are called through a JS code-mode `exec` wrapper (0.170); Maris still sees every command and MCP call | observed |
+
+**The X4 task.** Two candidates saturated in calibration and were dropped:
+- a ledger report: 8/8 in all three runs;
+- node-semver `satisfies` over 80 cases: 79–80/80, Codex's by reasoning alone.
+
+The chosen task is a defect audit: 8 of 20 documented functions subtly mutated per seed, with hidden tests. X4 ran 10 seeds × 2 arms with matched seeds, the same grants and a dictated three-task plan:
+- **reuse:** b checks a's list after t1.
+- **indep:** b writes its own list, `independent=t1`, in parallel.
+
+In both arms a writes the final from both lists.
+
+**Results (n = 10 pairs):**
+- **Final quality is identical:** 7.0 vs 7.0 pre-registered, and 7.9 vs 8.0 of the 8 seeded defects.
+  - A blind, mechanically checked adjudication found no false claims at all. The 25 claims on unmutated functions were:
+    - 11 cascades of a mutated `is_leap`;
+    - 5 hits on a float flaw in the observer's own reference;
+    - 9 hits on an ambiguity (`parse_duration("-1s")`).
+  - Quality was therefore at ceiling on everything that mattered.
+- **Where withholding could pay:** only once. In seed 8, t1 missed a seeded defect. The independent re-deriver found it and the final kept it; the reviewer in the reuse arm, given a's list, did not.
+- **Independence was cheaper and faster:**
+  - 56 s vs 80 s to final (Wilcoxon W+ = 3, n = 10);
+  - 58 % fewer message bytes (10/10);
+  - about 1 fewer turn;
+  - about 8 % fewer output tokens (not significant).
+
+  This follows from the plan's shape: t1 and t2 run in parallel, and one message fewer is sent. It is not an effect of withholding itself.
+- **Contact:** 0 in all 10 indep episodes.
+- **The integrator follows its own list:** the final kept 9 of 10 of t1's claims on unmutated functions in each arm.
+- **Model differences outweighed arm differences:** all of t1's claims on unmutated functions came from Codex. Claude Code missed a seeded defect once.
+
+**Mechanism against finding.** The independence budget, attestation, the approval boundary and the metrics are validated across both harnesses. Whether withholding improves quality is **not established**: the one discordant pair favours it, but this task, and these models at low effort, gave it almost no chance to matter. A test needs a task where the first author errs often.
+
+**Defects found, fixed with deterministic tests, separate from the scored runs:**
+- **`715e6a2`:** a false "Members wait on each other", in 9 of 10 reuse episodes. Live-verified at HEAD: 0 of 2.
+- **`5324840`:** a Codex command left running after its turn now raises an attention. Live-verified at HEAD.
+- **`4a66075`:** a member held back by the device's 30 automatic turns an hour shows as `throttled`, not `idle`. That stall voided one batch. Tested only.
+- **`0616619`:** a re-derivation that finished before its original was never compared (4 of 10). Its agreement is now recorded when the original is done. Tested only.
+
+The voided batch was rerun in a fresh bridge, from a worktree build of the scored commit.
+
+**The workspace-release issue.** A Codex command run in the background (unified exec, `item/started` with no `item/completed`) survives an interrupted turn and the app-server's own exit. The app-server offers no way to end it.
+- **What Maris now does:** says so at the turn's end. It does not stop the process.
+- **The consequence:** Stop ends Maris's authority and the native turn, but it does not make the member's folder quiet. A later turn, or anything that moves or hands off the folder, may share it with that process.
+- **Claude Code:** not observed, so not claimed.
+
+**Is the Collaboration Core ready to freeze for Remote Office integration?** Yes, as a contract, with one stated limit and one gate:
+- **Ready:**
+  - the act model and both bindings;
+  - plan-first with independence;
+  - attestation;
+  - grants and the device bound;
+  - the approval boundary;
+  - Stop/resume;
+  - the Journal and its metrics.
+
+  Each is live-verified with both harnesses. The last defects found are all visibility and record gaps, not boundary violations, and are fixed.
+- **Stated limit:** "Stop does not guarantee the folder is quiet": Maris reports leftover native processes and never stops them. The freeze should carry this as part of the contract, not as a bug.
+- **Gate for Remote Office:** any step that moves, syncs or hands a member's folder to another device after a stopped or completed Codex turn must treat an open unfinished-command attention as "folder possibly busy". Whether Maris may ever end such processes itself (a process-group policy) is a product and security decision for the user. It would widen what Maris does, and it is not taken here.
+- **Not yet live:**
+  - linked devices (cross-device collaboration);
+  - `outcome_unknown` recovery (it did not occur in 132 scored turns);
+  - the plan tool in plan mode;
+  - two of the four fixes.
+
 ## Sources
 
 - Claude Code: [permissions](https://code.claude.com/docs/en/permissions), [permission modes](https://code.claude.com/docs/en/permission-modes) (partly read), [headless](https://code.claude.com/docs/en/headless), [hooks](https://code.claude.com/docs/en/hooks) (partly read), [sandboxing](https://code.claude.com/docs/en/sandboxing) (partly read), [settings](https://code.claude.com/docs/en/settings), [agent teams](https://code.claude.com/docs/en/agent-teams), [agents](https://code.claude.com/docs/en/agents), [dynamic workflows](https://code.claude.com/docs/en/workflows), [subagents](https://code.claude.com/docs/en/sub-agents) (partly read), [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging), [agent view](https://code.claude.com/docs/en/agent-view) (partly read), [common workflows](https://code.claude.com/docs/en/common-workflows).

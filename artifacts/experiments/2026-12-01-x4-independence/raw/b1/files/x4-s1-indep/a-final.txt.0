@@ -1,0 +1,11 @@
+is_leap: Rejects years divisible by 400. is_leap(2000) returns False instead of True.
+days_in_month: days_in_month(2000, 2) returns 28 instead of 29.
+add_months: add_months(date(2000, 1, 31), 1) returns 2000-02-28 instead of 2000-02-29.
+business_days: Counts the starting day and omits the ending day. business_days(date(2024, 1, 5), date(2024, 1, 6)) returns 1 instead of 0.
+format_money: format_money(-5) returns "-1.95" instead of "-0.05".
+round_half_even: Rounds a tie upward from an even quotient. round_half_even(25, 1) returns 3 instead of 2.
+merge_intervals: Leaves touching intervals separate. merge_intervals([(1, 3), (3, 5)]) returns [(1, 3), (3, 5)] instead of [(1, 5)].
+chunk: Drops the final short chunk. chunk([1, 2, 3], 2) returns [[1, 2]] instead of [[1, 2], [3]].
+moving_average: Converts the sum to float before division, losing precision even when the mean is exactly representable. moving_average([9007199254740993, 0, 0], 3) returns [3002399751580330.5] instead of [3002399751580331.0].
+base62_encode: base62_encode(0) returns "" instead of "0".
+ordinal: Fails to apply the teen suffix exception to larger numbers. ordinal(111) returns "111st" instead of "111th".

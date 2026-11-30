@@ -1,0 +1,8 @@
+is_leap: is_leap(2000) returns False, but Gregorian years divisible by 400 are leap years.
+parse_duration: parse_duration("250ms") raises ValueError instead of returning 0.25 because the regex alternation (h|m|s|ms) matches "m" before "ms".
+format_money: format_money(-5) returns "-1.95" instead of "-0.05" (divmod on a negative amount floors).
+merge_intervals: merge_intervals([(1, 3), (3, 5)]) returns both intervals separately instead of [(1, 5)] because it tests s < end instead of s <= end.
+luhn_valid: luhn_valid("18") returns False instead of True because it doubles odd indices from the left instead of every second digit from the right.
+slugify: slugify("  Hello, World! ") returns "-hello-world" instead of "hello-world" because it only strips the trailing "-".
+moving_average: moving_average([4], 1) returns [] instead of [4.0] because the range stops at len(values) - w instead of len(values) - w + 1.
+LRU: with capacity 2, put("a", 1), put("b", 2), get("a"), put("c", 3) evicts "a" instead of "b" because get does not make the key most recently used.
