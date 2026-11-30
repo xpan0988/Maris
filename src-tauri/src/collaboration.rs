@@ -2550,6 +2550,30 @@ impl CollaborationServiceV1 {
                 )?;
             }
         }
+        // A Codex command its harness reported starting and never finishing
+        // (one run in the background) may still run in the member's folder
+        // after the turn, stopped or not, and after its app-server: Maris
+        // neither stops processes nor can tell when they end, so the user is
+        // told (X4). Claude Code is left out: not observed there.
+        if provider == ProviderV1::Codex {
+            if let Some((count, labels)) = ended.activity.as_ref().map(TaskActivityV1::unfinished_commands).filter(|(count, _)| *count > 0) {
+                let shown = labels.iter().take(3).map(|label| format!("`{label}`")).collect::<Vec<_>>().join(", ");
+                self.attention(
+                    &id,
+                    Some(&alias),
+                    bound_text(
+                        &format!(
+                            "{alias}'s turn ended with {count} command{} its harness never reported finished{}. {} may still be running in {alias}'s folder: Maris does not stop processes, and a later turn shares the folder with {}.",
+                            if count == 1 { "" } else { "s" },
+                            if shown.is_empty() { String::new() } else { format!(": {shown}") },
+                            if count == 1 { "It" } else { "They" },
+                            if count == 1 { "it" } else { "them" },
+                        ),
+                        MAX_ATTENTION_BYTES,
+                    ),
+                )?;
+            }
+        }
         // A turn that ran ends the member's earlier waits: it declares one
         // again if it still waits.
         if !not_started {

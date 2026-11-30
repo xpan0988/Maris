@@ -2667,3 +2667,38 @@ fn metrics_count_files_maris_saw_change_and_each_refused_attestation_once() {
     assert_eq!((api.files_changed, api.files_observed), (0, 1), "edits the harness reported, and what Maris's scans saw");
     assert_eq!((metrics.acts.attestations_not_matched, metrics.acts.refused), (1, 0), "a refused attestation is counted once");
 }
+
+#[test]
+fn a_codex_command_left_running_after_its_turn_is_shown_to_the_user() {
+    // X4/V1: a command Codex ran in the background (unified exec) outlived a
+    // stopped turn; Maris had shown the folder as free. Now it says so.
+    let fixture = FixtureV1::new("unfinished");
+    let (mut service, id) = service_with(&fixture);
+    let turn_with = |task: &str, provider: ProviderV1, folder: &Path, finish: bool| {
+        let mut activity = TaskActivityV1::new(0);
+        activity.apply(NativeActivityV1::Started { id: "c1".into(), label: "/bin/zsh -lc 'python3 slow.py'".into(), command: true }, None);
+        activity.apply(NativeActivityV1::Started { id: "m1".into(), label: "maris · read".into(), command: false }, None);
+        if finish {
+            activity.apply(NativeActivityV1::Finished { id: "c1".into(), failed: false }, None);
+        }
+        TurnEndedV1 { activity: Some(activity), ..ended(task, provider, folder, Some("Started it.")) }
+    };
+    let unfinished = |service: &CollaborationServiceV1| {
+        entries(service, &id)
+            .into_iter()
+            .filter(|entry| matches!(&entry.body, EntryBodyV1::Attention { text } if text.contains("never reported finished")))
+            .collect::<Vec<_>>()
+    };
+    service.turn_ended(&turn_with("t1", ProviderV1::Codex, &fixture.api, true)).unwrap();
+    assert!(unfinished(&service).is_empty(), "a finished command is not reported");
+    service.turn_ended(&turn_with("t2", ProviderV1::Codex, &fixture.api, false)).unwrap();
+    let shown = unfinished(&service);
+    assert_eq!(shown.len(), 1, "one command, not the unfinished tool call");
+    let EntryBodyV1::Attention { text } = &shown[0].body else { unreachable!() };
+    assert!(text.contains("1 command its harness never reported finished: `/bin/zsh -lc 'python3 slow.py'`"), "{text}");
+    assert!(text.contains("may still be running in api's folder: Maris does not stop processes"), "{text}");
+    assert!(shown[0].needs_user());
+    // Claude Code: not observed there, so not claimed.
+    service.turn_ended(&turn_with("t3", ProviderV1::ClaudeCode, &fixture.web, false)).unwrap();
+    assert_eq!(unfinished(&service).len(), 1);
+}

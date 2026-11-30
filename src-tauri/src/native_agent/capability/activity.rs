@@ -389,6 +389,21 @@ impl TaskActivityV1 {
         }
     }
 
+    /// The commands its harness reported starting and never reported
+    /// finishing: how many, and the labels of those still among the recent
+    /// actions. A Codex command run in the background (unified exec) is
+    /// one: it outlives an interrupted turn and even the app-server (X4).
+    pub(crate) fn unfinished_commands(&self) -> (usize, Vec<String>) {
+        let count = self.open.values().filter(|command| **command).count();
+        let labels = self
+            .recent
+            .iter()
+            .filter(|action| self.open.get(&action.id) == Some(&true))
+            .map(|action| action.label.clone())
+            .collect();
+        (count, labels)
+    }
+
     /// The step the Agent says it is on: the first in progress, else the
     /// first pending.
     #[cfg(test)]

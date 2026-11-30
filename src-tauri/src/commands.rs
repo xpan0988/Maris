@@ -1462,6 +1462,9 @@ pub fn set_collaboration_state(
 /// interrupt is requested, and the folder is released when the turn really
 /// ends (the member card shows it until then). A turn the collaboration
 /// started pauses the member.
+/// A command the harness keeps running in the background is not stopped by
+/// the interrupt (Codex's unified exec, seen in X4): the turn's end reports
+/// it, and Maris does not stop processes.
 #[tauri::command]
 pub fn stop_collaboration_member(
     collaboration_id: String,
