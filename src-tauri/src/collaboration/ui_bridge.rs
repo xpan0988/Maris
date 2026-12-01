@@ -78,6 +78,8 @@ fn mock_app(runtime: Arc<HostRuntime>) -> tauri::App<tauri::test::MockRuntime> {
             crate::commands::create_room,
             crate::commands::open_bridge_pairing,
             crate::commands::repair_bridge,
+            crate::commands::open_bridge_device_pairing,
+            crate::commands::add_bridge_device,
             crate::commands::list_known_devices,
             crate::commands::forget_known_device,
             crate::commands::join_room,
@@ -298,6 +300,20 @@ fn folder(name: &str) -> PathBuf {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "a development bridge for the frontend; uses the installed Codex and Claude Code when turns run"]
 async fn collaboration_screens_over_a_browser_bridge() {
+    if crate::bridge_auth::adding_bridge_devices() {
+        use crate::room_control::multi_peer_tests::RuntimeTrioV1;
+        let trio = RuntimeTrioV1::new().await;
+        for peer in [&trio.b, &trio.c] {
+            let session = peer.runtime.resolve_current_remote_host_session(ROOM, &trio.a.host_ref()).await.unwrap();
+            crate::commands::present_device_identity_over(peer.runtime.clone(), session.binding()).await.unwrap();
+        }
+        let _a = serve(trio.a.runtime.clone(), 17431).await;
+        let _b = serve(trio.b.runtime.clone(), 17432).await;
+        let _c = serve(trio.c.runtime.clone(), 17433).await;
+        eprintln!("Bridge devices: A 17431, B 17432, C 17433");
+        wait_for_stop().await;
+        return;
+    }
     // The installed Agents run under the product's native bounds here.
     crate::native_agent::PRODUCT_BOUNDS.store(true, std::sync::atomic::Ordering::Relaxed);
     *super::TURN_OPTIONS_FOR_TESTS.lock().unwrap() = Some(crate::native_agent::NativeSessionOptionsV1 {
@@ -356,6 +372,10 @@ async fn collaboration_screens_over_a_browser_bridge() {
     let _mac_app = serve(pair.mac.runtime.clone(), 17431).await;
     let _windows_app = serve(pair.windows.runtime.clone(), 17432).await;
     eprintln!("bridge: mac 17431, windows 17432; folders {} {} {}", api.display(), docs.display(), web.display());
+    wait_for_stop().await;
+}
+
+async fn wait_for_stop() {
     let stop = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/ui-bridge/stop");
     let _ = std::fs::remove_file(&stop);
     for _ in 0..3600 {

@@ -30,6 +30,7 @@ pub(crate) struct SeenPeerDeviceV1 {
     pub(crate) fingerprint: String,
     pub(crate) display_fingerprint: String,
     pub(crate) bridge_id: String,
+    pub(crate) peer_host_ref: String,
     pub(crate) peer_name: String,
     pub(crate) trusted: bool,
 }
@@ -56,6 +57,7 @@ pub(crate) fn seen_peer_devices(
             fingerprint: device.fingerprint.clone(),
             display_fingerprint: display_fingerprint(&device.fingerprint),
             bridge_id: device.binding.bridge_id.clone(),
+            peer_host_ref: device.binding.peer_host_ref.as_str().into(),
             peer_name: peer_name(&device.binding.bridge_id),
             trusted: trusted
                 .iter()

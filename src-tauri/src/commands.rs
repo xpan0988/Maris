@@ -2037,21 +2037,23 @@ pub fn revoke_trusted_device(
         .map_err(|error| error.message())?
         .into_iter()
         .filter(|grant| grant.device_fingerprint == fingerprint)
-        .map(|grant| grant.bridge_id)
+        .map(|grant| (grant.bridge_id, grant.peer_host_ref))
         .collect::<Vec<_>>();
     crate::device_trust::revoke_device(&state.paths, &fingerprint)
         .and_then(|()| crate::device_trust::trusted_devices(&state.paths))
         .inspect(|_| {
-            for room_id in &controlled {
-                end_full_access_operations(&state, room_id);
+            // Only what this device's Full Access opened: another paired
+            // device of the same Bridge keeps its own.
+            for (room_id, peer) in &controlled {
+                end_full_access_operations_of(&state, room_id, Some(peer));
             }
         })
         .map_err(|error| error.message())
 }
 
 /// The name this Host shows for the device `room_id` is paired with.
-fn paired_device_label(state: &AppState, room_id: &str) -> String {
-    let pinned = storage::bridge_peer_pin(&state.paths, room_id)
+fn paired_device_label(state: &AppState, room_id: &str, peer: Option<&str>) -> String {
+    let pinned = storage::bridge_peer_pin(&state.paths, room_id, peer)
         .ok()
         .flatten();
     pinned
@@ -2062,7 +2064,17 @@ fn paired_device_label(state: &AppState, room_id: &str) -> String {
                 .find(|device| device.device_public_key == pin.peer_device_public_key)
                 .map(|device| device.label)
         })
-        .unwrap_or_else(|| peer_name_for(state)(room_id))
+        .unwrap_or_else(|| match peer {
+            Some(peer) => storage::list_bridge_peer_endpoints(&state.paths, room_id)
+                .ok()
+                .into_iter()
+                .flatten()
+                .rev()
+                .find(|endpoint| endpoint.logical_host_ref.as_deref() == Some(peer))
+                .and_then(|endpoint| endpoint.display_name)
+                .unwrap_or_else(|| "Bridge device".into()),
+            None => peer_name_for(state)(room_id),
+        })
 }
 
 /// Full Access over one Bridge, for this Host's own user.
@@ -2090,7 +2102,8 @@ pub fn grant_full_access(
     request: crate::full_access::GrantFullAccessV1,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::full_access::BridgeFullAccessV1, String> {
-    let label = paired_device_label(&state, &request.room_id);
+    let _pairing = state.bridge_pairing.lock();
+    let label = paired_device_label(&state, &request.room_id, request.peer_host_ref.as_deref());
     crate::full_access::grant_full_access(
         &state.paths,
         &state.local_host_ref,
@@ -2106,10 +2119,17 @@ pub fn grant_full_access(
 #[tauri::command]
 pub fn revoke_full_access(
     room_id: String,
+    peer_host_ref: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::full_access::BridgeFullAccessV1, String> {
-    crate::full_access::revoke_full_access(&state.paths, &room_id)
-        .inspect(|()| end_full_access_operations(&state, &room_id))
+    let _pairing = state.bridge_pairing.lock();
+    if peer_host_ref.is_none() {
+        storage::bridge_peer_pin(&state.paths, &room_id, None)
+            .map_err(|error| error.message())?;
+    }
+    let peer = peer_host_ref.as_deref();
+    crate::full_access::revoke_full_access_of(&state.paths, &room_id, peer)
+        .inspect(|()| end_full_access_operations_of(&state, &room_id, peer))
         .and_then(|()| crate::full_access::bridge_full_access(&state.paths, &room_id))
         .map_err(|error| error.message())
 }
@@ -2120,8 +2140,19 @@ pub fn revoke_full_access(
 /// does. A stop is a request; each task's status says whether its interrupt
 /// was delivered, and the requester is told through that task's status.
 pub(crate) fn end_full_access_operations(state: &AppState, room_id: &str) {
-    state.developer_terminal.end_hosted_sessions(room_id);
-    let stopped = state.native_agents.lock().stop_full_access_tasks(room_id);
+    end_full_access_operations_of(state, room_id, None);
+}
+
+/// What Full Access of one device (`peer`, or every device) of a Bridge
+/// opened here ends: its terminals and the tasks it admitted.
+pub(crate) fn end_full_access_operations_of(state: &AppState, room_id: &str, peer: Option<&str>) {
+    match peer {
+        Some(peer) => {
+            state.developer_terminal.end_hosted_sessions_of(room_id, peer);
+        }
+        None => state.developer_terminal.end_hosted_sessions(room_id),
+    }
+    let stopped = state.native_agents.lock().stop_full_access_tasks_of(room_id, peer);
     crate::logging::write_transfer_line(&format!(
         "[pastey full-access] event=revoked room={} tasks_asked_to_stop={}",
         &room_id[..room_id.len().min(8)],
@@ -4165,11 +4196,14 @@ pub async fn open_bridge_pairing(
         if room.status == crate::models::RoomStatus::Burned {
             return Err(AppError::InvalidInput("Bridge is burned.".into()));
         }
-        let code = unique_room_code(&state.paths)?;
-        storage::replace_room_code(&state.paths, &master_key, &room_id, &code)?;
-        state.bridge_auth.lock().purge_room(&room_id);
-        storage::set_room_status(&state.paths, &room_id, crate::models::RoomStatus::Active)?;
-        open_pairing_window(&state.paths, &room_id)?;
+        {
+            let _pairing = state.bridge_pairing.lock();
+            let code = unique_room_code(&state.paths)?;
+            storage::replace_room_code(&state.paths, &master_key, &room_id, &code)?;
+            state.bridge_auth.lock().clear_pairings(&room_id);
+            storage::set_room_status(&state.paths, &room_id, crate::models::RoomStatus::Active)?;
+            open_pairing_window(&state.paths, &room_id)?;
+        }
         transfer::start_room_server(state.inner().clone(), &room_id).await?;
         let room = storage::get_room_by_id(&state.paths, &room_id)?;
         storage::room_to_info_with_bridge_peers(&state.paths, room, &master_key)
@@ -4191,6 +4225,7 @@ pub async fn join_room(code: String, state: State<'_, Arc<AppState>>) -> Result<
             verified,
             None,
             None,
+            storage::PinModeV1::Replace,
         )
         .await
     })
@@ -4221,6 +4256,7 @@ pub async fn join_room_at(
             verified,
             Some(address),
             None,
+            storage::PinModeV1::Replace,
         )
         .await
     })
@@ -4237,6 +4273,7 @@ async fn join_discovered_room(
     verified: crate::bridge_auth::VerifiedPairOffer,
     peer_address: Option<String>,
     expected_room_id: Option<&str>,
+    mode: storage::PinModeV1,
 ) -> AppResult<RoomInfo> {
     let master_key = {
         let config = state.config.read();
@@ -4246,16 +4283,24 @@ async fn join_discovered_room(
     let peer_host_ref =
         crate::host_identity::HostRef::parse_peer(offer.host_ref.clone(), &state.local_host_ref)?;
     check_pairing_target(&state.paths, &offer.room_id, expected_room_id)?;
+    if mode == storage::PinModeV1::Add {
+        storage::check_bridge_peer_capacity(&state.paths, &offer.room_id, peer_host_ref.as_str())?;
+    }
 
-    let room = storage::create_room(
-        &state.paths,
-        &master_key,
-        compact,
-        15,
-        LocalRole::Joined,
-        Some(offer.room_id.clone()),
-        Some(offer.expires_at),
-    )?;
+    // Adding a device to a Bridge this device has keeps its copy as it is;
+    // every other pairing writes the copy as the joining side.
+    let room = match (mode, storage::get_room_by_id(&state.paths, &offer.room_id)) {
+        (storage::PinModeV1::Add, Ok(room)) => room,
+        _ => storage::create_room(
+            &state.paths,
+            &master_key,
+            compact,
+            15,
+            LocalRole::Joined,
+            Some(offer.room_id.clone()),
+            Some(offer.expires_at),
+        )?,
+    };
     transfer::start_room_server(state.clone(), &room.id).await?;
     let identity = crate::device_identity::load_or_create(&state.paths, &master_key)?;
     let mut request = transfer::local_join_request(&state, &room.id)?;
@@ -4264,31 +4309,39 @@ async fn join_discovered_room(
         transfer::post_join(&source.ip().to_string(), offer.port, &room.id, &request).await?;
     verified.verify_ack(&digest, &response)?;
 
-    establish_fresh_peer_trust(&state, &room.id, &verified.device_public_key)?;
+    let _pairing = state.bridge_pairing.lock();
+    establish_fresh_peer_trust(
+        &state,
+        &room.id,
+        peer_host_ref.as_str(),
+        &verified.device_public_key,
+        mode,
+    )?;
     storage::remember_known_device(
         &state.paths,
         &verified.device_public_key,
         peer_host_ref.as_str(),
         &response.device_name,
     )?;
-    storage::pin_bridge_peer(
+    storage::pin_bridge_peer_as(
         &state.paths,
         &room.id,
         peer_host_ref.as_str(),
         &verified.device_public_key,
+        mode,
     )?;
-    storage::update_room_peer(
+    storage::record_joined_bridge_peer(
         &state.paths,
         &room.id,
-        Some(&source.ip().to_string()),
-        Some(offer.port),
-        Some(&response.device_name),
-        Some(&offer.transport_public_key),
-        crate::models::RoomStatus::Active,
+        peer_host_ref.as_str(),
+        &source.ip().to_string(),
+        offer.port,
+        &response.device_name,
+        &offer.transport_public_key,
+        mode,
     )?;
-    storage::bind_legacy_room_peer_host_ref(&state.paths, &room.id, peer_host_ref.as_str())?;
     if let Some(address) = peer_address.as_deref() {
-        storage::set_bridge_peer_address(&state.paths, &room.id, Some(address))?;
+        storage::set_bridge_peer_address(&state.paths, &room.id, Some(peer_host_ref.as_str()), Some(address))?;
     }
 
     let updated = storage::get_room_by_id(&state.paths, &room.id)?;
@@ -4325,16 +4378,56 @@ fn check_pairing_target(
 /// conversations and retained results, folders shared with the Bridge, and
 /// Full Access over it are removed; Bridge history (items, Plans) stays.
 /// Re-pairing the same pinned device changes nothing.
+///
+/// Every pairing path replaces the Bridge's pins (`PinModeV1::Replace`),
+/// which is fresh trust for the whole Bridge unless the one pinned device
+/// pairs again. Adding a device to a Bridge (`PinModeV1::Add`, Stage L2)
+/// leaves the other peers and what they earned untouched; only a pinned
+/// peer whose key changed is fresh trust.
 pub(crate) fn establish_fresh_peer_trust(
     state: &Arc<AppState>,
     room_id: &str,
+    peer_host_ref: &str,
     device_public_key: &[u8; 32],
+    mode: storage::PinModeV1,
 ) -> AppResult<()> {
-    if storage::bridge_peer_pin(&state.paths, room_id)?
-        .is_some_and(|pin| pin.peer_device_public_key == *device_public_key)
-    {
-        return Ok(());
+    let pins = storage::bridge_peer_pins(&state.paths, room_id)?;
+    let same = |pin: &storage::BridgePeerPin| {
+        pin.peer_host_ref == peer_host_ref && pin.peer_device_public_key == *device_public_key
+    };
+    // With no other device pinned, adding is the same as replacing.
+    let others = pins.iter().any(|pin| pin.peer_host_ref != peer_host_ref);
+    match mode {
+        storage::PinModeV1::Replace | storage::PinModeV1::Add if pins.len() == 1 && same(&pins[0]) => {
+            return Ok(())
+        }
+        storage::PinModeV1::Add if others => {
+            match pins.iter().find(|pin| pin.peer_host_ref == peer_host_ref) {
+                Some(pin) if same(pin) => return Ok(()),
+                // A new device joins the Bridge's peers: it inherits nothing.
+                // Bridge-wide managed execution ends when the membership
+                // changes. Device-specific grants stay with their holders.
+                None => {
+                    state.purge_room_managed(room_id);
+                    state.bridge_plan_candidate_store.lock().purge_room(room_id)?;
+                    state.bridge_plan_protocol_authority.lock().purge_bridge(room_id);
+                    state.native_agents.lock().readmit_bridge_peer(room_id, peer_host_ref);
+                    return Ok(());
+                }
+                // A paired device with another key: fresh trust for that
+                // peer alone.
+                Some(pin) => {
+                    let old_key = pin.peer_device_public_key;
+                    storage::end_bridge_peer_session_of(&state.paths, room_id, peer_host_ref)?;
+                    let purged = purge_bridge_peer_runtime_authority(state, room_id, peer_host_ref, Some(&old_key));
+                    state.native_agents.lock().readmit_bridge_peer(room_id, peer_host_ref);
+                    return purged;
+                }
+            }
+        }
+        storage::PinModeV1::Add | storage::PinModeV1::Replace => {}
     }
+    storage::end_bridge_peer_sessions(&state.paths, room_id)?;
     let runtime = purge_bridge_runtime_authority(state, room_id);
     state
         .native_agents
@@ -4345,6 +4438,88 @@ pub(crate) fn establish_fresh_peer_trust(
     storage::delete_bridge_authorized_search_folders(&state.paths, room_id)?;
     storage::delete_bridge_full_access(&state.paths, room_id)?;
     Ok(())
+}
+
+/// Adding a device to a Bridge stays off until it is enabled
+/// (`bridge_auth::adding_bridge_devices`).
+fn adding_bridge_devices() -> AppResult<()> {
+    if crate::bridge_auth::adding_bridge_devices() {
+        Ok(())
+    } else {
+        Err(AppError::InvalidInput("Adding another device to a Bridge is not available yet.".into()))
+    }
+}
+
+/// Shows a one-time code that adds another device to this Bridge (Stage
+/// L2): the device that enters it is pinned beside the Bridge's other paired
+/// devices, which keep their pins, sessions and peer-specific grants.
+/// The previous invitation stops working.
+#[tauri::command]
+pub async fn open_bridge_device_pairing(
+    room_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<RoomInfo, String> {
+    run_async(async move {
+        adding_bridge_devices()?;
+        let master_key = {
+            let config = state.config.read();
+            config::master_key(&config)?
+        };
+        let room = storage::get_room_by_id(&state.paths, &room_id)?;
+        if room.status == crate::models::RoomStatus::Burned {
+            return Err(AppError::InvalidInput("Bridge is burned.".into()));
+        }
+        {
+            let _pairing = state.bridge_pairing.lock();
+            let code = unique_room_code(&state.paths)?;
+            storage::open_add_device_pairing_window(
+                &state.paths,
+                &master_key,
+                &room_id,
+                storage::now_ts() + crate::bridge_auth::PAIRING_WINDOW_SECS,
+                &code,
+            )?;
+            state.bridge_auth.lock().clear_pairings(&room_id);
+            storage::set_room_status(&state.paths, &room_id, crate::models::RoomStatus::Active)?;
+        }
+        transfer::start_room_server(state.inner().clone(), &room_id).await?;
+        let room = storage::get_room_by_id(&state.paths, &room_id)?;
+        storage::room_to_info_with_bridge_peers(&state.paths, room, &master_key)
+    })
+    .await
+}
+
+/// Adds the device showing `code` for this Bridge (its Add a device code) to
+/// this device's copy of the Bridge, beside the devices already paired here
+/// (Stage L2). A device without the Bridge joins it from New Bridge instead.
+#[tauri::command]
+pub async fn add_bridge_device(
+    room_id: String,
+    code: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<RoomInfo, String> {
+    run_async(async move {
+        adding_bridge_devices()?;
+        let compact = normalize_code(&code)?;
+        let room = storage::get_room_by_id(&state.paths, &room_id)?;
+        if room.status == crate::models::RoomStatus::Burned {
+            return Err(AppError::InvalidInput("Bridge is burned.".into()));
+        }
+        let (source, verified) =
+            discovery::discover_pairing(state.inner(), &compact, &discovery::DiscoveryTargets::Lan)
+                .await?;
+        join_discovered_room(
+            state.inner().clone(),
+            &compact,
+            source,
+            verified,
+            None,
+            Some(&room_id),
+            storage::PinModeV1::Add,
+        )
+        .await
+    })
+    .await
 }
 
 /// Pairs this existing Bridge again with the code shown on the other device,
@@ -4362,7 +4537,11 @@ pub async fn repair_bridge(
         if room.status == crate::models::RoomStatus::Burned {
             return Err(AppError::InvalidInput("Bridge is burned.".into()));
         }
-        let remembered = storage::get_bridge_peer_address(&state.paths, &room_id)?;
+        let remembered = if storage::bridge_peer_pins(&state.paths, &room_id)?.len() <= 1 {
+            storage::get_bridge_peer_address(&state.paths, &room_id, None)?
+        } else {
+            None
+        };
         let unicast = match remembered.as_deref() {
             Some(address) => match discovery::resolve_peer_targets(address).await {
                 Ok(targets) => discovery::discover_pairing(state.inner(), &compact, &targets)
@@ -4390,6 +4569,7 @@ pub async fn repair_bridge(
             verified,
             None,
             Some(&room_id),
+            storage::PinModeV1::Replace,
         )
         .await
     })
@@ -4401,9 +4581,10 @@ pub async fn repair_bridge(
 #[tauri::command]
 pub fn get_bridge_peer_address(
     room_id: String,
+    peer_host_ref: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<String>, String> {
-    storage::get_bridge_peer_address(&state.paths, &room_id).map_err(|error| error.message())
+    storage::get_bridge_peer_address(&state.paths, &room_id, peer_host_ref.as_deref()).map_err(|error| error.message())
 }
 
 /// Remembers (or with `None` forgets) where to reach a Bridge's peer when it
@@ -4412,6 +4593,7 @@ pub fn get_bridge_peer_address(
 pub fn set_bridge_peer_address(
     room_id: String,
     address: Option<String>,
+    peer_host_ref: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<String>, String> {
     let address = address
@@ -4419,7 +4601,7 @@ pub fn set_bridge_peer_address(
         .map(|value| discovery::validate_peer_address(&value))
         .transpose()
         .map_err(|error| error.message())?;
-    storage::set_bridge_peer_address(&state.paths, &room_id, address.as_deref())
+    storage::set_bridge_peer_address(&state.paths, &room_id, peer_host_ref.as_deref(), address.as_deref())
         .map_err(|error| error.message())?;
     Ok(address)
 }
@@ -4561,11 +4743,12 @@ async fn complete_known_connect(
         Some(offer.expires_at),
     )?;
     transfer::start_room_server(state.clone(), &room.id).await?;
-    storage::pin_bridge_peer(
+    storage::pin_bridge_peer_as(
         &state.paths,
         &room.id,
         &pin.peer_host_ref,
         &pin.peer_device_public_key,
+        storage::PinModeV1::Replace,
     )?;
     let identity = local_device_identity(&state)?;
     let mut request = transfer::local_join_request(&state, &room.id)?;
@@ -4573,16 +4756,16 @@ async fn complete_known_connect(
     let response =
         transfer::post_join(&source.ip().to_string(), offer.port, &room.id, &request).await?;
     attempt.verify_ack(&verified, &digest, &response)?;
-    storage::update_room_peer(
+    storage::record_joined_bridge_peer(
         &state.paths,
         &room.id,
-        Some(&source.ip().to_string()),
-        Some(offer.port),
-        Some(&response.device_name),
-        Some(&offer.transport_public_key),
-        crate::models::RoomStatus::Active,
+        &pin.peer_host_ref,
+        &source.ip().to_string(),
+        offer.port,
+        &response.device_name,
+        &offer.transport_public_key,
+        storage::PinModeV1::Replace,
     )?;
-    storage::bind_legacy_room_peer_host_ref(&state.paths, &room.id, &pin.peer_host_ref)?;
     storage::remember_known_device(
         &state.paths,
         &pin.peer_device_public_key,
@@ -4656,11 +4839,12 @@ async fn open_known_device_bridge(
         None,
         None,
     )?;
-    storage::pin_bridge_peer(
+    storage::pin_bridge_peer_as(
         &state.paths,
         &room.id,
         &known.peer_host_ref,
         &known.device_public_key,
+        storage::PinModeV1::Replace,
     )?;
     transfer::start_room_server(state.clone(), &room.id).await?;
     let query = crate::bridge_auth::known_connect_query(
@@ -4729,16 +4913,43 @@ pub fn forget_known_device(
     fingerprint: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<crate::models::KnownDeviceView>, String> {
+    forget_known_device_now(state.inner(), &fingerprint).map_err(|error| error.message())
+}
+
+/// Stops trusting the device with `fingerprint` (`forget_known_device`).
+pub(crate) fn forget_known_device_now(
+    state: &Arc<AppState>,
+    fingerprint: &str,
+) -> AppResult<Vec<crate::models::KnownDeviceView>> {
     (|| -> AppResult<Vec<crate::models::KnownDeviceView>> {
+        let _pairing = state.bridge_pairing.lock();
         let device = storage::list_known_devices(&state.paths)?
             .into_iter()
             .find(|device| {
                 crate::device_identity::fingerprint(&device.device_public_key) == fingerprint
             })
             .ok_or_else(|| AppError::NotFound("That device is not remembered.".into()))?;
+        let pinned = storage::bridges_pinning_device(&state.paths, &device.device_public_key)?;
         let rooms = storage::forget_known_device(&state.paths, &device.device_public_key)?;
         for room_id in rooms {
-            let purge = purge_bridge_runtime_authority(state.inner(), &room_id);
+            // A Bridge that keeps other paired devices ends only this one's
+            // sessions and what it held (Stage L3).
+            let peer = pinned
+                .iter()
+                .find(|(room, _)| room == &room_id)
+                .map(|(_, host_ref)| host_ref.clone());
+            let others = !storage::bridge_peer_pins(&state.paths, &room_id)?.is_empty();
+            if let (Some(peer), true) = (peer.as_deref(), others) {
+                storage::end_bridge_peer_session_of(&state.paths, &room_id, peer)?;
+                purge_bridge_peer_runtime_authority(
+                    state,
+                    &room_id,
+                    peer,
+                    Some(&device.device_public_key),
+                )?;
+                continue;
+            }
+            let purge = purge_bridge_runtime_authority(state, &room_id);
             state
                 .native_agents
                 .lock()
@@ -4751,7 +4962,6 @@ pub fn forget_known_device(
             .map(known_device_view)
             .collect())
     })()
-    .map_err(|error| error.message())
 }
 
 /// Pairs with the nearby device that accepted `request_id`, using the code
@@ -4787,6 +4997,7 @@ pub async fn complete_nearby_join(
             verified,
             None,
             None,
+            storage::PinModeV1::Replace,
         )
         .await?;
         state.accepted_nearby_joins.lock().remove(&request_id);
@@ -7495,21 +7706,70 @@ pub fn delete_temp_file(path: String, state: State<'_, Arc<AppState>>) -> Result
 
 #[tauri::command]
 pub async fn burn_room(room_id: String, state: State<'_, Arc<AppState>>) -> Result<bool, String> {
-    run_async(async move {
-        let state = state.inner().clone();
-        let departure = crate::room_control::prepare_bridge_departure_delivery(
-            &state,
-            &room_id,
-            crate::room_control::BridgeDepartureKind::Burn,
-        )
-        .ok();
-        let result = burn_bridge_scope(state, &room_id, true).await;
-        if let Some(delivery) = departure {
-            let _ = crate::room_control::deliver_prepared_room_control_event(delivery).await;
+    run_async(burn_room_and_notify(state.inner().clone(), &room_id)).await
+}
+
+pub(crate) async fn burn_room_and_notify(state: Arc<AppState>, room_id: &str) -> AppResult<bool> {
+    let departures = crate::room_control::prepare_bridge_departure_deliveries(
+        &state,
+        room_id,
+        crate::room_control::BridgeDepartureKind::Burn,
+    );
+    let result = burn_bridge_scope(state, room_id, true).await;
+    for delivery in departures {
+        let _ = crate::room_control::deliver_prepared_room_control_event(delivery).await;
+    }
+    result
+}
+
+/// Ends what one peer of a Bridge holds on this Host, when that peer
+/// departed, was forgotten or paired anew with another key (Stage L3). The
+/// Bridge's other peers keep everything they earned: their tasks, Reviews,
+/// conversations, Full Access, shares, terminals, collaboration links and
+/// partial files. With no other peer pinned, it is the whole-Bridge purge,
+/// exactly as before. Bridge-wide grants that cannot name a peer (managed
+/// Bridge Plan state, search folders) end with any change of the Bridge's
+/// peers; the managed path is refused on a Bridge with several peers, so
+/// they hold nothing another peer earned.
+pub(crate) fn purge_bridge_peer_runtime_authority(
+    state: &Arc<AppState>,
+    room_id: &str,
+    peer_host_ref: &str,
+    peer_device_key: Option<&[u8; 32]>,
+) -> AppResult<()> {
+    let others = storage::bridge_peer_pins(&state.paths, room_id)?
+        .iter()
+        .any(|pin| pin.peer_host_ref != peer_host_ref);
+    if !others {
+        return purge_bridge_runtime_authority(state, room_id);
+    }
+    let mut first_error = state
+        .native_agents
+        .lock()
+        .purge_bridge_authority_for(room_id, Some(peer_host_ref))
+        .err();
+    if let Err(error) = crate::collaboration::remote::purge_peer(state, room_id, peer_host_ref) {
+        first_error.get_or_insert(error);
+    }
+    state.purge_room_peer(room_id, peer_host_ref);
+    crate::connectivity::forget_unpinned_carriers(state, room_id);
+    if let Some(key) = peer_device_key {
+        crate::transfer::purge_peer_resumable_partials(state, room_id, key);
+    }
+    for result in [
+        storage::delete_bridge_peer_full_access(&state.paths, room_id, peer_host_ref),
+        storage::delete_bridge_peer_session_read_grants(&state.paths, room_id, peer_host_ref),
+        storage::delete_bridge_peer_search_folders(&state.paths, room_id, peer_host_ref),
+    ] {
+        if let Err(error) = result {
+            first_error.get_or_insert(error);
         }
-        result
-    })
-    .await
+    }
+    if let Err(error) = state.bridge_plan_candidate_store.lock().purge_room(room_id) {
+        first_error.get_or_insert(error);
+    }
+    state.bridge_plan_protocol_authority.lock().purge_bridge(room_id);
+    first_error.map_or(Ok(()), Err)
 }
 
 /// Purges all ephemeral execution authority for one Bridge. Lock acquisition
@@ -7559,10 +7819,13 @@ pub(crate) async fn burn_bridge_scope(
     room_id: &str,
     stop_server: bool,
 ) -> AppResult<bool> {
-    if !storage::cut_off_bridge_authority(&state.paths, room_id)? {
-        return Ok(false);
-    }
-    let mut cleanup_error = purge_bridge_runtime_authority(&state, room_id).err();
+    let mut cleanup_error = {
+        let _pairing = state.bridge_pairing.lock();
+        if !storage::cut_off_bridge_authority(&state.paths, room_id)? {
+            return Ok(false);
+        }
+        purge_bridge_runtime_authority(&state, room_id).err()
+    };
     if stop_server {
         if let Err(error) = transfer::stop_room_server(state.clone(), room_id).await {
             cleanup_error.get_or_insert(error);

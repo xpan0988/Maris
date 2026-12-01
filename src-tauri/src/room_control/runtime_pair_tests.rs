@@ -83,7 +83,7 @@ impl PairHostV1 {
 /// One pair at a time: each test drives two Hosts as fast as it can, and
 /// several at once would only measure this machine's CPU (the liveness
 /// probe every request makes has a 1.8 s bound).
-static ONE_PAIR_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static ONE_PAIR_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub(crate) struct RuntimePairV1 {
     _turn: tokio::sync::MutexGuard<'static, ()>,
@@ -111,7 +111,7 @@ fn config(device_id: &str) -> StoredConfig {
     }
 }
 
-async fn start_host(root: &Path, name: &'static str) -> PairHostV1 {
+pub(crate) async fn start_host(root: &Path, name: &'static str) -> PairHostV1 {
     let paths = AppPaths::new(root.join(name), root.join(format!("{name}-logs")));
     paths.ensure_directories().unwrap();
     storage::init_database(&paths).unwrap();
@@ -145,7 +145,7 @@ async fn start_host(root: &Path, name: &'static str) -> PairHostV1 {
 
 /// (Re)starts this Host's room server: a new port and transport key, as
 /// after a restart of Pastey or a Room Repair.
-async fn serve(host: &mut PairHostV1) {
+pub(crate) async fn serve(host: &mut PairHostV1) {
     if let Some(mut previous) = host.runtime.active_servers.lock().remove(ROOM) {
         if let Some(shutdown) = previous.shutdown.take() {
             let _ = shutdown.send(());
@@ -183,7 +183,7 @@ async fn serve(host: &mut PairHostV1) {
 }
 
 /// `local` records `peer` as its connected Bridge peer.
-fn introduce(local: &PairHostV1, peer: &PairHostV1) {
+pub(crate) fn introduce(local: &PairHostV1, peer: &PairHostV1) {
     introduce_at(local, peer, peer.port);
 }
 
@@ -781,6 +781,9 @@ async fn windows_claude_code_runs_and_continues_for_the_mac_only_after_accept() 
     use crate::native_agent::NativeAgentTaskStateV1;
     let pair = RuntimePairV1::new().await;
     let codex = install_windows_codex(&pair);
+    // Capability discovery also probes Codex. Keep that probe on the
+    // fixture here so this test needs no installed app-server.
+    pair.windows.runtime.native_agents.lock().use_codex_for_test(&codex.program);
     let claude = crate::native_agent::PairClaudeFixtureV1::install(
         &mut pair.windows.runtime.native_agents.lock(),
         &codex.workspace,

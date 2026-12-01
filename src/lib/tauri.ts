@@ -673,6 +673,19 @@ export function repairBridge(roomId: string, code: string): Promise<RoomInfo> {
   return invoke("repair_bridge", { roomId, code });
 }
 
+/** Shows a one-time code that adds another device to this Bridge, beside
+ * the devices already paired with it. They keep everything they hold; the
+ * new device inherits nothing. */
+export function openBridgeDevicePairing(roomId: string): Promise<RoomInfo> {
+  return invoke("open_bridge_device_pairing", { roomId });
+}
+
+/** Pairs, beside the devices already paired here, the device of this
+ * Bridge that shows `code` (its Add a device code). */
+export function addBridgeDevice(roomId: string, code: string): Promise<RoomInfo> {
+  return invoke("add_bridge_device", { roomId, code });
+}
+
 export async function acceptNearbyJoin(requestId: string): Promise<RoomInfo> {
   return invoke("accept_nearby_join", { requestId });
 }
@@ -696,14 +709,14 @@ export function joinRoomAt(code: string, address: string): Promise<RoomInfo> {
   return invoke("join_room_at", { code, address });
 }
 
-export function getBridgePeerAddress(roomId: string): Promise<string | null> {
-  return invoke("get_bridge_peer_address", { roomId });
+export function getBridgePeerAddress(roomId: string, peerHostRef?: string): Promise<string | null> {
+  return invoke("get_bridge_peer_address", { roomId, peerHostRef });
 }
 
 /** Remembers (or with null forgets) where this Bridge's peer can be reached
  * from another network, for reconnects. Grants nothing. */
-export function setBridgePeerAddress(roomId: string, address: string | null): Promise<string | null> {
-  return invoke("set_bridge_peer_address", { roomId, address });
+export function setBridgePeerAddress(roomId: string, address: string | null, peerHostRef?: string): Promise<string | null> {
+  return invoke("set_bridge_peer_address", { roomId, address, peerHostRef });
 }
 
 /** This device's internet connectivity: whether it is on, which relay it
@@ -771,6 +784,7 @@ export interface SeenPeerDevice {
   fingerprint: string;
   displayFingerprint: string;
   bridgeId: string;
+  peerHostRef: string;
   peerName: string;
   trusted: boolean;
 }
@@ -789,6 +803,7 @@ export interface TrustedDevice {
 export interface FullAccessGrant {
   grantId: string;
   bridgeId: string;
+  peerHostRef: string;
   deviceLabel: string;
   displayFingerprint: string;
   grantedAt: number;
@@ -803,6 +818,15 @@ export interface BridgeFullAccess {
   processRights: "standard" | "administrator" | "unknown";
   /** The paired device's fingerprint, to compare before giving it. */
   displayFingerprint: string | null;
+  grant: FullAccessGrant | null;
+  /** Each paired device of the Bridge and its own Full Access. */
+  devices?: FullAccessDevice[];
+}
+
+/** One paired device of a Bridge and the Full Access it holds here. */
+export interface FullAccessDevice {
+  peerHostRef: string;
+  displayFingerprint: string;
   grant: FullAccessGrant | null;
 }
 
@@ -832,12 +856,14 @@ export function listFullAccess(): Promise<FullAccessGrant[]> {
 
 /** Gives the device this Bridge is paired with Full Access to this device.
  * `understood`: the user confirmed what it allows. */
-export function grantFullAccess(roomId: string, understood: boolean): Promise<BridgeFullAccess> {
-  return invoke("grant_full_access", { request: { roomId, understood } });
+/** On a Bridge paired with several devices, `peerHostRef` names the one. */
+export function grantFullAccess(roomId: string, understood: boolean, peerHostRef?: string, expectedFingerprint?: string): Promise<BridgeFullAccess> {
+  return invoke("grant_full_access", { request: { roomId, understood, peerHostRef, expectedFingerprint } });
 }
 
 /** Ends it; a terminal it has open here closes. */
-export function revokeFullAccess(roomId: string): Promise<BridgeFullAccess> {
+export function revokeFullAccess(roomId: string, peerHostRef?: string): Promise<BridgeFullAccess> {
+  if (peerHostRef) return invoke("revoke_full_access", { roomId, peerHostRef });
   return invoke("revoke_full_access", { roomId });
 }
 

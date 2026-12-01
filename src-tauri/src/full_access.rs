@@ -45,6 +45,7 @@ use crate::{
 pub(crate) struct FullAccessViewV1 {
     pub(crate) grant_id: String,
     pub(crate) bridge_id: String,
+    pub(crate) peer_host_ref: String,
     pub(crate) device_label: String,
     pub(crate) display_fingerprint: String,
     pub(crate) granted_at: i64,
@@ -132,12 +133,31 @@ pub(crate) struct BridgeFullAccessV1 {
     /// The paired device's fingerprint, to compare before granting.
     pub(crate) display_fingerprint: Option<String>,
     pub(crate) grant: Option<FullAccessViewV1>,
+    /// Each paired device and its own Full Access (one with two Hosts;
+    /// several on a Bridge devices were added to).
+    pub(crate) devices: Vec<FullAccessDeviceV1>,
+}
+
+/// One paired device of a Bridge and the Full Access it holds here.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FullAccessDeviceV1 {
+    pub(crate) peer_host_ref: String,
+    pub(crate) display_fingerprint: String,
+    pub(crate) grant: Option<FullAccessViewV1>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct GrantFullAccessV1 {
     pub(crate) room_id: String,
+    /// The paired device to give it to, on a Bridge with several. On a
+    /// Bridge with one paired device it may be left out.
+    #[serde(default)]
+    pub(crate) peer_host_ref: Option<String>,
+    /// The fingerprint shown in the consent dialog, if supplied.
+    #[serde(default)]
+    pub(crate) expected_fingerprint: Option<String>,
     /// The user confirmed what Full Access allows.
     pub(crate) understood: bool,
 }
@@ -157,6 +177,7 @@ fn view(paths: &AppPaths, grant: StoredFullAccessGrant) -> AppResult<FullAccessV
         device_label: label,
         grant_id: grant.grant_id,
         bridge_id: grant.bridge_id,
+        peer_host_ref: grant.peer_host_ref,
         granted_at: grant.granted_at,
     })
 }
@@ -176,11 +197,15 @@ pub(crate) fn grant_full_access(
             "Confirm what Full Access allows before giving it.".into(),
         ));
     }
-    let pin = storage::bridge_peer_pin(paths, &request.room_id)?.ok_or_else(|| {
+    let pin = storage::bridge_peer_pin(paths, &request.room_id, request.peer_host_ref.as_deref())?.ok_or_else(|| {
         AppError::InvalidInput(
             "This Bridge is not paired with a device. Pair it first, then give Full Access.".into(),
         )
     })?;
+    let fingerprint = fingerprint(&pin.peer_device_public_key);
+    if request.expected_fingerprint.as_deref().is_some_and(|expected| expected != display_fingerprint(&fingerprint)) {
+        return Err(AppError::InvalidInput("The paired device changed. Review its fingerprint before giving Full Access.".into()));
+    }
     let label = device_label.trim();
     let label =
         if label.is_empty() || label.chars().count() > 64 || label.chars().any(char::is_control) {
@@ -195,7 +220,7 @@ pub(crate) fn grant_full_access(
             bridge_id: request.room_id.clone(),
             peer_host_ref: pin.peer_host_ref,
             local_host_ref: local_host_ref.as_str().to_owned(),
-            device_fingerprint: fingerprint(&pin.peer_device_public_key),
+            device_fingerprint: fingerprint,
             device_public_key: encode(&pin.peer_device_public_key),
             granted_at: now,
             revoked_at: None,
@@ -208,7 +233,17 @@ pub(crate) fn grant_full_access(
 /// Ends Full Access over one Bridge. Requests from then on wait for Accept
 /// again; what it already started keeps running until stopped.
 pub(crate) fn revoke_full_access(paths: &AppPaths, room_id: &str) -> AppResult<()> {
-    if !storage::revoke_bridge_full_access(paths, room_id)? {
+    revoke_full_access_of(paths, room_id, None)
+}
+
+/// Ends the Full Access of one paired device of a Bridge (`peer`), or of
+/// every device of it. Another device's stays.
+pub(crate) fn revoke_full_access_of(paths: &AppPaths, room_id: &str, peer: Option<&str>) -> AppResult<()> {
+    let revoked = match peer {
+        Some(peer) => storage::revoke_bridge_peer_full_access(paths, room_id, peer)?,
+        None => storage::revoke_bridge_full_access(paths, room_id)?,
+    };
+    if !revoked {
         return Err(AppError::NotFound(
             "That device does not have Full Access here.".into(),
         ));
@@ -218,18 +253,38 @@ pub(crate) fn revoke_full_access(paths: &AppPaths, room_id: &str) -> AppResult<(
 
 /// Full Access over one Bridge, for this Host's own user.
 pub(crate) fn bridge_full_access(paths: &AppPaths, room_id: &str) -> AppResult<BridgeFullAccessV1> {
-    let pin = storage::bridge_peer_pin(paths, room_id)?;
-    let grant = storage::active_full_access_grants(paths)?
+    // The fingerprint to compare is shown only while exactly one device is
+    // paired; with several, granting names the device.
+    let pins = storage::bridge_peer_pins(paths, room_id)?;
+    let paired = !pins.is_empty();
+    let grants: Vec<StoredFullAccessGrant> = storage::active_full_access_grants(paths)?
         .into_iter()
-        .find(|grant| grant.bridge_id == room_id)
-        .map(|grant| view(paths, grant))
-        .transpose()?;
+        .filter(|grant| grant.bridge_id == room_id)
+        .collect();
+    let devices = pins
+        .iter()
+        .map(|pin| {
+            Ok(FullAccessDeviceV1 {
+                peer_host_ref: pin.peer_host_ref.clone(),
+                display_fingerprint: display_fingerprint(&fingerprint(&pin.peer_device_public_key)),
+                grant: grants
+                    .iter()
+                    .find(|grant| grant.peer_host_ref == pin.peer_host_ref)
+                    .cloned()
+                    .map(|grant| view(paths, grant))
+                    .transpose()?,
+            })
+        })
+        .collect::<AppResult<Vec<_>>>()?;
+    let pin = (pins.len() == 1).then(|| pins.into_iter().next()).flatten();
+    let grant = if let [device] = devices.as_slice() { device.grant.clone() } else { None };
     Ok(BridgeFullAccessV1 {
-        paired: pin.is_some(),
+        paired,
         process_rights: process_rights(),
         display_fingerprint: pin
             .map(|pin| display_fingerprint(&fingerprint(&pin.peer_device_public_key))),
         grant,
+        devices,
     })
 }
 

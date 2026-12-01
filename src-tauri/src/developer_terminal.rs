@@ -916,6 +916,29 @@ impl DeveloperTerminalService {
         });
     }
 
+    /// Ends the terminals and requests of one peer of a Bridge: terminals it
+    /// controls here and terminals this Host controls on it. The Bridge's
+    /// other peers' terminals stay.
+    pub fn purge_room_peer(&self, room_id: &str, peer_host_ref: &str) {
+        let of = |binding: &DeveloperTerminalBinding| {
+            binding.room_id == room_id
+                && (binding.controller_host.0 == peer_host_ref || binding.target_host.0 == peer_host_ref)
+        };
+        let mut state = self.state.lock();
+        state.pending.retain(|_, pending| !of(&pending.binding));
+        state
+            .controller_sessions
+            .retain(|_, session| !of(&session.binding));
+        state.host_sessions.retain(|_, session| {
+            if of(&session.binding) {
+                session.process.terminate();
+                false
+            } else {
+                true
+            }
+        });
+    }
+
     /// This Host's user closes terminals other devices have open on this
     /// Host over one Bridge (`terminal_session_id`: just that one). Each
     /// shell is ended at once and input is refused from now on; its
@@ -931,6 +954,27 @@ impl DeveloperTerminalService {
         for (id, session) in state.host_sessions.iter_mut() {
             if session.binding.room_id != room_id
                 || terminal_session_id.is_some_and(|wanted| wanted != id)
+                || session.state != TerminalState::Active
+            {
+                continue;
+            }
+            session.grant.revoked = true;
+            session.state = TerminalState::Closed;
+            session.termination_reason = Some("host_closed".into());
+            session.process.terminate();
+            ended += 1;
+        }
+        ended
+    }
+
+    /// The terminals one device (`controller`) has open on this Host over
+    /// one Bridge; another device's stay open.
+    pub fn end_hosted_sessions_of(&self, room_id: &str, controller: &str) -> usize {
+        let mut state = self.state.lock();
+        let mut ended = 0;
+        for session in state.host_sessions.values_mut() {
+            if session.binding.room_id != room_id
+                || session.binding.controller_host.0 != controller
                 || session.state != TerminalState::Active
             {
                 continue;

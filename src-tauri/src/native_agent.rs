@@ -843,6 +843,12 @@ struct PersistedNativeAgentEnvelopeV1 {
     /// when its native execution can outlive Pastey. Host-private.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     native_recovery: Option<OpaqueCapabilityPayloadV1>,
+    /// For a task a Bridge peer asked this Host for: that peer's HostRef
+    /// (Stage L3). A Bridge may pin several peers, and only this one may act
+    /// on the task. Envelopes from before it name the Bridge's one pinned
+    /// peer when they are loaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bridge_peer: Option<String>,
 }
 
 /// The deliberately small renderer-safe projection used only to reopen
@@ -1536,7 +1542,17 @@ pub(crate) struct NativeAgentServiceV1 {
     /// The Bridge that owns each Bridge-derived task. A task in `tasks`
     /// without an entry here is Local. See `TaskOwnerV1`.
     task_bridges: HashMap<String, String>,
+    /// The peer Host each Bridge task belongs to (Stage L3), so that on a
+    /// Bridge with several peers none acts on another's task: the Host that
+    /// asked for it here. A task this Host asked a peer for names that peer
+    /// in `remote_targets` instead.
+    task_peers: HashMap<String, String>,
+    /// A Bridge whose whole authority ended (Burn, fresh trust).
     revoked_bridges: HashSet<String>,
+    /// One peer of a Bridge whose authority ended (departure, its session
+    /// lost, forgetting the device, pairing it anew) while the Bridge's other
+    /// peers keep theirs.
+    revoked_peers: HashSet<(String, String)>,
     /// Remote invocations held for Host Review, by task. Process-local and
     /// one-shot; see `admission`.
     pending_reviews: HashMap<String, PendingNativeInvocationV1>,
@@ -1631,6 +1647,8 @@ impl NativeAgentServiceV1 {
             task_recoveries: HashMap::new(),
             task_bridges: HashMap::new(),
             revoked_bridges: HashSet::new(),
+            task_peers: HashMap::new(),
+            revoked_peers: HashSet::new(),
             pending_reviews: HashMap::new(),
             review_share_requirements: HashMap::new(),
             unstarted_review_tasks: HashSet::new(),
@@ -1761,28 +1779,105 @@ impl NativeAgentServiceV1 {
     /// of this Bridge reaches `create`'s own replay checks with its ownership
     /// untouched. A new task's owner is recorded first so its durable
     /// envelope carries it, and is released only if no task was created.
+    ///
+    /// `peer_host_ref` is the Bridge peer the task belongs to: the Host that
+    /// asks for it here, or the Host this Host asks. An existing task of the
+    /// same Bridge but another peer is refused like any other owner's.
     fn with_bridge_task_owner<T>(
         &mut self,
         bridge_id: &str,
+        peer_host_ref: &str,
         task_id: &str,
         create: impl FnOnce(&mut Self) -> AppResult<T>,
     ) -> AppResult<T> {
-        if self.revoked_bridges.contains(bridge_id) {
+        if self.bridge_peer_revoked(bridge_id, peer_host_ref) {
             return invalid("Native Agent Bridge authority was revoked.");
         }
         match self.task_owner(task_id)? {
-            Some(TaskOwnerV1::Bridge(owner)) if owner == bridge_id => create(self),
+            Some(TaskOwnerV1::Bridge(owner))
+                if owner == bridge_id && self.task_peer(task_id) == Some(peer_host_ref) =>
+            {
+                create(self)
+            }
             Some(_) => invalid("Native Agent task belongs to another authority."),
             None => {
                 self.task_bridges
                     .insert(task_id.to_owned(), bridge_id.to_owned());
+                let named_peer = !self.remote_targets.contains_key(task_id);
+                if named_peer {
+                    self.task_peers
+                        .insert(task_id.to_owned(), peer_host_ref.to_owned());
+                }
                 let result = create(self);
                 if result.is_err() && self.task_owner(task_id)?.is_none() {
                     self.task_bridges.remove(task_id);
+                    if named_peer {
+                        self.task_peers.remove(task_id);
+                    }
                 }
                 result
             }
         }
+    }
+
+    /// Tests of Bridge peer isolation: a queued task `peer` of `bridge_id`
+    /// owns here, recorded through the same owner path a Review's task takes,
+    /// without any capability.
+    #[cfg(test)]
+    pub(crate) fn hold_peer_task_for_test(&mut self, bridge_id: &str, peer: &str, task_id: &str) -> AppResult<()> {
+        self.with_bridge_task_owner(bridge_id, peer, task_id, |service| {
+            service
+                .tasks
+                .lock()
+                .map_err(|_| AppError::InvalidInput("Native Agent task store is unavailable.".into()))?
+                .insert(
+                    task_id.into(),
+                    NativeAgentTaskStatusV1 {
+                        schema_version: "pastey-native-agent-task-v1".into(),
+                        task_id: task_id.into(),
+                        agent_id: CODEX_CAPABILITY_ID.into(),
+                        workspace_name: "held".into(),
+                        session_reused: false,
+                        state: NativeAgentTaskStateV1::Queued,
+                        result: None,
+                        code: None,
+                        output: None,
+                        conversation: None,
+                        native_decisions: Vec::new(),
+                    },
+                );
+            Ok(())
+        })
+    }
+
+    /// Tests: whether a task is still known here, and its state.
+    #[cfg(test)]
+    pub(crate) fn task_state_for_test(&self, task_id: &str) -> Option<NativeAgentTaskStateV1> {
+        self.tasks.lock().ok()?.get(task_id).map(|task| task.state.clone())
+    }
+
+    /// The Bridge peer a Bridge task belongs to (Stage L3): the Host that
+    /// asked for it here, or the Host this Host asked.
+    fn task_peer(&self, task_id: &str) -> Option<&str> {
+        self.task_peers
+            .get(task_id)
+            .or_else(|| self.remote_targets.get(task_id))
+            .map(String::as_str)
+    }
+
+    /// Whether `task_id` belongs to exactly this peer of this Bridge. A task
+    /// whose peer is not known is nobody's: it cannot be acted on remotely.
+    fn owned_by_bridge_peer(&self, task_id: &str, bridge_id: &str, peer_host_ref: &str) -> bool {
+        self.task_bridges.get(task_id).map(String::as_str) == Some(bridge_id)
+            && self.task_peer(task_id) == Some(peer_host_ref)
+    }
+
+    /// Whether the authority of this peer of this Bridge ended.
+    fn bridge_peer_revoked(&self, bridge_id: &str, peer_host_ref: &str) -> bool {
+        self.revoked_bridges.contains(bridge_id)
+            || self
+                .revoked_peers
+                .contains(&(bridge_id.to_owned(), peer_host_ref.to_owned()))
     }
 
     /// Local starts never join a task that a Bridge owns.
@@ -2167,6 +2262,20 @@ impl NativeAgentServiceV1 {
                     .as_ref()
                     .and_then(|movement| movement.bridge_id.clone())
             }) {
+                // Make the inferred legacy owner durable before a second
+                // peer can be added and make a later inference ambiguous.
+                if persisted.remote_target.is_none() {
+                    if persisted.bridge_peer.is_none() {
+                        persisted.bridge_peer = crate::storage::bridge_peer_pin(&paths, &bridge_id, None)
+                            .ok()
+                            .flatten()
+                            .map(|pin| pin.peer_host_ref);
+                        changed |= persisted.bridge_peer.is_some();
+                    }
+                    if let Some(peer) = persisted.bridge_peer.clone() {
+                        self.task_peers.insert(persisted.task.task_id.clone(), peer);
+                    }
+                }
                 self.task_bridges
                     .insert(persisted.task.task_id.clone(), bridge_id);
             }
@@ -2286,6 +2395,7 @@ impl NativeAgentServiceV1 {
             movement: movement.clone(),
             exclusivity_key: self.task_exclusivity.get(task_id).cloned(),
             native_recovery: self.task_recoveries.get(task_id).cloned(),
+            bridge_peer: self.task_peers.get(task_id).cloned(),
         };
         let immutable_correlation = serde_json::to_string(&json!({
             "taskId": task_id,
@@ -2506,7 +2616,7 @@ impl NativeAgentServiceV1 {
         task: &str,
         resume: bool,
     ) -> AppResult<NativeAgentWorkspaceMovementV1> {
-        self.with_bridge_task_owner(bridge_id, task_id, |service| {
+        self.with_bridge_task_owner(bridge_id, target_host_ref, task_id, |service| {
             let status = service.propose_workspace_movement(
                 movement_id,
                 task_id,
@@ -2766,7 +2876,7 @@ impl NativeAgentServiceV1 {
         }
         let task_id = request.task_id.clone();
         let movement_id = request.movement_id.clone();
-        self.with_bridge_task_owner(bridge_id, &task_id, |service| {
+        self.with_bridge_task_owner(bridge_id, authenticated_source_host_ref, &task_id, |service| {
             service.accept_workspace_prepare(request)?;
             if let Some(record) = service.workspace_movements.get_mut(&movement_id) {
                 record.bridge_id = Some(bridge_id.to_owned());
@@ -3624,8 +3734,9 @@ impl NativeAgentServiceV1 {
         executing_host_ref: &str,
         authenticated_source_host_ref: &str,
     ) -> AppResult<NativeAgentReconciliationV1> {
-        if self.revoked_bridges.contains(bridge_id)
-            || self.task_bridges.get(task_id).map(String::as_str) != Some(bridge_id)
+        // Only the peer that asked for the task learns its facts.
+        if self.bridge_peer_revoked(bridge_id, authenticated_source_host_ref)
+            || !self.owned_by_bridge_peer(task_id, bridge_id, authenticated_source_host_ref)
         {
             return invalid("Native Agent reconciliation crossed its Bridge authority.");
         }
@@ -3842,13 +3953,28 @@ impl NativeAgentServiceV1 {
         self.persist_envelope(&fact.task_id, None)
     }
 
+    /// A reconciliation fact for a task of `bridge_id`, as tests deliver it
+    /// from the peer this Host asked.
+    #[cfg(test)]
     pub(crate) fn record_bridge_remote_reconciliation(
         &mut self,
         bridge_id: &str,
         fact: NativeAgentReconciliationV1,
     ) -> AppResult<()> {
-        if self.revoked_bridges.contains(bridge_id)
-            || self.task_bridges.get(&fact.task_id).map(String::as_str) != Some(bridge_id)
+        let peer = self.task_peer(&fact.task_id).unwrap_or_default().to_owned();
+        self.record_bridge_remote_reconciliation_from(bridge_id, &peer, fact)
+    }
+
+    /// A reconciliation fact from `peer_host_ref`, a peer of `bridge_id`:
+    /// taken only for a task this Host asked exactly that peer for.
+    pub(crate) fn record_bridge_remote_reconciliation_from(
+        &mut self,
+        bridge_id: &str,
+        peer_host_ref: &str,
+        fact: NativeAgentReconciliationV1,
+    ) -> AppResult<()> {
+        if self.bridge_peer_revoked(bridge_id, peer_host_ref)
+            || !self.owned_by_bridge_peer(&fact.task_id, bridge_id, peer_host_ref)
         {
             return invalid("Native Agent reconciliation crossed its Bridge authority.");
         }
@@ -4809,7 +4935,7 @@ impl NativeAgentServiceV1 {
             }
             _ => false,
         };
-        let status = self.with_bridge_task_owner(&binding.bridge_id, &request.task_id, |service| {
+        let status = self.with_bridge_task_owner(&binding.bridge_id, binding.peer_host_ref.as_str(), &request.task_id, |service| {
             if let Some(existing) = service.replayed_invocation(
                 &request.task_id,
                 &request.agent_capability,
@@ -5519,21 +5645,25 @@ impl NativeAgentServiceV1 {
     }
 
     /// Ends every Review held for `bridge_id` as a non-start.
-    fn end_bridge_reviews(&mut self, bridge_id: &str, code: &str) {
+    /// Ends the Reviews and movement bindings of a Bridge, or of one peer of
+    /// it (`peer`), leaving the Bridge's other peers' untouched.
+    fn end_bridge_reviews(&mut self, bridge_id: &str, peer: Option<&str>, code: &str) {
+        let of = |binding: &HostSessionBinding| {
+            binding.bridge_id == bridge_id
+                && peer.is_none_or(|peer| binding.peer_host_ref.as_str() == peer)
+        };
         let ended = self
             .pending_reviews
             .values()
-            .filter(|pending| pending.binding.bridge_id == bridge_id)
+            .filter(|pending| of(&pending.binding))
             .map(|pending| pending.task_id.clone())
             .collect::<Vec<_>>();
         for task_id in ended {
             self.pending_reviews.remove(&task_id);
             let _ = self.end_review(&task_id, code);
         }
-        self.movement_bindings
-            .retain(|_, binding| binding.bridge_id != bridge_id);
-        self.movement_devices
-            .retain(|_, device| device.binding.bridge_id != bridge_id);
+        self.movement_bindings.retain(|_, binding| !of(binding));
+        self.movement_devices.retain(|_, device| !of(&device.binding));
     }
 
     /// The capability-neutral start of an invocation that is already admitted.
@@ -6113,7 +6243,7 @@ impl NativeAgentServiceV1 {
         }
         crate::peer_capabilities::validate_semantic_capability_id(capability_id)?;
         input.validate()?;
-        self.with_bridge_task_owner(bridge_id, task_id, |service| {
+        self.with_bridge_task_owner(bridge_id, target_host_ref, task_id, |service| {
             service.queue_remote_invocation(
                 task_id,
                 target_host_ref,
@@ -6210,7 +6340,7 @@ impl NativeAgentServiceV1 {
         label: Option<&str>,
         task: &str,
     ) -> AppResult<NativeAgentTaskStatusV1> {
-        self.with_bridge_task_owner(bridge_id, task_id, |service| {
+        self.with_bridge_task_owner(bridge_id, target_host_ref, task_id, |service| {
             service.queue_remote_task_labelled(task_id, target_host_ref, workspace, label, task)
         })
     }
@@ -6286,13 +6416,28 @@ impl NativeAgentServiceV1 {
         Ok(accepted_status)
     }
 
+    /// A status for a task of `bridge_id` that this Host asked a peer for,
+    /// as tests deliver it from that peer.
+    #[cfg(test)]
     pub(crate) fn record_bridge_remote_status(
         &mut self,
         bridge_id: &str,
         remote: NativeAgentStatusV1,
     ) -> AppResult<NativeAgentTaskStatusV1> {
-        if self.revoked_bridges.contains(bridge_id)
-            || self.task_bridges.get(&remote.task_id).map(String::as_str) != Some(bridge_id)
+        let peer = self.task_peer(&remote.task_id).unwrap_or_default().to_owned();
+        self.record_bridge_remote_status_from(bridge_id, &peer, remote)
+    }
+
+    /// A status from `peer_host_ref`, a peer of `bridge_id`: taken only for a
+    /// task this Host asked exactly that peer for.
+    pub(crate) fn record_bridge_remote_status_from(
+        &mut self,
+        bridge_id: &str,
+        peer_host_ref: &str,
+        remote: NativeAgentStatusV1,
+    ) -> AppResult<NativeAgentTaskStatusV1> {
+        if self.bridge_peer_revoked(bridge_id, peer_host_ref)
+            || !self.owned_by_bridge_peer(&remote.task_id, bridge_id, peer_host_ref)
         {
             return invalid("Native Agent status crossed its Bridge authority.");
         }
@@ -6672,15 +6817,26 @@ impl NativeAgentServiceV1 {
     /// result snapshot, retained conflict, and received workspace facts remain
     /// available for authenticated fresh-session reconciliation. Burn uses
     /// `purge_bridge_authority` below.
+    /// The current session of every peer of `bridge_id` ended.
     pub(crate) fn revoke_bridge_session(&mut self, bridge_id: &str) -> AppResult<()> {
+        self.revoke_bridge_session_for(bridge_id, None)
+    }
+
+    /// The current session of `peer` (or, with none, of every peer) of
+    /// `bridge_id` ended: its Reviews end and its unobserved tasks need
+    /// reconciliation. The Bridge's other peers' sessions and tasks are
+    /// untouched.
+    pub(crate) fn revoke_bridge_session_for(&mut self, bridge_id: &str, peer: Option<&str>) -> AppResult<()> {
         // A Review is bound to the exact session that just ended; nothing it
         // held has started, so there is nothing to reconcile.
-        self.end_bridge_reviews(bridge_id, admission::ADMISSION_REVOKED_CODE);
+        self.end_bridge_reviews(bridge_id, peer, admission::ADMISSION_REVOKED_CODE);
         let task_ids = self
             .task_bridges
             .iter()
             .filter_map(|(task_id, bound)| {
-                (bound == bridge_id && !self.unstarted_review_tasks.contains(task_id))
+                (bound == bridge_id
+                    && peer.is_none_or(|peer| self.task_peer(task_id) == Some(peer))
+                    && !self.unstarted_review_tasks.contains(task_id))
                     .then_some(task_id.clone())
             })
             .collect::<Vec<_>>();
@@ -6855,24 +7011,51 @@ impl NativeAgentServiceV1 {
     /// Nothing from before the purge comes back.
     pub(crate) fn readmit_bridge_after_fresh_trust(&mut self, bridge_id: &str) {
         self.revoked_bridges.remove(bridge_id);
+        self.revoked_peers.retain(|(bridge, _)| bridge != bridge_id);
+    }
+
+    /// A peer of `bridge_id` paired anew: from now on it may act again, with
+    /// nothing it held before.
+    pub(crate) fn readmit_bridge_peer(&mut self, bridge_id: &str, peer: &str) {
+        self.revoked_peers
+            .remove(&(bridge_id.to_owned(), peer.to_owned()));
     }
 
     pub(crate) fn purge_bridge_authority(&mut self, bridge_id: &str) -> AppResult<()> {
-        self.revoked_bridges.insert(bridge_id.to_owned());
-        let task_bridges = &self.task_bridges;
-        self.full_access_tasks
-            .retain(|task_id| task_bridges.get(task_id).map(String::as_str) != Some(bridge_id));
-        self.pending_reviews
-            .retain(|_, pending| pending.binding.bridge_id != bridge_id);
-        self.movement_bindings
-            .retain(|_, binding| binding.bridge_id != bridge_id);
-        self.movement_devices
-            .retain(|_, device| device.binding.bridge_id != bridge_id);
+        self.purge_bridge_authority_for(bridge_id, None)
+    }
+
+    /// Ends what `peer` (or, with none, every peer) of `bridge_id` holds
+    /// here: its tasks, Reviews, movements, conversations and retained
+    /// results. Another peer of the Bridge keeps all of its own.
+    pub(crate) fn purge_bridge_authority_for(&mut self, bridge_id: &str, peer: Option<&str>) -> AppResult<()> {
+        match peer {
+            None => {
+                self.revoked_bridges.insert(bridge_id.to_owned());
+            }
+            Some(peer) => {
+                self.revoked_peers
+                    .insert((bridge_id.to_owned(), peer.to_owned()));
+            }
+        }
         let task_ids = self
             .task_bridges
             .iter()
-            .filter_map(|(task_id, bound)| (bound == bridge_id).then_some(task_id.clone()))
+            .filter_map(|(task_id, bound)| {
+                (bound == bridge_id && peer.is_none_or(|peer| self.task_peer(task_id) == Some(peer)))
+                    .then_some(task_id.clone())
+            })
             .collect::<Vec<_>>();
+        self.full_access_tasks
+            .retain(|task_id| !task_ids.contains(task_id));
+        let of = |binding: &HostSessionBinding| {
+            binding.bridge_id == bridge_id
+                && peer.is_none_or(|peer| binding.peer_host_ref.as_str() == peer)
+        };
+        self.pending_reviews
+            .retain(|_, pending| !of(&pending.binding));
+        self.movement_bindings.retain(|_, binding| !of(binding));
+        self.movement_devices.retain(|_, device| !of(&device.binding));
         {
             let mut tasks = self.tasks.lock().map_err(|_| {
                 AppError::InvalidInput("Native Agent task store is unavailable.".into())
@@ -6901,9 +7084,12 @@ impl NativeAgentServiceV1 {
             .filter_map(|task_id| self.task_conversations.remove(task_id))
             .collect::<HashSet<_>>();
         if let Some(paths) = self.durable_paths.as_ref() {
-            conversation_keys.extend(crate::storage::delete_bridge_native_agent_conversations(
-                paths, bridge_id,
-            )?);
+            conversation_keys.extend(match peer {
+                None => crate::storage::delete_bridge_native_agent_conversations(paths, bridge_id)?,
+                Some(peer) => {
+                    crate::storage::delete_bridge_peer_native_agent_conversations(paths, bridge_id, peer)?
+                }
+            });
         }
         for adapter in &self.adapters {
             for key in &conversation_keys {
@@ -6968,6 +7154,7 @@ impl NativeAgentServiceV1 {
             self.task_input_digests.remove(&task_id);
             self.unstarted_review_tasks.remove(&task_id);
             self.task_bridges.remove(&task_id);
+            self.task_peers.remove(&task_id);
         }
         Ok(())
     }
@@ -6975,13 +7162,30 @@ impl NativeAgentServiceV1 {
     /// Cancellation received over a Bridge. Only the Bridge that owns the
     /// task may cancel it. Another Bridge's task and a Local task are refused
     /// untouched, with the same answer as an unknown task.
+    /// A cancellation of a task of `bridge_id`, as tests deliver it from the
+    /// peer that asked for it.
+    #[cfg(test)]
     pub(crate) fn cancel_bridge_task(
         &mut self,
         bridge_id: &str,
         task_id: &str,
     ) -> AppResult<NativeAgentTaskStatusV1> {
-        if self.revoked_bridges.contains(bridge_id)
+        let peer = self.task_peer(task_id).unwrap_or_default().to_owned();
+        self.cancel_bridge_task_from(bridge_id, &peer, task_id)
+    }
+
+    /// A cancellation from `peer_host_ref`, a peer of `bridge_id`: only of a
+    /// task exactly that peer asked this Host for. Another peer of the same
+    /// Bridge is told the task is unavailable.
+    pub(crate) fn cancel_bridge_task_from(
+        &mut self,
+        bridge_id: &str,
+        peer_host_ref: &str,
+        task_id: &str,
+    ) -> AppResult<NativeAgentTaskStatusV1> {
+        if self.bridge_peer_revoked(bridge_id, peer_host_ref)
             || self.task_owner(task_id)? != Some(TaskOwnerV1::Bridge(bridge_id.to_owned()))
+            || !self.owned_by_bridge_peer(task_id, bridge_id, peer_host_ref)
         {
             return invalid("Native Agent task is unavailable.");
         }
@@ -7016,11 +7220,22 @@ impl NativeAgentServiceV1 {
         &mut self,
         bridge_id: &str,
     ) -> Vec<NativeAgentTaskStatusV1> {
+        self.stop_full_access_tasks_of(bridge_id, None)
+    }
+
+    /// Stops the tasks Full Access admitted for one paired device of a
+    /// Bridge (`peer`), or for every device of it.
+    pub(crate) fn stop_full_access_tasks_of(
+        &mut self,
+        bridge_id: &str,
+        peer: Option<&str>,
+    ) -> Vec<NativeAgentTaskStatusV1> {
         let task_ids = self
             .full_access_tasks
             .iter()
             .filter(|task_id| {
                 self.task_bridges.get(*task_id).map(String::as_str) == Some(bridge_id)
+                    && peer.is_none_or(|peer| self.task_peer(task_id) == Some(peer))
             })
             .cloned()
             .collect::<Vec<_>>();
@@ -9494,7 +9709,7 @@ done
         assert_eq!(kept.output, terminal.output);
         // Reconciliation carries the same opaque response.
         let fact = executor
-            .reconciliation_fact(bridge, task_id, None, executor_host, "requester-host")
+            .reconciliation_fact(bridge, task_id, None, executor_host, TEST_PEER_HOST)
             .unwrap();
         assert_eq!(fact.task_output, terminal.output);
 
@@ -9709,7 +9924,7 @@ done
     ) -> AppResult<NativeAgentTaskStatusV1> {
         service.codex.use_executable(agent);
         let input = capability::codex::codex_input(workspace, task, resume)?;
-        service.with_bridge_task_owner(bridge_id, task_id, |service| {
+        service.with_bridge_task_owner(bridge_id, peer_host_ref, task_id, |service| {
             service.start_invocation_in_movement(
                 CODEX_CAPABILITY_ID,
                 task_id,
@@ -10923,6 +11138,8 @@ done
                 &self.paths,
                 &self.windows_host,
                 &crate::full_access::GrantFullAccessV1 {
+                    expected_fingerprint: None,
+                    peer_host_ref: None,
                     room_id: GRANT_BRIDGE.into(),
                     understood: true,
                 },
@@ -11102,6 +11319,8 @@ done
             &h.paths,
             &h.windows_host,
             &crate::full_access::GrantFullAccessV1 {
+                expected_fingerprint: None,
+                peer_host_ref: None,
                 room_id: GRANT_BRIDGE.into(),
                 understood: false,
             },
@@ -11114,6 +11333,8 @@ done
             &h.paths,
             &h.windows_host,
             &crate::full_access::GrantFullAccessV1 {
+                expected_fingerprint: None,
+                peer_host_ref: None,
                 room_id: "room-unpaired".into(),
                 understood: true,
             },
@@ -12474,7 +12695,7 @@ done
     ) -> AppResult<NativeAgentTaskStatusV1> {
         service.codex.use_executable(executable);
         let input = capability::codex::codex_input(workspace, task, true)?;
-        service.with_bridge_task_owner(bridge_id, task_id, |service| {
+        service.with_bridge_task_owner(bridge_id, TEST_PEER_HOST, task_id, |service| {
             service.start_invocation_in_movement(
                 CODEX_CAPABILITY_ID,
                 task_id,
@@ -15561,6 +15782,42 @@ done
             }
             let _ = fs::remove_dir_all(root);
         }
+    }
+
+    #[test]
+    fn a_legacy_task_keeps_its_original_peer_after_a_second_peer_joins_and_pastey_restarts() {
+        use crate::storage;
+        let root = std::env::temp_dir().join(format!("pastey-task-peer-migration-{}", Uuid::new_v4()));
+        let paths = durable_paths(&root);
+        let room = storage::create_room(
+            &paths, &[31; 32], "12345678", 15, crate::models::LocalRole::Creator, None, None,
+        ).unwrap();
+        let task = "native-agent:legacy-owner";
+        let first = "first-peer";
+        let second = "second-peer";
+        storage::pin_bridge_peer(&paths, &room.id, first, &[1; 32]).unwrap();
+        {
+            let mut original = NativeAgentServiceV1::with_paths(paths.clone()).unwrap();
+            original.hold_peer_task_for_test(&room.id, first, task).unwrap();
+            original.tasks.lock().unwrap().get_mut(task).unwrap().state = NativeAgentTaskStateV1::Completed;
+            original.persist_envelope(task, None).unwrap();
+        }
+        let mut legacy = storage::get_native_agent_envelope(&paths, task).unwrap().unwrap();
+        let mut payload: serde_json::Value = serde_json::from_str(&legacy.record_json).unwrap();
+        assert!(payload.as_object_mut().unwrap().remove("bridge_peer").is_some());
+        legacy.record_json = payload.to_string();
+        storage::save_native_agent_envelope(&paths, &legacy).unwrap();
+
+        let restored = NativeAgentServiceV1::with_paths(paths.clone()).unwrap();
+        assert!(restored.owned_by_bridge_peer(task, &room.id, first));
+        drop(restored);
+        storage::pin_bridge_peer(&paths, &room.id, second, &[2; 32]).unwrap();
+
+        let restored = NativeAgentServiceV1::with_paths(paths).unwrap();
+        assert!(restored.owned_by_bridge_peer(task, &room.id, first));
+        assert!(!restored.owned_by_bridge_peer(task, &room.id, second));
+        assert_eq!(restored.task_state_for_test(task), Some(NativeAgentTaskStateV1::Completed));
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

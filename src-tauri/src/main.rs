@@ -100,7 +100,7 @@ use crate::{
         list_received_room_control_events, list_remote_native_agent_capabilities,
         list_remote_shared_workspaces, list_room_items, list_rooms, list_seen_peer_devices,
         list_session_read_grants, list_trusted_devices, log_frontend_diagnostic,
-        mark_bridge_peer_pairing_rotation_required, mark_join_prompt_rendered, open_bridge_pairing,
+        mark_bridge_peer_pairing_rotation_required, mark_join_prompt_rendered, open_bridge_pairing, open_bridge_device_pairing, add_bridge_device,
         open_logs_folder, open_remote_folder, pair_bridge_peer, pending_join_requests,
         present_device_identity, propose_remote_native_codex_workspace_movement,
         read_native_agent_defaults, read_native_model_catalogs, read_remote_native_model_catalogs,
@@ -256,6 +256,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             create_room,
             open_bridge_pairing,
+            open_bridge_device_pairing,
+            add_bridge_device,
             repair_bridge,
             list_known_devices,
             forget_known_device,

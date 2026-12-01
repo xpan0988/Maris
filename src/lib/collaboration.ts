@@ -304,7 +304,7 @@ export interface CollaborationEntry {
   /** Written on the linked device (its HostRef). */
   host?: string;
   /** For an entry written here in a linked collaboration. */
-  outbox?: { state: "pending" } | { state: "delivered"; at: number };
+  outbox?: { state: "pending" } | { state: "delivered"; at: number } | { state: "refused"; at: number };
 }
 
 /** A member of a linked device, invited from here: the folder is the one
@@ -762,7 +762,9 @@ export function originLabel(entry: CollaborationEntry, link: CollaborationLink |
 /** Whether the linked device has stored an entry written here, for display. */
 export function outboxLabel(entry: CollaborationEntry, link: CollaborationLink | undefined): string | null {
   if (!entry.outbox || !link) return null;
-  return entry.outbox.state === "pending" ? `Waiting for ${link.deviceLabel}` : null;
+  if (entry.outbox.state === "pending") return `Waiting for ${link.deviceLabel}`;
+  if (entry.outbox.state === "refused") return `Refused by ${link.deviceLabel}`;
+  return null;
 }
 
 export function memberStateLabel(member: CollaborationMember): string {

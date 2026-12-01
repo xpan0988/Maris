@@ -11,6 +11,7 @@ import {
   type FullAccessGrant,
 } from "../../lib/tauri";
 import { FULL_ACCESS_ENDS, fullAccessAllows, fullAccessLimits, processRightsWarning, type ProcessRights } from "../../lib/fullAccess";
+import { fullAccessDeviceRows, type FullAccessDeviceRow } from "../../lib/bridgeDevices";
 import type { DeveloperTerminalSession, RoomInfo } from "../../lib/types";
 import { Badge, Dialog, Icon, ListRow, Notice, errorText } from "./ui";
 
@@ -22,7 +23,9 @@ function sinceLabel(grantedAt: number): string {
 
 /** Full Access for one Bridge, as this device's user sees it. Asked again
  * when the window regains focus. */
-function useBridgeFullAccess(roomId: string) {
+function useBridgeFullAccess(room: RoomInfo) {
+  const roomId = room.id;
+  const pairedDevices = room.paired_devices?.map((device) => [device.hostRef, device.displayFingerprint]).flat().join("|");
   const [state, setState] = useState<BridgeFullAccess | null>(null);
   const refresh = useCallback(async () => {
     setState(await getBridgeFullAccess(roomId).catch(() => null));
@@ -32,7 +35,7 @@ function useBridgeFullAccess(roomId: string) {
     const onFocus = () => void refresh();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [refresh]);
+  }, [refresh, pairedDevices]);
   return { state, setState, refresh };
 }
 
@@ -40,11 +43,15 @@ function useBridgeFullAccess(roomId: string) {
  * with may control this device without anyone here, and the only place
  * (with Settings → Permissions) to give or revoke it. */
 export function BridgeFullAccessSection({ room, peerName }: { room: RoomInfo; peerName: string }) {
-  const { state, setState } = useBridgeFullAccess(room.id);
+  const { state, setState } = useBridgeFullAccess(room);
   const [consent, setConsent] = useState(false);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A Bridge paired with several devices: each has its own Full Access.
+  const [deviceConsent, setDeviceConsent] = useState<FullAccessDeviceRow | null>(null);
+  const [deviceRevoke, setDeviceRevoke] = useState<FullAccessDeviceRow | null>(null);
+  const rows = fullAccessDeviceRows(state, room);
 
   async function act(action: () => Promise<BridgeFullAccess>) {
     setPending(true); setError(null);
@@ -61,6 +68,31 @@ export function BridgeFullAccessSection({ room, peerName }: { room: RoomInfo; pe
   }
 
   const grant = state?.grant ?? null;
+  if (state && rows.length) {
+    const on = rows.filter((row) => row.grant).length;
+    return <section className="inspector-section" aria-label="Full Access">
+      <div className="row"><h3 className="spacer">Full Access</h3><Badge tone={on ? "warn" : "neutral"}>{on ? `${on} of ${rows.length} on` : "Off"}</Badge></div>
+      <p className="small muted">Each paired device has its own Full Access: giving or revoking it for one changes nothing for the others.</p>
+      {state.processRights === "administrator" && on ? <Notice tone="bad">{processRightsWarning(state.processRights)}</Notice> : null}
+      <div className="card"><div className="list">
+        {rows.map((row) => <ListRow
+          key={row.peerHostRef}
+          leading={<Icon name="shield" small />}
+          title={row.label}
+          meta={row.grant ? `On since ${sinceLabel(row.grant.grantedAt)}` : <span className="mono">{row.displayFingerprint}</span>}
+          side={row.grant
+            ? <button type="button" className="btn btn-danger btn-sm" disabled={pending} onClick={() => setDeviceRevoke(row)}>Revoke</button>
+            : <button type="button" className="btn btn-sm" disabled={pending} onClick={() => setDeviceConsent(row)}>Allow…</button>}
+        />)}
+      </div></div>
+      {error ? <p className="error-text" role="alert">{error}</p> : null}
+      {deviceConsent ? <FullAccessConsentDialog peerName={deviceConsent.label} fingerprint={deviceConsent.displayFingerprint} rights={state.processRights} pending={pending} onClose={() => setDeviceConsent(null)} onGrant={() => void act(() => grantFullAccess(room.id, true, deviceConsent.peerHostRef, deviceConsent.displayFingerprint)).then((ok) => { if (ok) setDeviceConsent(null); })} /> : null}
+      {deviceRevoke ? <Dialog title={`Revoke ${deviceRevoke.label}'s Full Access?`} onClose={() => { if (!pending) setDeviceRevoke(null); }} footer={<><button type="button" className="btn" disabled={pending} onClick={() => setDeviceRevoke(null)}>Cancel</button><button type="button" className="btn btn-danger-solid" disabled={pending} onClick={() => void act(() => revokeFullAccess(room.id, deviceRevoke.peerHostRef)).then(() => setDeviceRevoke(null))}>Revoke</button></>}>
+        <p>From now on, everything {deviceRevoke.label} asks for here waits for your Accept again. A terminal it has open on this device closes now, and Codex tasks its Full Access started here are asked to stop. The other devices of this Bridge keep theirs.</p>
+        <p className="small muted">A stop is a request: Maris no longer accepts those tasks' results, but cannot always confirm when Codex stops, and anything it already did stays. Giving Full Access again later is a new decision.</p>
+      </Dialog> : null}
+    </section>;
+  }
   return <section className="inspector-section" aria-label="Full Access">
     <div className="row"><h3 className="spacer">Full Access</h3>{state ? <Badge tone={grant ? "warn" : "neutral"}>{grant ? "On" : "Off"}</Badge> : null}</div>
     {state === null ? <p className="small muted">Checking…</p>
@@ -80,7 +112,7 @@ export function BridgeFullAccessSection({ room, peerName }: { room: RoomInfo; pe
       : <p className="small muted">Pair this Bridge first. Full Access can only be given to the device a pairing code proved.</p>}
     {error ? <p className="error-text" role="alert">{error}</p> : null}
 
-    {consent && state ? <FullAccessConsentDialog peerName={peerName} fingerprint={state.displayFingerprint} rights={state.processRights} pending={pending} onClose={() => setConsent(false)} onGrant={() => void act(() => grantFullAccess(room.id, true)).then((ok) => { if (ok) setConsent(false); })} /> : null}
+    {consent && state ? <FullAccessConsentDialog peerName={peerName} fingerprint={state.displayFingerprint} rights={state.processRights} pending={pending} onClose={() => setConsent(false)} onGrant={() => void act(() => grantFullAccess(room.id, true, undefined, state.displayFingerprint ?? undefined)).then((ok) => { if (ok) setConsent(false); })} /> : null}
     {confirmRevoke && grant ? <Dialog title={`Revoke ${grant.deviceLabel}'s Full Access?`} onClose={() => { if (!pending) setConfirmRevoke(false); }} footer={<><button type="button" className="btn" disabled={pending} onClick={() => setConfirmRevoke(false)}>Cancel</button><button type="button" className="btn btn-danger-solid" disabled={pending} onClick={() => void act(() => revokeFullAccess(room.id)).then(() => setConfirmRevoke(false))}>Revoke</button></>}>
       <p>From now on, everything {grant.deviceLabel} asks for here waits for your Accept again. A terminal it has open on this device closes now, and Codex tasks Full Access started here are asked to stop.</p>
       <p className="small muted">A stop is a request: Maris no longer accepts those tasks' results, but cannot always confirm when Codex stops, and anything it already did stays. Giving Full Access again later is a new decision.</p>
@@ -133,7 +165,7 @@ export function FullAccessSettings() {
       <p>Devices that can control this one through Maris without anyone here: run Codex, continue sessions and open a terminal as you. Give it from inside a Bridge (Bridge details → Full Access). It applies in one direction only.</p></div>
     <div className="card"><div className="list">
       {grants.length === 0 ? <p className="list-empty">No device has Full Access. Every request from another device waits for your Accept.</p>
-        : grants.map((grant) => <ListRow key={grant.grantId} leading={<Icon name="shield" />} title={grant.deviceLabel} meta={<><span className="mono">{grant.displayFingerprint}</span> · since {sinceLabel(grant.grantedAt)}{grant.folders.length ? ` · ${grant.folders.length} folder${grant.folders.length === 1 ? "" : "s"} opened` : ""}</>} side={<button type="button" className="btn btn-danger btn-sm" disabled={pending} onClick={() => void act(() => revokeFullAccess(grant.bridgeId))}>Revoke</button>} />)}
+        : grants.map((grant) => <ListRow key={grant.grantId} leading={<Icon name="shield" />} title={grant.deviceLabel} meta={<><span className="mono">{grant.displayFingerprint}</span> · since {sinceLabel(grant.grantedAt)}{grant.folders.length ? ` · ${grant.folders.length} folder${grant.folders.length === 1 ? "" : "s"} opened` : ""}</>} side={<button type="button" className="btn btn-danger btn-sm" disabled={pending} onClick={() => void act(() => revokeFullAccess(grant.bridgeId, grant.peerHostRef))}>Revoke</button>} />)}
     </div></div>
     {error ? <p className="error-text" role="alert">{error}</p> : null}
   </section>;
@@ -143,14 +175,15 @@ export function FullAccessSettings() {
  * paired, says plainly that Full Access exists and is off; while it is on,
  * shows any terminal the other device has open here, with Close. */
 export function FullAccessBanner({ room, peerName, onOpenDetails }: { room: RoomInfo; peerName: string; onOpenDetails: () => void }) {
-  const { state } = useBridgeFullAccess(room.id);
+  const { state } = useBridgeFullAccess(room);
   const [hosted, setHosted] = useState<DeveloperTerminalSession[]>([]);
   const [dismissed, setDismissed] = useState<boolean>(() => {
     try { return (JSON.parse(window.localStorage.getItem(OFFER_DISMISSED_KEY) ?? "[]") as string[]).includes(room.id); }
     catch { return false; }
   });
   const [error, setError] = useState<string | null>(null);
-  const on = !!state?.grant;
+  const several = (state?.devices?.length ?? 0) > 1;
+  const on = several ? state?.devices?.some((device) => device.grant !== null) === true : !!state?.grant;
 
   useEffect(() => {
     if (!on) { setHosted([]); return; }
@@ -180,11 +213,11 @@ export function FullAccessBanner({ room, peerName, onOpenDetails }: { room: Room
   if (!state) return null;
   if (on) {
     if (!hosted.length) return null;
-    return <div className="full-access-banner"><Notice tone="warn" title={`${peerName} has a terminal open on this device`} action={<>{hosted.map((session) => <button key={session.terminalSessionId} type="button" className="btn btn-sm" onClick={() => void close(session)}>Close terminal</button>)}</>}>
-      It opened with the Full Access you gave {peerName}{hosted[0].environmentLabel ? ` (${hosted[0].environmentLabel})` : ""}. Revoke Full Access in Bridge details to stop it opening more.
+    return <div className="full-access-banner"><Notice tone="warn" title={several ? "A paired device has a terminal open here" : `${peerName} has a terminal open on this device`} action={<>{hosted.map((session) => <button key={session.terminalSessionId} type="button" className="btn btn-sm" onClick={() => void close(session)}>Close terminal</button>)}</>}>
+      {several ? "Manage each device’s Full Access in Bridge details." : `It opened with the Full Access you gave ${peerName}${hosted[0].environmentLabel ? ` (${hosted[0].environmentLabel})` : ""}. Revoke Full Access in Bridge details to stop it opening more.`}
     </Notice>{error ? <p className="error-text" role="alert">{error}</p> : null}</div>;
   }
-  if (!state.paired || dismissed) return null;
+  if (several || !state.paired || dismissed) return null;
   return <div className="full-access-banner"><Notice tone="info" title={`Use this device from ${peerName} when nobody is here?`} action={<><button type="button" className="btn btn-sm" onClick={onOpenDetails}>Review Full Access…</button><button type="button" className="btn btn-ghost btn-sm" onClick={dismiss}>Not now</button></>}>
     Right now every Codex run, session continuation and terminal {peerName} asks for waits for someone here to click Accept. Full Access lets {peerName} control this device without that, until you revoke it. It never lets this device control {peerName}.
   </Notice></div>;

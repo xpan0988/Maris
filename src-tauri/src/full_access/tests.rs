@@ -57,6 +57,8 @@ impl FixtureV1 {
             &self.paths,
             &self.windows,
             &GrantFullAccessV1 {
+                expected_fingerprint: None,
+                peer_host_ref: None,
                 room_id: BRIDGE.into(),
                 understood,
             },

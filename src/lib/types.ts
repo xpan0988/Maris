@@ -41,6 +41,22 @@ export interface RoomInfo {
   /** Whether this Bridge has a verified peer device. Only a paired Bridge
    * reconnects; `awaiting_peer` has an open one-time code. */
   pairing_state?: BridgePairingState;
+  /** Every device this Bridge is paired with: one with two Hosts, several
+   * once devices can be added to a Bridge. */
+  paired_devices?: PairedDeviceInfo[];
+  /** Whether another device can be added to this Bridge here. */
+  adds_devices?: boolean;
+  /** The open invitation code for adding a device to this Bridge. */
+  add_device_code_display?: string;
+}
+
+/** One device a Bridge is paired with, as its pairing code proved it. */
+export interface PairedDeviceInfo {
+  hostRef: string;
+  label: string;
+  displayFingerprint: string;
+  /** It has a current session with this device now. */
+  connected: boolean;
 }
 
 export type BridgePairingState = "paired" | "awaiting_peer" | "pairing_required";

@@ -502,13 +502,17 @@ pub(crate) fn is_tunnel_endpoint(state: &AppState, host: &str, port: u16) -> boo
 /// The path the tunnel toward a Bridge's peer uses now, when its session
 /// runs over one.
 pub(crate) fn bridge_path(state: &AppState, bridge_id: &str) -> Option<PathKind> {
-    let pin = storage::bridge_carrier_pin(&state.paths, bridge_id).ok()??;
-    state
-        .connectivity
-        .forwarders
-        .lock()
-        .contains_key(&(bridge_id.to_owned(), pin.card.endpoint_id.clone()))
-        .then_some(())?;
+    // The first peer of the Bridge reached through a tunnel now.
+    let pin = storage::bridge_carrier_pins(&state.paths, bridge_id)
+        .ok()?
+        .into_iter()
+        .find(|pin| {
+            state
+                .connectivity
+                .forwarders
+                .lock()
+                .contains_key(&(bridge_id.to_owned(), pin.card.endpoint_id.clone()))
+        })?;
     let link = state
         .connectivity
         .links
@@ -532,7 +536,18 @@ pub(crate) fn tunnel_path_counters(
     if !is_tunnel_endpoint(state, host, port) {
         return None;
     }
-    let pin = storage::bridge_carrier_pin(&state.paths, bridge_id).ok()??;
+    // The peer whose forwarder this port is.
+    let pin = storage::bridge_carrier_pins(&state.paths, bridge_id)
+        .ok()?
+        .into_iter()
+        .find(|pin| {
+            state
+                .connectivity
+                .forwarders
+                .lock()
+                .get(&(bridge_id.to_owned(), pin.card.endpoint_id.clone()))
+                .is_some_and(|forwarder| forwarder.port == port)
+        })?;
     let link = state
         .connectivity
         .links
@@ -557,10 +572,8 @@ pub(crate) struct BridgeInternetStatusV1 {
 pub(crate) fn bridge_status(state: &AppState, bridge_id: &str) -> BridgeInternetStatusV1 {
     BridgeInternetStatusV1 {
         carrier_running: state.connectivity.carrier().is_some(),
-        peer_reachable_by_carrier: storage::bridge_carrier_pin(&state.paths, bridge_id)
-            .ok()
-            .flatten()
-            .is_some(),
+        peer_reachable_by_carrier: storage::bridge_carrier_pins(&state.paths, bridge_id)
+            .is_ok_and(|pins| !pins.is_empty()),
         path: bridge_path(state, bridge_id),
     }
 }
@@ -580,6 +593,21 @@ pub(crate) fn forget_bridge(state: &AppState, bridge_id: &str) {
         .announced
         .lock()
         .retain(|(bridge, _), _| bridge != bridge_id);
+}
+
+/// Stops a Bridge's tunnels toward carrier keys it no longer pins (one of its
+/// peers left or was forgotten); the tunnels toward its other peers stay.
+pub(crate) fn forget_unpinned_carriers(state: &AppState, bridge_id: &str) {
+    let pinned: Vec<String> = storage::bridge_carrier_pins(&state.paths, bridge_id)
+        .map(|pins| pins.into_iter().map(|pin| pin.card.endpoint_id).collect())
+        .unwrap_or_default();
+    state.connectivity.forwarders.lock().retain(|(bridge, endpoint), forwarder| {
+        let keep = bridge != bridge_id || pinned.contains(endpoint);
+        if !keep {
+            let _ = forwarder.stop.send(true);
+        }
+        keep
+    });
 }
 
 /// A connection to the peer a Bridge pins, reusing one that is up.
@@ -686,8 +714,9 @@ async fn serve_inbound_stream(
     let header = tokio::time::timeout(HEADER_TIMEOUT, read_header(&mut stream))
         .await
         .map_err(|_| AppError::Timeout("Tunnel header did not arrive.".into()))??;
-    let pin = storage::bridge_carrier_pin(&state.paths, &header.bridge_id)?
-        .filter(|pin| pin.card.carrier == carrier && pin.card.endpoint_id == link.remote_id())
+    let pin = storage::bridge_carrier_pins(&state.paths, &header.bridge_id)?
+        .into_iter()
+        .find(|pin| pin.card.carrier == carrier && pin.card.endpoint_id == link.remote_id())
         .ok_or_else(|| {
             AppError::InvalidInput("This Bridge does not pin that carrier key.".into())
         })?;
@@ -801,12 +830,12 @@ pub(crate) async fn ensure_forwarder(
             tokio::spawn(async move {
                 // The card is read again for each connection: the peer may
                 // have announced a new relay since.
-                let Ok(Some(pin)) = storage::bridge_carrier_pin(&state.paths, &bridge_id) else {
+                let Some(pin) = storage::bridge_carrier_pins(&state.paths, &bridge_id)
+                    .ok()
+                    .and_then(|pins| pins.into_iter().find(|pin| pin.card.endpoint_id == endpoint_id))
+                else {
                     return;
                 };
-                if pin.card.endpoint_id != endpoint_id {
-                    return;
-                }
                 let Ok(link) = link_to(&state, &pin.card).await else {
                     return;
                 };
@@ -837,7 +866,7 @@ pub(crate) async fn discover_reconnect(
     bridge_id: &str,
     attempt: &ReconnectAttempt,
 ) -> AppResult<(String, u16, VerifiedReconnectOffer)> {
-    let pin = storage::bridge_carrier_pin(&state.paths, bridge_id)?.ok_or_else(|| {
+    let pin = storage::bridge_carrier_pin(&state.paths, bridge_id, attempt.peer_host_ref())?.ok_or_else(|| {
         AppError::Network(
             "The other device has not said how to reach it across the internet.".into(),
         )
@@ -895,7 +924,7 @@ pub(crate) async fn tunnel_peer_endpoint(
     else {
         return Ok(None);
     };
-    let pin = storage::bridge_carrier_pin(&state.paths, bridge_id)?
+    let pin = storage::bridge_carrier_pin(&state.paths, bridge_id, joining_host_ref)?
         .filter(|pin| {
             tunnel.bridge_id == bridge_id
                 && pin.card.carrier == tunnel.carrier

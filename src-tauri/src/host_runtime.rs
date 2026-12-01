@@ -93,6 +93,7 @@ pub struct HostRuntime {
     /// Process-local, and never authority (`connectivity`).
     pub(crate) connectivity: crate::connectivity::ConnectivityService,
     /// Pairing and reconnect handshake state. Process-local.
+    pub(crate) bridge_pairing: Mutex<()>,
     pub(crate) bridge_auth: Mutex<crate::bridge_auth::BridgeAuthState>,
     pub nearby_devices: Mutex<HashMap<String, discovery::NearbyDeviceRecord>>,
     pub pending_join_requests: Mutex<HashMap<String, discovery::PendingJoinRequest>>,
@@ -228,6 +229,7 @@ impl HostRuntime {
             verified_peer_devices: Mutex::new(Vec::new()),
             bridge_reconnect_rotations: Mutex::new(HashSet::new()),
             connectivity: Default::default(),
+            bridge_pairing: Mutex::new(()),
             bridge_auth: Mutex::new(crate::bridge_auth::BridgeAuthState::default()),
             nearby_devices: Mutex::new(HashMap::new()),
             pending_join_requests: Mutex::new(HashMap::new()),
@@ -295,6 +297,32 @@ impl HostRuntime {
         // is not a Bridge Burn. Keep Native Agent's durable recovery envelope
         // and retained result material so a fresh session can reconcile it.
         let _ = self.native_agents.lock().revoke_bridge_session(room_id);
+        self.purge_room_managed(room_id);
+        self.developer_terminal.purge_room(room_id);
+        self.terminal_transfer_reasons.lock().clear();
+        self.latest_bridge_link_benchmarks
+            .lock()
+            .retain(|(bridge_id, _, _), _| bridge_id != room_id);
+    }
+
+    /// The session of one peer of a Bridge ended, or its authority did,
+    /// while the Bridge keeps other peers (Stage L3/L4): that peer's Native
+    /// Agent session and its terminals end; the other peers' do not. The
+    /// managed path (Bridge Plan, Worker, effect authority) is Bridge-wide and
+    /// refused on a Bridge with several peers, so ending it here ends nothing
+    /// another peer holds.
+    pub fn purge_room_peer(&self, room_id: &str, peer_host_ref: &str) {
+        let _completion_guard = self.managed_completion_lock.lock();
+        let _ = self
+            .native_agents
+            .lock()
+            .revoke_bridge_session_for(room_id, Some(peer_host_ref));
+        self.purge_room_managed(room_id);
+        self.developer_terminal.purge_room_peer(room_id, peer_host_ref);
+    }
+
+    /// Ends the managed path's authority over one Bridge (it is Bridge-wide).
+    pub(crate) fn purge_room_managed(&self, room_id: &str) {
         crate::native_v2_orchestration::interrupt_attempts_for_bridge(
             &self.paths,
             room_id,
@@ -320,11 +348,6 @@ impl HostRuntime {
         self.effect_authority.lock().revoke_bridge(room_id);
         self.managed_resources.lock().purge_bridge(room_id);
         self.managed_objects.lock().purge_bridge(room_id);
-        self.developer_terminal.purge_room(room_id);
-        self.terminal_transfer_reasons.lock().clear();
-        self.latest_bridge_link_benchmarks
-            .lock()
-            .retain(|(bridge_id, _, _), _| bridge_id != room_id);
     }
 
     pub(crate) fn clear_terminal_transfer_reasons(&self) {

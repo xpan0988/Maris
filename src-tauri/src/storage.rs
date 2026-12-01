@@ -237,9 +237,11 @@ pub fn init_database(paths: &AppPaths) -> AppResult<()> {
         -- The address the user gave to reach one Bridge's peer on another
         -- network (an overlay IP or name). Where to look, never authority.
         CREATE TABLE IF NOT EXISTS bridge_peer_addresses (
-            room_id TEXT PRIMARY KEY,
+            room_id TEXT NOT NULL,
+            peer_host_ref TEXT NOT NULL,
             address TEXT NOT NULL,
-            updated_at INTEGER NOT NULL
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (room_id, peer_host_ref)
         );
 
         -- The peer device a Bridge was paired with through the code-based
@@ -248,10 +250,11 @@ pub fn init_database(paths: &AppPaths) -> AppResult<()> {
         -- a pin (for example from before pairing existed) has no remote
         -- authority until it is paired again.
         CREATE TABLE IF NOT EXISTS bridge_peer_pins (
-            room_id TEXT PRIMARY KEY,
+            room_id TEXT NOT NULL,
             peer_host_ref TEXT NOT NULL,
             peer_device_public_key TEXT NOT NULL,
-            paired_at INTEGER NOT NULL
+            paired_at INTEGER NOT NULL,
+            PRIMARY KEY (room_id, peer_host_ref)
         );
 
         -- How to reach a Bridge's pinned peer across the internet: its
@@ -300,7 +303,10 @@ pub fn init_database(paths: &AppPaths) -> AppResult<()> {
             opened_at INTEGER NOT NULL,
             expires_at INTEGER NOT NULL,
             answered INTEGER NOT NULL DEFAULT 0,
-            closed_at INTEGER
+            closed_at INTEGER,
+            add_code_hash TEXT,
+            wrapped_add_code TEXT,
+            add_code_nonce TEXT
         );
 
         -- Folders this Host's own user authorized for authenticated Bridge
@@ -390,6 +396,9 @@ pub fn init_database(paths: &AppPaths) -> AppResult<()> {
     )?;
     ensure_room_schema(&conn)?;
     ensure_bridge_peer_schema(&conn)?;
+    ensure_bridge_peer_pin_schema(&conn)?;
+    ensure_bridge_peer_address_schema(&conn)?;
+    ensure_pairing_window_schema(&conn)?;
     ensure_authorized_search_folder_schema(&conn)?;
     ensure_workspace_share_schema(&conn)?;
     retire_unattended_grants(&conn)?;
@@ -703,9 +712,9 @@ pub(crate) fn insert_full_access_grant(
         .query_row(
             &format!(
                 "SELECT {FULL_ACCESS_COLUMNS} FROM full_access_grants f
-                 WHERE {FULL_ACCESS_IS_ACTIVE} AND f.bridge_id = ?1"
+                 WHERE {FULL_ACCESS_IS_ACTIVE} AND f.bridge_id = ?1 AND f.peer_host_ref = ?2"
             ),
-            [&grant.bridge_id],
+            params![&grant.bridge_id, &grant.peer_host_ref],
             row_to_full_access,
         )
         .optional()?;
@@ -713,11 +722,14 @@ pub(crate) fn insert_full_access_grant(
         transaction.commit()?;
         return Ok(existing);
     }
-    // Anything older for this Bridge (another device, or one that lost its
-    // pin) never comes back.
+    // Anything older of this device on this Bridge, or of a device that lost
+    // its pin, never comes back. Another paired device of the Bridge keeps
+    // its own (Stage L3).
     transaction.execute(
-        "UPDATE full_access_grants SET revoked_at = ?2 WHERE bridge_id = ?1 AND revoked_at IS NULL",
-        params![&grant.bridge_id, grant.granted_at],
+        "UPDATE full_access_grants SET revoked_at = ?2 WHERE bridge_id = ?1 AND revoked_at IS NULL
+           AND (peer_host_ref = ?3 OR NOT EXISTS (SELECT 1 FROM bridge_peer_pins p
+                WHERE p.room_id = ?1 AND p.peer_host_ref = full_access_grants.peer_host_ref))",
+        params![&grant.bridge_id, grant.granted_at, &grant.peer_host_ref],
     )?;
     transaction.execute(
         "INSERT INTO full_access_grants (grant_id, bridge_id, peer_host_ref, local_host_ref,
@@ -792,6 +804,25 @@ pub(crate) fn matching_full_access_grant(
 }
 
 /// Revokes every Full Access grant of one Bridge, with its folders.
+/// Ends one paired device's Full Access over a Bridge; the Bridge's other
+/// devices keep theirs.
+pub(crate) fn revoke_bridge_peer_full_access(paths: &AppPaths, bridge_id: &str, peer_host_ref: &str) -> AppResult<bool> {
+    let mut conn = connection(paths)?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    let transaction = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let changed = transaction.execute(
+        "UPDATE full_access_grants SET revoked_at = ?3 WHERE bridge_id = ?1 AND peer_host_ref = ?2 AND revoked_at IS NULL",
+        params![bridge_id, peer_host_ref, now_ts()],
+    )?;
+    transaction.execute(
+        "DELETE FROM full_access_folders WHERE grant_id IN
+            (SELECT grant_id FROM full_access_grants WHERE bridge_id = ?1 AND peer_host_ref = ?2)",
+        params![bridge_id, peer_host_ref],
+    )?;
+    transaction.commit()?;
+    Ok(changed > 0)
+}
+
 pub(crate) fn revoke_bridge_full_access(paths: &AppPaths, bridge_id: &str) -> AppResult<bool> {
     let mut conn = connection(paths)?;
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
@@ -821,6 +852,22 @@ pub(crate) fn delete_bridge_full_access(paths: &AppPaths, bridge_id: &str) -> Ap
     conn.execute(
         "DELETE FROM full_access_grants WHERE bridge_id = ?1",
         [bridge_id],
+    )?;
+    Ok(())
+}
+
+/// Deletes the Full Access one peer of a Bridge holds here, with its
+/// folders. The Bridge's other peers keep theirs.
+pub(crate) fn delete_bridge_peer_full_access(paths: &AppPaths, bridge_id: &str, peer_host_ref: &str) -> AppResult<()> {
+    let conn = connection(paths)?;
+    conn.execute(
+        "DELETE FROM full_access_folders WHERE grant_id IN
+            (SELECT grant_id FROM full_access_grants WHERE bridge_id = ?1 AND peer_host_ref = ?2)",
+        params![bridge_id, peer_host_ref],
+    )?;
+    conn.execute(
+        "DELETE FROM full_access_grants WHERE bridge_id = ?1 AND peer_host_ref = ?2",
+        params![bridge_id, peer_host_ref],
     )?;
     Ok(())
 }
@@ -1123,50 +1170,78 @@ pub(crate) fn delete_bridge_session_read_grants(
     Ok(())
 }
 
+/// Deletes the folder shares this Host gave one peer of a Bridge.
+pub(crate) fn delete_bridge_peer_session_read_grants(
+    paths: &AppPaths,
+    bridge_id: &str,
+    peer_host_ref: &str,
+) -> AppResult<()> {
+    connection(paths)?.execute(
+        "DELETE FROM session_read_grants WHERE bridge_id = ?1 AND peer_host_ref = ?2",
+        params![bridge_id, peer_host_ref],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn set_bridge_peer_address(
     paths: &AppPaths,
     room_id: &str,
+    peer: Option<&str>,
     address: Option<&str>,
 ) -> AppResult<()> {
-    let conn = connection(paths)?;
-    match address {
-        Some(address) => {
-            let current: i64 = conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM rooms WHERE id = ?1 AND status != 'burned')
-                    AND NOT EXISTS(SELECT 1 FROM burned_bridges WHERE room_id = ?1)",
-                [room_id],
-                |row| row.get(0),
-            )?;
-            if current == 0 {
-                return Err(AppError::InvalidInput(
-                    "That Bridge is no longer available.".into(),
-                ));
-            }
-            conn.execute(
-                "INSERT INTO bridge_peer_addresses (room_id, address, updated_at) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(room_id) DO UPDATE SET address = excluded.address, updated_at = excluded.updated_at",
-                params![room_id, address, now_ts()],
-            )?;
-        }
-        None => {
-            conn.execute(
-                "DELETE FROM bridge_peer_addresses WHERE room_id = ?1",
-                [room_id],
-            )?;
-        }
+    let pin = bridge_peer_pin(paths, room_id, peer)?;
+    if peer.is_some() && pin.is_none() {
+        return Err(AppError::InvalidInput("That device is no longer paired with this Bridge.".into()));
     }
+    let host_ref = pin.as_ref().map_or("", |pin| pin.peer_host_ref.as_str());
+    let mut conn = connection(paths)?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let current: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM rooms WHERE id = ?1 AND status != 'burned')
+            AND NOT EXISTS(SELECT 1 FROM burned_bridges WHERE room_id = ?1)",
+        [room_id],
+        |row| row.get(0),
+    )?;
+    if !current {
+        return Err(AppError::InvalidInput("That Bridge is no longer available.".into()));
+    }
+    // A legacy address saved before pairing remains available for the only
+    // peer until the user sets or removes that address explicitly.
+    tx.execute(
+        "DELETE FROM bridge_peer_addresses WHERE room_id = ?1 AND
+            (peer_host_ref = ?2 OR (peer_host_ref = '' AND
+             (SELECT COUNT(*) FROM bridge_peer_pins WHERE room_id = ?1) <= 1))",
+        params![room_id, host_ref],
+    )?;
+    if let Some(address) = address {
+        tx.execute(
+            "INSERT INTO bridge_peer_addresses (room_id, peer_host_ref, address, updated_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![room_id, host_ref, address, now_ts()],
+        )?;
+    }
+    tx.commit()?;
     Ok(())
 }
 
 pub(crate) fn get_bridge_peer_address(
     paths: &AppPaths,
     room_id: &str,
+    peer: Option<&str>,
 ) -> AppResult<Option<String>> {
+    let pin = bridge_peer_pin(paths, room_id, peer)?;
+    if peer.is_some() && pin.is_none() {
+        return Ok(None);
+    }
+    let host_ref = pin.as_ref().map_or("", |pin| pin.peer_host_ref.as_str());
     connection(paths)?
         .query_row(
             "SELECT address FROM bridge_peer_addresses WHERE room_id = ?1
-               AND NOT EXISTS (SELECT 1 FROM burned_bridges WHERE room_id = ?1)",
-            [room_id],
+                AND (peer_host_ref = ?2 OR (peer_host_ref = '' AND
+                    (SELECT COUNT(*) FROM bridge_peer_pins WHERE room_id = ?1) <= 1))
+                AND NOT EXISTS (SELECT 1 FROM burned_bridges WHERE room_id = ?1)
+             ORDER BY (peer_host_ref = ?2) DESC LIMIT 1",
+            params![room_id, host_ref],
             |row| row.get(0),
         )
         .optional()
@@ -1242,19 +1317,27 @@ pub(crate) fn pin_bridge_carrier(
     Ok(())
 }
 
-/// The live carrier pin of a Bridge's peer.
+/// The live carrier pins of a Bridge's peers, one per pinned peer at most.
+pub(crate) fn bridge_carrier_pins(paths: &AppPaths, room_id: &str) -> AppResult<Vec<BridgeCarrierPin>> {
+    let conn = connection(paths)?;
+    let mut statement = conn.prepare(&format!(
+        "SELECT c.peer_host_ref, c.carrier, c.endpoint_id, c.relay_url, c.updated_at, c.direct_addrs {LIVE_CARRIER_PIN} AND c.room_id = ?1 ORDER BY c.peer_host_ref"
+    ))?;
+    let pins = statement
+        .query_map([room_id], carrier_pin_from_row)?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(pins)
+}
+
+/// The live carrier pin of one peer of a Bridge.
 pub(crate) fn bridge_carrier_pin(
     paths: &AppPaths,
     room_id: &str,
+    peer_host_ref: &str,
 ) -> AppResult<Option<BridgeCarrierPin>> {
-    connection(paths)?
-        .query_row(
-            &format!("SELECT c.peer_host_ref, c.carrier, c.endpoint_id, c.relay_url, c.updated_at, c.direct_addrs {LIVE_CARRIER_PIN} AND c.room_id = ?1"),
-            [room_id],
-            carrier_pin_from_row,
-        )
-        .optional()
-        .map_err(AppError::from)
+    Ok(bridge_carrier_pins(paths, room_id)?
+        .into_iter()
+        .find(|pin| pin.peer_host_ref == peer_host_ref))
 }
 
 /// The live Bridges whose peer is reached by this carrier key.
@@ -1280,58 +1363,141 @@ pub(crate) struct BridgePeerPin {
     pub(crate) peer_device_public_key: [u8; 32],
 }
 
-/// Pins a Bridge to the peer device proven in a completed pairing, replacing
-/// any earlier pin. Only a pairing handshake may call this.
+/// How a completed pairing pins its device.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PinModeV1 {
+    /// The device becomes the Bridge's only pinned peer (every pairing path
+    /// before Stage L2: joining, pairing again, a known device).
+    Replace,
+    /// The device joins the Bridge's other pinned peers (Stage L2).
+    Add,
+}
+
+/// A Bridge contains this Host and up to five pinned peers.
+const MAX_BRIDGE_PEERS: i64 = 5;
+
+pub(crate) fn check_bridge_peer_capacity(paths: &AppPaths, room_id: &str, peer: &str) -> AppResult<()> {
+    check_bridge_peer_capacity_in(&connection(paths)?, room_id, peer)
+}
+
+fn check_bridge_peer_capacity_in(conn: &Connection, room_id: &str, peer: &str) -> AppResult<()> {
+    let others: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM bridge_peer_pins WHERE room_id = ?1 AND peer_host_ref != ?2",
+        params![room_id, peer],
+        |row| row.get(0),
+    )?;
+    if others >= MAX_BRIDGE_PEERS {
+        return Err(AppError::InvalidInput("A Bridge can hold up to six devices.".into()));
+    }
+    Ok(())
+}
+
+/// Pins the device proven in a completed pairing. Replace removes the other
+/// pins. Add preserves them and their existing grants.
+pub(crate) fn pin_bridge_peer_as(
+    paths: &AppPaths,
+    room_id: &str,
+    peer_host_ref: &str,
+    peer_device_public_key: &[u8; 32],
+    mode: PinModeV1,
+) -> AppResult<()> {
+    let mut conn = connection(paths)?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let current: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM rooms WHERE id = ?1 AND status != 'burned')
+            AND NOT EXISTS(SELECT 1 FROM burned_bridges WHERE room_id = ?1)",
+        [room_id],
+        |row| row.get(0),
+    )?;
+    if !current {
+        return Err(AppError::InvalidInput("That Bridge is no longer available.".into()));
+    }
+    if mode == PinModeV1::Add {
+        check_bridge_peer_capacity_in(&tx, room_id, peer_host_ref)?;
+        tx.execute(
+            "UPDATE authorized_search_folders SET peer_host_ref =
+                 (SELECT MIN(p.peer_host_ref) FROM bridge_peer_pins p
+                  WHERE p.room_id = ?1 HAVING COUNT(*) = 1)
+             WHERE bridge_id = ?1 AND peer_host_ref IS NULL",
+            [room_id],
+        )?;
+        tx.execute(
+            "UPDATE OR IGNORE bridge_peer_addresses SET peer_host_ref =
+                 (SELECT MIN(p.peer_host_ref) FROM bridge_peer_pins p WHERE p.room_id = ?1)
+             WHERE room_id = ?1 AND peer_host_ref = ''
+               AND (SELECT COUNT(*) FROM bridge_peer_pins WHERE room_id = ?1) = 1",
+            [room_id],
+        )?;
+    } else {
+        tx.execute(
+            "DELETE FROM bridge_peer_pins WHERE room_id = ?1 AND peer_host_ref != ?2",
+            params![room_id, peer_host_ref],
+        )?;
+        tx.execute(
+            "DELETE FROM bridge_carrier_pins WHERE room_id = ?1 AND peer_host_ref != ?2",
+            params![room_id, peer_host_ref],
+        )?;
+    }
+    tx.execute(
+        "INSERT INTO bridge_peer_pins (room_id, peer_host_ref, peer_device_public_key, paired_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(room_id, peer_host_ref) DO UPDATE SET
+             peer_device_public_key = excluded.peer_device_public_key, paired_at = excluded.paired_at",
+        params![room_id, peer_host_ref, crypto::encode_key(peer_device_public_key), now_ts()],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+#[cfg(test)]
 pub(crate) fn pin_bridge_peer(
     paths: &AppPaths,
     room_id: &str,
     peer_host_ref: &str,
     peer_device_public_key: &[u8; 32],
 ) -> AppResult<()> {
-    let conn = connection(paths)?;
-    let current: i64 = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM rooms WHERE id = ?1 AND status != 'burned')
-            AND NOT EXISTS(SELECT 1 FROM burned_bridges WHERE room_id = ?1)",
-        [room_id],
-        |row| row.get(0),
-    )?;
-    if current == 0 {
-        return Err(AppError::InvalidInput(
-            "That Bridge is no longer available.".into(),
-        ));
-    }
-    conn.execute(
-        "INSERT INTO bridge_peer_pins (room_id, peer_host_ref, peer_device_public_key, paired_at)
-         VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT(room_id) DO UPDATE SET peer_host_ref = excluded.peer_host_ref,
-             peer_device_public_key = excluded.peer_device_public_key,
-             paired_at = excluded.paired_at",
-        params![
-            room_id,
-            peer_host_ref,
-            crypto::encode_key(peer_device_public_key),
-            now_ts()
-        ],
-    )?;
-    Ok(())
+    pin_bridge_peer_as(paths, room_id, peer_host_ref, peer_device_public_key, PinModeV1::Add)
 }
 
-pub(crate) fn bridge_peer_pin(paths: &AppPaths, room_id: &str) -> AppResult<Option<BridgePeerPin>> {
-    let row = connection(paths)?
-        .query_row(
-            "SELECT peer_host_ref, peer_device_public_key FROM bridge_peer_pins WHERE room_id = ?1
-               AND NOT EXISTS (SELECT 1 FROM burned_bridges WHERE room_id = ?1)",
-            [room_id],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-        )
-        .optional()?;
-    row.map(|(peer_host_ref, key)| {
-        Ok(BridgePeerPin {
-            peer_host_ref,
-            peer_device_public_key: crypto::decode_key(&key)?,
+/// What a caller that names no peer is told when the Bridge pins several.
+pub(crate) const SEVERAL_PEERS_MESSAGE: &str =
+    "This Bridge is paired with more than one device: choose the device.";
+
+/// Every peer device a Bridge pins, by HostRef.
+pub(crate) fn bridge_peer_pins(paths: &AppPaths, room_id: &str) -> AppResult<Vec<BridgePeerPin>> {
+    let conn = connection(paths)?;
+    let mut statement = conn.prepare(
+        "SELECT peer_host_ref, peer_device_public_key FROM bridge_peer_pins WHERE room_id = ?1
+           AND NOT EXISTS (SELECT 1 FROM burned_bridges WHERE room_id = ?1)
+         ORDER BY peer_host_ref",
+    )?;
+    let rows = statement
+        .query_map([room_id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    rows.into_iter()
+        .map(|(peer_host_ref, key)| {
+            Ok(BridgePeerPin {
+                peer_host_ref,
+                peer_device_public_key: crypto::decode_key(&key)?,
+            })
         })
-    })
-    .transpose()
+        .collect()
+}
+
+/// The pin of `peer` in a Bridge, or, when no peer is named, of the Bridge's
+/// only pinned peer. Naming no peer on a Bridge that pins several is refused
+/// rather than answered with one of them.
+pub(crate) fn bridge_peer_pin(
+    paths: &AppPaths,
+    room_id: &str,
+    peer: Option<&str>,
+) -> AppResult<Option<BridgePeerPin>> {
+    let pins = bridge_peer_pins(paths, room_id)?;
+    match peer {
+        Some(peer) => Ok(pins.into_iter().find(|pin| pin.peer_host_ref == peer)),
+        None if pins.len() > 1 => Err(AppError::InvalidInput(SEVERAL_PEERS_MESSAGE.into())),
+        None => Ok(pins.into_iter().next()),
+    }
 }
 
 /// A device paired by code that this one still trusts.
@@ -1501,20 +1667,115 @@ pub(crate) fn end_bridge_peer_sessions(paths: &AppPaths, room_id: &str) -> AppRe
     Ok(())
 }
 
+/// Ends one peer's current sessions in a Bridge (its rows lose route and
+/// key, as at startup), and the display mirror if it names that peer. The
+/// Bridge's other peers' sessions continue.
+pub(crate) fn end_bridge_peer_session_of(paths: &AppPaths, room_id: &str, peer_host_ref: &str) -> AppResult<()> {
+    let conn = connection(paths)?;
+    conn.execute(
+        "UPDATE rooms SET peer_host = NULL, peer_port = NULL, peer_transport_public_key = NULL
+         WHERE id = ?1 AND peer_transport_public_key IN
+           (SELECT transport_public_key FROM bridge_peers WHERE room_id = ?1 AND logical_host_ref = ?2)",
+        params![room_id, peer_host_ref],
+    )?;
+    conn.execute(
+        "UPDATE bridge_peers SET liveness = 'disconnected', endpoint_host = NULL, endpoint_port = NULL, transport_public_key = NULL, updated_at = ?3
+         WHERE room_id = ?1 AND logical_host_ref = ?2 AND liveness IN ('connected', 'reconnecting')",
+        params![room_id, peer_host_ref, now_ts()],
+    )?;
+    Ok(())
+}
+
+/// The Bridges that pin a device key, with the HostRef each pins it for.
+pub(crate) fn bridges_pinning_device(paths: &AppPaths, device_public_key: &[u8; 32]) -> AppResult<Vec<(String, String)>> {
+    let conn = connection(paths)?;
+    let mut statement =
+        conn.prepare("SELECT room_id, peer_host_ref FROM bridge_peer_pins WHERE peer_device_public_key = ?1")?;
+    let rows = statement
+        .query_map([crypto::encode_key(device_public_key)], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
 /// Opens (or reopens with a fresh budget) the pairing window of one Bridge.
 pub(crate) fn open_pairing_window(
     paths: &AppPaths,
     room_id: &str,
     expires_at: i64,
 ) -> AppResult<()> {
-    connection(paths)?.execute(
-        "INSERT INTO bridge_pairing_windows (room_id, opened_at, expires_at, answered, closed_at)
-         VALUES (?1, ?2, ?3, 0, NULL)
+    write_pairing_window(paths, room_id, expires_at, None)
+}
+
+/// The add-device invitation has its own secret and does not change the
+/// persistent room code used to display the Bridge's name.
+pub(crate) fn open_add_device_pairing_window(
+    paths: &AppPaths,
+    master_key: &[u8; 32],
+    room_id: &str,
+    expires_at: i64,
+    code: &str,
+) -> AppResult<()> {
+    let wrapped = crypto::wrap_bytes(code.as_bytes(), master_key)?;
+    write_pairing_window(paths, room_id, expires_at, Some((crypto::hash_code(code), wrapped)))
+}
+
+fn write_pairing_window(
+    paths: &AppPaths,
+    room_id: &str,
+    expires_at: i64,
+    add_code: Option<(String, (String, String))>,
+) -> AppResult<()> {
+    let (hash, wrapped) = add_code.unzip();
+    let (wrapped, nonce) = wrapped.unzip();
+    let changed = connection(paths)?.execute(
+        "INSERT INTO bridge_pairing_windows
+            (room_id, opened_at, expires_at, answered, closed_at, add_code_hash, wrapped_add_code, add_code_nonce)
+         SELECT ?1, ?2, ?3, 0, NULL, ?4, ?5, ?6
+         WHERE EXISTS (SELECT 1 FROM rooms WHERE id = ?1 AND status != 'burned')
+           AND NOT EXISTS (SELECT 1 FROM burned_bridges WHERE room_id = ?1)
          ON CONFLICT(room_id) DO UPDATE SET opened_at = excluded.opened_at,
-             expires_at = excluded.expires_at, answered = 0, closed_at = NULL",
-        params![room_id, now_ts(), expires_at],
+             expires_at = excluded.expires_at, answered = 0, closed_at = NULL,
+             add_code_hash = excluded.add_code_hash, wrapped_add_code = excluded.wrapped_add_code,
+             add_code_nonce = excluded.add_code_nonce",
+        params![room_id, now_ts(), expires_at, hash, wrapped, nonce],
     )?;
+    if changed != 1 {
+        return Err(AppError::InvalidInput("That Bridge is no longer available.".into()));
+    }
     Ok(())
+}
+
+pub(crate) fn read_add_device_pairing_code(
+    paths: &AppPaths,
+    room_id: &str,
+    master_key: &[u8; 32],
+) -> AppResult<Option<String>> {
+    let wrapped: Option<(String, String)> = connection(paths)?
+        .query_row(
+            "SELECT wrapped_add_code, add_code_nonce FROM bridge_pairing_windows
+             WHERE room_id = ?1 AND wrapped_add_code IS NOT NULL AND closed_at IS NULL AND expires_at > ?2",
+            params![room_id, now_ts()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    wrapped.map(|(code, nonce)| {
+        let bytes = crypto::unwrap_bytes(&code, &nonce, master_key)?;
+        String::from_utf8(bytes).map_err(|_| AppError::Crypto("Bridge pairing code is invalid.".into()))
+    }).transpose()
+}
+
+/// A pending offer can still be used after spending the last guess, but
+/// only while its pairing window is open and unexpired.
+pub(crate) fn pending_pairing_mode(paths: &AppPaths, room_id: &str) -> AppResult<Option<PinModeV1>> {
+    let adds: Option<bool> = connection(paths)?
+        .query_row(
+            "SELECT wrapped_add_code IS NOT NULL FROM bridge_pairing_windows
+             WHERE room_id = ?1 AND closed_at IS NULL AND expires_at > ?2",
+            params![room_id, now_ts()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(adds.map(|adds| if adds { PinModeV1::Add } else { PinModeV1::Replace }))
 }
 
 /// Whether the Bridge's pairing code may still be guessed against.
@@ -1552,7 +1813,8 @@ pub(crate) fn spend_pairing_attempt(
 
 pub(crate) fn close_pairing_window(paths: &AppPaths, room_id: &str) -> AppResult<()> {
     connection(paths)?.execute(
-        "UPDATE bridge_pairing_windows SET closed_at = ?2 WHERE room_id = ?1 AND closed_at IS NULL",
+        "UPDATE bridge_pairing_windows SET closed_at = ?2, add_code_hash = NULL,
+             wrapped_add_code = NULL, add_code_nonce = NULL WHERE room_id = ?1 AND closed_at IS NULL",
         params![room_id, now_ts()],
     )?;
     Ok(())
@@ -1642,9 +1904,15 @@ pub(crate) fn add_authorized_search_folder(
             "Remove a shared search folder before adding another.".into(),
         ));
     }
+    let pin_count: i64 = transaction.query_row(
+        "SELECT COUNT(*) FROM bridge_peer_pins WHERE room_id = ?1", [bridge_id], |row| row.get(0),
+    )?;
+    if pin_count > 1 {
+        return Err(AppError::InvalidInput("Bridge Search requires one paired device.".into()));
+    }
     transaction.execute(
-        "INSERT INTO authorized_search_folders (folder_id, canonical_path, display_name, created_at, bridge_id)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO authorized_search_folders (folder_id, canonical_path, display_name, created_at, bridge_id, peer_host_ref)
+         VALUES (?1, ?2, ?3, ?4, ?5, (SELECT peer_host_ref FROM bridge_peer_pins WHERE room_id = ?5))",
         params![
             &folder.folder_id,
             &folder.canonical_path,
@@ -1654,6 +1922,29 @@ pub(crate) fn add_authorized_search_folder(
         ],
     )?;
     transaction.commit()?;
+    Ok(())
+}
+
+/// The Search path is single-peer. A surviving peer can only use its own
+/// folders after the Bridge returns to one device.
+pub(crate) fn bridge_search_folder_ids(paths: &AppPaths, room_id: &str) -> AppResult<Vec<String>> {
+    let conn = connection(paths)?;
+    let mut stmt = conn.prepare(
+        "SELECT folder_id FROM authorized_search_folders f WHERE bridge_id = ?1
+           AND NOT EXISTS (SELECT 1 FROM burned_bridges WHERE room_id = ?1)
+           AND (SELECT COUNT(*) FROM bridge_peer_pins WHERE room_id = ?1) <= 1
+           AND (f.peer_host_ref IS NULL OR EXISTS (
+                SELECT 1 FROM bridge_peer_pins p WHERE p.room_id = ?1 AND p.peer_host_ref = f.peer_host_ref))",
+    )?;
+    let rows = stmt.query_map([room_id], |row| row.get(0))?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+}
+
+pub(crate) fn delete_bridge_peer_search_folders(paths: &AppPaths, room_id: &str, peer: &str) -> AppResult<()> {
+    connection(paths)?.execute(
+        "DELETE FROM authorized_search_folders WHERE bridge_id = ?1 AND peer_host_ref = ?2",
+        params![room_id, peer],
+    )?;
     Ok(())
 }
 
@@ -1764,6 +2055,34 @@ pub(crate) fn delete_bridge_native_agent_conversations(
         "DELETE FROM native_agent_conversations WHERE bridge_id = ?1",
         [bridge_id],
     )?;
+    Ok(keys)
+}
+
+/// Deletes the native conversations one peer of a Bridge owns, and returns
+/// their keys. The Bridge's other peers' conversations stay.
+pub(crate) fn delete_bridge_peer_native_agent_conversations(
+    paths: &AppPaths,
+    bridge_id: &str,
+    peer_host_ref: &str,
+) -> AppResult<Vec<String>> {
+    let conn = connection(paths)?;
+    let rows = conn
+        .prepare("SELECT conversation_key, record_json FROM native_agent_conversations WHERE bridge_id = ?1")?
+        .query_map([bridge_id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    let keys = rows
+        .into_iter()
+        .filter(|(_, record)| {
+            serde_json::from_str::<serde_json::Value>(record)
+                .ok()
+                .and_then(|record| record.get("owner")?.get("peer_host_ref")?.as_str().map(str::to_owned))
+                .is_some_and(|owner| owner == peer_host_ref)
+        })
+        .map(|(key, _)| key)
+        .collect::<Vec<_>>();
+    for key in &keys {
+        conn.execute("DELETE FROM native_agent_conversations WHERE conversation_key = ?1", [key])?;
+    }
     Ok(keys)
 }
 
@@ -2174,8 +2493,10 @@ pub(crate) fn replace_room_code(
 pub fn active_room_code_exists(paths: &AppPaths, code_hash: &str) -> AppResult<bool> {
     let conn = connection(paths)?;
     let exists = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM rooms WHERE room_code_hash = ?1 AND status != 'burned')",
-        [code_hash],
+        "SELECT EXISTS(SELECT 1 FROM rooms WHERE room_code_hash = ?1 AND status != 'burned')
+             OR EXISTS(SELECT 1 FROM bridge_pairing_windows
+                       WHERE add_code_hash = ?1 AND closed_at IS NULL AND expires_at > ?2)",
+        params![code_hash, now_ts()],
         |row| row.get::<_, i64>(0),
     )?;
     Ok(exists != 0)
@@ -2212,7 +2533,10 @@ pub fn list_rooms(paths: &AppPaths) -> AppResult<Vec<StoredRoom>> {
 }
 
 pub fn get_room_by_id(paths: &AppPaths, room_id: &str) -> AppResult<StoredRoom> {
-    let conn = connection(paths)?;
+    get_room_by_id_in(&connection(paths)?, room_id)
+}
+
+fn get_room_by_id_in(conn: &Connection, room_id: &str) -> AppResult<StoredRoom> {
     conn.query_row(
         r#"
         SELECT
@@ -2240,6 +2564,7 @@ pub fn get_room_by_id(paths: &AppPaths, room_id: &str) -> AppResult<StoredRoom> 
     .map_err(|_| AppError::NotFound("room not found".into()))
 }
 
+#[cfg(test)]
 pub fn update_room_peer(
     paths: &AppPaths,
     room_id: &str,
@@ -2287,8 +2612,16 @@ pub fn remove_departed_bridge_peer(
 ) -> AppResult<bool> {
     let mut conn = connection(paths)?;
     let tx = conn.transaction()?;
+    let departed_host_ref: Option<String> = tx
+        .query_row(
+            "SELECT logical_host_ref FROM bridge_peers WHERE room_id = ?1 AND peer_session_id = ?2 AND liveness = 'connected'",
+            params![room_id, peer_session_id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten();
     let removed = tx.execute(
-        "DELETE FROM bridge_peers WHERE room_id = ?1 AND peer_session_id = ?2",
+        "DELETE FROM bridge_peers WHERE room_id = ?1 AND peer_session_id = ?2 AND liveness = 'connected'",
         params![room_id, peer_session_id],
     )?;
     if removed == 0 {
@@ -2296,12 +2629,32 @@ pub fn remove_departed_bridge_peer(
         return Ok(false);
     }
     // The departed device is no longer this Bridge's peer: it may come back
-    // only by pairing again.
-    tx.execute("DELETE FROM bridge_peer_pins WHERE room_id = ?1", [room_id])?;
-    tx.execute(
-        "DELETE FROM bridge_carrier_pins WHERE room_id = ?1",
-        [room_id],
-    )?;
+    // only by pairing again. The Bridge's other peers stay pinned. A session
+    // that never named its HostRef (an older peer) can only be the Bridge's
+    // one pinned peer.
+    match departed_host_ref {
+        Some(host_ref) => {
+            tx.execute(
+                "DELETE FROM bridge_peer_pins WHERE room_id = ?1 AND peer_host_ref = ?2",
+                params![room_id, host_ref],
+            )?;
+            tx.execute(
+                "DELETE FROM bridge_carrier_pins WHERE room_id = ?1 AND peer_host_ref = ?2",
+                params![room_id, host_ref],
+            )?;
+        }
+        None => {
+            let pins: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM bridge_peer_pins WHERE room_id = ?1",
+                [room_id],
+                |row| row.get(0),
+            )?;
+            if pins <= 1 {
+                tx.execute("DELETE FROM bridge_peer_pins WHERE room_id = ?1", [room_id])?;
+                tx.execute("DELETE FROM bridge_carrier_pins WHERE room_id = ?1", [room_id])?;
+            }
+        }
+    }
 
     let remaining_members = tx.query_row(
         "SELECT COUNT(*) FROM bridge_peers WHERE room_id = ?1 AND liveness IN ('connected', 'reconnecting', 'disconnected')",
@@ -2380,6 +2733,93 @@ pub fn remove_departed_bridge_peer(
     }
     tx.commit()?;
     Ok(true)
+}
+
+/// Records the session of one peer that joined or reconnected (pairing,
+/// known device, reconnect): its own current row in `bridge_peers`, bound to
+/// its HostRef. Its earlier rows (and rows that never named a HostRef)
+/// become stale. With `PinModeV1::Replace` (the device became the Bridge's
+/// only peer) every other peer's row becomes stale too, as before Stage L;
+/// with `PinModeV1::Add` (a device added, or a pinned peer reconnecting)
+/// other peers' rows are untouched. `rooms.peer_*` mirrors the most recent
+/// peer for display and the legacy single-peer entry points.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn record_joined_bridge_peer(
+    paths: &AppPaths,
+    room_id: &str,
+    peer_host_ref: &str,
+    endpoint_host: &str,
+    endpoint_port: u16,
+    device_name: &str,
+    transport_public_key: &str,
+    mode: PinModeV1,
+) -> AppResult<StoredBridgePeerEndpoint> {
+    let durable_identity_id = active_durable_identity_for_transport_public_key(paths, transport_public_key)?
+        .map(|identity| identity.durable_identity_id);
+    let mut conn = connection(paths)?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let changed = tx.execute(
+        "UPDATE rooms SET peer_host = ?1, peer_port = ?2, peer_device_name = ?3,
+            peer_transport_public_key = ?4, status = 'active', peer_burned_at = NULL
+         WHERE id = ?5 AND status != 'burned'
+           AND NOT EXISTS (SELECT 1 FROM burned_bridges WHERE room_id = ?5)",
+        params![endpoint_host, i64::from(endpoint_port), device_name, transport_public_key, room_id],
+    )?;
+    if changed != 1 {
+        return Err(AppError::InvalidInput("That Bridge is no longer available.".into()));
+    }
+    let room = get_room_by_id_in(&tx, room_id)?;
+    let peers = list_bridge_peer_endpoints_in(&tx, room_id)?;
+    let own = |peer: &StoredBridgePeerEndpoint| {
+        peer.logical_host_ref.as_deref().is_none_or(|host_ref| host_ref == peer_host_ref)
+    };
+    let exact = peers.iter().rev().find(|peer| {
+        peer.logical_host_ref.as_deref() == Some(peer_host_ref)
+            && peer.liveness == BridgePeerLiveness::Connected
+            && bridge_peer_endpoint_matches(peer, endpoint_host, endpoint_port, transport_public_key)
+    });
+    let now = now_ts();
+    for peer in peers.iter().filter(|peer| {
+        (mode == PinModeV1::Replace || own(peer))
+            && exact.is_none_or(|current| current.peer_session_id != peer.peer_session_id)
+            && peer.liveness != BridgePeerLiveness::Stale
+    }) {
+        tx.execute(
+            "UPDATE bridge_peers SET liveness = 'stale', endpoint_host = NULL, endpoint_port = NULL,
+                 transport_public_key = NULL, updated_at = ?1 WHERE room_id = ?2 AND peer_session_id = ?3",
+            params![now, room_id, peer.peer_session_id],
+        )?;
+    }
+    let peer = if let Some(exact) = exact {
+        exact.clone()
+    } else {
+        let peer = StoredBridgePeerEndpoint {
+            room_id: room_id.to_owned(),
+            peer_session_id: next_legacy_bridge_peer_session_id(room_id, &peers),
+            display_name: Some(device_name.to_owned()),
+            endpoint_host: Some(endpoint_host.to_owned()),
+            endpoint_port: Some(endpoint_port),
+            transport_public_key: Some(transport_public_key.to_owned()),
+            liveness: BridgePeerLiveness::Connected,
+            join_method: join_method_for_room(&room),
+            logical_host_ref: Some(peer_host_ref.to_owned()),
+            durable_identity_id,
+            updated_at: now,
+        };
+        upsert_bridge_peer_endpoint_in(&tx, &peer)?;
+        peer
+    };
+    tx.commit()?;
+    Ok(peer)
+}
+
+/// Whether a peer other than `peer_host_ref` has a connected session in the
+/// Bridge now.
+pub(crate) fn other_peer_connected(paths: &AppPaths, room_id: &str, peer_host_ref: &str) -> AppResult<bool> {
+    Ok(list_bridge_peer_endpoints(paths, room_id)?.iter().any(|peer| {
+        peer.liveness == BridgePeerLiveness::Connected
+            && peer.logical_host_ref.as_deref().is_some_and(|host_ref| host_ref != peer_host_ref)
+    }))
 }
 
 pub fn legacy_bridge_peer_session_id(room_id: &str) -> String {
@@ -2765,7 +3205,10 @@ pub fn upsert_bridge_peer_endpoint(
     paths: &AppPaths,
     peer: &StoredBridgePeerEndpoint,
 ) -> AppResult<()> {
-    let conn = connection(paths)?;
+    upsert_bridge_peer_endpoint_in(&connection(paths)?, peer)
+}
+
+fn upsert_bridge_peer_endpoint_in(conn: &Connection, peer: &StoredBridgePeerEndpoint) -> AppResult<()> {
     conn.execute(
         r#"
         INSERT INTO bridge_peers (
@@ -2814,7 +3257,10 @@ pub fn list_bridge_peer_endpoints(
     paths: &AppPaths,
     room_id: &str,
 ) -> AppResult<Vec<StoredBridgePeerEndpoint>> {
-    let conn = connection(paths)?;
+    list_bridge_peer_endpoints_in(&connection(paths)?, room_id)
+}
+
+fn list_bridge_peer_endpoints_in(conn: &Connection, room_id: &str) -> AppResult<Vec<StoredBridgePeerEndpoint>> {
     let mut stmt = conn.prepare(
         r#"
         SELECT
@@ -2841,6 +3287,7 @@ pub fn list_bridge_peer_endpoints(
 
 /// Associates a logical HostRef with one exact current peer session. This does
 /// not change liveness, routing, pairing, approval, or any Layer 5 authority.
+#[cfg(test)]
 pub fn bind_bridge_peer_host_ref(
     paths: &AppPaths,
     room_id: &str,
@@ -2870,6 +3317,7 @@ pub fn bind_bridge_peer_host_ref(
 
 /// Compatibility adapter for the current two-party room projection. Phase 4
 /// will replace this with participant-aware peer selection.
+#[cfg(test)]
 pub fn bind_legacy_room_peer_host_ref(
     paths: &AppPaths,
     room_id: &str,
@@ -3251,7 +3699,7 @@ pub fn finalize_burned_room(
     bridge_plan::delete_bridge_records(paths, room_id)?;
     crate::native_agent::purge_durable_bridge_state(paths, room_id)?;
     delete_bridge_authorized_search_folders(paths, room_id)?;
-    set_bridge_peer_address(paths, room_id, None)?;
+    connection(paths)?.execute("DELETE FROM bridge_peer_addresses WHERE room_id = ?1", [room_id])?;
     delete_bridge_full_access(paths, room_id)?;
     delete_bridge_session_read_grants(paths, room_id)?;
     let conn = connection(paths)?;
@@ -3408,22 +3856,19 @@ pub fn mark_bridge_peer_reconnecting(
     Ok(changed > 0)
 }
 
-pub fn mark_bridge_reconnect_failed(paths: &AppPaths, room_id: &str) -> AppResult<usize> {
-    let conn = connection(paths)?;
-    conn.execute(
-        "UPDATE bridge_peers SET liveness = 'disconnected', updated_at = ?1 WHERE room_id = ?2 AND liveness = 'reconnecting'",
-        params![now_ts(), room_id],
-    )
-    .map_err(Into::into)
-}
-
-pub fn mark_bridge_reconnect_started(paths: &AppPaths, room_id: &str) -> AppResult<usize> {
-    let conn = connection(paths)?;
-    conn.execute(
-        "UPDATE bridge_peers SET liveness = 'reconnecting', updated_at = ?1 WHERE room_id = ?2 AND liveness = 'disconnected'",
-        params![now_ts(), room_id],
-    )
-    .map_err(Into::into)
+/// Updates one pinned peer's disconnected display state after a reconnect attempt.
+pub(crate) fn set_bridge_peer_reconnect_liveness(
+    paths: &AppPaths,
+    room_id: &str,
+    peer_host_ref: &str,
+    retrying: bool,
+) -> AppResult<()> {
+    connection(paths)?.execute(
+        "UPDATE bridge_peers SET liveness = ?1, updated_at = ?2
+         WHERE room_id = ?3 AND logical_host_ref = ?4 AND liveness IN ('reconnecting', 'disconnected')",
+        params![if retrying { "reconnecting" } else { "disconnected" }, now_ts(), room_id, peer_host_ref],
+    )?;
+    Ok(())
 }
 
 pub fn encrypted_file_path(paths: &AppPaths, relative_path: &str) -> PathBuf {
@@ -3603,6 +4048,9 @@ pub fn room_to_info(room: StoredRoom, master_key: &[u8; 32]) -> AppResult<RoomIn
         peer_burned_at: room.peer_burned_at,
         peers: Vec::new(),
         pairing_state: BridgePairingState::PairingRequired,
+        paired_devices: Vec::new(),
+        adds_devices: false,
+        add_device_code_display: None,
     })
 }
 
@@ -3625,8 +4073,36 @@ pub fn room_to_info_with_bridge_peers(
         peers.push(bridge_peer_endpoint_to_info(peer, identity));
     }
     info.peer_connected = peers.iter().any(|peer| peer.connected);
+    let pins = bridge_peer_pins(paths, &room_id)?;
+    info.paired_devices = pins
+        .iter()
+        .map(|pin| {
+            let fingerprint = crate::device_identity::fingerprint(&pin.peer_device_public_key);
+            let own_row = |peer: &&crate::models::BridgeRoomPeerInfo| peer.host_ref.as_deref() == Some(pin.peer_host_ref.as_str());
+            let label = known_device(paths, &pin.peer_device_public_key)
+                .ok()
+                .flatten()
+                .map(|device| device.label)
+                .or_else(|| peers.iter().filter(own_row).find_map(|peer| peer.display_name.clone()))
+                .unwrap_or_else(|| "Paired device".into());
+            crate::models::PairedDeviceInfo {
+                host_ref: pin.peer_host_ref.clone(),
+                label,
+                display_fingerprint: crate::device_identity::display_fingerprint(&fingerprint),
+                connected: peers.iter().filter(own_row).any(|peer| peer.connected),
+            }
+        })
+        .collect();
+    info.adds_devices = crate::bridge_auth::adding_bridge_devices();
+    if info.adds_devices
+        && pairing_window_open(paths, &room_id, crate::bridge_auth::PAIRING_MAX_ANSWERS)?
+    {
+        info.add_device_code_display = read_add_device_pairing_code(paths, &room_id, master_key)?
+            .as_deref()
+            .map(crypto::display_code);
+    }
     info.peers = peers;
-    info.pairing_state = if bridge_peer_pin(paths, &room_id)?.is_some() {
+    info.pairing_state = if !pins.is_empty() {
         BridgePairingState::Paired
     } else if pairing_window_open(paths, &room_id, crate::bridge_auth::PAIRING_MAX_ANSWERS)? {
         BridgePairingState::AwaitingPeer
@@ -4061,6 +4537,80 @@ fn ensure_room_schema(conn: &Connection) -> AppResult<()> {
     Ok(())
 }
 
+/// A Bridge pins each of its peers (multi-peer Bridge, Stage L): the pin
+/// table's key is the Bridge and the peer HostRef. A table from before keyed
+/// pins by Bridge alone; its rows keep their values.
+fn ensure_bridge_peer_pin_schema(conn: &Connection) -> AppResult<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(bridge_peer_pins)")?;
+    let keyed: Vec<(String, i64)> = stmt
+        .query_map([], |row| Ok((row.get::<_, String>(1)?, row.get::<_, i64>(5)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(stmt);
+    let by_peer = keyed.iter().any(|(column, pk)| column == "peer_host_ref" && *pk > 0);
+    if keyed.is_empty() || by_peer {
+        return Ok(());
+    }
+    conn.execute_batch(
+        r#"
+        BEGIN;
+        CREATE TABLE bridge_peer_pins_by_peer (
+            room_id TEXT NOT NULL,
+            peer_host_ref TEXT NOT NULL,
+            peer_device_public_key TEXT NOT NULL,
+            paired_at INTEGER NOT NULL,
+            PRIMARY KEY (room_id, peer_host_ref)
+        );
+        INSERT INTO bridge_peer_pins_by_peer (room_id, peer_host_ref, peer_device_public_key, paired_at)
+            SELECT room_id, peer_host_ref, peer_device_public_key, paired_at FROM bridge_peer_pins;
+        DROP TABLE bridge_peer_pins;
+        ALTER TABLE bridge_peer_pins_by_peer RENAME TO bridge_peer_pins;
+        COMMIT;
+        "#,
+    )?;
+    Ok(())
+}
+
+fn ensure_bridge_peer_address_schema(conn: &Connection) -> AppResult<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(bridge_peer_addresses)")?;
+    let columns = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if !columns.iter().any(|column| column == "peer_host_ref") {
+        conn.execute_batch(
+            "BEGIN IMMEDIATE;
+             CREATE TABLE bridge_peer_addresses_by_peer (
+                 room_id TEXT NOT NULL, peer_host_ref TEXT NOT NULL, address TEXT NOT NULL,
+                 updated_at INTEGER NOT NULL, PRIMARY KEY (room_id, peer_host_ref)
+             );
+             INSERT INTO bridge_peer_addresses_by_peer
+                 SELECT a.room_id, COALESCE((SELECT MIN(p.peer_host_ref) FROM bridge_peer_pins p
+                     WHERE p.room_id = a.room_id HAVING COUNT(*) = 1), ''), a.address, a.updated_at
+                 FROM bridge_peer_addresses a;
+             DROP TABLE bridge_peer_addresses;
+             ALTER TABLE bridge_peer_addresses_by_peer RENAME TO bridge_peer_addresses;
+             COMMIT;",
+        )?;
+    }
+    Ok(())
+}
+
+fn ensure_pairing_window_schema(conn: &Connection) -> AppResult<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(bridge_pairing_windows)")?;
+    let columns = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if !columns.iter().any(|column| column == "wrapped_add_code") {
+        conn.execute_batch(
+            "BEGIN IMMEDIATE;
+             ALTER TABLE bridge_pairing_windows ADD COLUMN add_code_hash TEXT;
+             ALTER TABLE bridge_pairing_windows ADD COLUMN wrapped_add_code TEXT;
+             ALTER TABLE bridge_pairing_windows ADD COLUMN add_code_nonce TEXT;
+             COMMIT;",
+        )?;
+    }
+    Ok(())
+}
+
 fn ensure_bridge_peer_schema(conn: &Connection) -> AppResult<()> {
     let mut stmt = conn.prepare("PRAGMA table_info(bridge_peers)")?;
     let columns = stmt
@@ -4087,6 +4637,17 @@ fn ensure_authorized_search_folder_schema(conn: &Connection) -> AppResult<()> {
         conn.execute(
             "ALTER TABLE authorized_search_folders ADD COLUMN bridge_id TEXT",
             [],
+        )?;
+    }
+    if !columns.iter().any(|column| column == "peer_host_ref") {
+        conn.execute_batch(
+            "BEGIN IMMEDIATE;
+             ALTER TABLE authorized_search_folders ADD COLUMN peer_host_ref TEXT;
+             UPDATE authorized_search_folders AS f SET peer_host_ref =
+                (SELECT MIN(p.peer_host_ref) FROM bridge_peer_pins p
+                 WHERE p.room_id = f.bridge_id HAVING COUNT(*) = 1)
+             WHERE f.bridge_id IS NOT NULL;
+             COMMIT;",
         )?;
     }
     Ok(())
@@ -6267,6 +6828,58 @@ mod tests {
         assert!(!spend_pairing_attempt(&paths, &room.id, 3).unwrap());
     }
 
+    /// Stage L1: pins are kept per peer. A pin table keyed by Bridge alone
+    /// migrates with its row intact; afterwards a second peer may be pinned
+    /// beside the first (Add), while every pairing path so far replaces.
+    #[test]
+    fn pins_are_kept_per_peer_and_an_old_pin_table_migrates() {
+        let paths = test_paths("peer-pins-by-peer");
+        let conn = Connection::open(&paths.db_path).unwrap();
+        conn.execute_batch(
+            r#"
+            CREATE TABLE bridge_peer_pins (
+                room_id TEXT PRIMARY KEY,
+                peer_host_ref TEXT NOT NULL,
+                peer_device_public_key TEXT NOT NULL,
+                paired_at INTEGER NOT NULL
+            );
+            "#,
+        )
+        .unwrap();
+        drop(conn);
+        init_database(&paths).unwrap();
+        let room = create_room(&paths, &[3u8; 32], "12345678", 15, LocalRole::Creator, None, None).unwrap();
+        let first = crate::host_identity::HostRef::from_device_id("first").unwrap();
+        let second = crate::host_identity::HostRef::from_device_id("second").unwrap();
+        // An old row survives the migration.
+        let conn = Connection::open(&paths.db_path).unwrap();
+        conn.execute(
+            "INSERT INTO bridge_peer_pins (room_id, peer_host_ref, peer_device_public_key, paired_at) VALUES (?1, ?2, ?3, 1)",
+            params![room.id, first.as_str(), crypto::encode_key(&[1u8; 32])],
+        )
+        .unwrap();
+        drop(conn);
+        init_database(&paths).unwrap();
+        assert_eq!(bridge_peer_pin(&paths, &room.id, None).unwrap().unwrap().peer_host_ref, first.as_str());
+
+        pin_bridge_peer_as(&paths, &room.id, second.as_str(), &[2u8; 32], PinModeV1::Add).unwrap();
+        let pins = bridge_peer_pins(&paths, &room.id).unwrap();
+        assert_eq!(pins.len(), 2);
+        assert_eq!(bridge_peer_pin(&paths, &room.id, Some(first.as_str())).unwrap().unwrap().peer_device_public_key, [1u8; 32]);
+        assert_eq!(bridge_peer_pin(&paths, &room.id, Some(second.as_str())).unwrap().unwrap().peer_device_public_key, [2u8; 32]);
+        // Naming no peer is refused once there are several.
+        assert!(bridge_peer_pin(&paths, &room.id, None).is_err());
+        // A pinned peer's key changes in place; the other stays.
+        pin_bridge_peer_as(&paths, &room.id, second.as_str(), &[3u8; 32], PinModeV1::Add).unwrap();
+        assert_eq!(bridge_peer_pins(&paths, &room.id).unwrap().len(), 2);
+        // Replace leaves the one device it pinned.
+        pin_bridge_peer_as(&paths, &room.id, first.as_str(), &[1u8; 32], PinModeV1::Replace).unwrap();
+        let pins = bridge_peer_pins(&paths, &room.id).unwrap();
+        assert_eq!(pins.len(), 1);
+        assert_eq!(pins[0].peer_host_ref, first.as_str());
+        let _ = fs::remove_dir_all(paths.app_data_dir);
+    }
+
     #[test]
     fn a_pinned_peer_identity_ends_with_burn_and_with_departure() {
         let paths = test_paths("peer-pin");
@@ -6284,7 +6897,7 @@ mod tests {
         .unwrap();
         pin_bridge_peer(&paths, &room.id, host_ref.as_str(), &[9u8; 32]).unwrap();
         assert_eq!(
-            bridge_peer_pin(&paths, &room.id).unwrap(),
+            bridge_peer_pin(&paths, &room.id, None).unwrap(),
             Some(BridgePeerPin {
                 peer_host_ref: host_ref.as_str().into(),
                 peer_device_public_key: [9u8; 32],
@@ -6307,13 +6920,13 @@ mod tests {
             .peer_session_id
             .clone();
         assert!(remove_departed_bridge_peer(&paths, &room.id, &session).unwrap());
-        assert_eq!(bridge_peer_pin(&paths, &room.id).unwrap(), None);
+        assert_eq!(bridge_peer_pin(&paths, &room.id, None).unwrap(), None);
 
         // The Burn cutoff removes the pin and any open code before cleanup.
         pin_bridge_peer(&paths, &room.id, host_ref.as_str(), &[9u8; 32]).unwrap();
         open_pairing_window(&paths, &room.id, now_ts() + 60).unwrap();
         cut_off_bridge_authority(&paths, &room.id).unwrap();
-        assert_eq!(bridge_peer_pin(&paths, &room.id).unwrap(), None);
+        assert_eq!(bridge_peer_pin(&paths, &room.id, None).unwrap(), None);
         assert!(!pairing_window_open(&paths, &room.id, 20).unwrap());
         let remaining: i64 = connection(&paths)
             .unwrap()
@@ -6340,27 +6953,27 @@ mod tests {
             None,
         )
         .unwrap();
-        assert_eq!(get_bridge_peer_address(&paths, &room.id).unwrap(), None);
-        set_bridge_peer_address(&paths, &room.id, Some("home-pc.tail1234.ts.net")).unwrap();
+        assert_eq!(get_bridge_peer_address(&paths, &room.id, None).unwrap(), None);
+        set_bridge_peer_address(&paths, &room.id, None, Some("home-pc.tail1234.ts.net")).unwrap();
         assert_eq!(
-            get_bridge_peer_address(&paths, &room.id)
+            get_bridge_peer_address(&paths, &room.id, None)
                 .unwrap()
                 .as_deref(),
             Some("home-pc.tail1234.ts.net")
         );
-        set_bridge_peer_address(&paths, &room.id, Some("100.64.0.9")).unwrap();
+        set_bridge_peer_address(&paths, &room.id, None, Some("100.64.0.9")).unwrap();
         assert_eq!(
-            get_bridge_peer_address(&paths, &room.id)
+            get_bridge_peer_address(&paths, &room.id, None)
                 .unwrap()
                 .as_deref(),
             Some("100.64.0.9")
         );
         // No address for a Bridge that does not exist.
-        assert!(set_bridge_peer_address(&paths, "no-such-bridge", Some("100.64.0.9")).is_err());
+        assert!(set_bridge_peer_address(&paths, "no-such-bridge", None, Some("100.64.0.9")).is_err());
         // The Burn cutoff hides it at once; finalization deletes it.
         cut_off_bridge_authority(&paths, &room.id).unwrap();
-        assert_eq!(get_bridge_peer_address(&paths, &room.id).unwrap(), None);
-        assert!(set_bridge_peer_address(&paths, &room.id, Some("100.64.0.9")).is_err());
+        assert_eq!(get_bridge_peer_address(&paths, &room.id, None).unwrap(), None);
+        assert!(set_bridge_peer_address(&paths, &room.id, None, Some("100.64.0.9")).is_err());
         finalize_burned_room(&paths, &room.id, &paths.inbox_dir).unwrap();
         let remaining: i64 = connection(&paths)
             .unwrap()

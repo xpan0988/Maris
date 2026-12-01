@@ -5,6 +5,7 @@ import test from "node:test";
 import { mergeRoomItems, reconcileRoomItems, reconcileRooms } from "../src/lib/authoritativeSnapshots";
 import { chooseInitialBridgeId, reconcileSelectedBridgeId, visibleBridgeRooms } from "../src/lib/bridgeSelection";
 import { ownAsyncDisposer } from "../src/lib/subscriptionLifecycle";
+import { fullAccessDeviceRows, openCodeCopy, showsDeviceList } from "../src/lib/bridgeDevices";
 import { mergeTransferEvent } from "../src/lib/transferState";
 import { uniqueNearbyDevices } from "../src/features/workspace/workspaceViewModel";
 import {
@@ -871,7 +872,7 @@ test("Full Access is one informed, directional decision made only on the control
   }
   // Granting needs the explicit "I understand" tick and names the paired device by fingerprint.
   assert.match(access, /disabled=\{pending \|\| !understood\} onClick=\{onGrant\}/);
-  assert.match(access, /grantFullAccess\(room\.id, true\)/);
+  assert.match(access, /grantFullAccess\(room\.id, true, undefined, state\.displayFingerprint/);
   assert.match(access, /<p className="mono fingerprint-callout">\{fingerprint\}<\/p>/);
   assert.match(access, /rights=\{state\.processRights\}/);
   assert.match(access, /\{warning \? <Notice tone=/);
@@ -896,7 +897,7 @@ test("Full Access is one informed, directional decision made only on the control
     assert.doesNotMatch(file, /grantFullAccess|trustPeerDevice|shareBridgeWorkspace/);
   }
   assert.match(workspace, /openRemoteFolder\(roomId, hostRef, folder\.trim\(\)\)/);
-  assert.match(bindings, /invoke\("grant_full_access", \{ request: \{ roomId, understood \} \}\)/);
+  assert.match(bindings, /invoke\("grant_full_access", \{ request: \{ roomId, understood, peerHostRef, expectedFingerprint \} \}\)/);
   // Trust still requires comparing the fingerprint.
   assert.match(trust, /Only continue if \$\{device\.peerName\} shows exactly this identity/);
   assert.match(panel, /presentDeviceIdentity\(room\.id, peerHostRef\)/);
@@ -904,7 +905,7 @@ test("Full Access is one informed, directional decision made only on the control
   assert.match(workspaces, /stopSharingWorkspace\(share\.grantId\)/);
   assert.match(workspaces, /await open\(\{ directory: true, multiple: false/);
   assert.match(workspaces, /shareBridgeWorkspace\(\{ roomId: room\.id, deviceFingerprint: device\.fingerprint, workspacePath: draft\.path/);
-  assert.match(workspaces, /Only continue if \$\{device\.peerName\} shows exactly this identity/);
+  assert.match(workspaces, /Only continue if \$\{name\} shows exactly this identity/);
   assert.match(lifecycle, /waiting for the other device to accept \(it has not given this device Full Access\)/);
 });
 
@@ -1373,7 +1374,7 @@ test("Settings are device-wide sections and every permission can be found and re
   assert.match(readFileSync("src/features/workspace/BridgeWorkspace.tsx", "utf8"), /onOpenSettings=\{\(\) => onOpenSettings\("settings-permissions"\)\}/);
   // Every device with Full Access is listed with Revoke.
   const access = readFileSync("src/features/workspace/FullAccessSettings.tsx", "utf8");
-  assert.match(access, /revokeFullAccess\(grant\.bridgeId\)\)\}>Revoke<\/button>/);
+  assert.match(access, /revokeFullAccess\(grant\.bridgeId, grant\.peerHostRef\)\)\}>Revoke<\/button>/);
 });
 
 test("Burn, Forget and identity replacement each need an explicit confirmation", () => {
@@ -2442,6 +2443,7 @@ test("entries from the linked device say so, and what it has not stored yet is s
   assert.equal(originLabel(peerUser, link), "Its user, on Windows-PC");
   assert.equal(outboxLabel(local, link), "Waiting for Windows-PC");
   assert.equal(outboxLabel({ ...local, outbox: { state: "delivered", at: 3 } }, link), null);
+  assert.equal(outboxLabel({ ...local, outbox: { state: "refused", at: 3 } }, link), "Refused by Windows-PC");
   assert.equal(outboxLabel(local, undefined), null);
   assert.equal(statusLabel({ state: "elsewhere" }), "Its device decides when it runs");
   assert.equal(needsUser({ ...local, status: { state: "elsewhere" } }), false);
@@ -2460,4 +2462,27 @@ test("a member alias is suggested from its folder and never collides with anothe
   assert.equal(validAlias("user"), false);
   assert.equal(validAlias("Web Team"), false);
   assert.equal(validAlias("x".repeat(33)), false);
+});
+
+test("a Bridge lists its paired devices only when it has several or can add one, and Full Access goes per device", () => {
+  const base = room(true);
+  const device = (hostRef: string, label: string, connected: boolean) => ({ hostRef, label, displayFingerprint: `fp-${label}`, connected });
+  // One device and adding off: Bridge details look as they always did.
+  assert.equal(showsDeviceList({ ...base, paired_devices: [device("host:b", "B", true)], adds_devices: false }), false);
+  assert.equal(showsDeviceList({ ...base, paired_devices: [device("host:b", "B", true)], adds_devices: true }), true);
+  assert.equal(showsDeviceList({ ...base, paired_devices: [device("host:b", "B", true), device("host:c", "C", false)] }), true);
+  // The open code says whether it adds a device or replaces the paired one.
+  assert.match(openCodeCopy({ ...base, add_device_code_display: "1234 5678" }, "1234 5678"), /beside the devices already here/);
+  assert.match(openCodeCopy({ ...base, add_device_code_display: undefined }, "1234 5678"), /on the other device: under New Bridge/);
+  // Full Access per device: named as Bridge details name them; with one
+  // device the section keeps its single-device form.
+  const grant = { grantId: "g", bridgeId: "r", deviceLabel: "B", displayFingerprint: "fp-B", grantedAt: 1, folders: [] };
+  const twoDevices = { ...base, paired_devices: [device("host:b", "B", true), device("host:c", "C", false)] };
+  const state = { paired: true, processRights: "standard" as const, displayFingerprint: null, grant, devices: [
+    { peerHostRef: "host:b", displayFingerprint: "fp-B", grant },
+    { peerHostRef: "host:c", displayFingerprint: "fp-C", grant: null },
+  ] };
+  const rows = fullAccessDeviceRows(state, twoDevices);
+  assert.deepEqual(rows.map((row) => [row.label, row.grant !== null]), [["B", true], ["C", false]]);
+  assert.deepEqual(fullAccessDeviceRows({ ...state, devices: state.devices.slice(0, 1) }, twoDevices), []);
 });

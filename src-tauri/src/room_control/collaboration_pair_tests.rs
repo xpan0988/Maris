@@ -125,6 +125,50 @@ async fn linked() -> LinkedV1 {
     linked
 }
 
+/// A batch the other device keeps only in part is not reported delivered:
+/// it is sent again one entry at a time, the refused entry is marked refused
+/// (and not sent again) with an attention here, and the rest are delivered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refused_entry_in_a_batch_is_never_reported_delivered() {
+    let linked = linked().await;
+    let summary = |done: &str| EntryBodyV1::Summary {
+        summary: crate::native_agent::PublishedSummaryV1 { done: Some(done.into()), ..Default::default() },
+    };
+    // Three entries in one pass, so one batch: the middle one speaks for
+    // web, which runs on Windows, so Windows refuses it.
+    let (first, forged, last) = {
+        let mut mac = linked.mac();
+        (
+            mac.append_for_test(&linked.id, Some("api"), BasisV1::Claim, summary("first")).unwrap(),
+            mac.append_for_test(&linked.id, Some("web"), BasisV1::Claim, summary("forged")).unwrap(),
+            mac.append_for_test(&linked.id, Some("api"), BasisV1::Claim, summary("last")).unwrap(),
+        )
+    };
+    linked
+        .until("every entry of the batch settled", |linked| {
+            linked.mac_entries().iter().filter(|entry| [&first, &forged, &last].contains(&&entry.id)).all(|entry| {
+                !matches!(entry.outbox, Some(remote::OutboxV1::Pending))
+            })
+        })
+        .await;
+    let mac = linked.mac_entries();
+    let outbox = |id: &str| mac.iter().find(|entry| entry.id == id).unwrap().outbox.clone();
+    assert!(matches!(outbox(&first), Some(remote::OutboxV1::Delivered { .. })));
+    assert!(matches!(outbox(&forged), Some(remote::OutboxV1::Refused { .. })));
+    assert!(matches!(outbox(&last), Some(remote::OutboxV1::Delivered { .. })));
+    assert!(mac.iter().any(|entry| matches!(&entry.body, EntryBodyV1::Attention { text } if text.contains("refused a summary"))));
+    let windows = linked.windows_entries();
+    assert!(windows.iter().any(|entry| entry.id == first));
+    assert!(windows.iter().any(|entry| entry.id == last));
+    assert!(!windows.iter().any(|entry| entry.id == forged));
+    // Refused stays refused: later passes neither send it nor change it.
+    remote::sync(linked.pair.mac.runtime.clone()).await;
+    assert!(matches!(
+        linked.mac_entries().iter().find(|entry| entry.id == forged).unwrap().outbox,
+        Some(remote::OutboxV1::Refused { .. })
+    ));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_member_on_another_device_joins_with_consent_and_messages_cross_with_receipts() {
     let linked = linked().await;

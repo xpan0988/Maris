@@ -54,9 +54,10 @@ fn current_authorized_search_roots(
     paths: &AppPaths,
     bridge_id: &str,
 ) -> AppResult<Vec<(String, PathBuf)>> {
+    let authorized = crate::storage::bridge_search_folder_ids(paths, bridge_id)?;
     Ok(crate::storage::list_authorized_search_folders(paths)?
         .into_iter()
-        .filter(|folder| folder.bridge_id.as_deref() == Some(bridge_id))
+        .filter(|folder| authorized.contains(&folder.folder_id))
         .filter_map(|folder| {
             let stored = PathBuf::from(&folder.canonical_path);
             let current = stored.canonicalize().ok()?;

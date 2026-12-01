@@ -99,6 +99,7 @@ export function BridgeDevices({ room, onOpenDevice }: { room: RoomInfo; onOpenDe
  * finding files. */
 function BridgePermissions({ room, onOpenSettings }: { room: RoomInfo; onOpenSettings: () => void }) {
   const [folders, setFolders] = useState<AuthorizedSearchFolder[]>([]);
+  const severalDevices = (room.paired_devices?.length ?? 0) > 1;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -125,7 +126,7 @@ function BridgePermissions({ room, onOpenSettings }: { room: RoomInfo; onOpenSet
     {folders.length === 0
       ? <p className="small muted">Nothing else. Outside Full Access and the workspaces above, other devices of this Bridge cannot search folders here.</p>
       : <div className="card"><div className="list">
-        {folders.map((folder) => <ListRow key={folder.folderId} title={`Find files in ${folder.displayName}`} meta={folder.unavailable ? "Moved or replaced; not searched" : "Any device on this Bridge, by file name"} side={<button type="button" className="btn btn-danger btn-sm" disabled={pending} onClick={() => void revoke(() => revokeAuthorizedSearchFolder(folder.folderId))}>Stop sharing</button>} />)}
+        {folders.map((folder) => <ListRow key={folder.folderId} title={`Find files in ${folder.displayName}`} meta={severalDevices ? "Search is paused while several devices are paired" : folder.unavailable ? "Folder unavailable" : "Paired device, by file name"} side={<button type="button" className="btn btn-danger btn-sm" disabled={pending} onClick={() => void revoke(() => revokeAuthorizedSearchFolder(folder.folderId))}>Stop sharing</button>} />)}
       </div></div>}
     <div><button type="button" className="btn btn-link small" onClick={onOpenSettings}>All Bridges: Settings → Permissions</button></div>
     {error ? <p className="error-text" role="alert">{error}</p> : null}

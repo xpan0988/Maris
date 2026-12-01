@@ -304,6 +304,27 @@ pub struct RoomInfo {
     pub peers: Vec<BridgeRoomPeerInfo>,
     #[serde(default)]
     pub pairing_state: BridgePairingState,
+    /// Every device this Bridge is paired with (Stage L): one, as with two
+    /// Hosts, or several once devices can be added.
+    #[serde(default)]
+    pub paired_devices: Vec<PairedDeviceInfo>,
+    /// Whether another device can be added to this Bridge on this Host.
+    #[serde(default)]
+    pub adds_devices: bool,
+    /// A separate, short-lived code for adding a device to this Bridge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_device_code_display: Option<String>,
+}
+
+/// One device a Bridge is paired with, as its pairing proved it.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PairedDeviceInfo {
+    pub host_ref: String,
+    pub label: String,
+    pub display_fingerprint: String,
+    /// It has a current session with this Host now.
+    pub connected: bool,
 }
 
 /// Whether a Bridge has a verified peer device. Only a `Paired` Bridge can

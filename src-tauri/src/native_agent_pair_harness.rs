@@ -1127,12 +1127,15 @@ impl CapabilityPairV1 {
     }
 
     fn reconcile(&mut self, task_id: &str) -> AppResult<()> {
+        // Asked by the peer the task belongs to: the requester of this
+        // session.
+        let requester = session_binding(CAP_BRIDGE);
         let fact = self.executor.reconciliation_fact(
             CAP_BRIDGE,
             task_id,
             None,
             PAIR_EXECUTOR,
-            PAIR_SOURCE,
+            requester.peer_host_ref.as_str(),
         )?;
         let wire = roundtrip(&fact);
         validate_reconciliation(&wire)?;

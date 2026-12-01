@@ -3847,6 +3847,13 @@ impl CollaborationServiceV1 {
     }
 
     /// Tests from before R2: a collaboration whose turns may start at once.
+    /// Appends an entry as this device would write it (tests that need an
+    /// entry the linked device must refuse).
+    #[cfg(test)]
+    pub(crate) fn append_for_test(&mut self, id: &str, member: Option<&str>, basis: BasisV1, body: EntryBodyV1) -> AppResult<String> {
+        self.append(id, member, basis, body, None)
+    }
+
     #[cfg(test)]
     pub(crate) fn create_released(&mut self, name: &str, goal: &str, members: Vec<MemberInputV1>) -> AppResult<String> {
         let id = self.create(name, goal, members)?;

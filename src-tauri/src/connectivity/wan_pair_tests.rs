@@ -1088,7 +1088,7 @@ async fn wan_burn_during_a_resume_leaves_nothing() {
     burned.assert_failed_without_residue();
     assert_eq!(burned.kept, 0);
     assert!(
-        storage::bridge_carrier_pin(&pair.pair.windows.runtime.paths, ROOM)
+        storage::bridge_carrier_pins(&pair.pair.windows.runtime.paths, ROOM).map(|pins| pins.into_iter().next())
             .unwrap()
             .is_none()
     );
@@ -1194,7 +1194,7 @@ async fn wan_receiver_burn_mid_transfer_leaves_nothing() {
         .await;
     report.assert_failed_without_residue();
     let windows = &pair.pair.windows;
-    assert!(storage::bridge_carrier_pin(&windows.runtime.paths, ROOM)
+    assert!(storage::bridge_carrier_pins(&windows.runtime.paths, ROOM).map(|pins| pins.into_iter().next())
         .unwrap()
         .is_none());
     assert!(windows.runtime.active_servers.lock().get(ROOM).is_none());

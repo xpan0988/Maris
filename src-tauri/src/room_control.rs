@@ -663,6 +663,10 @@ pub struct RoomControlDeliveryReceipt {
     pub received_at: String,
 }
 
+/// What a sender reads when the receiver's receipt says it did not keep
+/// everything the event carried.
+const PARTLY_KEPT_MESSAGE: &str = "The other device received this but did not keep all of it.";
+
 /// A fully authenticated and encrypted current-session delivery captured
 /// before local Burn removes route/key material. It contains no reusable
 /// authority and can deliver only the already-validated event to one endpoint.
@@ -1154,6 +1158,15 @@ async fn send_room_control_event_internal(
     deliver_prepared_room_control_event(delivery).await
 }
 
+/// Whether a Bridge pins more than one peer device.
+fn bridge_pins_several_peers(state: &AppState, room_id: &str) -> bool {
+    storage::bridge_peer_pins(&state.paths, room_id).map_or(true, |pins| pins.len() > 1)
+}
+
+/// What a Bridge Plan sender is told on a Bridge paired with several devices.
+const BRIDGE_PLAN_SINGLE_PEER_MESSAGE: &str =
+    "Bridge Plans run only on a Bridge paired with one device.";
+
 fn prepare_room_control_event(
     state: &Arc<AppState>,
     room_id: &str,
@@ -1163,6 +1176,14 @@ fn prepare_room_control_event(
     let room = storage::get_room_by_id(&state.paths, room_id)?;
     if room.status != RoomStatus::Active {
         return Err(AppError::InvalidInput("Room is not active.".into()));
+    }
+    if event
+        .get("kind")
+        .and_then(Value::as_str)
+        .is_some_and(|kind| kind.starts_with("bridge_plan."))
+        && bridge_pins_several_peers(state, room_id)
+    {
+        return Err(AppError::InvalidInput(BRIDGE_PLAN_SINGLE_PEER_MESSAGE.into()));
     }
     let _ = storage::sync_legacy_bridge_peer_endpoint(&state.paths, &room)?;
     let peers = storage::list_bridge_peer_endpoints(&state.paths, room_id)?;
@@ -1218,15 +1239,24 @@ fn prepare_room_control_event(
     })
 }
 
-pub(crate) fn prepare_bridge_departure_delivery(
+/// A departure for each peer of the Bridge that has a current session, each
+/// bound to that peer's own session.
+pub(crate) fn prepare_bridge_departure_deliveries(
     state: &Arc<AppState>,
     room_id: &str,
     kind: BridgeDepartureKind,
-) -> AppResult<PreparedRoomControlDelivery> {
-    let context = room_control_session_context(state, room_id)?;
-    let route = selected_peer_control_route(room_id, &context.peer_route_ref);
-    let event = bridge_departure_event(kind, &context)?;
-    prepare_room_control_event(state, room_id, event, Some(route))
+) -> Vec<PreparedRoomControlDelivery> {
+    let peers = storage::list_bridge_peer_endpoints(&state.paths, room_id).unwrap_or_default();
+    peers
+        .iter()
+        .filter(|peer| routeable_room_control_peer(peer).is_ok())
+        .filter_map(|peer| {
+            let context = room_control_session_context_for_peer(state, room_id, &peer.peer_session_id).ok()?;
+            let route = selected_peer_control_route(room_id, &context.peer_route_ref);
+            let event = bridge_departure_event(kind, &context).ok()?;
+            prepare_room_control_event(state, room_id, event, Some(route)).ok()
+        })
+        .collect()
 }
 
 pub(crate) async fn deliver_prepared_room_control_event(
@@ -1285,11 +1315,13 @@ pub(crate) async fn deliver_prepared_room_control_event(
             .map_err(|_| AppError::Network("Room control receipt is invalid.".into()))?;
     let receipt: RoomControlDeliveryReceipt = serde_json::from_slice(&receipt_plaintext)
         .map_err(|_| AppError::Network("Room control receipt is invalid.".into()))?;
-    if receipt.schema_version != CONTROL_DELIVERY_SCHEMA
-        || receipt.event_id != delivery.event_id
-        || !receipt.accepted_for_local_inbox
-    {
+    if receipt.schema_version != CONTROL_DELIVERY_SCHEMA || receipt.event_id != delivery.event_id {
         return Err(AppError::Network("Room control receipt is invalid.".into()));
+    }
+    // The receiver took the event but did not keep all it carried (a
+    // collaboration batch with a refused entry): never a delivery.
+    if !receipt.accepted_for_local_inbox {
+        return Err(AppError::Network(PARTLY_KEPT_MESSAGE.into()));
     }
     Ok(receipt)
 }
@@ -1679,6 +1711,15 @@ pub async fn receive_room_control_event_handler(
     };
     if validated.kind.starts_with("bridge_plan.") {
         log_bridge_plan_control_event(&validated, "inbound_validated");
+        // The managed path is Bridge-wide: it runs only on a Bridge paired
+        // with one device (Stage L3). Refused before anything acts on it.
+        if bridge_pins_several_peers(&ctx.state, &room_id) {
+            return control_error(
+                StatusCode::FORBIDDEN,
+                "bridge_plan_single_peer_only",
+                BRIDGE_PLAN_SINGLE_PEER_MESSAGE,
+            );
+        }
     }
     if validated.kind == "bridge_membership.departure" {
         {
@@ -1696,6 +1737,21 @@ pub async fn receive_room_control_event_handler(
             }
         }
 
+        // Which device left, and its pin, before its membership goes.
+        let departed_host_ref = storage::list_bridge_peer_endpoints(&ctx.state.paths, &room_id)
+            .ok()
+            .and_then(|peers| {
+                peers
+                    .into_iter()
+                    .find(|peer| peer.peer_session_id == inbound_peer.peer_session_id)
+                    .and_then(|peer| peer.logical_host_ref)
+            });
+        let departed_key = departed_host_ref.as_deref().and_then(|host_ref| {
+            storage::bridge_peer_pin(&ctx.state.paths, &room_id, Some(host_ref))
+                .ok()
+                .flatten()
+                .map(|pin| pin.peer_device_public_key)
+        });
         let removed = match storage::remove_departed_bridge_peer(
             &ctx.state.paths,
             &room_id,
@@ -1708,7 +1764,7 @@ pub async fn receive_room_control_event_handler(
                     forget_replay_id(
                         &mut room_state.seen_event_ids,
                         &mut room_state.seen_event_id_set,
-                        &validated.event_id,
+                        &scoped_replay_id(&validated, &validated.event_id),
                     );
                 }
                 return control_error(
@@ -1726,15 +1782,31 @@ pub async fn receive_room_control_event_handler(
             );
         }
 
-        let _ = crate::transfer::cancel_room_transfers(
-            ctx.state.clone(),
-            &room_id,
-            "Peer left the Bridge.",
-            false,
-            Some("peer_disconnected"),
-        )
-        .await;
-        if crate::commands::purge_bridge_runtime_authority(&ctx.state, &room_id).is_err() {
+        // A Bridge that keeps other paired devices ends only what the departed
+        // one held (Stage L3); otherwise everything, as before.
+        let others_pinned = storage::bridge_peer_pins(&ctx.state.paths, &room_id)
+            .map(|pins| !pins.is_empty())
+            .unwrap_or(false);
+        let purged = match departed_host_ref.as_deref() {
+            Some(host_ref) if others_pinned => crate::commands::purge_bridge_peer_runtime_authority(
+                &ctx.state,
+                &room_id,
+                host_ref,
+                departed_key.as_ref(),
+            ),
+            _ => {
+                let _ = crate::transfer::cancel_room_transfers(
+                    ctx.state.clone(),
+                    &room_id,
+                    "Peer left the Bridge.",
+                    false,
+                    Some("peer_disconnected"),
+                )
+                .await;
+                crate::commands::purge_bridge_runtime_authority(&ctx.state, &room_id)
+            }
+        };
+        if purged.is_err() {
             return control_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "membership_cleanup_failed",
@@ -1798,7 +1870,7 @@ pub async fn receive_room_control_event_handler(
             let room_state = runtime.rooms.entry(room_id.clone()).or_default();
             if room_state
                 .terminal_seen_event_id_set
-                .contains(&validated.event_id)
+                .contains(&scoped_replay_id(&validated, &validated.event_id))
             {
                 return control_error(
                     StatusCode::CONFLICT,
@@ -1816,7 +1888,7 @@ pub async fn receive_room_control_event_handler(
             record_replay_id(
                 &mut room_state.terminal_seen_event_ids,
                 &mut room_state.terminal_seen_event_id_set,
-                validated.event_id.clone(),
+                scoped_replay_id(&validated, &validated.event_id),
             );
         }
         let message = match validated
@@ -2226,7 +2298,15 @@ pub async fn receive_room_control_event_handler(
                     .state
                     .native_agents
                     .lock()
-                    .record_bridge_remote_status(&room_id, remote)
+                    .record_bridge_remote_status_from(
+                        &room_id,
+                        &peers
+                        .iter()
+                        .find(|peer| peer.peer_session_id == inbound_peer.peer_session_id)
+                        .and_then(|peer| peer.logical_host_ref.clone())
+                        .unwrap_or_default(),
+                        remote,
+                    )
                     .is_err()
                 {
                     return control_error(
@@ -2261,7 +2341,15 @@ pub async fn receive_room_control_event_handler(
                     .state
                     .native_agents
                     .lock()
-                    .cancel_bridge_task(&room_id, &cancel.task_id)
+                    .cancel_bridge_task_from(
+                        &room_id,
+                        &peers
+                        .iter()
+                        .find(|peer| peer.peer_session_id == inbound_peer.peer_session_id)
+                        .and_then(|peer| peer.logical_host_ref.clone())
+                        .unwrap_or_default(),
+                        &cancel.task_id,
+                    )
                     .is_err()
                 {
                     return control_error(
@@ -2704,7 +2792,15 @@ pub async fn receive_room_control_event_handler(
                     .state
                     .native_agents
                     .lock()
-                    .record_bridge_remote_reconciliation(&room_id, fact)
+                    .record_bridge_remote_reconciliation_from(
+                        &room_id,
+                        &peers
+                        .iter()
+                        .find(|peer| peer.peer_session_id == inbound_peer.peer_session_id)
+                        .and_then(|peer| peer.logical_host_ref.clone())
+                        .unwrap_or_default(),
+                        fact,
+                    )
                     .is_err()
                 {
                     return control_error(
@@ -2827,12 +2923,16 @@ pub async fn receive_room_control_event_handler(
                     }
                 };
                 match crate::collaboration::remote::receive(&ctx.state, &validated.kind, payload, &binding) {
-                    Ok(()) => {
+                    Ok(kept) => {
                         let runtime = ctx.state.clone();
                         std::thread::spawn(move || crate::collaboration::drive(&runtime));
                         // What this device owes back (its history, once a
                         // member there accepted) goes now, not at the tick.
                         crate::collaboration::remote::sync_soon(&ctx.state);
+                        // A batch with an entry refused here is not reported
+                        // as kept: the sender sends it again one entry at a
+                        // time, and learns which one was refused.
+                        return encrypted_receipt_response_kept(&event_key, &validated.event_id, &now_iso(), kept);
                     }
                     Err(crate::collaboration::remote::RefusedV1::Identity) => {
                         return control_error(
@@ -2881,9 +2981,9 @@ pub async fn receive_room_control_event_handler(
         state: ctx.state.clone(),
         room_id: room_id.clone(),
         class,
-        event_id: validated.event_id.clone(),
-        envelope_id: validated.envelope_id.clone(),
-        request_id: validated.request_id.clone(),
+        event_id: scoped_replay_id(&validated, &validated.event_id),
+        envelope_id: validated.envelope_id.as_deref().map(|id| scoped_replay_id(&validated, id)),
+        request_id: validated.request_id.as_deref().map(|id| scoped_replay_id(&validated, id)),
         kept: false,
     };
     let mut protocol_action = crate::bridge_plan::InboundProtocolAction::None;
@@ -3774,10 +3874,21 @@ fn validate_control_event(
 }
 
 fn encrypted_receipt_response(event_key: &[u8; 32], event_id: &str, received_at: &str) -> Response {
+    encrypted_receipt_response_kept(event_key, event_id, received_at, true)
+}
+
+/// A receipt that says whether this device kept everything the event
+/// carried (`kept`), or refused part of it after acting on the rest.
+fn encrypted_receipt_response_kept(
+    event_key: &[u8; 32],
+    event_id: &str,
+    received_at: &str,
+    kept: bool,
+) -> Response {
     let receipt = RoomControlDeliveryReceipt {
         schema_version: CONTROL_DELIVERY_SCHEMA.into(),
         event_id: event_id.into(),
-        accepted_for_local_inbox: true,
+        accepted_for_local_inbox: kept,
         received_at: received_at.into(),
     };
     let plaintext = match serde_json::to_vec(&receipt) {
@@ -3915,6 +4026,10 @@ pub(crate) enum ControlDeliveryFailureV1 {
     LegacyInboxFull,
     /// Refused for another reason; whether it acted first is not known.
     Rejected,
+    /// The receiver received the event and kept only part of what it
+    /// carried; its own receipt says so. Which part is for the sender to
+    /// find out (a collaboration batch is sent again one entry at a time).
+    PartlyKept,
     /// No answer, or one that cannot be read: whether it arrived is unknown.
     Transport,
 }
@@ -3939,6 +4054,7 @@ impl ControlDeliveryFailureV1 {
             Self::Expired => "expired",
             Self::LegacyInboxFull => "inbox_full",
             Self::Rejected => "rejected",
+            Self::PartlyKept => "partly_kept",
             Self::Transport => "transport",
         }
     }
@@ -3949,6 +4065,7 @@ impl ControlDeliveryFailureV1 {
 const DELIVERY_REFUSALS: &[(&str, &str, ControlDeliveryFailureV1)] = {
     use ControlDeliveryFailureV1::*;
     &[
+        ("partly_kept", PARTLY_KEPT_MESSAGE, PartlyKept),
         ("event_expired", "Room control event expired before delivery.", Expired),
         ("event_replayed", "Room control event was already received.", Replayed),
         ("native_decision_expired", "This request expired.", Rejected),
@@ -3987,6 +4104,7 @@ const DELIVERY_REFUSALS: &[(&str, &str, ControlDeliveryFailureV1)] = {
             Refused,
         ),
         ("host_mismatch", "That request was for another device.", Refused),
+        ("bridge_plan_single_peer_only", BRIDGE_PLAN_SINGLE_PEER_MESSAGE, Refused),
         (
             "invalid_native_agent",
             "The other device found the Native Agent request invalid.",
@@ -4121,16 +4239,26 @@ fn forget_replay_id(queue: &mut VecDeque<String>, set: &mut HashSet<String>, id:
     queue.retain(|candidate| candidate != id);
 }
 
+/// A request or envelope identity as the replay window keeps it: scoped to
+/// the session that sent it (`sourceDeviceRef`, which validation bound to
+/// the authenticated sender). On a Bridge with several peers, an identity one
+/// peer used never blocks another's (Stage L3): a task's cancellation from
+/// the wrong peer must not use up the cancellation of the peer it belongs to.
+/// With one peer every identity has the same scope, as before.
+fn scoped_replay_id(event: &ValidatedControlEvent, id: &str) -> String {
+    format!("{}|{id}", event.source_device_ref)
+}
+
 fn is_replayed(room: &RoomControlRoomState, event: &ValidatedControlEvent) -> bool {
-    room.seen_event_id_set.contains(&event.event_id)
+    room.seen_event_id_set.contains(&scoped_replay_id(event, &event.event_id))
         || event
             .envelope_id
             .as_ref()
-            .is_some_and(|id| room.seen_envelope_id_set.contains(id))
+            .is_some_and(|id| room.seen_envelope_id_set.contains(&scoped_replay_id(event, id)))
         || event
             .request_id
             .as_ref()
-            .is_some_and(|id| room.seen_request_id_set.contains(id))
+            .is_some_and(|id| room.seen_request_id_set.contains(&scoped_replay_id(event, id)))
 }
 
 fn accept_rate_limited_event(
@@ -4188,20 +4316,20 @@ fn admit_received_event(
     record_replay_id(
         &mut room.seen_event_ids,
         &mut room.seen_event_id_set,
-        validated.event_id.clone(),
+        scoped_replay_id(validated, &validated.event_id),
     );
-    if let Some(id) = validated.envelope_id.clone() {
+    if let Some(id) = validated.envelope_id.as_deref() {
         record_replay_id(
             &mut room.seen_envelope_ids,
             &mut room.seen_envelope_id_set,
-            id,
+            scoped_replay_id(validated, id),
         );
     }
-    if let Some(id) = validated.request_id.clone() {
+    if let Some(id) = validated.request_id.as_deref() {
         record_replay_id(
             &mut room.seen_request_ids,
             &mut room.seen_request_id_set,
-            id,
+            scoped_replay_id(validated, id),
         );
     }
     Ok(())
@@ -4550,7 +4678,7 @@ mod tests {
             record_replay_id(
                 &mut room.seen_event_ids,
                 &mut room.seen_event_id_set,
-                validated.event_id.clone(),
+                scoped_replay_id(&validated, &validated.event_id),
             );
             assert!(is_replayed(&room, &validated));
             assert!(room.history.is_empty());
@@ -5448,7 +5576,7 @@ mod tests {
         record_replay_id(
             &mut room.seen_event_ids,
             &mut room.seen_event_id_set,
-            first.event_id.clone(),
+            scoped_replay_id(&first, &first.event_id),
         );
         assert!(is_replayed(&room, &first));
         assert!(!is_replayed(&room, &second));
@@ -6207,6 +6335,8 @@ mod tests {
 mod collaboration_pair_tests;
 #[cfg(all(test, unix))]
 mod full_access_pair_tests;
+#[cfg(all(test, unix))]
+pub(crate) mod multi_peer_tests;
 #[cfg(all(test, unix))]
 mod native_session_pair_tests;
 #[cfg(test)]

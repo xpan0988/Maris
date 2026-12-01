@@ -35,6 +35,8 @@ impl RuntimePairV1 {
             &self.windows.runtime.paths,
             &self.windows.host_ref(),
             &crate::full_access::GrantFullAccessV1 {
+                expected_fingerprint: None,
+                peer_host_ref: None,
                 room_id: ROOM.into(),
                 understood: true,
             },

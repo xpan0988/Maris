@@ -96,6 +96,9 @@ pub(crate) struct MemberInviteV1 {
 pub(crate) enum OutboxV1 {
     Pending,
     Delivered { at: i64 },
+    /// The linked device received it and refused to keep it (its bounds or
+    /// authorship checks): it is not shown there, and it is not sent again.
+    Refused { at: i64 },
 }
 
 /// A member as an invitation describes it: no folder, no session.
@@ -201,6 +204,16 @@ pub(crate) fn wire_entry(entry: &EntryV1) -> AppResult<Value> {
         wire["member"] = Value::String(member.clone());
     }
     Ok(wire)
+}
+
+/// How an attention names an entry the linked device refused.
+fn entry_label(body: &EntryBodyV1) -> String {
+    match body {
+        EntryBodyV1::Message { from, to, .. } => format!("a message from {from} to {to}"),
+        EntryBodyV1::Summary { .. } => "a summary".into(),
+        EntryBodyV1::Turn { .. } => "a turn's record".into(),
+        _ => "an entry".into(),
+    }
 }
 
 /// What a wire entry claims, before this device checks it.
@@ -361,6 +374,46 @@ pub(crate) struct OutgoingV1 {
     pub(crate) kind: &'static str,
     pub(crate) payload: Value,
     settles: SettlesV1,
+}
+
+impl OutgoingV1 {
+    /// The entries of a batch, each as an event of its own with a fresh
+    /// request id, so that a receipt settles exactly one entry. Empty for
+    /// anything but a batch of more than one entry.
+    pub(crate) fn singles(&self) -> Vec<OutgoingV1> {
+        let SettlesV1::Entries { collaboration_id, ids } = &self.settles else { return Vec::new() };
+        let Some(entries) = self.payload.get("entries").and_then(Value::as_array) else { return Vec::new() };
+        if ids.len() < 2 || entries.len() != ids.len() {
+            return Vec::new();
+        }
+        entries
+            .iter()
+            .zip(ids)
+            .filter_map(|(entry, id)| {
+                let payload = serde_json::to_value(CollabEntriesPayloadV1 {
+                    schema_version: WIRE_SCHEMA.into(),
+                    request_id: uuid::Uuid::new_v4().to_string(),
+                    collaboration_id: collaboration_id.clone(),
+                    entries: vec![entry.clone()],
+                })
+                .ok()?;
+                Some(OutgoingV1 {
+                    bridge_id: self.bridge_id.clone(),
+                    peer_host_ref: self.peer_host_ref.clone(),
+                    kind: COLLAB_ENTRIES_KIND,
+                    payload,
+                    settles: SettlesV1::Entries { collaboration_id: collaboration_id.clone(), ids: vec![id.clone()] },
+                })
+            })
+            .collect()
+    }
+
+    fn entry_count(&self) -> usize {
+        match &self.settles {
+            SettlesV1::Entries { ids, .. } => ids.len(),
+            _ => 0,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -643,6 +696,38 @@ impl CollaborationServiceV1 {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// The linked device received what `sent` carried and refused it: one
+    /// entry, sent on its own after a batch that was not kept whole. It is
+    /// not sent again; this device's user is told.
+    pub(crate) fn refused(&mut self, sent: &OutgoingV1) -> AppResult<()> {
+        let SettlesV1::Entries { collaboration_id, ids } = &sent.settles else { return Ok(()) };
+        let at = now();
+        let Some(item) = self.items.get_mut(collaboration_id) else { return Ok(()) };
+        let device_label = Self::device_of(&item.record).to_owned();
+        let mut changed = Vec::new();
+        for entry in item.entries.iter_mut().filter(|entry| ids.contains(&entry.id) && entry.outbox == Some(OutboxV1::Pending)) {
+            entry.outbox = Some(OutboxV1::Refused { at });
+            changed.push(entry.clone());
+        }
+        if changed.is_empty() {
+            return Ok(());
+        }
+        for entry in &changed {
+            self.save_entry(collaboration_id, entry)?;
+        }
+        let what = changed
+            .iter()
+            .map(|entry| entry_label(&entry.body))
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.attention(
+            collaboration_id,
+            None,
+            format!("{device_label} refused {what} written here: it is not shown there and is not sent again."),
+        )?;
         Ok(())
     }
 
@@ -930,7 +1015,8 @@ impl CollaborationServiceV1 {
     /// Entries the linked device wrote. Each is checked against what that
     /// device may write here: its own members' turns, messages, summaries
     /// and grants, its user's own actions, and nothing about this device's
-    /// members. Each is stored once.
+    /// members. Each is stored once. Returns how many it refused: an entry
+    /// already stored here counts as kept.
     pub(crate) fn receive_entries(&mut self, sender: &SenderV1, payload: CollabEntriesPayloadV1) -> AppResult<usize> {
         let id = payload.collaboration_id.clone();
         let item = self.item(&id)?;
@@ -968,7 +1054,8 @@ impl CollaborationServiceV1 {
                 ),
             )?;
         }
-        Ok(stored)
+        let _ = stored;
+        Ok(refused)
     }
 
     fn store_peer_entry(&mut self, id: &str, link: &BridgeLinkV1, sender: &SenderV1, entry: IncomingV1) -> AppResult<()> {
@@ -1187,24 +1274,35 @@ impl CollaborationServiceV1 {
     /// members and every entry it wrote; a copy of one it created is deleted
     /// whole. Returns the tasks of turns to ask to stop.
     pub(crate) fn purge_bridge(&mut self, bridge_id: &str) -> AppResult<Vec<String>> {
+        self.purge_bridge_for(bridge_id, None)
+    }
+
+    /// Ends the links over `bridge_id` to `peer` (or, with none, to every
+    /// device of it): a link to another device of the same Bridge stays.
+    pub(crate) fn purge_bridge_for(&mut self, bridge_id: &str, peer: Option<&str>) -> AppResult<Vec<String>> {
+        let to_peer = |host_ref: &str| peer.is_none_or(|peer| peer == host_ref);
         let invitations: Vec<_> = self
             .invitations
             .iter()
-            .filter(|(_, invitation)| invitation.bridge_id == bridge_id)
+            .filter(|(_, invitation)| invitation.bridge_id == bridge_id && to_peer(&invitation.peer_host_ref))
             .map(|(key, invitation)| (key.clone(), invitation.clone()))
             .collect();
         for (key, invitation) in invitations {
             self.invitations.remove(&key);
             self.delete_invitation(&invitation);
         }
-        self.declines.retain(|(bridge, _, _)| bridge != bridge_id);
-        self.sealing_keys.borrow_mut().remove(bridge_id);
+        self.declines
+            .retain(|(bridge, host_ref, _)| !(bridge == bridge_id && to_peer(host_ref)));
+        if peer.is_none() {
+            self.sealing_keys.borrow_mut().remove(bridge_id);
+        }
         let linked: Vec<(String, bool)> = self
             .items
             .values()
             .filter_map(|item| {
                 let link = item.record.link.as_ref()?;
-                (link.bridge_id == bridge_id).then(|| (item.record.id.clone(), link.home))
+                (link.bridge_id == bridge_id && to_peer(&link.peer_host_ref))
+                    .then(|| (item.record.id.clone(), link.home))
             })
             .collect();
         let mut stop = Vec::new();
@@ -1251,7 +1349,7 @@ impl CollaborationServiceV1 {
 
     /// Ends every link whose Bridge pin no longer matches (`pin_of`).
     /// Returns the tasks of turns to ask to stop.
-    pub(crate) fn settle_links(&mut self, pin_of: impl Fn(&str) -> Option<PinV1>) -> AppResult<Vec<String>> {
+    pub(crate) fn settle_links(&mut self, pin_of: impl Fn(&str, &str) -> Option<PinV1>) -> AppResult<Vec<String>> {
         let mut bridges: Vec<(String, String, String)> = self
             .items
             .values()
@@ -1265,9 +1363,9 @@ impl CollaborationServiceV1 {
         bridges.dedup();
         let mut stop = Vec::new();
         for (bridge_id, peer_host_ref, device_key) in bridges {
-            let holds = pin_of(&bridge_id).is_some_and(|pin| pin.device_key == device_key && pin.peer_host_ref == peer_host_ref);
+            let holds = pin_of(&bridge_id, &peer_host_ref).is_some_and(|pin| pin.device_key == device_key && pin.peer_host_ref == peer_host_ref);
             if !holds {
-                stop.extend(self.purge_bridge(&bridge_id)?);
+                stop.extend(self.purge_bridge_for(&bridge_id, Some(&peer_host_ref))?);
             }
         }
         Ok(stop)
@@ -1444,8 +1542,10 @@ use crate::host_runtime::HostRuntime;
 /// How long a send may wait out the receiver's rate limit.
 const SEND_PATIENCE: std::time::Duration = std::time::Duration::from_secs(4);
 
-fn pin_of(paths: &crate::storage::AppPaths, bridge_id: &str) -> Option<PinV1> {
-    crate::storage::bridge_peer_pin(paths, bridge_id)
+/// The pin of `peer` in `bridge_id`, or of the Bridge's only peer when none
+/// is named.
+fn pin_of(paths: &crate::storage::AppPaths, bridge_id: &str, peer: Option<&str>) -> Option<PinV1> {
+    crate::storage::bridge_peer_pin(paths, bridge_id, peer)
         .ok()
         .flatten()
         .map(|pin| PinV1 {
@@ -1457,7 +1557,10 @@ fn pin_of(paths: &crate::storage::AppPaths, bridge_id: &str) -> Option<PinV1> {
 /// The label this device's user knows the device by: as trusted, as paired
 /// by code, as the Bridge shows its peer, or as the Bridge names it.
 pub(crate) fn device_label(paths: &crate::storage::AppPaths, bridge_id: &str, fingerprint: &str) -> String {
-    let pin = crate::storage::bridge_peer_pin(paths, bridge_id).ok().flatten();
+    // The pin of the device this fingerprint names, among the Bridge's peers.
+    let pin = crate::storage::bridge_peer_pins(paths, bridge_id)
+        .ok()
+        .and_then(|pins| pins.into_iter().find(|pin| crate::device_identity::fingerprint(&pin.peer_device_public_key) == fingerprint));
     crate::storage::list_trusted_devices(paths)
         .ok()
         .and_then(|devices| devices.into_iter().find(|device| device.fingerprint == fingerprint).map(|device| device.label))
@@ -1485,7 +1588,7 @@ pub(crate) fn device_label(paths: &crate::storage::AppPaths, bridge_id: &str, fi
 /// The link a new invitation over `bridge_id` makes: the Bridge must be
 /// paired with a device by code.
 pub(crate) fn link_for(paths: &crate::storage::AppPaths, bridge_id: &str) -> AppResult<BridgeLinkV1> {
-    let pin = pin_of(paths, bridge_id).ok_or_else(|| {
+    let pin = pin_of(paths, bridge_id, None).ok_or_else(|| {
         AppError::InvalidInput("That Bridge is not paired with a device. Pair it with a code first.".into())
     })?;
     let fingerprint = fingerprint_of(&pin.device_key).unwrap_or_default();
@@ -1504,7 +1607,7 @@ pub(crate) fn settle(runtime: &HostRuntime) {
     let stop = runtime
         .collaborations
         .lock()
-        .settle_links(|bridge_id| pin_of(&runtime.paths, bridge_id))
+        .settle_links(|bridge_id, peer| pin_of(&runtime.paths, bridge_id, Some(peer)))
         .unwrap_or_default();
     stop_turns(runtime, &stop);
 }
@@ -1513,6 +1616,17 @@ fn stop_turns(runtime: &HostRuntime, task_ids: &[String]) {
     if !task_ids.is_empty() {
         runtime.native_agents.lock().stop_tasks_with_code(task_ids, LINK_ENDED_CODE);
     }
+}
+
+/// One device of `bridge_id` left, was forgotten or paired anew, while the
+/// Bridge keeps others: only links to that device end.
+pub(crate) fn purge_peer(runtime: &HostRuntime, bridge_id: &str, peer_host_ref: &str) -> AppResult<()> {
+    let stop = runtime
+        .collaborations
+        .lock()
+        .purge_bridge_for(bridge_id, Some(peer_host_ref))?;
+    stop_turns(runtime, &stop);
+    Ok(())
 }
 
 /// Burn of `bridge_id` (from `purge_bridge_runtime_authority`).
@@ -1567,30 +1681,78 @@ pub(crate) async fn sync(runtime: Arc<HostRuntime>) {
         let Some(binding) = sessions.get(&item.bridge_id).cloned().flatten() else {
             continue;
         };
-        let sent = async {
-            let context =
-                crate::room_control::room_control_session_context_for_peer(&runtime, &binding.bridge_id, &binding.peer_route_ref)?;
-            crate::room_control::send_room_control_event_with_backpressure(
-                runtime.clone(),
-                &binding.bridge_id,
-                || crate::room_control::native_agent_event(item.kind, item.payload.clone(), &context),
-                Some(crate::room_control::selected_peer_route(&binding.bridge_id, &binding.peer_route_ref)),
-                SEND_PATIENCE,
-            )
-            .await
-        }
-        .await;
-        match sent {
-            Ok(_) => {
+        let settled = match send_one(&runtime, &binding, &item).await {
+            Sent::Kept => {
                 let _ = runtime.collaborations.lock().delivered(&item);
+                true
             }
-            Err(_) => {
-                // Order matters within a device: the rest wait.
-                sessions.insert(item.bridge_id.clone(), None);
+            // A batch the device did not keep whole: each entry again on its
+            // own, so each receipt settles exactly one entry.
+            Sent::PartlyKept if item.entry_count() > 1 => {
+                let mut all = true;
+                for single in item.singles() {
+                    match send_one(&runtime, &binding, &single).await {
+                        Sent::Kept => {
+                            let _ = runtime.collaborations.lock().delivered(&single);
+                        }
+                        Sent::PartlyKept => {
+                            let _ = runtime.collaborations.lock().refused(&single);
+                        }
+                        Sent::Failed => {
+                            all = false;
+                            break;
+                        }
+                    }
+                }
+                all
             }
+            Sent::PartlyKept => {
+                let _ = runtime.collaborations.lock().refused(&item);
+                true
+            }
+            Sent::Failed => false,
+        };
+        if !settled {
+            // Order matters within a device: the rest wait.
+            sessions.insert(item.bridge_id.clone(), None);
         }
     }
     syncing.store(false, Ordering::Release);
+}
+
+/// What one send settled.
+enum Sent {
+    /// The receipt says the device kept everything the event carried.
+    Kept,
+    /// The receipt says it kept only part (or, for one entry, none).
+    PartlyKept,
+    /// Not delivered, or not known to be: it stays in the outbox.
+    Failed,
+}
+
+async fn send_one(runtime: &Arc<HostRuntime>, binding: &HostSessionBinding, item: &OutgoingV1) -> Sent {
+    let sent = async {
+        let context =
+            crate::room_control::room_control_session_context_for_peer(runtime, &binding.bridge_id, &binding.peer_route_ref)?;
+        crate::room_control::send_room_control_event_with_backpressure(
+            runtime.clone(),
+            &binding.bridge_id,
+            || crate::room_control::native_agent_event(item.kind, item.payload.clone(), &context),
+            Some(crate::room_control::selected_peer_route(&binding.bridge_id, &binding.peer_route_ref)),
+            SEND_PATIENCE,
+        )
+        .await
+    }
+    .await;
+    match sent {
+        Ok(_) => Sent::Kept,
+        Err(error)
+            if crate::room_control::delivery_failure(&error) == crate::room_control::ControlDeliveryFailureV1::PartlyKept =>
+        {
+            Sent::PartlyKept
+        }
+        Err(_) => Sent::Failed,
+    }
 }
 
 /// Why a received event was refused.
@@ -1604,9 +1766,11 @@ pub(crate) enum RefusedV1 {
 /// A `native_agent.collab_member` or `native_agent.collab_entries` event
 /// that arrived on exactly `binding`. Stored (or refused) before the
 /// transport receipt is sent; what it makes possible starts afterwards.
-pub(crate) fn receive(runtime: &Arc<HostRuntime>, kind: &str, payload: Value, binding: &HostSessionBinding) -> Result<(), RefusedV1> {
+/// `Ok(true)` when this device kept everything the event carried;
+/// `Ok(false)` when it refused part of a batch (and kept the rest).
+pub(crate) fn receive(runtime: &Arc<HostRuntime>, kind: &str, payload: Value, binding: &HostSessionBinding) -> Result<bool, RefusedV1> {
     let device = crate::host_runtime::verified_peer_device_for(runtime, binding).ok_or(RefusedV1::Identity)?;
-    let pin = pin_of(&runtime.paths, &binding.bridge_id).ok_or(RefusedV1::Identity)?;
+    let pin = pin_of(&runtime.paths, &binding.bridge_id, Some(binding.peer_host_ref.as_str())).ok_or(RefusedV1::Identity)?;
     let device_key = crate::crypto::encode_key(&device.public_key);
     if pin.device_key != device_key || pin.peer_host_ref != binding.peer_host_ref.as_str() || device.binding.bridge_id != binding.bridge_id {
         return Err(RefusedV1::Identity);
@@ -1643,9 +1807,10 @@ pub(crate) fn receive(runtime: &Arc<HostRuntime>, kind: &str, payload: Value, bi
                         .collaborations
                         .lock()
                         .receive_invitation(&sender, payload, &workspace)
+                        .map(|()| true)
                         .map_err(refused)
                 }
-                MemberOpV1::Decline => runtime.collaborations.lock().receive_decline(&sender, payload).map_err(refused),
+                MemberOpV1::Decline => runtime.collaborations.lock().receive_decline(&sender, payload).map(|()| true).map_err(refused),
             }
         }
         COLLAB_ENTRIES_KIND => {
@@ -1655,7 +1820,7 @@ pub(crate) fn receive(runtime: &Arc<HostRuntime>, kind: &str, payload: Value, bi
                 .collaborations
                 .lock()
                 .receive_entries(&sender, payload)
-                .map(|_| ())
+                .map(|refused| refused == 0)
                 .map_err(refused)
         }
         _ => Err(RefusedV1::Invalid("Unknown collaboration event.".into())),
@@ -1708,7 +1873,7 @@ pub(crate) fn answer(runtime: &Arc<HostRuntime>, collaboration_id: &str, alias: 
     let Some(invitation) = invitation else {
         return invalid("That invitation is no longer here.");
     };
-    let pin = pin_of(&runtime.paths, &invitation.bridge_id);
+    let pin = pin_of(&runtime.paths, &invitation.bridge_id, Some(&invitation.peer_host_ref));
     let holds = fingerprint_of(&invitation.peer_device_key).is_some_and(|fingerprint| {
         share_holds(&runtime.paths, &invitation.bridge_id, &fingerprint, Path::new(&invitation.workspace))
     });

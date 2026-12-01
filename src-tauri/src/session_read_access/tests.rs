@@ -860,6 +860,8 @@ impl FixtureV1 {
             &self.paths,
             &self.windows,
             &crate::full_access::GrantFullAccessV1 {
+                expected_fingerprint: None,
+                peer_host_ref: None,
                 room_id: BRIDGE.into(),
                 understood: true,
             },

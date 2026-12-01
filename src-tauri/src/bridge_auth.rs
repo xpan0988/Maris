@@ -219,10 +219,14 @@ pub struct BridgeAuthState {
 }
 
 impl BridgeAuthState {
-    pub(crate) fn purge_room(&mut self, room_id: &str) {
+    pub(crate) fn clear_pairings(&mut self, room_id: &str) {
         self.pending_pairings.retain(|(room, _), _| room != room_id);
         self.completed_pairings
             .retain(|(room, _), _| room != room_id);
+    }
+
+    pub(crate) fn purge_room(&mut self, room_id: &str) {
+        self.clear_pairings(room_id);
         self.reconnect_challenges
             .retain(|_, challenge| challenge.room_id != room_id);
     }
@@ -362,6 +366,16 @@ fn local_device_identity(state: &AppState) -> AppResult<DeviceIdentity> {
 // Pairing: Host side
 // ---------------------------------------------------------------------------
 
+/// Adding a device to a Bridge beside the paired ones (Stage L2). Off in
+/// the product until it is enabled; a test build may turn it on with
+/// `PASTEY_TEST_ADD_BRIDGE_DEVICES` (the UI bridge and its tests).
+const ADDING_BRIDGE_DEVICES: bool = false;
+
+/// Whether this Host may add a device to a Bridge.
+pub(crate) fn adding_bridge_devices() -> bool {
+    ADDING_BRIDGE_DEVICES || (cfg!(test) && std::env::var_os("PASTEY_TEST_ADD_BRIDGE_DEVICES").is_some())
+}
+
 /// Answers a pairing query once for every Bridge with an open pairing code.
 /// Each first answer spends one guess of that code; a repeated query (the
 /// joiner resends over lossy links) gets the same answer for free.
@@ -426,6 +440,7 @@ fn answer_pair_query_for_room(
     expires_at: i64,
     transport_public_key: &str,
 ) -> Option<PairOffer> {
+    let _pairing = state.bridge_pairing.lock();
     let now = storage::now_ts();
     let key = (room_id.to_string(), query.request_id.clone());
     {
@@ -443,7 +458,11 @@ fn answer_pair_query_for_room(
         crate::config::master_key(&config).ok()?
     };
     let room = storage::get_room_by_id(&state.paths, room_id).ok()?;
-    let code = storage::read_room_code(&room, &master_key).ok()?;
+    let code = match storage::read_add_device_pairing_code(&state.paths, room_id, &master_key).ok()? {
+        Some(code) if cfg!(test) || adding_bridge_devices() => code,
+        Some(_) => return None,
+        None => storage::read_room_code(&room, &master_key).ok()?,
+    };
     let identity = local_device_identity(state).ok()?;
     let (offer, pending) = build_pair_offer(
         query,
@@ -574,6 +593,16 @@ pub(crate) struct AdmittedPairing {
     /// An identical retry of an already admitted join. It changes nothing:
     /// a copy replayed from elsewhere must not move the peer's endpoint.
     pub(crate) retry: bool,
+    completion: Option<((String, String), CompletedPairing)>,
+}
+
+impl AdmittedPairing {
+    pub(crate) fn complete(mut self, state: &AppState) -> JoinAck {
+        if let Some((key, completion)) = self.completion.take() {
+            state.bridge_auth.lock().completed_pairings.insert(key, completion);
+        }
+        self.ack
+    }
 }
 
 /// Verifies a pairing `/join` against the exact offer this Host answered.
@@ -608,6 +637,7 @@ pub(crate) fn accept_pair_join(
                 ack: completed.ack.clone(),
                 peer_device_public_key: device_public_key,
                 retry: true,
+                completion: None,
             })
         } else {
             Err(refused())
@@ -646,19 +676,17 @@ pub(crate) fn accept_pair_join(
     // One code admits one device: every other answered offer for this Bridge
     // is void.
     auth.pending_pairings.retain(|(room, _), _| room != room_id);
-    auth.completed_pairings.insert(
-        key,
-        CompletedPairing {
-            offer_digest: pending.offer_digest,
-            join_digest,
-            ack: ack.clone(),
-            expires_at: now + PENDING_PAIRING_TTL_SECS,
-        },
-    );
+    let completion = CompletedPairing {
+        offer_digest: pending.offer_digest,
+        join_digest,
+        ack: ack.clone(),
+        expires_at: now + PENDING_PAIRING_TTL_SECS,
+    };
     Ok(AdmittedPairing {
         ack,
         peer_device_public_key: device_public_key,
         retry: false,
+        completion: Some((key, completion)),
     })
 }
 
@@ -927,7 +955,8 @@ pub(crate) fn answer_reconnect_query(
     if room.status != RoomStatus::Active {
         return None;
     }
-    let pin = storage::bridge_peer_pin(&state.paths, &query.room_id).ok()??;
+    let pin =
+        storage::bridge_peer_pin(&state.paths, &query.room_id, Some(&query.requester_host_ref)).ok()??;
     if pin.peer_host_ref != query.requester_host_ref {
         return None;
     }
@@ -1015,7 +1044,8 @@ pub(crate) fn accept_reconnect_join(
             .remove(&server_nonce)
             .ok_or_else(refused)?
     };
-    let pin = storage::bridge_peer_pin(&state.paths, room_id)?.ok_or_else(refused)?;
+    let requester = request.host_ref.as_deref().ok_or_else(refused)?;
+    let pin = storage::bridge_peer_pin(&state.paths, room_id, Some(requester))?.ok_or_else(refused)?;
     if challenge.room_id != room_id
         || &challenge.request_id != request_id
         || challenge.client_nonce != client_nonce
@@ -1093,6 +1123,11 @@ impl ReconnectAttempt {
             local_host_ref: local_host_ref.as_str().to_string(),
             pin,
         }
+    }
+
+    /// The pinned peer this attempt looks for.
+    pub(crate) fn peer_host_ref(&self) -> &str {
+        &self.pin.peer_host_ref
     }
 
     pub(crate) fn query(&self) -> ReconnectQuery {

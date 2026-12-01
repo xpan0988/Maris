@@ -192,7 +192,7 @@ async fn a_card_is_pinned_only_for_the_bridges_own_peer() {
         &memory_carrier::card("intruder-key"),
     )
     .is_err());
-    assert!(storage::bridge_carrier_pin(&windows.runtime.paths, ROOM)
+    assert!(storage::bridge_carrier_pins(&windows.runtime.paths, ROOM).map(|pins| pins.into_iter().next())
         .unwrap()
         .is_none());
     assert!(receive_card(
@@ -229,7 +229,7 @@ async fn a_card_announced_over_the_session_is_pinned_for_the_authenticated_peer(
         .is_err());
 
     announce_card(&mac.runtime).await;
-    let pin = storage::bridge_carrier_pin(&windows.runtime.paths, ROOM)
+    let pin = storage::bridge_carrier_pins(&windows.runtime.paths, ROOM).map(|pins| pins.into_iter().next())
         .unwrap()
         .expect("Windows pinned the Mac's card");
     assert_eq!(pin.peer_host_ref, mac.host_ref().as_str());
@@ -321,7 +321,7 @@ async fn a_tunnel_stream_reaches_only_the_bridge_that_pins_its_key() {
 async fn a_bridge_reconnects_through_the_carrier_with_the_same_proofs() {
     let wan = WanPair::new().await;
     let (mac, windows) = (&wan.pair.mac, &wan.pair.windows);
-    let pin = storage::bridge_peer_pin(&mac.runtime.paths, ROOM)
+    let pin = storage::bridge_peer_pin(&mac.runtime.paths, ROOM, None)
         .unwrap()
         .unwrap();
     let attempt = ReconnectAttempt::new(ROOM, &mac.host_ref(), pin);
@@ -363,7 +363,7 @@ async fn a_bridge_reconnects_through_the_carrier_with_the_same_proofs() {
 async fn a_reconnect_query_through_a_tunnel_must_match_its_pin() {
     let wan = WanPair::new().await;
     let mac = &wan.pair.mac;
-    let pin = storage::bridge_peer_pin(&mac.runtime.paths, ROOM)
+    let pin = storage::bridge_peer_pin(&mac.runtime.paths, ROOM, None)
         .unwrap()
         .unwrap();
     let link = wan.mac_link().await;
@@ -545,7 +545,7 @@ async fn burn_revokes_the_carrier_pin_and_closes_the_tunnel() {
     crate::commands::burn_bridge_scope(windows.runtime.clone(), ROOM, false)
         .await
         .unwrap();
-    assert!(storage::bridge_carrier_pin(&windows.runtime.paths, ROOM)
+    assert!(storage::bridge_carrier_pins(&windows.runtime.paths, ROOM).map(|pins| pins.into_iter().next())
         .unwrap()
         .is_none());
     assert!(storage::bridges_pinning_carrier(
@@ -580,7 +580,7 @@ async fn forgetting_the_device_revokes_its_carrier_key() {
     let wan = WanPair::new().await;
     let (mac, windows) = (&wan.pair.mac, &wan.pair.windows);
     storage::forget_known_device(&windows.runtime.paths, &device_key(mac)).unwrap();
-    assert!(storage::bridge_carrier_pin(&windows.runtime.paths, ROOM)
+    assert!(storage::bridge_carrier_pins(&windows.runtime.paths, ROOM).map(|pins| pins.into_iter().next())
         .unwrap()
         .is_none());
     assert!(!Inbound {
@@ -596,8 +596,15 @@ async fn a_carrier_pin_does_not_outlive_its_peer_pin() {
     let wan = WanPair::new().await;
     let windows = &wan.pair.windows;
     let newcomer = HostRef::from_device_id("newcomer").unwrap();
-    storage::pin_bridge_peer(&windows.runtime.paths, ROOM, newcomer.as_str(), &[7u8; 32]).unwrap();
-    assert!(storage::bridge_carrier_pin(&windows.runtime.paths, ROOM)
+    storage::pin_bridge_peer_as(
+        &windows.runtime.paths,
+        ROOM,
+        newcomer.as_str(),
+        &[7u8; 32],
+        storage::PinModeV1::Replace,
+    )
+    .unwrap();
+    assert!(storage::bridge_carrier_pins(&windows.runtime.paths, ROOM).map(|pins| pins.into_iter().next())
         .unwrap()
         .is_none());
 }

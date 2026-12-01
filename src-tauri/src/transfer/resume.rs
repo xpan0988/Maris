@@ -184,7 +184,21 @@ pub(crate) fn open_offer(
 /// pin falls back to the sender's transport key, so resume then works only
 /// within one session.
 pub(crate) fn peer_identity(state: &AppState, room_id: &str, sender_key: &str) -> String {
-    match storage::bridge_peer_pin(&state.paths, room_id) {
+    // The pin of the peer whose current session uses `sender_key`: on a
+    // Bridge with several peers, each keeps its own partials.
+    let host_ref = storage::list_bridge_peer_endpoints(&state.paths, room_id)
+        .ok()
+        .and_then(|peers| {
+            peers
+                .into_iter()
+                .find(|peer| peer.transport_public_key.as_deref() == Some(sender_key))
+                .and_then(|peer| peer.logical_host_ref)
+        });
+    let pin = match host_ref.as_deref() {
+        Some(host_ref) => storage::bridge_peer_pin(&state.paths, room_id, Some(host_ref)),
+        None => storage::bridge_peer_pin(&state.paths, room_id, None),
+    };
+    match pin {
         Ok(Some(pin)) => format!("device:{}", hex::encode(pin.peer_device_public_key)),
         _ => format!("key:{sender_key}"),
     }
@@ -215,6 +229,22 @@ pub(crate) fn expire(state: &AppState) {
 }
 
 /// Burn: no partial of this Bridge survives it.
+/// Deletes the partials one device sent over a Bridge (`peer` as
+/// `peer_identity` names it); other devices' partials stay.
+pub(crate) fn purge_room_peer(state: &AppState, room_id: &str, peer: &str) {
+    let purged: Vec<ResumablePartial> = {
+        let mut kept = state.resumable_receives.lock();
+        let (purged, live) = std::mem::take(&mut *kept)
+            .into_iter()
+            .partition(|partial| partial.room_id == room_id && partial.peer == peer);
+        *kept = live;
+        purged
+    };
+    for partial in purged {
+        delete_part(&partial.part_path, "bridge_peer_left");
+    }
+}
+
 pub(crate) fn purge_room(state: &AppState, room_id: &str) {
     let purged: Vec<ResumablePartial> = {
         let mut kept = state.resumable_receives.lock();

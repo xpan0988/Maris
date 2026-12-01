@@ -403,7 +403,7 @@ async fn bootstrap_room_servers(state: Arc<AppState>) -> AppResult<()> {
 async fn reconcile_once(state: Arc<AppState>) -> AppResult<()> {
     crate::transfer::expire_resumable_partials(&state);
     invalidate_unreachable_sessions(state.clone()).await?;
-    reconnect_preserved_bridges(state.clone()).await?;
+    reconnect_preserved_bridges(state.clone(), &discovery::DiscoveryTargets::Lan).await?;
     // Tell connected peers how to reach this device across the internet,
     // when that changed. Never authority; the peer pins it per Bridge.
     crate::connectivity::announce_card(&state).await;
@@ -446,15 +446,26 @@ async fn invalidate_unreachable_sessions(state: Arc<AppState>) -> AppResult<()> 
                 &room.id,
                 &peer.peer_session_id,
             )? {
-                state
-                    .bridge_reconnect_rotations
-                    .lock()
-                    .insert(room.id.clone());
-                state
-                    .bridge_reconnect_attempts
-                    .lock()
-                    .insert(room.id.clone(), 0);
-                room_control::clear_room_control_state(&state, &room.id);
+                // With other peers still connected, only this peer's session
+                // ends: its Native Agent session, terminals and Reviews. The
+                // others keep their sessions, replay window and room-server
+                // key (Stage L4).
+                if let Some(host_ref) = peer.logical_host_ref.as_deref() {
+                    state.bridge_reconnect_attempts.lock().remove(&format!("{}\n{host_ref}", room.id));
+                }
+                let others = peer.logical_host_ref.as_deref().filter(|host_ref| {
+                    storage::other_peer_connected(&state.paths, &room.id, host_ref).unwrap_or(true)
+                });
+                match others {
+                    Some(host_ref) => state.purge_room_peer(&room.id, host_ref),
+                    None => {
+                        state
+                            .bridge_reconnect_rotations
+                            .lock()
+                            .insert(room.id.clone());
+                        room_control::clear_room_control_state(&state, &room.id);
+                    }
+                }
                 logging::write_transfer_line(&format!(
                     "[pastey bridge-lifecycle] event=peer_session_invalidated room_id={} peer_session_id={} reason=liveness_probe_failed",
                     room.id, peer.peer_session_id
@@ -699,54 +710,55 @@ impl AppState {
     }
 }
 
-async fn reconnect_preserved_bridges(state: Arc<AppState>) -> AppResult<()> {
+async fn reconnect_preserved_bridges(
+    state: Arc<AppState>,
+    local_targets: &discovery::DiscoveryTargets,
+) -> AppResult<()> {
     for room in storage::list_rooms(&state.paths)? {
         if room.status != RoomStatus::Active {
             continue;
         }
         let peers = storage::list_bridge_peer_endpoints(&state.paths, &room.id)?;
-        if peers.is_empty()
-            || peers
-                .iter()
-                .any(|peer| peer.liveness == BridgePeerLiveness::Connected)
-        {
+        let pins = storage::bridge_peer_pins(&state.paths, &room.id)?;
+        if peers.is_empty() || pins.is_empty() {
             continue;
         }
-        // Only a Bridge pinned to a peer device can prove it is talking to
-        // that device again. An unpinned Bridge waits for explicit pairing.
-        if storage::bridge_peer_pin(&state.paths, &room.id)?.is_none() {
-            continue;
-        }
-        storage::mark_bridge_reconnect_started(&state.paths, &room.id)?;
-        if state.bridge_reconnect_rotations.lock().remove(&room.id) {
-            let _ = transfer::stop_room_server(state.clone(), &room.id).await;
-        }
-        transfer::start_room_server(state.clone(), &room.id).await?;
-
-        match reconnect_room(state.clone(), &room).await {
-            Ok(()) => {
-                state.bridge_reconnect_attempts.lock().remove(&room.id);
-                logging::write_transfer_line(&format!(
-                    "[pastey bridge-lifecycle] event=reconnected room_id={}",
-                    room.id
-                ));
+        let connected = |host_ref: &str| peers.iter().any(|peer| {
+            peer.liveness == BridgePeerLiveness::Connected
+                && peer.logical_host_ref.as_deref() == Some(host_ref)
+        });
+        if !peers.iter().any(|peer| peer.liveness == BridgePeerLiveness::Connected) {
+            if state.bridge_reconnect_rotations.lock().remove(&room.id) {
+                let _ = transfer::stop_room_server(state.clone(), &room.id).await;
             }
-            Err(error) => {
-                let attempts = {
-                    let mut attempts = state.bridge_reconnect_attempts.lock();
-                    let entry = attempts.entry(room.id.clone()).or_default();
-                    *entry = entry.saturating_add(1);
-                    *entry
-                };
-                if attempts >= DISCONNECTED_AFTER_ATTEMPTS {
-                    storage::mark_bridge_reconnect_failed(&state.paths, &room.id)?;
+            transfer::start_room_server(state.clone(), &room.id).await?;
+        }
+        for pin in pins.into_iter().filter(|pin| !connected(&pin.peer_host_ref)) {
+            let key = format!("{}\n{}", room.id, pin.peer_host_ref);
+            match reconnect_room_peer(state.clone(), &room, pin.clone(), local_targets).await {
+                Ok(()) => {
+                    state.bridge_reconnect_attempts.lock().remove(&key);
                 }
-                logging::write_transfer_line(&format!(
-                    "[pastey bridge-lifecycle] event=reconnect_pending room_id={} attempt={} reason={:?}",
-                    room.id,
-                    attempts,
-                    error.message()
-                ));
+                Err(error) => {
+                    let attempts = {
+                        let mut attempts = state.bridge_reconnect_attempts.lock();
+                        let entry = attempts.entry(key).or_default();
+                        *entry = entry.saturating_add(1);
+                        *entry
+                    };
+                    storage::set_bridge_peer_reconnect_liveness(
+                        &state.paths,
+                        &room.id,
+                        &pin.peer_host_ref,
+                        attempts < DISCONNECTED_AFTER_ATTEMPTS,
+                    )?;
+                    logging::write_transfer_line(&format!(
+                        "[pastey bridge-lifecycle] event=peer_reconnect_pending room_id={} attempt={} reason={:?}",
+                        room.id,
+                        attempts,
+                        error.message()
+                    ));
+                }
             }
         }
     }
@@ -755,14 +767,26 @@ async fn reconnect_preserved_bridges(state: Arc<AppState>) -> AppResult<()> {
 
 /// Finds the pinned peer again and proves both sides' device keys over a
 /// fresh transcript. A changed key or HostRef is never accepted here.
+#[cfg(test)]
 async fn reconnect_room(state: Arc<AppState>, room: &StoredRoom) -> AppResult<()> {
-    let pin = storage::bridge_peer_pin(&state.paths, &room.id)?.ok_or_else(|| {
+    let pin = storage::bridge_peer_pin(&state.paths, &room.id, None)?.ok_or_else(|| {
         AppError::InvalidInput("This Bridge must be paired again before it can reconnect.".into())
     })?;
-    let attempt = crate::bridge_auth::ReconnectAttempt::new(&room.id, &state.local_host_ref, pin);
+    reconnect_room_peer(state, room, pin, &discovery::DiscoveryTargets::Lan).await
+}
+
+/// Finds one pinned peer of a Bridge again and proves both sides' device
+/// keys over a fresh transcript.
+async fn reconnect_room_peer(
+    state: Arc<AppState>,
+    room: &StoredRoom,
+    pin: storage::BridgePeerPin,
+    local_targets: &discovery::DiscoveryTargets,
+) -> AppResult<()> {
+    let attempt = crate::bridge_auth::ReconnectAttempt::new(&room.id, &state.local_host_ref, pin.clone());
     // A peer on another network is looked for where the user said it is;
     // the LAN broadcast still finds a peer that came back to this network.
-    let remembered = storage::get_bridge_peer_address(&state.paths, &room.id)?;
+    let remembered = storage::get_bridge_peer_address(&state.paths, &room.id, Some(&pin.peer_host_ref))?;
     let unicast = match remembered.as_deref() {
         Some(address) => match discovery::resolve_peer_targets(address).await {
             Ok(targets) => discovery::discover_reconnect(&attempt, &targets).await.ok(),
@@ -776,7 +800,7 @@ async fn reconnect_room(state: Arc<AppState>, room: &StoredRoom) -> AppResult<()
     let (peer_host, peer_port, verified) = match unicast {
         Some((source, verified)) => (source.ip().to_string(), verified.offer.port, verified),
         None => {
-            let lan = discovery::discover_reconnect(&attempt, &discovery::DiscoveryTargets::Lan);
+            let lan = discovery::discover_reconnect(&attempt, local_targets);
             let internet = async {
                 if crate::connectivity::local_card(&state).is_none() {
                     return Err(AppError::Network("Internet connectivity is off.".into()));
@@ -803,18 +827,23 @@ async fn reconnect_room(state: Arc<AppState>, room: &StoredRoom) -> AppResult<()
     let digest = attempt.authenticate_join(&identity, &verified, &mut request);
     let response = transfer::post_join(&peer_host, peer_port, &room.id, &request).await?;
     attempt.verify_ack(&verified, &digest, &response)?;
+    let _pairing = state.bridge_pairing.lock();
+    if storage::bridge_peer_pin(&state.paths, &room.id, Some(&pin.peer_host_ref))? != Some(pin) {
+        return Err(AppError::InvalidInput("The Bridge's paired device changed during reconnect.".into()));
+    }
     let peer_host_ref =
         HostRef::parse_peer(verified.offer.host_ref.clone(), &state.local_host_ref)?;
-    storage::update_room_peer(
+    storage::record_joined_bridge_peer(
         &state.paths,
         &room.id,
-        Some(&peer_host),
-        Some(peer_port),
-        Some(&response.device_name),
-        Some(&verified.offer.transport_public_key),
-        RoomStatus::Active,
+        peer_host_ref.as_str(),
+        &peer_host,
+        peer_port,
+        &response.device_name,
+        &verified.offer.transport_public_key,
+        // A pinned peer reconnecting: the Bridge's other peers keep theirs.
+        storage::PinModeV1::Add,
     )?;
-    storage::bind_legacy_room_peer_host_ref(&state.paths, &room.id, peer_host_ref.as_str())?;
     Ok(())
 }
 
@@ -829,6 +858,61 @@ mod tests {
         models::{BridgePeerJoinMethod, LocalRole},
         storage::AppPaths,
     };
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_restarted_peer_reconnects_without_changing_the_other_peers_session() {
+        use crate::native_agent::NativeAgentTaskStateV1;
+        use crate::room_control::multi_peer_tests::{cancel, RuntimeTrioV1};
+        use crate::room_control::runtime_pair_tests::{serve, ROOM};
+
+        let mut trio = RuntimeTrioV1::new().await;
+        let task_b = "native-agent:kept-during-c-reconnect";
+        let task_c = "native-agent:interrupted-by-c-restart";
+        trio.hold(&trio.b, task_b);
+        trio.hold(&trio.c, task_c);
+        trio.give_full_access(&trio.b);
+        trio.give_full_access(&trio.c);
+        let a = trio.a.runtime.clone();
+        let original_b = a.resolve_current_remote_host_session(ROOM, &trio.b.host_ref()).await.unwrap();
+        let original_c = a.resolve_current_remote_host_session(ROOM, &trio.c.host_ref()).await.unwrap();
+        let a_key = a.active_servers.lock()[ROOM].transport_public_key();
+
+        serve(&mut trio.c).await;
+        for _ in 0..LIVENESS_FAILURES_BEFORE_INVALIDATION {
+            invalidate_unreachable_sessions(a.clone()).await.unwrap();
+        }
+        assert_eq!(trio.state(task_c), Some(NativeAgentTaskStateV1::Interrupted));
+        assert_eq!(trio.state(task_b), Some(NativeAgentTaskStateV1::Queued));
+        assert!(!a.active_servers.lock().is_empty());
+        assert!(a.resolve_current_remote_host_session(ROOM, &trio.c.host_ref()).await.is_err());
+
+        // Let the production discovery exchange target C directly on this
+        // machine. C still makes the real signed offer and serves /join.
+        let socket = tokio::net::UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
+        let targets = discovery::DiscoveryTargets::Unicast(vec![socket.local_addr().unwrap()]);
+        let c_runtime = trio.c.runtime.clone();
+        let responder = tokio::spawn(async move {
+            let mut bytes = [0; 4096];
+            let (len, source) = socket.recv_from(&mut bytes).await.unwrap();
+            let query = serde_json::from_slice(&bytes[..len]).unwrap();
+            let offer = crate::bridge_auth::answer_reconnect_query(&c_runtime, &query).unwrap();
+            socket.send_to(&serde_json::to_vec(&offer).unwrap(), source).await.unwrap();
+        });
+        reconnect_preserved_bridges(a.clone(), &targets).await.unwrap();
+        responder.await.unwrap();
+
+        let current_c = a.resolve_current_remote_host_session(ROOM, &trio.c.host_ref()).await.unwrap();
+        let current_b = a.resolve_current_remote_host_session(ROOM, &trio.b.host_ref()).await.unwrap();
+        assert_ne!(current_c.binding().peer_route_ref, original_c.binding().peer_route_ref);
+        assert_eq!(current_b.binding().peer_route_ref, original_b.binding().peer_route_ref);
+        assert_eq!(a.active_servers.lock()[ROOM].transport_public_key(), a_key);
+        assert!(trio.holds_full_access(&trio.b));
+        assert!(trio.holds_full_access(&trio.c));
+
+        assert!(trio.send_native(&trio.c, &trio.a, "native_agent.cancel", cancel(&trio.a, task_b)).await.is_err());
+        trio.send_native(&trio.b, &trio.a, "native_agent.cancel", cancel(&trio.a, task_b)).await.unwrap();
+        assert_eq!(trio.state(task_b), Some(NativeAgentTaskStateV1::Cancelled));
+    }
 
     const ROOM_ID: &str = "resolver-room";
 
@@ -1116,9 +1200,9 @@ mod tests {
     #[tokio::test]
     async fn an_unpinned_bridge_does_not_attempt_reconnect() {
         let fixture = ResolverFixture::new("unpinned").await;
-        assert!(storage::bridge_peer_pin(&fixture.runtime.paths, ROOM_ID)
+        assert!(storage::bridge_peer_pins(&fixture.runtime.paths, ROOM_ID)
             .unwrap()
-            .is_none());
+            .is_empty());
         let error = reconnect_room(fixture.runtime.clone(), &fixture.room)
             .await
             .unwrap_err();

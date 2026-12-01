@@ -17,7 +17,7 @@ import {
 import type { RoomInfo } from "../../lib/types";
 import { expiryLabel } from "../../lib/fullAccess";
 import { peerShareGuidance, SHARE_DURATIONS, shareLocation, shareStateNote, shareSummary, visibleShares, type PeerShareKnowledge } from "../../lib/workspaceShares";
-import { Badge, Dialog, Icon, ListRow, Notice, Switch, errorText } from "./ui";
+import { Badge, Dialog, Field, Icon, ListRow, Notice, Switch, errorText } from "./ui";
 
 const FOCUS_REFRESH_MS = 15_000;
 /** A question that failed is asked once more after this long. */
@@ -90,11 +90,19 @@ export type PeerShares = ReturnType<typeof usePeerSharedWorkspaces>;
  * which only that device's user can change. */
 export function BridgeWorkspaces({ room, members, peers }: { room: RoomInfo; members: readonly BridgePeerSession[]; peers: readonly BridgePeerSession[] }) {
   const others = members.filter((member) => member.hostRef);
-  const peerName = others.length === 1 ? others[0].displayName : "the other device";
+  const [hostRef, setHostRef] = useState("");
+  const devices = room.paired_devices ?? [];
+  const selected = devices.find((device) => device.hostRef === hostRef) ?? devices[0];
+  const peerName = selected?.label ?? (others.length === 1 ? others[0].displayName : "the other device");
   return <section className="inspector-section" aria-label="Workspaces">
     <h3>Workspaces</h3>
     <p className="small muted">Folders shared over this Bridge. Each device shares only its own folders, and chooses what the other device may do in them.</p>
-    <LocalShares room={room} peerName={peerName} />
+    {devices.length > 1 ? <Field label="Share with device">
+      <select className="input" aria-label="Device for workspace sharing" value={selected?.hostRef} onChange={(event) => setHostRef(event.target.value)}>
+        {devices.map((device) => <option key={device.hostRef} value={device.hostRef}>{device.label} · {device.displayFingerprint}</option>)}
+      </select>
+    </Field> : null}
+    <LocalShares key={selected?.hostRef ?? room.id} room={room} peerName={peerName} peerHostRef={selected?.hostRef} displayFingerprint={selected?.displayFingerprint} />
     {others.map((member) => <PeerSharesCard key={member.hostRef} roomId={room.id} hostRef={member.hostRef!} name={member.displayName} routeable={peers.some((peer) => peer.hostRef === member.hostRef)} />)}
   </section>;
 }
@@ -103,11 +111,17 @@ type Draft = { path: string; readSessions: boolean; shareExcerpts: boolean; agen
 
 /** The folders this device shares with this Bridge's device. Every change
  * is this device's own command; the other device can only ask. */
-function LocalShares({ room, peerName }: { room: RoomInfo; peerName: string }) {
+function LocalShares({ room, peerName, peerHostRef, displayFingerprint }: {
+  room: RoomInfo;
+  peerName: string;
+  peerHostRef?: string;
+  displayFingerprint?: string;
+}) {
   const [shares, setShares] = useState<WorkspaceShare[]>([]);
   const [seen, setSeen] = useState<SeenPeerDevice[]>([]);
   const [fullAccess, setFullAccess] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [draftFingerprint, setDraftFingerprint] = useState<string | null>(null);
   const [confirmTrust, setConfirmTrust] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,8 +134,10 @@ function LocalShares({ room, peerName }: { room: RoomInfo; peerName: string }) {
     ]);
     setShares(nextShares);
     setSeen(nextSeen.filter((device) => device.bridgeId === room.id));
-    setFullAccess(!!nextFullAccess?.grant);
-  }, [room.id]);
+    setFullAccess(peerHostRef
+      ? !!nextFullAccess?.devices?.find((device) => device.peerHostRef === peerHostRef)?.grant
+      : !!nextFullAccess?.grant);
+  }, [room.id, peerHostRef]);
 
   useEffect(() => {
     void refresh();
@@ -129,13 +145,19 @@ function LocalShares({ room, peerName }: { room: RoomInfo; peerName: string }) {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [refresh]);
+  const device = peerHostRef
+    ? seen.find((entry) => entry.peerHostRef === peerHostRef && entry.displayFingerprint === displayFingerprint)
+    : seen[seen.length - 1];
+  const name = peerHostRef ? peerName : device?.peerName ?? peerName;
+  const visible = visibleShares(displayFingerprint ? shares.filter((share) => share.displayFingerprint === displayFingerprint) : shares);
+
   // The other device shows itself when it opens this Bridge; look again
   // until it has.
   useEffect(() => {
-    if (seen.length) return;
+    if (device) return;
     const timer = window.setInterval(() => void refresh(), 10_000);
     return () => window.clearInterval(timer);
-  }, [refresh, seen.length]);
+  }, [refresh, device]);
 
   async function act(action: () => Promise<unknown>) {
     setPending(true); setError(null);
@@ -144,15 +166,14 @@ function LocalShares({ room, peerName }: { room: RoomInfo; peerName: string }) {
     finally { setPending(false); }
   }
 
-  // One device per Bridge is the usual case; with more, the newest shown.
-  const device = seen.length ? seen[seen.length - 1] : null;
-  const name = device?.peerName ?? peerName;
-  const visible = visibleShares(shares);
-
   async function chooseFolder() {
+    if (!device) return;
     setError(null);
     const chosen = await open({ directory: true, multiple: false, title: `Share a folder of this device with ${name}` });
-    if (typeof chosen === "string") setDraft({ path: chosen, readSessions: false, shareExcerpts: false, agentRequests: false, durationHours: 24 });
+    if (typeof chosen === "string") {
+      setDraftFingerprint(device.fingerprint);
+      setDraft({ path: chosen, readSessions: false, shareExcerpts: false, agentRequests: false, durationHours: 24 });
+    }
   }
 
   const shareBlocker = !device
@@ -178,13 +199,13 @@ function LocalShares({ room, peerName }: { room: RoomInfo; peerName: string }) {
     {!device ? <div><button type="button" className="btn btn-link small" onClick={() => void refresh()}>Check again</button></div> : null}
     {error ? <p className="error-text" role="alert">{error}</p> : null}
 
-    {confirmTrust && device ? <Dialog title={`Trust ${device.peerName}?`} labelledBy="share-trust-title" onClose={() => setConfirmTrust(false)} footer={<><button type="button" className="btn" onClick={() => setConfirmTrust(false)}>Cancel</button><button type="button" className="btn btn-primary" disabled={pending} onClick={() => { setConfirmTrust(false); void act(() => trustPeerDevice(device.fingerprint)); }}>It matches. Trust</button></>}>
-      <p>{`Only continue if ${device.peerName} shows exactly this identity under Settings → This device:`}</p>
+    {confirmTrust && device ? <Dialog title={`Trust ${name}?`} labelledBy="share-trust-title" onClose={() => setConfirmTrust(false)} footer={<><button type="button" className="btn" onClick={() => setConfirmTrust(false)}>Cancel</button><button type="button" className="btn btn-primary" disabled={pending} onClick={() => { setConfirmTrust(false); void act(() => trustPeerDevice(device.fingerprint)); }}>It matches. Trust</button></>}>
+      <p>{`Only continue if ${name} shows exactly this identity under Settings → This device:`}</p>
       <p className="mono fingerprint-callout">{device.displayFingerprint}</p>
       <p className="small muted">Trusting it lets you share folders with it. It does not let it read or run anything by itself.</p>
     </Dialog> : null}
 
-    {draft && device ? <ShareDialog draft={draft} peerName={device.peerName} pending={pending} onChange={setDraft} onClose={() => setDraft(null)} onShare={() => void act(() => shareBridgeWorkspace({ roomId: room.id, deviceFingerprint: device.fingerprint, workspacePath: draft.path, durationHours: draft.durationHours, readSessions: draft.readSessions, shareExcerpts: draft.readSessions && draft.shareExcerpts, agentRequests: draft.agentRequests })).then((ok) => { if (ok) setDraft(null); })} /> : null}
+    {draft && device && draftFingerprint === device.fingerprint ? <ShareDialog draft={draft} peerName={name} pending={pending} onChange={setDraft} onClose={() => setDraft(null)} onShare={() => void act(() => shareBridgeWorkspace({ roomId: room.id, deviceFingerprint: device.fingerprint, workspacePath: draft.path, durationHours: draft.durationHours, readSessions: draft.readSessions, shareExcerpts: draft.readSessions && draft.shareExcerpts, agentRequests: draft.agentRequests })).then((ok) => { if (ok) setDraft(null); })} /> : null}
 
   </div>;
 }

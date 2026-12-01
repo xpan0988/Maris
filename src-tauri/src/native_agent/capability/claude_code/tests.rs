@@ -608,6 +608,8 @@ fn a_bridge_peer_may_ask_and_waits_for_review_unless_it_holds_full_access() {
         &paths,
         &binding.local_host_ref,
         &crate::full_access::GrantFullAccessV1 {
+            expected_fingerprint: None,
+            peer_host_ref: None,
             room_id: "room-claude".into(),
             understood: true,
         },
