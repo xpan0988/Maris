@@ -29,6 +29,7 @@ X4 is the last experiment of the 2026-11-28 architecture review: "a task where q
   - **The process outlives** the interrupt and even the app-server's exit.
   - **No fix in the native harness:** the app-server has no method to end a thread's background terminals.
   - **What Maris does now:** it reports such commands (`5324840`); see "Engineering fixes".
+  - **Decided by the user after X4 (2026-12-01):** Maris only reports leftover native processes and never ends them.
 
 ## 2. Choosing a task that is not saturated
 

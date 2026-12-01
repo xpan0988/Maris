@@ -716,7 +716,7 @@ The voided batch was rerun in a fresh bridge, from a worktree build of the score
 
   Each is live-verified with both harnesses. The last defects found are all visibility and record gaps, not boundary violations, and are fixed.
 - **Stated limit:** "Stop does not guarantee the folder is quiet": Maris reports leftover native processes and never stops them. The freeze should carry this as part of the contract, not as a bug.
-- **Gate for Remote Office:** any step that moves, syncs or hands a member's folder to another device after a stopped or completed Codex turn must treat an open unfinished-command attention as "folder possibly busy". Whether Maris may ever end such processes itself (a process-group policy) is a product and security decision for the user. It would widen what Maris does, and it is not taken here.
+- **Gate for Remote Office:** any step that moves, syncs or hands a member's folder to another device after a stopped or completed Codex turn must treat an open unfinished-command attention as "folder possibly busy". **Decided by the user (2026-12-01): Maris only reports leftover native processes and never ends them.** No process-group policy; the gate above is how such a folder is handled.
 - **Not yet live:**
   - linked devices (cross-device collaboration);
   - `outcome_unknown` recovery (it did not occur in 132 scored turns);
