@@ -154,6 +154,9 @@ pub(crate) struct MemberV1 {
     /// The automatic turn running now, until Pastey sees it end.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) auto_task: Option<String>,
+    /// The plan a local native turn started under, including across restarts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    running_plan: Option<RunningPlanV1>,
     /// That automatic turn used one of the grant's turns: a planning turn
     /// does not (R5 bounds planning on its own), so a grant counts only
     /// implementation turns.
@@ -344,10 +347,6 @@ pub(crate) fn device_private(body: &EntryBodyV1) -> bool {
                 | UserActionV1::ToolsChanged { .. }
                 | UserActionV1::AttestationChanged { .. }
         } | EntryBodyV1::Wait { .. }
-            | EntryBodyV1::PlanProposed { .. }
-            | EntryBodyV1::PlanAccepted { .. }
-            | EntryBodyV1::PlanAdopted { .. }
-            | EntryBodyV1::PlanProgress { .. }
             | EntryBodyV1::Attested { .. }
     )
 }
@@ -555,6 +554,7 @@ pub(crate) enum UserActionV1 {
     Accepted { alias: String },
     /// Every member was ready, and the user released the collaboration.
     Released,
+    ReleasedForPlanning,
     /// The user changed this collaboration's own preferences (R4).
     PreferencesChanged { note: String },
     /// The execution choice of the collaboration (`alias` absent) or of a
@@ -685,8 +685,17 @@ pub(crate) enum EntryBodyV1 {
     },
     /// A member's plan proposal for the whole collaboration (R5): the
     /// proposal is its statement; `problems` are Pastey's checks of it.
+    PlanSubmitted {
+        proposal: plan::ProposalV1,
+    },
     PlanProposed {
         revision: u32,
+        #[serde(
+            default,
+            rename = "sourceEntryId",
+            skip_serializing_if = "Option::is_none"
+        )]
+        source_entry_id: Option<String>,
         proposal: plan::ProposalV1,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         problems: Vec<String>,
@@ -705,9 +714,29 @@ pub(crate) enum EntryBodyV1 {
         revision: u32,
         #[serde(default, rename = "byUser")]
         by_user: bool,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        holds: BTreeMap<String, Vec<String>>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        owners: BTreeMap<String, String>,
+    },
+    /// A guest has applied the authoritative adoption to its local scheduler.
+    PlanApplied {
+        revision: u32,
+    },
+    /// All previous owners have applied the adoption for this task.
+    PlanReady {
+        revision: u32,
+        task: String,
+    },
+    PlanAgreement {
+        revision: u32,
+        task: String,
+        text: String,
     },
     /// Implementation progress a member reported, with what Pastey verified.
     PlanProgress {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        revision: Option<u32>,
         items: Vec<plan::ProgressV1>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         verified: Vec<String>,
@@ -779,6 +808,25 @@ pub(crate) struct EntryV1 {
     /// The convener's ownership announcement for a roster entry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) member_peer: Option<remote::WirePeerV1>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    plan_notice: Option<PlanNoticeV1>,
+}
+
+/// A convener's Maris message valid in only one planning or implementation round.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PlanNoticeV1 {
+    revision: u32,
+    phase: PhaseV1,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RunningPlanV1 {
+    task_id: String,
+    round: PlanNoticeV1,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    held: Vec<String>,
 }
 
 impl EntryV1 {
@@ -817,6 +865,7 @@ pub(crate) struct StartPlanV1 {
     /// turn carries in full (empty: not carried).
     pub(crate) plan_rules_digest: String,
     pub(crate) plan_state_digest: String,
+    round: Option<PlanNoticeV1>,
 }
 
 /// What the runtime knows of a member's folder now.
@@ -1194,9 +1243,15 @@ fn member_view(item: &CollaborationV1, member: &MemberV1, delivering: &[String])
         if record.goal.trim().is_empty() { "(none given)" } else { record.goal.trim() },
         record.members.iter().map(|other| format!("{} ({})", other.alias, other.provider.label())).collect::<Vec<_>>().join(", "),
     );
-    match record.adopted.and_then(|adopted| revision(item, adopted).map(|found| (adopted, found))) {
-        Some((adopted, (proposal, _, _))) => {
-            text.push_str(&format!("\n## Plan\n{}\n", plan::render(adopted, proposal, &progress_reports(item))));
+    match record
+        .adopted
+        .filter(|_| record.phase == PhaseV1::Implementing)
+        .and_then(|adopted| revision(item, adopted).map(|found| (adopted, found)))
+    {
+        Some((_, (proposal, _, _))) => {
+            let mut fresh = member.clone();
+            fresh.plan_state_seen.clear();
+            text.push_str(&format!("\n## Plan\n{}\n", plan_section(item, &fresh).text));
             let ids: Vec<String> = proposal.tasks.iter().map(|task| task.id.clone()).collect();
             let checks = deliverable_checks(item, &ids, &member.alias);
             if !checks.is_empty() {
@@ -1213,7 +1268,12 @@ fn member_view(item: &CollaborationV1, member: &MemberV1, delivering: &[String])
         }
     }
     let mut sections: Vec<String> = Vec::new();
-    for entry in item.entries.iter().rev() {
+    for entry in item
+        .entries
+        .iter()
+        .rev()
+        .filter(|entry| current_notice(item, entry))
+    {
         let by = entry.member.as_deref().unwrap_or(USER_ALIAS);
         let line = match &entry.body {
             EntryBodyV1::Summary { summary } => {
@@ -1325,6 +1385,19 @@ impl CollaborationServiceV1 {
                 .insert(record.id.clone(), CollaborationV1 { record, entries });
         }
         service.load_invitations();
+        let ids: Vec<_> = service
+            .items
+            .iter()
+            .filter(|(_, item)| {
+                item.record.link.is_some()
+                    && plan_history(item).0
+                    && item.record.state != CollaborationStateV1::Ended
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in ids {
+            service.restore_shared_plan(&id)?;
+        }
         Ok(service)
     }
 
@@ -1447,13 +1520,21 @@ impl CollaborationServiceV1 {
         status: Option<StatusV1>,
         member_peer: Option<remote::WirePeerV1>,
     ) -> AppResult<String> {
+        self.append_with_notice(id, member, basis, body, status, member_peer, None)
+    }
+
+    fn append_with_notice(
+        &mut self,
+        id: &str,
+        member: Option<&str>,
+        basis: BasisV1,
+        body: EntryBodyV1,
+        status: Option<StatusV1>,
+        member_peer: Option<remote::WirePeerV1>,
+        plan_notice: Option<PlanNoticeV1>,
+    ) -> AppResult<String> {
         let item = self.item(id)?;
-        let outbox = item.record.link.iter()
-            .flat_map(|link| &link.peers)
-            .filter(|peer| peer.accepted && !device_private(&body))
-            .map(|peer| (peer.info.host_ref.clone(), remote::OutboxV1::Pending))
-            .collect();
-        let entry = EntryV1 {
+        let mut entry = EntryV1 {
             id: format!("entry:{}", Uuid::new_v4()),
             seq: item.entries.last().map_or(1, |last| last.seq + 1),
             at: now(),
@@ -1462,9 +1543,18 @@ impl CollaborationServiceV1 {
             body,
             status,
             host: None,
-            outbox,
+            outbox: BTreeMap::new(),
             member_peer,
+            plan_notice,
         };
+        if let Some(link) = &item.record.link {
+            entry.outbox = link
+                .peers
+                .iter()
+                .filter(|peer| peer.accepted && share_entry(item, &entry, &peer.info.host_ref))
+                .map(|peer| (peer.info.host_ref.clone(), remote::OutboxV1::Pending))
+                .collect();
+        }
         let entry_id = entry.id.clone();
         self.save_entry(id, &entry)?;
         self.item_mut(id)?.entries.push(entry);
@@ -1566,6 +1656,7 @@ impl CollaborationServiceV1 {
             auto_counted: false,
             auto_starts: Vec::new(),
             joined_seq: 0,
+            running_plan: None,
             peer: None,
             invite: None,
             options: input.options.clone(),
@@ -2099,14 +2190,18 @@ impl CollaborationServiceV1 {
     pub(crate) fn approve(&mut self, id: &str, entry_ids: &[String]) -> AppResult<()> {
         for entry_id in entry_ids {
             let item = self.item(id)?;
-            let attempts = item.entries.iter().find(|entry| &entry.id == entry_id).and_then(|entry| {
-                match entry.status {
-                    Some(StatusV1::Waiting) => Some(0),
-                    // Approving it spares the member's automatic turns.
-                    Some(StatusV1::Auto { attempts }) => Some(attempts),
-                    _ => None,
-                }
-            });
+            let attempts = item
+                .entries
+                .iter()
+                .find(|entry| &entry.id == entry_id && current_notice(item, entry))
+                .and_then(|entry| {
+                    match entry.status {
+                        Some(StatusV1::Waiting) => Some(0),
+                        // Approving it spares the member's automatic turns.
+                        Some(StatusV1::Auto { attempts }) => Some(attempts),
+                        _ => None,
+                    }
+                });
             if let Some(attempts) = attempts {
                 self.set_status(id, entry_id, StatusV1::Approved { attempts })?;
             }
@@ -2374,6 +2469,12 @@ impl CollaborationServiceV1 {
                 _ => None,
             })
             .collect();
+        let turn_plan = item
+            .member(&alias)
+            .and_then(|member| member.running_plan.as_ref())
+            .filter(|running| running.task_id == ended.task_id)
+            .cloned();
+        let linked = item.record.link.is_some();
         let automatic = item
             .member(&alias)
             .is_some_and(|member| member.auto_task.as_deref() == Some(ended.task_id.as_str()));
@@ -2627,7 +2728,13 @@ impl CollaborationServiceV1 {
                     self.declare_wait(&id, &alias, wait)?;
                 }
                 if let Some(raw) = blocks.plan {
-                    progressed |= self.take_plan_block(&id, &alias, &raw.info, &raw.body)?;
+                    progressed |= self.take_plan_block(
+                        &id,
+                        &alias,
+                        &raw.info,
+                        &raw.body,
+                        turn_plan.as_ref(),
+                    )?;
                 }
                 // A message's depth counts the exchanges since the last turn
                 // that made progress: one more than the deepest message this
@@ -2683,9 +2790,23 @@ impl CollaborationServiceV1 {
         if automatic && !not_started {
             self.count_progress(&id, progressed)?;
         }
-        if !not_started && origin == TurnOriginV1::Collaboration && self.item(&id)?.record.phase == PhaseV1::Planning {
+        let current = self.item(&id)?;
+        let planned = if linked {
+            turn_plan
+                .as_ref()
+                .is_some_and(|running| running.round.phase == PhaseV1::Planning)
+                && current.record.phase == PhaseV1::Planning
+        } else {
+            origin == TurnOriginV1::Collaboration && current.record.phase == PhaseV1::Planning
+        };
+        if turn_plan.is_some() || planned && !not_started {
             if let Some(member) = self.item_mut(&id)?.member_mut(&alias) {
-                member.planning_turns = member.planning_turns.saturating_add(1);
+                if turn_plan.is_some() {
+                    member.running_plan = None;
+                }
+                if planned && !not_started {
+                    member.planning_turns = member.planning_turns.saturating_add(1);
+                }
             }
             self.save_record(&id)?;
         }
@@ -2697,7 +2818,14 @@ impl CollaborationServiceV1 {
 
     /// Takes a member's `pastey-plan` block (R5). Returns whether it moved
     /// the plan on (a proposal, an acceptance or progress).
-    fn take_plan_block(&mut self, id: &str, alias: &str, info: &str, body: &str) -> AppResult<bool> {
+    fn take_plan_block(
+        &mut self,
+        id: &str,
+        alias: &str,
+        info: &str,
+        body: &str,
+        turn_plan: Option<&RunningPlanV1>,
+    ) -> AppResult<bool> {
         if !self.item(id)?.record.plan_first {
             self.attention(id, Some(alias), format!("Maris did not take a plan block from {alias}: this collaboration does not plan first."))?;
             return Ok(false);
@@ -2711,90 +2839,442 @@ impl CollaborationServiceV1 {
         };
         match block {
             plan::PlanBlockV1::Proposal(proposal) => {
-                let revision = latest_revision(self.item(id)?).map_or(1, |(latest, ..)| latest + 1);
-                let owners = self.owners(id)?;
-                let abilities: Vec<plan::OwnerAbilityV1<'_>> = owners
-                    .iter()
-                    .map(|(alias, can_edit, folder)| plan::OwnerAbilityV1 { alias, can_edit: *can_edit, folder: folder.as_deref() })
-                    .collect();
-                let problems = plan::problems(&proposal, &abilities);
-                let rendered = plan::render(revision, &proposal, &[]).replacen("Shared plan", "Plan proposal", 1);
-                let proposal_for_notice = proposal.clone();
-                self.append(
-                    id,
-                    Some(alias),
-                    BasisV1::Claim,
-                    EntryBodyV1::PlanProposed { revision, proposal, problems: problems.clone() },
-                    None,
-                )?;
-                let item = self.item_mut(id)?;
-                if item.record.phase == PhaseV1::Implementing {
-                    // Replanning: everyone plans again, with a fresh budget.
-                    item.record.phase = PhaseV1::Planning;
-                    for member in &mut item.record.members {
-                        member.planning_turns = 0;
+                if self
+                    .item(id)?
+                    .record
+                    .link
+                    .as_ref()
+                    .is_some_and(|link| !link.is_home())
+                {
+                    if !plan::shareable_proposal(&proposal) {
+                        self.tell_author(id, alias, format!("{REFUSED_BLOCK}a proposal: its fields are over the shared plan bounds."))?;
+                        return Ok(false);
                     }
-                }
-                if let Some(member) = item.member_mut(alias) {
-                    member.stance = Some(revision);
-                }
-                let others: Vec<String> = item.record.members.iter().filter(|member| member.alias != alias).map(|member| member.alias.clone()).collect();
-                self.save_record(id)?;
-                let checks = if problems.is_empty() { "Maris's checks: no structural problem.".to_owned() } else { format!("Maris's checks found: {}", problems.join("; ")) };
-                for other in others {
-                    self.pastey_message(
+                    self.append(
                         id,
-                        &other,
-                        &format!("Plan proposal r{revision} from {alias}"),
-                        &format!(
-                            "{rendered}{checks}\nAccept it as it stands with ```pastey-plan accept=r{revision}@{digest}``` (and so commit to your tasks in it), or propose a revision.",
-                            digest = plan::content_digest(&proposal_for_notice)
-                        ),
+                        Some(alias),
+                        BasisV1::Claim,
+                        EntryBodyV1::PlanSubmitted { proposal },
+                        None,
                     )?;
+                    Ok(true)
+                } else {
+                    self.propose(id, alias, proposal, None)
                 }
-                Ok(true)
             }
             plan::PlanBlockV1::Accept(wanted, digest) => {
-                // After adoption an acceptance is stale: a turn that began
-                // while planning ends after the plan converged (P01, P03).
-                // Accepting the shared plan again changes nothing; accepting
-                // another revision is not taken, and only its author is told.
-                let item = self.item(id)?;
-                if let (PhaseV1::Implementing, Some(adopted)) = (item.record.phase, item.record.adopted) {
-                    if wanted != adopted {
-                        self.tell_author(
-                            id,
-                            alias,
-                            format!("{REFUSED_BLOCK}a plan acceptance from {alias}: r{adopted} is already the shared plan, so accepting r{wanted} changes nothing. To change the plan, propose a revision."),
-                        )?;
-                    }
-                    return Ok(false);
-                }
-                let Some((proposal, _, _)) = revision(self.item(id)?, wanted) else {
-                    self.attention(id, Some(alias), format!("{alias} accepted plan r{wanted}, which does not exist."))?;
-                    return Ok(false);
-                };
-                // Bound to content: an acceptance that names a digest commits
-                // only to exactly that content (two devices may number
-                // concurrent proposals alike).
-                let actual = plan::content_digest(proposal);
-                if let Some(digest) = digest.as_deref().filter(|digest| *digest != actual) {
-                    self.tell_author(
-                        id,
-                        alias,
-                        format!("{REFUSED_BLOCK}a plan acceptance from {alias}: r{wanted}'s content is {actual}, not {digest}, so it is not the revision you read. Read r{wanted} again and accept it with its digest, or propose a revision."),
-                    )?;
-                    return Ok(false);
-                }
-                if let Some(member) = self.item_mut(id)?.member_mut(alias) {
-                    member.stance = Some(wanted);
-                }
-                self.save_record(id)?;
-                self.append(id, Some(alias), BasisV1::Claim, EntryBodyV1::PlanAccepted { revision: wanted, digest: Some(actual) }, None)?;
-                Ok(true)
+                self.accept_plan(id, alias, wanted, digest.as_deref(), true)
             }
-            plan::PlanBlockV1::Progress(items) => self.take_progress(id, alias, items),
+            plan::PlanBlockV1::Progress(items) => self.take_progress(id, alias, items, turn_plan),
         }
+    }
+
+    fn propose(
+        &mut self,
+        id: &str,
+        alias: &str,
+        proposal: plan::ProposalV1,
+        source: Option<&str>,
+    ) -> AppResult<bool> {
+        let item = self.item(id)?;
+        if source.is_some_and(|source| item.entries.iter().any(|entry| {
+            matches!(&entry.body, EntryBodyV1::PlanProposed { source_entry_id, .. } if source_entry_id.as_deref() == Some(source))
+        })) {
+            return Ok(false);
+        }
+        if item.record.link.is_some() && !plan::shareable_proposal(&proposal) {
+            self.tell_author(
+                id,
+                alias,
+                format!("{REFUSED_BLOCK}a proposal: its fields are over the shared plan bounds."),
+            )?;
+            return Ok(false);
+        }
+        let revision = latest_revision(item).map_or(1, |(latest, ..)| latest + 1);
+        let abilities: Vec<_> = item
+            .record
+            .members
+            .iter()
+            .map(|member| plan::OwnerAbilityV1 {
+                alias: &member.alias,
+                can_edit: member.peer.is_none().then(|| {
+                    match (member.provider, self.effective_execution(item, member).0) {
+                        (ProviderV1::ClaudeCode, None) => false,
+                        (ProviderV1::ClaudeCode, Some(profile)) => matches!(
+                            profile.claude.permission_mode.as_deref(),
+                            Some("acceptEdits") | Some("auto")
+                        ),
+                        (ProviderV1::Codex, Some(profile)) => {
+                            profile.codex.sandbox.as_deref() != Some("read-only")
+                        }
+                        (ProviderV1::Codex, None) => true,
+                    }
+                }),
+                folder: member_folder(member),
+                peer: member.peer.as_deref(),
+            })
+            .collect();
+        let mut problems = plan::problems(&proposal, &abilities);
+        if item.record.link.is_some() {
+            if problems.len() > 10 {
+                problems.truncate(10);
+                problems.push("additional structural problems omitted".into());
+            }
+            for problem in &mut problems {
+                *problem = bound_text(problem, 400);
+            }
+        }
+        let rendered =
+            plan::render(revision, &proposal, &[]).replacen("Shared plan", "Plan proposal", 1);
+        let digest = plan::content_digest(&proposal);
+        self.append(
+            id,
+            Some(alias),
+            BasisV1::Claim,
+            EntryBodyV1::PlanProposed {
+                revision,
+                proposal,
+                problems: problems.clone(),
+                source_entry_id: source.map(str::to_owned),
+            },
+            None,
+        )?;
+        self.apply_plan_history(id)?;
+        let others: Vec<_> = self
+            .item(id)?
+            .record
+            .members
+            .iter()
+            .filter(|member| member.alias != alias)
+            .map(|member| member.alias.clone())
+            .collect();
+        let checks = if problems.is_empty() {
+            "Maris's checks: no structural problem.".to_owned()
+        } else {
+            format!("Maris's checks found: {}", problems.join("; "))
+        };
+        for other in others {
+            self.plan_message(id, &other, &format!("Plan proposal r{revision} from {alias}"), &format!(
+                "Accept this proposal with ```pastey-plan accept=r{revision}@{digest}``` to commit to your tasks in it, or propose a revision.\n{checks}\n{rendered}",
+            ))?;
+        }
+        Ok(true)
+    }
+
+    fn accept_plan(
+        &mut self,
+        id: &str,
+        alias: &str,
+        wanted: u32,
+        digest: Option<&str>,
+        write: bool,
+    ) -> AppResult<bool> {
+        let item = self.item(id)?;
+        let linked = item.record.link.is_some();
+        let adopted = item.record.adopted;
+        if item.record.phase == PhaseV1::Implementing
+            && adopted == Some(wanted)
+            && (digest.is_none() && !linked
+                || revision(item, wanted).is_some_and(|(proposal, ..)| {
+                    digest == Some(plan::content_digest(proposal).as_str())
+                }))
+        {
+            return Ok(false);
+        }
+        let actual = revision(item, wanted).map(|(proposal, ..)| plan::content_digest(proposal));
+        if item.record.phase == PhaseV1::Implementing
+            || (linked && latest_revision(item).is_none_or(|(latest, ..)| latest != wanted))
+            || actual.is_none()
+            || (linked && digest.is_none())
+            || digest.is_some_and(|digest| actual.as_deref() != Some(digest))
+        {
+            let message = match actual.as_deref().zip(digest) {
+                Some((actual, supplied)) if actual != supplied => format!("r{wanted}'s content is {actual}, not {supplied}, so it is not the revision you read."),
+                _ if item.record.phase == PhaseV1::Implementing && adopted.is_some() => {
+                    format!("r{} is already the shared plan, so accepting r{wanted} changes nothing. To change the plan, propose a revision.", adopted.unwrap_or_default())
+                }
+                _ => format!("r{wanted} is not a current acceptance with the latest proposal's digest. To change an adopted plan, propose a revision."),
+            };
+            let text = format!("{REFUSED_BLOCK}a plan acceptance from {alias}: {message}");
+            if write || !item.entries.iter().any(|entry| {
+                entry.member.as_deref() == Some(alias)
+                    && matches!(&entry.body, EntryBodyV1::Attention { text: seen } if seen == &text)
+            }) {
+                self.tell_author(id, alias, text)?;
+            }
+            return Ok(false);
+        }
+        if write {
+            self.append(
+                id,
+                Some(alias),
+                BasisV1::Claim,
+                EntryBodyV1::PlanAccepted {
+                    revision: wanted,
+                    digest: actual,
+                },
+                None,
+            )?;
+            if let Some(member) = self.item_mut(id)?.member_mut(alias) {
+                member.stance = Some(wanted);
+            }
+            self.save_record(id)?;
+        }
+        Ok(true)
+    }
+
+    /// Rebuild the plan projection from its Journal, including after a restart
+    /// between saving an authoritative entry and saving its local projection.
+    fn apply_plan_history(&mut self, id: &str) -> AppResult<()> {
+        let item = self.item_mut(id)?;
+        let (released, phase, adopted) = plan_history(item);
+        if adopted != item.record.adopted
+            || phase == PhaseV1::Planning && item.record.phase != phase
+        {
+            for member in &mut item.record.members {
+                member.planning_turns = 0;
+            }
+        }
+        item.record.phase = phase;
+        item.record.adopted = adopted;
+        if released {
+            item.record.released = true;
+            item.record.plan_first = true;
+        }
+        if let Some((latest, proposal, _)) = latest_revision(item) {
+            let digest = plan::content_digest(proposal);
+            let stances: Vec<_> = item
+                .record
+                .members
+                .iter()
+                .map(|member| {
+                    item.entries
+                        .iter()
+                        .rev()
+                        .find_map(|entry| {
+                            if entry.member.as_deref() != Some(&member.alias)
+                                || entry.seq <= member.joined_seq
+                            {
+                                return None;
+                            }
+                            match &entry.body {
+                                EntryBodyV1::PlanProposed { revision, .. }
+                                    if *revision == latest =>
+                                {
+                                    Some(latest)
+                                }
+                                EntryBodyV1::PlanAccepted {
+                                    revision,
+                                    digest: given,
+                                } if *revision == latest && given.as_deref() == Some(&digest) => {
+                                    Some(latest)
+                                }
+                                _ => None,
+                            }
+                        })
+                        .or(member
+                            .stance
+                            .filter(|stance| item.record.link.is_none() || *stance < latest))
+                })
+                .collect();
+            for (member, stance) in item.record.members.iter_mut().zip(stances) {
+                member.stance = stance;
+            }
+        }
+        let stale: Vec<_> = item
+            .entries
+            .iter()
+            .filter(|entry| {
+                entry.plan_notice.is_some()
+                    && !current_notice(item, entry)
+                    && matches!(
+                        entry.status,
+                        Some(StatusV1::Waiting | StatusV1::Approved { .. } | StatusV1::Auto { .. })
+                    )
+            })
+            .map(|entry| entry.id.clone())
+            .collect();
+        self.save_record(id)?;
+        for entry in stale {
+            self.set_status(id, &entry, StatusV1::Resolved)?;
+        }
+        Ok(())
+    }
+
+    fn restore_shared_plan(&mut self, id: &str) -> AppResult<()> {
+        self.apply_plan_history(id)?;
+        let item = self.item(id)?;
+        let home = item.record.link.as_ref().is_some_and(|link| link.is_home());
+        if home {
+            let submissions: Vec<_> = item
+                .entries
+                .iter()
+                .filter_map(|entry| match &entry.body {
+                    EntryBodyV1::PlanSubmitted { proposal } => {
+                        let alias = entry.member.as_deref()?;
+                        (item.member(alias)?.peer.as_deref() == entry.host.as_deref())
+                            .then(|| (entry.id.clone(), alias.to_owned(), proposal.clone()))
+                    }
+                    _ => None,
+                })
+                .collect();
+            for (entry, alias, proposal) in submissions {
+                self.propose(id, &alias, proposal, Some(&entry))?;
+            }
+            self.settle_planning(id)?;
+            self.settle_shared_work(id)
+        } else if let Some(revision) = item.record.adopted {
+            self.acknowledge_plan(id, revision)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn acknowledge_plan(&mut self, id: &str, revision: u32) -> AppResult<()> {
+        if !self.item(id)?.entries.iter().any(|entry| entry.host.is_none()
+            && matches!(entry.body, EntryBodyV1::PlanApplied { revision: applied } if applied == revision))
+        {
+            self.append(id, None, BasisV1::Fact, EntryBodyV1::PlanApplied { revision }, None)?;
+        }
+        Ok(())
+    }
+
+    /// A peer may report a completed older turn, but its owner and the
+    /// adoption it ran under must match the Journal.
+    fn valid_plan_progress(
+        &self,
+        id: &str,
+        alias: &str,
+        peer: &str,
+        wanted: u32,
+        reports: &[plan::ProgressV1],
+    ) -> bool {
+        self.item(id).is_ok_and(|item| {
+            adoption_owners(item, wanted)
+                .zip(revision(item, wanted))
+                .is_some_and(|(owners, (proposal, ..))| {
+                    reports.iter().all(|report| {
+                        owners.get(&report.task).is_some_and(|owner| owner == peer)
+                            && !task_held(item, wanted, &report.task)
+                            && proposal
+                                .tasks
+                                .iter()
+                                .any(|task| task.id == report.task && task.owner == alias)
+                    })
+                })
+        })
+    }
+
+    /// Only the convener turns peer-applied and owner progress facts into
+    /// readiness and agreement. Every resulting fact or notice is idempotent.
+    fn settle_shared_work(&mut self, id: &str) -> AppResult<()> {
+        let item = self.item(id)?;
+        if item.record.link.as_ref().is_none_or(|link| !link.is_home())
+            || item.record.phase != PhaseV1::Implementing
+        {
+            return Ok(());
+        }
+        let Some(adopted) = item.record.adopted else {
+            return Ok(());
+        };
+        let Some((proposal, ..)) = revision(item, adopted) else {
+            return Ok(());
+        };
+        let proposal = proposal.clone();
+        let ready: Vec<_> = adoption_holds(item, adopted)
+            .into_iter()
+            .flatten()
+            .filter(|(task, peers)| {
+                task_held(item, adopted, task)
+                    && peers
+                        .iter()
+                        .all(|peer| applied_revision(item, peer) >= adopted)
+            })
+            .map(|(task, _)| task.clone())
+            .collect();
+        for task in &ready {
+            self.append(
+                id,
+                None,
+                BasisV1::Fact,
+                EntryBodyV1::PlanReady {
+                    revision: adopted,
+                    task: task.clone(),
+                },
+                None,
+            )?;
+        }
+        let done: Vec<_> = progress_reports(self.item(id)?)
+            .into_iter()
+            .filter(|(_, report)| report.done)
+            .map(|(_, report)| report.task)
+            .collect();
+        for task in &proposal.tasks {
+            let item = self.item(id)?;
+            let was_held =
+                adoption_holds(item, adopted).is_some_and(|holds| holds.contains_key(&task.id));
+            if task_held(item, adopted, &task.id)
+                || done.contains(&task.id)
+                || !task.after.iter().all(|dep| done.contains(dep))
+                || task.after.is_empty() && !was_held
+            {
+                continue;
+            }
+            let subject = format!("Ready: task {}", task.id);
+            if item.entries.iter().any(|entry| {
+                entry.plan_notice == plan_round(item) && matches!(&entry.body, EntryBodyV1::Message { to, subject: known, .. } if to == &task.owner && known == &subject)
+            }) {
+                continue;
+            }
+            let checks = deliverable_checks(item, &task.after, &task.owner);
+            let checked = if checks.is_empty() {
+                String::new()
+            } else {
+                format!(" Maris's checks: {}.", checks.join("; "))
+            };
+            self.plan_message(
+                id,
+                &task.owner,
+                &subject,
+                &format!(
+                    "Task {} ({}) is yours to start now.{}",
+                    task.id, task.title, checked,
+                ),
+            )?;
+        }
+        for (task, original) in plan::independence(&proposal) {
+            let item = self.item(id)?;
+            if !done.contains(&task.id) || !done.contains(&original.id) || item.entries.iter().any(|entry| {
+                matches!(&entry.body, EntryBodyV1::PlanAgreement { revision, task: known, .. } if *revision == adopted && known == &task.id)
+            }) {
+                continue;
+            }
+            let closed = item.entries.iter().find_map(|entry| match &entry.body {
+                EntryBodyV1::PlanProgress {
+                    revision, items, ..
+                } if progress_matches(item, *revision, &task.id, entry)
+                    && items
+                        .iter()
+                        .any(|report| report.task == task.id && report.done) =>
+                {
+                    Some(entry.at)
+                }
+                _ => None,
+            });
+            let line = independence_line(item, task, original, &[], closed);
+            self.append(
+                id,
+                None,
+                BasisV1::Fact,
+                EntryBodyV1::PlanAgreement {
+                    revision: adopted,
+                    task: task.id.clone(),
+                    text: line,
+                },
+                None,
+            )?;
+        }
+        Ok(())
     }
 
     /// One attestation request of `alias`'s turn `task_id`, checked against
@@ -2868,28 +3348,6 @@ impl CollaborationServiceV1 {
         Ok(())
     }
 
-    /// Which members may edit files, as their execution profiles say (R5's
-    /// authorisation check of a plan), and each one's folder on this device
-    /// (none for a member on the linked device): claims are relative to it.
-    fn owners(&self, id: &str) -> AppResult<Vec<(String, bool, Option<String>)>> {
-        let item = self.item(id)?;
-        Ok(item
-            .record
-            .members
-            .iter()
-            .map(|member| {
-                let can_edit = match (member.provider, self.effective_execution(item, member).0) {
-                    // Headless Claude Code declines edits unless a mode allows them.
-                    (ProviderV1::ClaudeCode, None) => false,
-                    (ProviderV1::ClaudeCode, Some(profile)) => matches!(profile.claude.permission_mode.as_deref(), Some("acceptEdits") | Some("auto")),
-                    (ProviderV1::Codex, Some(profile)) => profile.codex.sandbox.as_deref() != Some("read-only"),
-                    (ProviderV1::Codex, None) => true,
-                };
-                (member.alias.clone(), can_edit, member_folder(member).map(str::to_owned))
-            })
-            .collect())
-    }
-
     /// A message from the collaboration's own record to `to`, delivered as
     /// any message to it is (its grant, or the user's approval).
     fn pastey_message(&mut self, id: &str, to: &str, subject: &str, body: &str) -> AppResult<()> {
@@ -2910,45 +3368,111 @@ impl CollaborationServiceV1 {
         .map(|_| ())
     }
 
+    fn plan_message(&mut self, id: &str, to: &str, subject: &str, body: &str) -> AppResult<()> {
+        let item = self.item(id)?;
+        if item.record.link.is_none() {
+            return self.pastey_message(id, to, subject, body);
+        }
+        let Some(notice) = plan_round(item) else {
+            return Ok(());
+        };
+        let status = self.delivery_status(id, PASTEY_ALIAS, to, 0)?;
+        self.append_with_notice(
+            id,
+            None,
+            BasisV1::Fact,
+            EntryBodyV1::Message {
+                from: PASTEY_ALIAS.into(),
+                to: to.into(),
+                subject: subject.into(),
+                body: bound_text(body, crate::native_agent::MAX_MESSAGE_BODY_BYTES),
+                hop: 0,
+            },
+            Some(status),
+            None,
+            Some(notice),
+        )
+        .map(|_| ())
+    }
+
     /// Adopts revision `wanted` as the shared plan: implementation starts,
     /// and every member is told its commitments.
     fn adopt(&mut self, id: &str, wanted: u32, by_user: bool) -> AppResult<()> {
         let (proposal, _, _) = revision(self.item(id)?, wanted)
             .map(|(proposal, problems, by)| (proposal.clone(), problems.clone(), by))
             .ok_or_else(|| AppError::InvalidInput("That plan revision does not exist.".into()))?;
-        let item = self.item_mut(id)?;
-        item.record.phase = PhaseV1::Implementing;
-        item.record.adopted = Some(wanted);
-        let members: Vec<String> = item.record.members.iter().map(|member| member.alias.clone()).collect();
-        self.save_record(id)?;
+        let item = self.item(id)?;
+        let holds = if item.record.link.is_some() {
+            reassignment_holds(item, &proposal)
+        } else {
+            BTreeMap::new()
+        };
+        let owners = proposal
+            .tasks
+            .iter()
+            .filter_map(|task| Some((task.id.clone(), item.member(&task.owner)?.peer.clone()?)))
+            .collect();
+        let members: Vec<String> = item
+            .record
+            .members
+            .iter()
+            .map(|member| member.alias.clone())
+            .collect();
         self.append(
             id,
             None,
-            if by_user { BasisV1::User } else { BasisV1::Fact },
-            EntryBodyV1::PlanAdopted { revision: wanted, by_user },
+            if by_user {
+                BasisV1::User
+            } else {
+                BasisV1::Fact
+            },
+            EntryBodyV1::PlanAdopted {
+                revision: wanted,
+                by_user,
+                holds,
+                owners,
+            },
             None,
         )?;
+        self.apply_plan_history(id)?;
         let rendered = plan::render(wanted, &proposal, &[]);
         for alias in members {
-            let mine: Vec<&str> = proposal.tasks.iter().filter(|task| task.owner == alias).map(|task| task.id.as_str()).collect();
-            let ready: Vec<&str> = proposal
+            let item = self.item(id)?;
+            let mine: Vec<_> = proposal
                 .tasks
                 .iter()
-                .filter(|task| task.owner == alias && task.after.is_empty())
+                .filter(|task| task.owner == alias)
+                .collect();
+            let (waiting, assigned): (Vec<&plan::TaskV1>, Vec<&plan::TaskV1>) = mine
+                .into_iter()
+                .partition(|task| task_held(item, wanted, &task.id));
+            let ready: Vec<_> = assigned
+                .iter()
+                .filter(|task| task.after.is_empty())
                 .map(|task| task.id.as_str())
                 .collect();
-            self.pastey_message(
+            let mine: Vec<_> = assigned.iter().map(|task| task.id.as_str()).collect();
+            let waiting: Vec<_> = waiting.iter().map(|task| task.id.as_str()).collect();
+            let hold_note = if waiting.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " Wait for Maris before starting reassigned tasks: {}.",
+                    waiting.join(", ")
+                )
+            };
+            self.plan_message(
                 id,
                 &alias,
                 &format!("Shared plan r{wanted} adopted{}", if by_user { " by the user" } else { "" }),
                 &format!(
-                    "{rendered}Your commitments: {}. Ready to start now: {}. Tasks that depend on others wait until their owners report them done.",
+                    "Your commitments: {}. Ready to start now: {}. Tasks that depend on others wait until their owners report them done.{hold_note}\n{rendered}",
                     if mine.is_empty() { "none".to_owned() } else { mine.join(", ") },
                     if ready.is_empty() { "none".to_owned() } else { ready.join(", ") },
                 ),
             )?;
         }
-        Ok(())
+        self.settle_shared_work(id)
     }
 
     /// Convergence and budget (R5): every member accepting the latest valid
@@ -2958,6 +3482,14 @@ impl CollaborationServiceV1 {
         let item = self.item(id)?;
         if !item.record.plan_first || item.record.phase != PhaseV1::Planning || item.record.state != CollaborationStateV1::Active {
             return Ok(());
+        }
+        if item
+            .record
+            .link
+            .as_ref()
+            .is_some_and(|link| !link.is_home())
+        {
+            return self.planning_budget(id);
         }
         let Some((latest, _, problems)) = latest_revision(item) else {
             return self.planning_budget(id);
@@ -3051,6 +3583,16 @@ impl CollaborationServiceV1 {
         if item.record.phase != PhaseV1::Planning {
             return invalid("This collaboration is not planning.");
         }
+        if let Some(link) = &item.record.link {
+            if !link.is_home() {
+                return invalid(
+                    "Only the device that created the collaboration can adopt its plan.",
+                );
+            }
+            if latest_revision(item).is_none_or(|(latest, ..)| latest != wanted) {
+                return invalid("Only the latest shared proposal can be adopted.");
+            }
+        }
         let problems = revision(item, wanted)
             .map(|(_, problems, _)| problems.clone())
             .ok_or_else(|| AppError::InvalidInput("That plan revision does not exist.".into()))?;
@@ -3067,10 +3609,39 @@ impl CollaborationServiceV1 {
     /// Progress on the shared plan: commits named as artifacts are checked
     /// in the member's own repository; owners of tasks whose dependencies
     /// are now all done are told.
-    fn take_progress(&mut self, id: &str, alias: &str, items: Vec<plan::ProgressV1>) -> AppResult<bool> {
+    fn take_progress(
+        &mut self,
+        id: &str,
+        alias: &str,
+        items: Vec<plan::ProgressV1>,
+        turn_plan: Option<&RunningPlanV1>,
+    ) -> AppResult<bool> {
         let item = self.item(id)?;
-        let Some((proposal, _, _)) = item.record.adopted.and_then(|adopted| revision(item, adopted)).map(|(proposal, p, by)| (proposal.clone(), p.clone(), by)) else {
-            self.attention(id, Some(alias), format!("Maris did not take progress from {alias}: no shared plan is adopted."))?;
+        let linked = item.record.link.is_some();
+        let reported = if linked {
+            turn_plan
+                .filter(|running| running.round.phase == PhaseV1::Implementing)
+                .map(|running| running.round.revision)
+        } else {
+            item.record.adopted
+        };
+        if linked && !plan::shareable_progress(&items) {
+            self.tell_author(
+                id,
+                alias,
+                format!("{REFUSED_BLOCK}a progress report: it is over the shared plan bounds."),
+            )?;
+            return Ok(false);
+        }
+        let Some((proposal, _, _)) = reported
+            .and_then(|adopted| revision(item, adopted))
+            .map(|(proposal, p, by)| (proposal.clone(), p.clone(), by))
+        else {
+            self.attention(
+                id,
+                Some(alias),
+                format!("Maris did not take progress from {alias}: no shared plan is adopted."),
+            )?;
             return Ok(false);
         };
         let workspace = item.member(alias).filter(|member| member.peer.is_none()).map(|member| PathBuf::from(&member.workspace));
@@ -3078,8 +3649,20 @@ impl CollaborationServiceV1 {
         let mut unverified = Vec::new();
         let mut taken = Vec::new();
         for progress in items {
-            if !proposal.tasks.iter().any(|task| task.id == progress.task) {
-                self.attention(id, Some(alias), format!("{alias} reported progress on \"{}\", which is not in the shared plan.", progress.task))?;
+            if !proposal
+                .tasks
+                .iter()
+                .any(|task| task.id == progress.task && (!linked || task.owner == alias))
+                || turn_plan.is_some_and(|running| running.held.contains(&progress.task))
+            {
+                self.attention(
+                    id,
+                    Some(alias),
+                    format!(
+                        "{alias} reported progress on \"{}\", which was not assigned to this turn.",
+                        progress.task
+                    ),
+                )?;
                 continue;
             }
             if progress.done {
@@ -3089,6 +3672,7 @@ impl CollaborationServiceV1 {
                         (None, Some((_, commit))) => verify_commit(folder, commit.trim(), &progress.task),
                         (None, None) => (false, format!("task {}: no artifact named as <branch>@<commit> or file:<path>; not checked", progress.task)),
                     };
+                    let line = if linked { bound_text(&line, 300) } else { line };
                     if !found {
                         unverified.push(line.clone());
                     }
@@ -3104,7 +3688,7 @@ impl CollaborationServiceV1 {
         // Run in parallel, the re-derivation may finish first (X4: 4 of 10):
         // its agreement is then recorded when the original is reported done,
         // with contact counted only while the re-derivation was open.
-        for progress in taken.iter().filter(|progress| progress.done) {
+        for progress in taken.iter().filter(|progress| progress.done && !linked) {
             let item = self.item(id)?;
             let pairs = plan::independence(&proposal);
             if let Some((task, of)) = pairs.iter().find(|(task, _)| task.id == progress.task) {
@@ -3122,7 +3706,17 @@ impl CollaborationServiceV1 {
                 }
             }
         }
-        self.append(id, Some(alias), BasisV1::Claim, EntryBodyV1::PlanProgress { items: taken, verified }, None)?;
+        self.append(
+            id,
+            Some(alias),
+            BasisV1::Claim,
+            EntryBodyV1::PlanProgress {
+                revision: reported.filter(|_| linked),
+                items: taken,
+                verified,
+            },
+            None,
+        )?;
         // A task reported done whose deliverable Maris could not find is the
         // member's claim only (P06: work left uncommitted because a commit
         // needed an approval): the user is told once per task.
@@ -3143,6 +3737,10 @@ impl CollaborationServiceV1 {
                     ),
                 )?;
             }
+        }
+        if linked {
+            self.settle_shared_work(id)?;
+            return Ok(true);
         }
         let done: Vec<String> = progress_reports(self.item(id)?)
             .into_iter()
@@ -3200,7 +3798,11 @@ impl CollaborationServiceV1 {
         let here = folder_of(alias);
         let mut crossings: Vec<String> = Vec::new();
         for path in changed {
-            for task in proposal.tasks.iter().filter(|task| task.owner != alias) {
+            for task in proposal
+                .tasks
+                .iter()
+                .filter(|task| task.owner != alias && same_plan_host(item, alias, &task.owner))
+            {
                 let there = folder_of(&task.owner);
                 if task.paths.iter().any(|claim| plan::claims_meet(there, claim, here, path)) {
                     crossings.push(format!("{path} (claimed by {}'s task {})", task.owner, task.id));
@@ -3462,6 +4064,7 @@ impl CollaborationServiceV1 {
                     .iter()
                     .filter(|entry| {
                         entry.addressed_to(&member.alias)
+                            && current_notice(item, entry)
                             && match entry.status {
                                 Some(StatusV1::Approved { .. }) => true,
                                 Some(StatusV1::Auto { .. }) => automatic_allowed,
@@ -3504,16 +4107,16 @@ impl CollaborationServiceV1 {
                     entry_ids,
                     automatic,
                     options: member.options.clone(),
-                    execution: match item.record.phase {
-                        // Planning turns read and plan only, in each Agent's
-                        // own read-only mode, whatever else it may do.
-                        PhaseV1::Planning => Some(planning_profile(self.effective_execution(item, member).0)),
-                        PhaseV1::Implementing => self.effective_execution(item, member).0,
-                    },
+                    execution: self.member_plan_execution(item, member),
                     preferences_digest: prefs_digest,
                     note_digest,
                     plan_rules_digest: planned.rules,
                     plan_state_digest: planned.state,
+                    round: if item.record.link.is_some() {
+                        plan_round(item)
+                    } else {
+                        None
+                    },
                 });
             }
         }
@@ -3535,7 +4138,13 @@ impl CollaborationServiceV1 {
             .collect()
     }
 
-    pub(crate) fn started_at(&mut self, plan: &StartPlanV1, task_id: &str, now: i64) -> AppResult<()> {
+    pub(crate) fn started_at(
+        &mut self,
+        plan: &StartPlanV1,
+        task_id: &str,
+        now: i64,
+    ) -> AppResult<()> {
+        self.record_plan_start(&plan.collaboration_id, &plan.alias, task_id, plan.round)?;
         let delivered = [
             &plan.preferences_digest,
             &plan.note_digest,
@@ -3585,7 +4194,7 @@ impl CollaborationServiceV1 {
             // A planning turn needs a live grant but does not use one of its
             // turns (P01–P03: planning and the adoption notice ate into the
             // turns the user meant for implementation).
-            let counted = item.record.phase != PhaseV1::Planning;
+            let counted = item.record.phase != PhaseV1::Planning && !held_only(item, &plan.alias);
             if let Some(member) = item.member_mut(&plan.alias) {
                 if let Some(grant) = member.grant.as_mut().filter(|_| counted) {
                     grant.used = grant.used.saturating_add(1);
@@ -3598,6 +4207,76 @@ impl CollaborationServiceV1 {
             self.save_record(&plan.collaboration_id)?;
         }
         Ok(())
+    }
+
+    fn record_plan_start(
+        &mut self,
+        id: &str,
+        alias: &str,
+        task: &str,
+        round: Option<PlanNoticeV1>,
+    ) -> AppResult<()> {
+        if let Some(round) = round {
+            let item = self.item_mut(id)?;
+            let held = adoption_holds(item, round.revision)
+                .into_iter()
+                .flat_map(|holds| holds.keys())
+                .filter(|task| task_held(item, round.revision, task))
+                .cloned()
+                .collect();
+            if let Some(member) = item.member_mut(alias) {
+                member.running_plan = Some(RunningPlanV1 {
+                    task_id: task.to_owned(),
+                    round,
+                    held,
+                });
+            }
+            self.save_record(id)?;
+        }
+        Ok(())
+    }
+
+    fn still_current(&self, plan: &StartPlanV1, at: i64) -> bool {
+        let Some(round) = plan.round else {
+            return true;
+        };
+        self.item(&plan.collaboration_id).is_ok_and(|item| {
+            item.record.released
+                && item.record.state == CollaborationStateV1::Active
+                && plan_round(item) == Some(round)
+                && item.member(&plan.alias).is_some_and(|member| {
+                    member.peer.is_none()
+                        && !member.paused
+                        && member.auto_task.is_none()
+                        && (!plan.automatic
+                            || member.grant.as_ref().is_some_and(|grant| grant.usable(at))
+                                && self.auto_turns_in_last_hour(at) < MAX_AUTO_TURNS_PER_HOUR)
+                        && plan.entry_ids.iter().all(|id| {
+                            item.entries.iter().any(|entry| {
+                                entry.id == *id
+                                    && current_notice(item, entry)
+                                    && (matches!(entry.status, Some(StatusV1::Approved { .. }))
+                                        || plan.automatic
+                                            && matches!(entry.status, Some(StatusV1::Auto { .. })))
+                            })
+                        })
+                        && plan.options == member.options
+                        && plan.execution == self.member_plan_execution(item, member)
+                })
+        })
+    }
+
+    fn member_plan_execution(
+        &self,
+        item: &CollaborationV1,
+        member: &MemberV1,
+    ) -> Option<ExecutionProfileV1> {
+        let execution = self.effective_execution(item, member).0;
+        if item.record.phase == PhaseV1::Planning || held_only(item, &member.alias) {
+            Some(planning_profile(execution))
+        } else {
+            execution
+        }
     }
 
     /// The native Agent service refused to start a planned turn. Its
@@ -3845,7 +4524,12 @@ impl CollaborationServiceV1 {
         if item.record.state == CollaborationStateV1::Ended {
             return None;
         }
-        self.effective_execution(item, item.member(&alias)?).0
+        let member = item.member(&alias)?;
+        if item.record.link.is_some() && item.record.plan_first {
+            self.member_plan_execution(item, member)
+        } else {
+            self.effective_execution(item, member).0
+        }
     }
 
     /// Tests from before R2: a collaboration whose turns may start at once.
@@ -3875,9 +4559,6 @@ impl CollaborationServiceV1 {
         if item.record.link.as_ref().is_some_and(|link| !link.is_home()) {
             return invalid("Only the device that created this collaboration can release it.");
         }
-        if plan_first && item.record.link.is_some() {
-            return invalid("Planning together first is not available yet for a collaboration that spans another device.");
-        }
         if item.record.released {
             return Ok(());
         }
@@ -3901,9 +4582,20 @@ impl CollaborationServiceV1 {
             item.record.plan_first = true;
             item.record.phase = PhaseV1::Planning;
         }
-        self.save_record(id)?;
-        self.append(id, None, BasisV1::User, EntryBodyV1::User { action: UserActionV1::Released }, None)
-            .map(|_| ())
+        let linked_plan = plan_first && item.record.link.is_some();
+        let action = if linked_plan {
+            UserActionV1::ReleasedForPlanning
+        } else {
+            // Preserve the existing release write order for local R5 and M4.
+            self.save_record(id)?;
+            UserActionV1::Released
+        };
+        self.append(id, None, BasisV1::User, EntryBodyV1::User { action }, None)?;
+        if linked_plan {
+            // The linked plan projection can be rebuilt from the release fact.
+            self.save_record(id)?;
+        }
+        Ok(())
     }
 
     /// The preferences section `member`'s next turn carries, with its
@@ -5189,6 +5881,13 @@ pub(crate) fn drive(runtime: &HostRuntime) {
                 None
             }
         });
+        let mut collaborations = runtime.collaborations.lock();
+        if !collaborations.still_current(&plan, now()) {
+            collaborations
+                .starting
+                .remove(&(plan.collaboration_id.clone(), plan.alias.clone()));
+            continue;
+        }
         let result = {
             let mut natives = runtime.native_agents.lock();
             match plan.provider {
@@ -5212,7 +5911,6 @@ pub(crate) fn drive(runtime: &HostRuntime) {
                 ),
             }
         };
-        let mut collaborations = runtime.collaborations.lock();
         let _ = match result {
             Ok(status) => collaborations.started(&plan, &status.task_id),
             Err(error) => collaborations.start_refused(&plan, &error.message()),
@@ -5233,14 +5931,72 @@ fn scan_before_turn(runtime: &HostRuntime, id: &str, alias: &str, folder: &Path)
 /// A turn this device's user starts in a conversation of `provider` in
 /// `workspace`: when it is a member's, its folder is scanned and the task
 /// carries the briefing (on its first turn) and the note.
-pub(crate) fn user_turn_task(runtime: &HostRuntime, provider: ProviderV1, workspace: &Path, task: &str) -> (String, bool) {
-    let target = runtime.collaborations.lock().member_folder(provider, workspace);
-    let Some((id, alias, folder)) = target else {
-        return (task.to_owned(), false);
+pub(crate) fn start_user_turn(
+    runtime: &HostRuntime,
+    provider: ProviderV1,
+    workspace: &Path,
+    task: &str,
+    new: bool,
+    options: &NativeSessionOptionsV1,
+) -> AppResult<crate::native_agent::NativeAgentTaskStatusV1> {
+    let (target, linked_plan) = {
+        let collaborations = runtime.collaborations.lock();
+        let target = collaborations.member_folder(provider, workspace);
+        let linked_plan = target.as_ref().is_some_and(|(id, _, _)| {
+            collaborations
+                .item(id)
+                .is_ok_and(|item| item.record.link.is_some() && item.record.plan_first)
+        });
+        (target, linked_plan)
     };
-    scan_before_turn(runtime, &id, &alias, &folder);
-    let context = runtime.collaborations.lock().turn_context(provider, workspace, task);
-    (with_note(context, task), true)
+    if linked_plan {
+        remote::pause_unshared(runtime);
+    }
+    if let Some((id, alias, folder)) = target {
+        scan_before_turn(runtime, &id, &alias, &folder);
+    }
+    let mut collaborations = runtime.collaborations.lock();
+    let target = collaborations.member_folder(provider, workspace);
+    let mut natives = runtime.native_agents.lock();
+    let Some((id, alias, _)) = target else {
+        return match provider {
+            ProviderV1::Codex => {
+                natives.start_codex_conversation_task(workspace, task, new, options)
+            }
+            ProviderV1::ClaudeCode => {
+                natives.start_claude_code_conversation_task(workspace, task, new, options)
+            }
+        };
+    };
+    let item = collaborations.item(&id)?;
+    let round = if item.record.link.is_some() {
+        plan_round(item)
+    } else {
+        None
+    };
+    if round.is_some()
+        && (!item.record.released
+            || item.record.state != CollaborationStateV1::Active
+            || item.member(&alias).is_some_and(|member| member.paused))
+    {
+        return invalid("Resume the Pre-plan collaboration before starting a member turn.");
+    }
+    let task = with_note(collaborations.turn_context(provider, workspace, task), task);
+    let execution = collaborations.member_execution(provider, workspace);
+    let started = match provider {
+        ProviderV1::Codex => {
+            natives.start_codex_member_task(workspace, &task, new, options, execution.as_ref())
+        }
+        ProviderV1::ClaudeCode => natives.start_claude_code_member_task(
+            workspace,
+            &task,
+            new,
+            options,
+            execution.as_ref(),
+        ),
+    }?;
+    collaborations.record_plan_start(&id, &alias, &started.task_id, round)?;
+    Ok(started)
 }
 
 /// What views show of each member's folder: whether it is busy, and the
@@ -5468,12 +6224,26 @@ fn deliverable_checks(item: &CollaborationV1, tasks: &[String], viewer: &str) ->
         .iter()
         .filter(|task| !withheld.contains(task))
         .filter_map(|task| {
-            item.entries.iter().rev().find_map(|entry| match &entry.body {
-                EntryBodyV1::PlanProgress { verified, .. } => {
-                    verified.iter().find(|line| line.starts_with(&format!("task {task}: "))).cloned()
-                }
-                _ => None,
-            })
+            item.entries
+                .iter()
+                .rev()
+                .find_map(|entry| match &entry.body {
+                    EntryBodyV1::PlanProgress {
+                        revision,
+                        items,
+                        verified,
+                    } if items
+                        .iter()
+                        .any(|report| report.task == *task && report.done)
+                        && progress_matches(item, *revision, task, entry) =>
+                    {
+                        verified
+                            .iter()
+                            .find(|line| line.starts_with(&format!("task {task}: ")))
+                            .cloned()
+                    }
+                    _ => None,
+                })
         })
         .collect()
 }
@@ -5521,7 +6291,18 @@ fn independence_line(item: &CollaborationV1, task: &plan::TaskV1, of: &plan::Tas
         (Some(_), Some(_)) => format!("its file's SHA-256 differs from {}'s deliverable", of.id),
         _ => format!("no two file digests to compare with {}'s deliverable", of.id),
     };
-    let adopted_at = item.entries.iter().rev().find_map(|entry| matches!(entry.body, EntryBodyV1::PlanAdopted { .. }).then_some(entry.at)).unwrap_or(0);
+    let adopted_at = item
+        .entries
+        .iter()
+        .rev()
+        .find_map(|entry| matches!(entry.body, EntryBodyV1::PlanAdopted { .. }).then_some(entry.at))
+        .unwrap_or(0);
+    if item
+        .member(&task.owner)
+        .is_some_and(|member| member.peer.is_some())
+    {
+        return format!("task {}: independent of {}: {agreement}; message delivery to {} is recorded on its Host", task.id, of.id, task.owner);
+    }
     let contact = item
         .entries
         .iter()
@@ -5582,17 +6363,264 @@ fn planning_profile(profile: Option<ExecutionProfileV1>) -> ExecutionProfileV1 {
     planning
 }
 
-/// The latest plan proposal: revision, proposal, problems.
-fn latest_revision(item: &CollaborationV1) -> Option<(u32, &plan::ProposalV1, &Vec<String>)> {
-    item.entries.iter().rev().find_map(|entry| match &entry.body {
-        EntryBodyV1::PlanProposed { revision, proposal, problems } => Some((*revision, proposal, problems)),
+fn share_entry(item: &CollaborationV1, entry: &EntryV1, peer: &str) -> bool {
+    let owner = |alias: &str| item.member(alias).and_then(|member| member.peer.as_deref());
+    let home = item.record.link.as_ref().is_some_and(|link| link.is_home());
+    match &entry.body {
+        EntryBodyV1::PlanSubmitted { .. } | EntryBodyV1::PlanApplied { .. } => {
+            item.record
+                .link
+                .as_ref()
+                .and_then(|link| link.convener.as_deref())
+                == Some(peer)
+        }
+        EntryBodyV1::Message { from, to, .. } if from == PASTEY_ALIAS => {
+            home && entry.plan_notice.is_some() && owner(to) == Some(peer)
+        }
+        EntryBodyV1::Attention { text } if text.starts_with(REFUSED_BLOCK) => {
+            home && entry.member.as_deref().and_then(owner) == Some(peer)
+        }
+        _ => !device_private(&entry.body),
+    }
+}
+
+fn plan_history(item: &CollaborationV1) -> (bool, PhaseV1, Option<u32>) {
+    let mut released = false;
+    let mut phase = if item.record.link.is_none() && item.record.plan_first {
+        PhaseV1::Planning
+    } else {
+        PhaseV1::Implementing
+    };
+    let mut adopted = None;
+    for entry in &item.entries {
+        match entry.body {
+            EntryBodyV1::User {
+                action: UserActionV1::ReleasedForPlanning,
+            } => {
+                released = true;
+                phase = PhaseV1::Planning;
+            }
+            EntryBodyV1::PlanProposed { .. } => phase = PhaseV1::Planning,
+            EntryBodyV1::PlanAdopted { revision, .. } => {
+                phase = PhaseV1::Implementing;
+                adopted = Some(revision);
+            }
+            _ => {}
+        }
+    }
+    (released, phase, adopted)
+}
+
+fn plan_round(item: &CollaborationV1) -> Option<PlanNoticeV1> {
+    item.record.plan_first.then(|| PlanNoticeV1 {
+        phase: item.record.phase,
+        revision: match item.record.phase {
+            PhaseV1::Planning => latest_revision(item).map_or(0, |(revision, ..)| revision),
+            PhaseV1::Implementing => item.record.adopted.unwrap_or(0),
+        },
+    })
+}
+
+fn current_notice(item: &CollaborationV1, entry: &EntryV1) -> bool {
+    entry.plan_notice.is_none() || entry.plan_notice == plan_round(item)
+}
+
+fn same_plan_host(item: &CollaborationV1, a: &str, b: &str) -> bool {
+    item.member(a)
+        .zip(item.member(b))
+        .is_some_and(|(a, b)| a.peer == b.peer)
+}
+
+fn adoption_holds(item: &CollaborationV1, wanted: u32) -> Option<&BTreeMap<String, Vec<String>>> {
+    item.entries.iter().find_map(|entry| match &entry.body {
+        EntryBodyV1::PlanAdopted {
+            revision, holds, ..
+        } if *revision == wanted => Some(holds),
         _ => None,
     })
 }
 
+fn adoption_owners(item: &CollaborationV1, wanted: u32) -> Option<&BTreeMap<String, String>> {
+    item.entries.iter().find_map(|entry| match &entry.body {
+        EntryBodyV1::PlanAdopted {
+            revision, owners, ..
+        } if *revision == wanted => Some(owners),
+        _ => None,
+    })
+}
+
+fn task_held(item: &CollaborationV1, wanted: u32, task: &str) -> bool {
+    adoption_holds(item, wanted).is_some_and(|holds| holds.contains_key(task))
+        && !item.entries.iter().any(|entry| matches!(&entry.body,
+            EntryBodyV1::PlanReady { revision, task: ready } if *revision == wanted && ready == task))
+}
+
+fn applied_revision(item: &CollaborationV1, peer: &str) -> u32 {
+    item.entries
+        .iter()
+        .filter(|entry| entry.host.as_deref() == Some(peer))
+        .filter_map(|entry| match entry.body {
+            EntryBodyV1::PlanApplied { revision } => Some(revision),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+fn reassignment_holds(
+    item: &CollaborationV1,
+    next: &plan::ProposalV1,
+) -> BTreeMap<String, Vec<String>> {
+    let mut holds = BTreeMap::new();
+    // Include assignments from any adoption the previous Host may still be
+    // using. This also covers skipped revisions and removed/reintroduced tasks.
+    for entry in &item.entries {
+        let EntryBodyV1::PlanAdopted {
+            revision: previous,
+            owners,
+            ..
+        } = &entry.body
+        else {
+            continue;
+        };
+        let Some((proposal, ..)) = revision(item, *previous) else {
+            continue;
+        };
+        for old in &proposal.tasks {
+            let Some(peer) = owners.get(&old.id) else {
+                continue;
+            };
+            if applied_revision(item, peer) > *previous || task_held(item, *previous, &old.id) {
+                continue;
+            }
+            for task in &next.tasks {
+                let new_peer = item
+                    .member(&task.owner)
+                    .and_then(|member| member.peer.as_deref());
+                let same_filesystem = new_peer == Some(peer);
+                let overlaps = same_filesystem
+                    && old.paths.iter().any(|left| {
+                        task.paths
+                            .iter()
+                            .any(|right| plan::claims_overlap(left, right))
+                    });
+                if !same_filesystem && task.id == old.id || overlaps && task.owner != old.owner {
+                    let peers: &mut Vec<String> = holds.entry(task.id.clone()).or_default();
+                    if !peers.contains(peer) {
+                        peers.push(peer.clone());
+                    }
+                }
+            }
+        }
+    }
+    holds
+}
+
+fn held_only(item: &CollaborationV1, alias: &str) -> bool {
+    if item.record.link.is_none() || item.record.phase != PhaseV1::Implementing {
+        return false;
+    }
+    let Some(wanted) = item.record.adopted else {
+        return false;
+    };
+    let Some((proposal, ..)) = revision(item, wanted) else {
+        return false;
+    };
+    let mine: Vec<_> = proposal
+        .tasks
+        .iter()
+        .filter(|task| task.owner == alias)
+        .collect();
+    if !mine.iter().any(|task| task_held(item, wanted, &task.id)) {
+        return false;
+    }
+    let done: Vec<_> = progress_reports(item)
+        .into_iter()
+        .filter(|(_, report)| report.done)
+        .map(|(_, report)| report.task)
+        .collect();
+    !mine.iter().any(|task| {
+        !task_held(item, wanted, &task.id)
+            && !done.contains(&task.id)
+            && task.after.iter().all(|dep| done.contains(dep))
+    })
+}
+
+fn progress_matches(
+    item: &CollaborationV1,
+    reported: Option<u32>,
+    task: &str,
+    entry: &EntryV1,
+) -> bool {
+    if item.record.link.is_none() {
+        return true;
+    }
+    let (Some(reported), Some(wanted)) = (reported, item.record.adopted) else {
+        return false;
+    };
+    if reported > wanted {
+        return false;
+    }
+    let assignment = |at| {
+        revision(item, at)
+            .and_then(|(proposal, ..)| proposal.tasks.iter().find(|candidate| candidate.id == task))
+    };
+    let Some(current) = assignment(wanted) else {
+        return false;
+    };
+    let owner_at = |revision| adoption_owners(item, revision).map(|owners| owners.get(task));
+    let Some(owner) = owner_at(reported) else {
+        return false;
+    };
+    let source_matches = match &entry.host {
+        Some(peer) => {
+            owner
+                .map(String::as_str)
+                .or_else(|| item.record.link.as_ref()?.convener.as_deref())
+                == Some(peer)
+        }
+        None => item
+            .member(&current.owner)
+            .is_some_and(|member| member.peer.is_none()),
+    };
+    source_matches
+        && entry.member.as_deref() == Some(&current.owner)
+        && assignment(reported) == Some(current)
+        && owner_at(wanted) == Some(owner)
+        && item.entries.iter().all(|entry| match &entry.body {
+            EntryBodyV1::PlanAdopted {
+                revision, owners, ..
+            } if *revision > reported && *revision < wanted => {
+                assignment(*revision) == Some(current) && owners.get(task) == owner
+            }
+            _ => true,
+        })
+}
+
+/// The latest plan proposal: revision, proposal, problems.
+fn latest_revision(item: &CollaborationV1) -> Option<(u32, &plan::ProposalV1, &Vec<String>)> {
+    item.entries
+        .iter()
+        .rev()
+        .find_map(|entry| match &entry.body {
+            EntryBodyV1::PlanProposed {
+                revision,
+                proposal,
+                problems,
+                ..
+            } => Some((*revision, proposal, problems)),
+            _ => None,
+        })
+}
+
 fn revision(item: &CollaborationV1, wanted: u32) -> Option<(&plan::ProposalV1, &Vec<String>, String)> {
     item.entries.iter().find_map(|entry| match &entry.body {
-        EntryBodyV1::PlanProposed { revision, proposal, problems } if *revision == wanted => {
+        EntryBodyV1::PlanProposed {
+            revision,
+            proposal,
+            problems,
+            ..
+        } if *revision == wanted => {
             Some((proposal, problems, entry.member.clone().unwrap_or_default()))
         }
         _ => None,
@@ -5604,7 +6632,14 @@ fn progress_reports(item: &CollaborationV1) -> Vec<(String, plan::ProgressV1)> {
     item.entries
         .iter()
         .filter_map(|entry| match &entry.body {
-            EntryBodyV1::PlanProgress { items, .. } => Some(items.iter().map(move |item| (entry.member.clone().unwrap_or_default(), item.clone()))),
+            EntryBodyV1::PlanProgress {
+                revision, items, ..
+            } => Some(
+                items
+                    .iter()
+                    .filter(move |report| progress_matches(item, *revision, &report.task, entry))
+                    .map(move |report| (entry.member.clone().unwrap_or_default(), report.clone())),
+            ),
             _ => None,
         })
         .flatten()
@@ -5698,10 +6733,25 @@ fn plan_section(item: &CollaborationV1, member: &MemberV1) -> PlanSectionV1 {
             PlanSectionV1 { text, rules: rules_digest, state: state_digest }
         }
         (PhaseV1::Implementing, Some(adopted)) => {
-            let Some((proposal, _, _)) = revision(item, adopted) else { return empty() };
-            let mine: Vec<&str> = proposal.tasks.iter().filter(|task| task.owner == member.alias).map(|task| task.id.as_str()).collect();
+            let Some((proposal, _, _)) = revision(item, adopted) else {
+                return empty();
+            };
+            let mine: Vec<_> = proposal
+                .tasks
+                .iter()
+                .filter(|task| task.owner == member.alias)
+                .collect();
+            let (waiting, mine): (Vec<_>, Vec<_>) = mine
+                .iter()
+                .map(|task| task.id.as_str())
+                .partition(|task| task_held(item, adopted, task));
+            let withheld = withheld_from(item, &member.alias);
+            let progress: Vec<_> = progress_reports(item)
+                .into_iter()
+                .filter(|(_, report)| !withheld.contains(&report.task))
+                .collect();
             let (state, state_digest) = once(
-                plan::render(adopted, proposal, &progress_reports(item)),
+                plan::render(adopted, proposal, &progress),
                 &member.plan_state_seen,
                 format!("The shared plan r{adopted} and its progress are unchanged since your last turn.\n"),
             );
@@ -5716,9 +6766,25 @@ fn plan_section(item: &CollaborationV1, member: &MemberV1) -> PlanSectionV1 {
                 .map(|(task, of)| format!("{} re-derives {} independently: do not use {}'s deliverable, or ask {} for it, until you report {} done", task.id, of.id, of.id, of.owner, task.id))
                 .collect();
             let text = format!(
-                "{state}Your commitments: {}.\n{}{rules}",
-                if mine.is_empty() { "none (help only when asked)".to_owned() } else { mine.join(", ") },
-                if independent.is_empty() { String::new() } else { format!("Independence: {}.\n", independent.join("; ")) },
+                "{state}Your commitments: {}.\n{}{}{rules}",
+                if mine.is_empty() {
+                    "none (help only when asked)".to_owned()
+                } else {
+                    mine.join(", ")
+                },
+                if waiting.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        "Wait for Maris before starting reassigned tasks: {}.\n",
+                        waiting.join(", ")
+                    )
+                },
+                if independent.is_empty() {
+                    String::new()
+                } else {
+                    format!("Independence: {}.\n", independent.join("; "))
+                },
             );
             PlanSectionV1 { text, rules: rules_digest, state: state_digest }
         }

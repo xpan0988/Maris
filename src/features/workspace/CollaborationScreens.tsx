@@ -141,7 +141,7 @@ function CollaborationDetail({ id, menuButton, onBack }: { id: string; menuButto
             ? <Notice title="Waiting for release">{link.deviceLabel} will release this collaboration. You can approve messages here before it starts.</Notice>
             : <ReadinessPanel key={view.members.map((member) => member.alias + (member.invite ? ":invited" : "")).join(",")} id={id} linked={!!link} disabled={pending} onReleased={setView} />
           : null}
-        {!ended && view.planFirst ? <PlanPanel view={view} disabled={pending} onAdopt={(revision) => void act(() => adoptCollaborationPlan(id, revision))} /> : null}
+        {!ended && view.planFirst ? <PlanPanel view={view} disabled={pending} onAdopt={guest ? undefined : (revision) => void act(() => adoptCollaborationPlan(id, revision))} /> : null}
         {ended ? <Notice title="Ended">Its members are ordinary conversations again. The Journal stays until you delete it.</Notice> : null}
         {link ? <LinkNotice link={link} ended={ended} /> : null}
         <div className="row row-wrap" style={{ gap: 12, alignItems: "stretch" }}>
@@ -224,7 +224,7 @@ const BASIS_WORD: Record<string, string> = { configured: "configured", probed: "
  * need no model call; facts say how each is known. */
 function ReadinessPanel({ id, linked, disabled, onReleased }: { id: string; linked: boolean; disabled: boolean; onReleased: (view: CollaborationView) => void }) {
   const [results, setResults] = useState<MemberReadiness[] | null>(null);
-  const [planFirst, setPlanFirst] = useState(true);
+  const [planFirst, setPlanFirst] = useState(!linked);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const check = async () => {
@@ -239,12 +239,12 @@ function ReadinessPanel({ id, linked, disabled, onReleased }: { id: string; link
       <span className="small muted" style={{ flex: 1 }}>No member turn starts until every member is ready. Messages you send now wait, and all members start together.</span>
       <button type="button" className="btn btn-sm" disabled={checking} onClick={() => void check()}>{checking ? "Checking…" : "Check again"}</button>
       <button type="button" className="btn btn-sm btn-primary" disabled={disabled || checking || !allReady}
-        onClick={() => void releaseCollaboration(id, !linked && planFirst).then(onReleased).catch((cause) => setError(errorText(cause, "It could not start.")))}>Start collaboration</button>
+        onClick={() => void releaseCollaboration(id, planFirst).then(onReleased).catch((cause) => setError(errorText(cause, "It could not start.")))}>Start collaboration</button>
     </div>
-    {!linked ? <label className="row small" style={{ gap: 8 }}>
+    <label className="row small" style={{ gap: 8 }}>
       <input type="checkbox" checked={planFirst} onChange={(event) => setPlanFirst(event.target.checked)} />
       <span>Plan together first: members plan read only and must all accept one plan Maris finds no structural problem in before anyone implements.</span>
-    </label> : null}
+    </label>
     {error ? <Notice tone="bad">{error}</Notice> : null}
     {results === null ? <span className="small subtle">Checking each member…</span> : results.map((result) => <div key={result.alias} className="stack" style={{ gap: 4 }}>
       <span className="small"><strong>{result.alias}</strong> · {providerLabel(result.provider)} · {result.ready ? "ready" : "not ready"}</span>
@@ -262,25 +262,48 @@ function ReadinessPanel({ id, linked, disabled, onReleased }: { id: string; link
 
 /** Plan-first: where planning stands, the latest proposal and the adopted
  * shared plan, read from the Journal. */
-function PlanPanel({ view, disabled, onAdopt }: { view: CollaborationView; disabled: boolean; onAdopt: (revision: number) => void }) {
+function PlanPanel({ view, disabled, onAdopt }: { view: CollaborationView; disabled: boolean; onAdopt?: (revision: number) => void }) {
   const proposals = view.entries.flatMap((entry) => entry.body.type === "plan_proposed" ? [{ entry, body: entry.body }] : []);
   const latest = proposals[proposals.length - 1];
   const shown = view.phase === "implementing" && view.adopted !== undefined ? proposals.find((item) => item.body.revision === view.adopted) : latest;
-  const done = new Set(view.entries.flatMap((entry) => entry.body.type === "plan_progress" ? entry.body.items.filter((item) => item.done).map((item) => item.task) : []));
+  const adoptions = view.entries.flatMap(({ body }) => body.type === "plan_adopted" ? [body] : []);
+  const adopted = adoptions.find((body) => body.revision === shown?.body.revision);
+  const waiting = new Set(Object.keys(adopted?.holds ?? {}));
+  const tasksByRevision = new Map(proposals.map(({ body }) => [
+    body.revision,
+    new Map(body.proposal.tasks.map((task) => [task.id, JSON.stringify(task)])),
+  ]));
+  const done = new Set<string>();
+  for (const { body } of view.entries) {
+    if (body.type === "plan_ready" && body.revision === adopted?.revision) waiting.delete(body.task);
+    if (body.type !== "plan_progress") continue;
+    const reported = body.revision;
+    for (const { task, done: finished } of body.items) {
+      if (!finished) continue;
+      if (reported === undefined) {
+        done.add(task);
+      } else if (adopted && reported <= adopted.revision && adoptions.some((plan) => plan.revision === reported)) {
+        const assignment = tasksByRevision.get(adopted.revision)?.get(task);
+        const unchanged = adoptions.every((plan) => plan.revision < reported || plan.revision > adopted.revision
+          || (tasksByRevision.get(plan.revision)?.get(task) === assignment && plan.owners?.[task] === adopted.owners?.[task]));
+        if (assignment !== undefined && unchanged) done.add(task);
+      }
+    }
+  }
   return <div className="card"><div className="card-body stack" style={{ gap: 8 }}>
     <div className="row row-wrap" style={{ gap: 8, alignItems: "center" }}>
       <strong>{view.phase === "planning" ? "Planning" : `Shared plan r${view.adopted}`}</strong>
       <span className="small muted" style={{ flex: 1 }}>{view.phase === "planning"
         ? "Members plan read only; implementation starts when every member accepts one plan without structural problems."
         : "Each member works on its own tasks; owners of dependent tasks are told when theirs are ready."}</span>
-      {view.phase === "planning" && latest && !(latest.body.problems ?? []).length
+      {onAdopt && view.phase === "planning" && latest && !(latest.body.problems ?? []).length
         ? <button type="button" className="btn btn-sm" disabled={disabled} title="Your decision: adopt this revision even though not every member accepted it."
             onClick={() => onAdopt(latest.body.revision)}>Adopt r{latest.body.revision}</button> : null}
     </div>
     {!shown ? <span className="small subtle">No plan proposed yet.</span> : <>
       <span className="xsmall subtle">r{shown.body.revision} by {shown.entry.member}{shown.body.proposal.understanding ? ` · ${shown.body.proposal.understanding}` : ""}</span>
       <ul className="xsmall" style={{ margin: 0, paddingLeft: 16 }}>
-        {shown.body.proposal.tasks.map((task) => <li key={task.id}>{done.has(task.id) ? "✓ " : ""}<strong>{task.id}</strong> · {task.owner} · {task.title}{(task.after ?? []).length ? ` · after ${(task.after ?? []).join(", ")}` : ""}{(task.paths ?? []).length ? ` · ${(task.paths ?? []).join(", ")}` : ""}</li>)}
+        {shown.body.proposal.tasks.map((task) => <li key={task.id}>{done.has(task.id) ? "✓ " : ""}<strong>{task.id}</strong> · {task.owner} · {task.title}{(task.after ?? []).length ? ` · after ${(task.after ?? []).join(", ")}` : ""}{(task.paths ?? []).length ? ` · ${(task.paths ?? []).join(", ")}` : ""}{task.independent ? ` · independently re-derives ${task.independent}` : ""}{waiting.has(task.id) ? " · waiting for the previous owner’s device" : ""}</li>)}
       </ul>
       {(shown.body.problems ?? []).length ? <Notice tone="warn">Maris's checks: {(shown.body.problems ?? []).join("; ")}</Notice> : null}
     </>}
@@ -480,15 +503,23 @@ function EntryCard({ entry, entries, members, link, disabled, onApprove, onDismi
         </div> : null}
       </div></div>;
     }
+    case "plan_submitted":
+      return <div className="stack" style={{ gap: 2 }}><span className="small"><strong>{entry.member}</strong> submitted a plan proposal to the convener</span>{meta}</div>;
+    case "plan_applied":
+      return <div className="stack" style={{ gap: 2 }}><span className="small">{entry.host ? collaborationDeviceLabel(link, entry.host) : "This device"} applied plan r{body.revision}</span>{meta}</div>;
+    case "plan_ready":
+      return <div className="stack" style={{ gap: 2 }}><span className="small">Reassignment cleared for <strong>{body.task}</strong> in r{body.revision}</span>{meta}</div>;
+    case "plan_agreement":
+      return <div className="stack" style={{ gap: 2 }}><span className="small">{body.text}</span>{meta}</div>;
     case "plan_proposed":
       return <div className="stack" style={{ gap: 2 }}><span className="small"><strong>{entry.member}</strong> proposed plan r{body.revision}: {body.proposal.tasks.length} tasks{body.proposal.understanding ? ` · ${body.proposal.understanding}` : ""}</span>
         {(body.problems ?? []).length ? <span className="xsmall" style={{ color: "var(--danger)" }}>Maris's checks: {(body.problems ?? []).join("; ")}</span> : <span className="xsmall subtle">Maris's checks: no structural problem</span>}{meta}</div>;
     case "plan_accepted":
       return <div className="stack" style={{ gap: 2 }}><span className="small"><strong>{entry.member}</strong> accepted plan r{body.revision} and committed to its tasks in it</span>{meta}</div>;
     case "plan_adopted":
-      return <div className="stack" style={{ gap: 2 }}><span className="small">Shared plan r{body.revision} adopted {body.byUser ? "by you" : "— every member accepted it"}; implementation starts</span>{meta}</div>;
+      return <div className="stack" style={{ gap: 2 }}><span className="small">Shared plan r{body.revision} adopted {body.byUser ? (entry.host ? "by the convener" : "by you") : "after every member accepted it"}</span>{meta}</div>;
     case "plan_progress":
-      return <div className="stack" style={{ gap: 2 }}><span className="small"><strong>{entry.member}</strong> reported: {body.items.map((item) => `${item.task} ${item.done ? "done" : "blocked"}${item.detail ? ` (${item.detail})` : ""}`).join("; ")}</span>
+      return <div className="stack" style={{ gap: 2 }}><span className="small"><strong>{entry.member}</strong> reported{body.revision === undefined ? "" : ` on r${body.revision}`}: {body.items.map((item) => `${item.task} ${item.done ? "done" : "blocked"}${item.detail ? ` (${item.detail})` : ""}`).join("; ")}</span>
         {(body.verified ?? []).map((line) => <span key={line} className="xsmall subtle">Maris checked: {line}</span>)}{meta}</div>;
     case "attested": {
       const run = body.invocation;
@@ -514,7 +545,8 @@ function EntryCard({ entry, entries, members, link, disabled, onApprove, onDismi
         : action.type === "goal_changed" ? `You changed the goal: ${action.goal || "(none)"}`
         : action.type === "role_changed" ? `You changed ${action.alias}'s role: ${action.role || "(none)"}`
         : action.type === "accepted" ? `You accepted the invitation for ${action.alias}`
-        : action.type === "released" ? "You started it: every member was ready"
+        : action.type === "released" ? "Collaboration released"
+        : action.type === "released_for_planning" ? "Collaboration released for planning"
         : action.type === "preferences_changed" ? `You set this collaboration's preferences: ${action.note || "(none)"}`
         : action.type === "execution_changed" ? `You set ${action.alias ? `${action.alias}'s` : "the collaboration's"} execution to ${action.name === "inherit" ? (action.alias ? "the collaboration's choice" : "your default") : action.name}`
         : action.type === "options_changed" ? `You set ${action.alias}'s model to ${action.model ?? "its default"} and effort to ${action.effort ?? "its default"}`

@@ -317,6 +317,9 @@ pub(crate) fn wire_entry(entry: &EntryV1) -> AppResult<Value> {
     if let Some(owner) = &entry.member_peer {
         wire["memberPeer"] = serde_json::to_value(owner)?;
     }
+    if let Some(notice) = entry.plan_notice {
+        wire["planNotice"] = serde_json::to_value(notice)?;
+    }
     Ok(wire)
 }
 
@@ -338,6 +341,7 @@ struct IncomingV1 {
     basis: BasisV1,
     body: EntryBodyV1,
     member_peer: Option<WirePeerV1>,
+    plan_notice: Option<super::PlanNoticeV1>,
 }
 
 fn bounded(text: &str, bytes: usize) -> bool {
@@ -365,10 +369,18 @@ fn read_wire_entry(value: &Value) -> AppResult<IncomingV1> {
     let object = value
         .as_object()
         .ok_or_else(|| refused("it is not an entry"))?;
-    if object
-        .keys()
-        .any(|key| !["id", "at", "member", "basis", "body", "memberPeer"].contains(&key.as_str()))
-    {
+    if object.keys().any(|key| {
+        ![
+            "id",
+            "at",
+            "member",
+            "basis",
+            "body",
+            "memberPeer",
+            "planNotice",
+        ]
+        .contains(&key.as_str())
+    }) {
         return Err(refused("it has unknown fields"));
     }
     let id = object
@@ -433,7 +445,7 @@ fn read_wire_entry(value: &Value) -> AppResult<IncomingV1> {
             body,
             hop,
         } => {
-            (from == USER_ALIAS || valid_alias(from))
+            (from == USER_ALIAS || from == super::PASTEY_ALIAS || valid_alias(from))
                 && (to == USER_ALIAS || valid_alias(to))
                 && subject.chars().count() <= MAX_SUBJECT_CHARS
                 && !body.trim().is_empty()
@@ -468,6 +480,7 @@ fn read_wire_entry(value: &Value) -> AppResult<IncomingV1> {
             | UserActionV1::Resumed
             | UserActionV1::Ended
             | UserActionV1::Released
+            | UserActionV1::ReleasedForPlanning
             | UserActionV1::ToolsChanged { .. }
             | UserActionV1::AttestationChanged { .. } => true,
             UserActionV1::PreferencesChanged { note } => bounded(note, 1024),
@@ -492,12 +505,72 @@ fn read_wire_entry(value: &Value) -> AppResult<IncomingV1> {
             valid_alias(alias) && role.chars().count() <= MAX_ROLE_CHARS
         }
         EntryBodyV1::Grant { alias, .. } => valid_alias(alias),
-        // Plans stay on the device of a collaboration that planned (plan
-        // first is refused for a linked one): a peer's is refused.
-        EntryBodyV1::PlanProposed { .. }
-        | EntryBodyV1::PlanAccepted { .. }
-        | EntryBodyV1::PlanAdopted { .. }
-        | EntryBodyV1::PlanProgress { .. } => false,
+        EntryBodyV1::PlanSubmitted { proposal } => super::plan::shareable_proposal(proposal),
+        EntryBodyV1::PlanProposed {
+            revision,
+            proposal,
+            source_entry_id,
+            problems,
+        } => {
+            *revision > 0
+                && super::plan::shareable_proposal(proposal)
+                && source_entry_id
+                    .as_deref()
+                    .is_none_or(|id| valid_id(id, "entry:"))
+                && problems.len() <= 11
+                && problems.iter().all(|text| bounded(text, 400))
+        }
+        EntryBodyV1::PlanAccepted { revision, digest } => {
+            *revision > 0
+                && digest.as_deref().is_some_and(|digest| {
+                    digest.len() == super::plan::DIGEST_CHARS
+                        && digest.bytes().all(|c| c.is_ascii_hexdigit())
+                })
+        }
+        EntryBodyV1::PlanAdopted {
+            revision,
+            holds,
+            owners,
+            ..
+        } => {
+            *revision > 0
+                && holds.len() <= 30
+                && owners.len() <= 30
+                && holds.iter().all(|(task, peers)| {
+                    super::plan::valid_id(task)
+                        && !peers.is_empty()
+                        && peers.len() <= MAX_MEMBERS
+                        && peers
+                            .iter()
+                            .all(|peer| crate::host_identity::HostRef::parse(peer.clone()).is_ok())
+                })
+                && owners.iter().all(|(task, peer)| {
+                    super::plan::valid_id(task)
+                        && crate::host_identity::HostRef::parse(peer.clone()).is_ok()
+                })
+        }
+        EntryBodyV1::PlanApplied { revision } => *revision > 0,
+        EntryBodyV1::PlanReady { revision, task } => *revision > 0 && super::plan::valid_id(task),
+        EntryBodyV1::PlanAgreement {
+            revision,
+            task,
+            text,
+        } => *revision > 0 && super::plan::valid_id(task) && bounded(text, 1024),
+        EntryBodyV1::PlanProgress {
+            revision,
+            items,
+            verified,
+        } => {
+            revision.is_some_and(|revision| revision > 0)
+                && super::plan::shareable_progress(items)
+                && verified.len() <= items.len()
+                && verified.iter().all(|text| {
+                    bounded(text, 300)
+                        && items.iter().any(|report| {
+                            report.done && text.starts_with(&format!("task {}: ", report.task))
+                        })
+                })
+        }
         // An attestation is what this device observed of its own member's
         // turn: it never comes from the other device.
         EntryBodyV1::Attested { .. } => false,
@@ -525,6 +598,17 @@ fn read_wire_entry(value: &Value) -> AppResult<IncomingV1> {
             Ok(peer)
         })
         .transpose()?;
+    let plan_notice = object
+        .get("planNotice")
+        .cloned()
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|_| refused("its plan notice"))?;
+    if plan_notice.is_some()
+        && !matches!(&body, EntryBodyV1::Message { from, .. } if from == super::PASTEY_ALIAS)
+    {
+        return Err(refused("only a Maris message can be a plan notice"));
+    }
     Ok(IncomingV1 {
         id: id.to_owned(),
         at,
@@ -532,6 +616,7 @@ fn read_wire_entry(value: &Value) -> AppResult<IncomingV1> {
         basis,
         body,
         member_peer,
+        plan_notice,
     })
 }
 
@@ -695,6 +780,7 @@ fn member_from_wire(member: &WireMemberV1, peer: Option<String>, workspace: Stri
         auto_counted: false,
         auto_starts: Vec::new(),
         joined_seq: 0,
+        running_plan: None,
         preferences_seen: String::new(),
         note_seen: String::new(),
         plan_rules_seen: String::new(),
@@ -741,8 +827,10 @@ impl CollaborationServiceV1 {
             .peers
             .first()
             .ok_or_else(|| AppError::InvalidInput("Choose a paired device.".into()))?;
-        if item.record.plan_first {
-            return invalid("Planning together first is only available for a local collaboration.");
+        if item.record.plan_first && item.record.link.is_none() {
+            return invalid(
+                "Invite other devices before releasing a local Pre-plan collaboration.",
+            );
         }
         if let Some(existing) = &item.record.link {
             if !existing.is_home() {
@@ -812,6 +900,7 @@ impl CollaborationServiceV1 {
             auto_counted: false,
             auto_starts: Vec::new(),
             joined_seq: 0,
+            running_plan: None,
             peer: Some(host),
             invite: Some(MemberInviteV1 {
                 scope_ref: input.scope_ref,
@@ -832,7 +921,7 @@ impl CollaborationServiceV1 {
                     && matches!(
                         entry.body,
                         EntryBodyV1::User {
-                            action: UserActionV1::Released
+                            action: UserActionV1::Released | UserActionV1::ReleasedForPlanning
                         }
                     )
             })
@@ -1118,6 +1207,7 @@ impl CollaborationServiceV1 {
             );
             self.save_entry(id, &entry)?;
             let what = entry_label(&entry.body);
+            let private_refusal = matches!(entry.body, EntryBodyV1::PlanAccepted { .. });
             if let Some(current) = self
                 .item_mut(id)?
                 .entries
@@ -1126,7 +1216,7 @@ impl CollaborationServiceV1 {
             {
                 *current = entry;
             }
-            if !kept {
+            if !kept && !private_refusal {
                 let text = if reason.is_empty() {
                     format!("{label} refused {what} written here.")
                 } else {
@@ -1689,6 +1779,7 @@ impl CollaborationServiceV1 {
             return invalid("That collaboration does not span that device.");
         }
         let mut refused = 0;
+        let mut privately_refused = 0;
         for value in &payload.entries {
             let Ok(entry) = read_wire_entry(value) else {
                 refused += 1;
@@ -1706,13 +1797,18 @@ impl CollaborationServiceV1 {
                     || known.member != entry.member
                     || known.body != entry.body
                     || known.member_peer != entry.member_peer
+                    || known.plan_notice != entry.plan_notice
                 {
+                    refused += 1;
+                } else if self.apply_peer_plan(&id, &entry).is_err() {
                     refused += 1;
                 }
                 continue;
             }
-            if self.store_peer_entry(&id, sender, entry).is_err() {
-                refused += 1;
+            match self.store_peer_entry(&id, sender, entry) {
+                Ok(true) => {}
+                Ok(false) => privately_refused += 1,
+                Err(_) => refused += 1,
             }
         }
         if refused > 0 {
@@ -1721,15 +1817,16 @@ impl CollaborationServiceV1 {
                 if refused == 1 { "y" } else { "ies" }, sender.device_label,
             ))?;
         }
-        Ok(refused)
+        Ok(refused + privately_refused)
     }
 
+    /// False means the entry was refused and the author was notified privately.
     fn store_peer_entry(
         &mut self,
         id: &str,
         sender: &SenderV1,
         entry: IncomingV1,
-    ) -> AppResult<()> {
+    ) -> AppResult<bool> {
         let item = self.item(id)?;
         let link = item.record.link.as_ref().expect("checked link");
         let from_convener = link.convener.as_deref() == Some(sender.peer_host_ref.as_str());
@@ -1813,6 +1910,46 @@ impl CollaborationServiceV1 {
             (EntryBodyV1::Message { from, to, .. }, member) if from == USER_ALIAS => {
                 sender_accepted && entry.basis == BasisV1::User && member == Some(to.as_str())
             }
+            (EntryBodyV1::Message { from, to, hop, .. }, None) if from == super::PASTEY_ALIAS => {
+                from_convener && entry.basis == BasisV1::Fact && *hop == 0 && entry.plan_notice.is_some()
+                    && item.member(to).is_some_and(|member| member.peer.is_none())
+            }
+            (EntryBodyV1::Attention { text }, Some(member)) if text.starts_with(super::REFUSED_BLOCK) => {
+                from_convener && entry.basis == BasisV1::Fact && item.member(member).is_some_and(|member| member.peer.is_none())
+            }
+            (EntryBodyV1::PlanSubmitted { .. }, Some(member)) => {
+                home && item.record.plan_first && sender_accepted && active_owner(member) && entry.basis == BasisV1::Claim
+            }
+            (EntryBodyV1::PlanProposed { revision, .. }, Some(_)) => {
+                from_convener && item.record.plan_first && entry.basis == BasisV1::Claim
+                    && super::latest_revision(item).map_or(1, |(latest, ..)| latest + 1) == *revision
+            }
+            (EntryBodyV1::PlanAccepted { .. }, Some(member)) => {
+                (!home || item.record.plan_first) && sender_accepted && active_owner(member) && entry.basis == BasisV1::Claim
+            }
+            (EntryBodyV1::PlanProgress { revision: Some(revision), items, .. }, Some(member)) => {
+                sender_accepted && active_owner(member) && entry.basis == BasisV1::Claim
+                    && (!home || self.valid_plan_progress(id, member, &sender.peer_host_ref, *revision, items))
+            }
+            (EntryBodyV1::PlanAdopted { revision, by_user, holds, owners }, None) => {
+                from_convener && item.record.plan_first && item.record.adopted.is_none_or(|old| old < *revision)
+                    && super::latest_revision(item).is_some_and(|(latest, ..)| latest == *revision)
+                    && entry.basis == if *by_user { BasisV1::User } else { BasisV1::Fact }
+                    && super::revision(item, *revision).is_some_and(|(proposal, problems, _)| {
+                        problems.is_empty() && holds.keys().chain(owners.keys()).all(|key| proposal.tasks.iter().any(|task| &task.id == key))
+                    })
+            }
+            (EntryBodyV1::PlanApplied { revision }, None) => home && sender_accepted && entry.basis == BasisV1::Fact
+                && item.entries.iter().any(|entry| matches!(entry.body, EntryBodyV1::PlanAdopted { revision: known, .. } if known == *revision)),
+            (EntryBodyV1::PlanReady { revision, task }, None) => from_convener && entry.basis == BasisV1::Fact
+                && super::adoption_holds(item, *revision).is_some_and(|holds| holds.contains_key(task)),
+            (EntryBodyV1::PlanAgreement { revision, task, .. }, None) => from_convener && entry.basis == BasisV1::Fact
+                && super::revision(item, *revision).is_some_and(|(proposal, ..)| {
+                    super::plan::independence(proposal).iter().any(|(independent, _)| &independent.id == task)
+                }),
+            (EntryBodyV1::PlanSubmitted { .. } | EntryBodyV1::PlanProposed { .. } | EntryBodyV1::PlanAccepted { .. }
+                | EntryBodyV1::PlanProgress { .. } | EntryBodyV1::PlanAdopted { .. } | EntryBodyV1::PlanApplied { .. }
+                | EntryBodyV1::PlanReady { .. } | EntryBodyV1::PlanAgreement { .. }, _) => false,
             (EntryBodyV1::Message { from, .. }, member) => {
                 entry.basis == BasisV1::Claim && member == Some(from.as_str()) && active_owner(from)
             }
@@ -1822,7 +1959,8 @@ impl CollaborationServiceV1 {
                 }
                 UserActionV1::GoalChanged { .. }
                 | UserActionV1::Created { .. }
-                | UserActionV1::Released => {
+                | UserActionV1::Released
+                | UserActionV1::ReleasedForPlanning => {
                     from_convener && member.is_none() && entry.basis == BasisV1::User
                 }
                 UserActionV1::Accepted { alias } => {
@@ -1851,11 +1989,29 @@ impl CollaborationServiceV1 {
             ));
         }
 
+        if home {
+            if let (EntryBodyV1::PlanAccepted { revision, digest }, Some(member)) =
+                (&entry.body, entry.member.as_deref())
+            {
+                if !self.accept_plan(id, member, *revision, digest.as_deref(), false)? {
+                    return Ok(false);
+                }
+            }
+        }
+        let item = self.item(id)?;
+        let link = item.record.link.as_ref().expect("checked link");
         let mut status = None;
         let mut announce = None;
         match &entry.body {
             EntryBodyV1::Message { from, to, hop, .. } => {
-                status = Some(self.delivery_status(id, from, to, *hop)?);
+                let status_for_entry = self.delivery_status(id, from, to, *hop)?;
+                status = Some(
+                    if entry.plan_notice.is_some() && entry.plan_notice != super::plan_round(item) {
+                        StatusV1::Resolved
+                    } else {
+                        status_for_entry
+                    },
+                );
             }
             EntryBodyV1::Member {
                 alias,
@@ -1972,21 +2128,56 @@ impl CollaborationServiceV1 {
             _ => {}
         }
         let stored = EntryV1 {
-            id: entry.id,
+            id: entry.id.clone(),
             seq: self.item(id)?.entries.last().map_or(1, |last| last.seq + 1),
             at: entry.at,
-            member: entry.member,
+            member: entry.member.clone(),
             basis: entry.basis,
-            body: entry.body,
+            body: entry.body.clone(),
             status,
             host: Some(sender.peer_host_ref.clone()),
             outbox: BTreeMap::new(),
-            member_peer: entry.member_peer,
+            member_peer: entry.member_peer.clone(),
+            plan_notice: entry.plan_notice,
         };
         self.save_entry(id, &stored)?;
         self.item_mut(id)?.entries.push(stored);
         if let Some((alias, peer, body)) = announce {
             self.append_entry(id, Some(&alias), BasisV1::Fact, body, None, Some(peer))?;
+        }
+        self.apply_peer_plan(id, &entry)?;
+        Ok(true)
+    }
+
+    fn apply_peer_plan(&mut self, id: &str, entry: &IncomingV1) -> AppResult<()> {
+        match &entry.body {
+            EntryBodyV1::PlanSubmitted { proposal } => {
+                if let Some(member) = entry.member.as_deref() {
+                    if self
+                        .item(id)?
+                        .member(member)
+                        .is_some_and(|member| member.peer.is_some() && member.invite.is_none())
+                    {
+                        self.propose(id, member, proposal.clone(), Some(&entry.id))?;
+                    }
+                }
+            }
+            EntryBodyV1::PlanAdopted { revision, .. } => {
+                self.apply_plan_history(id)?;
+                self.acknowledge_plan(id, *revision)?;
+            }
+            EntryBodyV1::PlanProposed { .. }
+            | EntryBodyV1::PlanAccepted { .. }
+            | EntryBodyV1::User {
+                action: UserActionV1::ReleasedForPlanning,
+            } => {
+                self.apply_plan_history(id)?;
+                self.settle_planning(id)?;
+            }
+            EntryBodyV1::PlanApplied { .. } | EntryBodyV1::PlanProgress { .. } => {
+                self.settle_shared_work(id)?
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -2014,11 +2205,15 @@ impl CollaborationServiceV1 {
             });
         }
         let mut backfill = Vec::new();
-        for entry in item
+        let indices: Vec<_> = item
             .entries
-            .iter_mut()
-            .filter(|entry| entry.host.is_none() && !super::device_private(&entry.body))
-        {
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.host.is_none() && super::share_entry(item, entry, &host))
+            .map(|(index, _)| index)
+            .collect();
+        for index in indices {
+            let entry = &mut item.entries[index];
             if !entry.outbox.contains_key(&host) {
                 entry.outbox.insert(host.clone(), OutboxV1::Pending);
                 backfill.push(entry.clone());

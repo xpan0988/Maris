@@ -1,6 +1,6 @@
 # Multi-peer Bridge, then M4 and R5 over it: minimal roadmap (2026-12-01)
 
-Stages L and C are implemented. Production multi-peer admission is disabled and physical-device acceptance is pending. Stage P remains a proposal. Source baseline `17f0d59`.
+Stages L, C and P are implemented. Production multi-peer admission is disabled. The [consolidated physical-device checklist](#physical-device-acceptance-for-stages-l-c-and-p) remains open. Original audit baseline `17f0d59`.
 
 This roadmap reconciles the two Remote Office proposals:
 - `remote-office.md`: a two-Host protocol with fences, origin sequences, application acknowledgements, artifact exchange and source release holds;
@@ -12,9 +12,9 @@ It keeps only unfinished work inside the existing architecture, in the direction
 
 The collaboration addresses **one Bridge and the peers in it**. It never manages separate Bridges. "Remote Office" names no component.
 
-## 1. Unfinished work, and what is out
+## 1. Original scope and exclusions
 
-| Intention | Stated in | What the code lacks |
+| Intention | Stated in | What the baseline lacked |
 |---|---|---|
 | A Bridge with several accepted peers | `63ad29d` (`bridge_peers` keyed `(room_id, peer_session_id)`; routing to selected peer, selected peers or broadcast); Layer 4 "adding a Host to an existing Bridge" listed as not implemented | `bridge_peer_pins` has `room_id` as its primary key, so authenticated pairing (`332c8cb`) pins one peer per Bridge. Authority, purge and recovery assume Bridge = one peer |
 | A collaboration spans members' paired devices; one pool, one Journal | `2dda51d`; M4 design | `CollaborationRecordV1.link: Option`; `MemberV1.remote: bool` |
@@ -95,13 +95,7 @@ The reported Codex model-and-effort failure did not reproduce in three isolated 
 - Ordinary in-flight file transfers are still registered by Bridge. When one of several peers leaves, its old session can no longer authenticate transfer requests. The app relies on transfer failure to settle that peer's active files. Its resumable partials are purged by device key.
 - Burn delivers a departure to connected peers on a best-effort basis. A peer that was offline can retain a disconnected copy until its user burns or repairs it.
 
-Keep admission disabled until a physical-device run exercises this sequence with three supported desktop devices:
-
-1. Pair A and B using the current production flow. Upgrade a copy with messages, a workspace share and Full Access. Verify the existing code label, history, pin, grant and reconnect on the upgraded two-device Bridge.
-2. Use a test build with admission enabled. Show and renew an Add a device code on A, join C through New Bridge, then pair B and C directly from Bridge details. Check both sides of each link, wrong and spent code refusal, and the stable labels on the existing copies.
-3. While A and B exchange clipboard items and have peer-owned work pending, restart C, sleep and wake it, and move it off and back onto the LAN. Check that C receives a fresh authenticated session and that A and B keep communicating with their previous session. Repeat on distinct configured private-network addresses and with the internet carrier enabled.
-4. Give different workspace grants and Full Access to B and C. Check that each sees only its own permissions. Revoke, forget and re-pair C with a fresh key and check that B's active work and grants survive. Burn A and verify that B and C retain their direct link. Include an offline peer in a separate Burn check.
-5. Repeat the ordinary two-device flow with production builds and an existing mixed-version pair. Keep the test data separate from users' saved Bridges and record platform, app build, transport path and outcome for each run.
+See the [consolidated physical-device checklist](#physical-device-acceptance-for-stages-l-c-and-p) for the release gate.
 
 ## 3. Stage C: M4 over the multi-peer Bridge
 
@@ -157,92 +151,55 @@ The loopback tests exercise the production Room Control router with three isolat
 - A device needs a direct pairing with each other participant to receive its entries. Authorship and per-peer receipts do not provide a globally ordered Journal. Each Host orders the entries it keeps locally.
 - Multi-peer participation requires Stage C on each device. A decoder from before Stage C can continue the ordinary pair flow. The guest release barrier requires the Stage C scheduler.
 - Invitation declines waiting to send are process-local. A restart can lose an unsent decline.
-- Physical three-device testing and native provider execution remain unverified. Release acceptance exercises the local scheduler decision with provider execution disabled. Linked Pre-plan remains unavailable.
+- Physical three-device testing and native provider execution remain unverified. Release acceptance exercises the local scheduler decision with provider execution disabled.
 
 ## 4. Stage P: R5 over the multi-peer collaboration
 
 **Goal:** the same Pre-plan lifecycle for every member. The convener is the only writer of the plan record, as it already is of roster and goal. It decides nothing technical.
 
-### P1. Plan entries cross
+### P1–P3. Plan authority, revisions and delivery
 
-- `read_wire_entry` accepts:
-  - `plan_proposed` and `plan_adopted` only from the convener;
-  - `plan_accepted` and `plan_progress` only from the member's own peer.
-- A new unnumbered `plan_submitted { proposal }` is accepted only from the member's own peer.
-- `device_private` no longer lists plan entries.
+The convener numbers proposals and records adoption in the existing Journal. A guest submits its member's proposal to the convener. The numbered entry stores the submission ID, so a retry after restart cannot create another revision. A valid proposal is the proposer's stance. Across Hosts, every other acceptance must name the latest revision and its exact digest. A rejected acceptance is shown only to the author. The convener can adopt a structurally valid latest proposal explicitly.
 
-### P2. The convener applies remote acts with R5's existing code
+An invited copy's scheduler waits for the convener's release. Explicit turns started from an ordinary conversation before plan-first release retain their existing local behavior. A plan-first release enters Planning, a later proposal returns the copy to Planning, and only an authenticated adoption enters Implementing. Each Host enforces its planning budget and uses the read-only mode of its local provider while Planning. A pause stays on the Host where the budget ran out. Existing local Pre-plan records, including numbered acceptances without digests, retain their behavior. An existing linked collaboration can still release directly into implementation.
 
-R5's handler for a turn's plan act (`collaboration.rs`, the plan path around `plan_starts`, the proposal and acceptance handling and `adopt`) is factored to take `(alias, act)`:
-- a local member's turn end calls it as today;
-- an arriving `plan_submitted`, `plan_accepted` or `plan_progress` calls it on the convener.
+Maris sends plan notices only to the member's owning device. The recipient uses its own approval or automatic grant. A notice from an older phase or revision is retired locally. Pending starts are checked against the current round and local authority before the native turn starts. An old linked client must be upgraded for a plan-first release.
 
-Numbering, validation, stances, adoption, the planning budget's user adoption, dependent notices and independence agreement are unchanged.
+### P4–P6. Progress, dependencies and independence
 
-**One idempotency guard:** `plan_proposed` records its source entry id, and a source already numbered is not numbered again. A resend after a crash cannot create a second revision.
+A report names the adoption under which its turn started. The Host that ran the member checks the relative file SHA-256 or commit in that member's own workspace. The convener uses the owner's Journal report to notify dependents when their prerequisites are reported done. As in local R5, an unverified deliverable remains an attributed claim and the user is told when dependents proceed on that claim. An older report can carry forward only while the assignment remains unchanged. A reassigned task needs a progress report from its new owner.
 
-### P3. Members' devices follow the convener
+Maris withholds its progress and deliverable record for an original task from an active independent re-deriver in prompts and the collaboration tool view. After both owners report done, the convener publishes its digest comparison. The convener counts contacts it observed locally. For a remote recipient it points to that Host's message-delivery record.
 
-- On a non-convener device, a member's plan block becomes that member's own `plan_submitted`, `plan_accepted` or `plan_progress` entry. It is not processed locally.
-- `phase` and `adopted` are set only from the convener's entries:
-  - planning after a plan-first `released`;
-  - implementing after `plan_adopted`;
-  - planning again after a later `plan_proposed`.
-- That device then runs its own members' planning turns in their native read-only modes and renders the plan section with the existing code.
-- **Planning budgets** are counted and enforced by each device for its own members. No device implements before the convener's adoption, so a shared pause is not needed for safety.
+The convener validates task structure and any known local editing restrictions. Remote execution capabilities stay unknown on that device. Equal relative claims on different Hosts are valid. Claims of different owners on the same remote Host are compared conservatively.
 
-### P4. Deliverables are checked where the folder is
+### P6b. Ownership changes
 
-- The owner's device checks a `done` artifact (`git cat-file -e`, or a file SHA-256 under the existing bounds) and records the result in its `plan_progress`.
-- The convener reacts to that record.
+Adoption lists reassignments that must wait. A guest records one `plan_applied` fact after applying the convener's adoption. The convener releases a held task only after every previous Host that could still start it has reported applying that revision. If a Host misses several revisions, the next adoption still accounts for its eligible old assignments. Running turns continue and report against their original revision. Unchanged, ready work can proceed. A member whose only available assignments are held can take local read-only turns to discuss the plan.
 
-### P5. Maris's plan messages reach remote members
+A disconnected previous owner can keep a reassignment pending, even after its pin is removed. A hold controls Maris's commitments and start notices, and the local profile when no other task is ready. Running native turns retain their execution profile. File transfer and per-task filesystem permissions are outside this stage.
 
-- `pastey_message` stops skipping remote members. Its messages to them get status `Elsewhere`, as a user's message to a remote member does today.
-- The member's device accepts `from: pastey` only from the convener, and starts the turn only under its own user's approval or grant.
+### Stage P deterministic acceptance
 
-### P6. Validation for remote owners
+On 2026-12-02 the locked, offline macOS Rust regression passed 1,120 unit tests and one integration test, with 45 ignored. After restoring the existing release write order for local R5 and ordinary linked M4, the final collaboration rerun passed 103 tests with four ignored, including all three Stage P loopback tests. The frontend production build, 90 frontend integration tests and version check passed. These checks used deterministic fixtures and consumed no provider quota.
 
-- An owner's ability to edit is known only on its own device. The convener reports it as not known for a remote owner, and raises no problem, as R2 already says of remote members.
-- Claims of members on different peers never collide (different filesystems). Members on the same peer compare literally (the existing conservative rule for a member with no folder here).
+- Three isolated Host runtimes use the production Room Control router on loopback. Tests cover guest proposals from B and C, digest-bound convergence, local approvals, private stale or wrong-digest refusals, a forged revision refusal, local planning budgets, and replay of the same submission across a convener restart.
+- The reassignment test took B off A's route while C and A adopted twice. Unrelated work on A proceeded. C could not start its held work until B applied the current adoption. B's already-running turn reported under its original revision after reconnect.
+- A recorded the SHA-256 of C's local result file and the presence of a commit checked in C's repository. B received its dependency notice and completed an independent re-derivation. Its prompt and tool view withheld the original progress and digest until then. The convener recorded the agreement, and equal relative claims on B and C validated.
 
-### P6b. Replanning that changes ownership
+An adopted plan and each member's progress still use Stage C's direct, per-peer delivery. A missing direct pairing can delay another guest's progress view. Verified facts do not move artifacts. A disconnection can leave copies at different revisions temporarily. Previously released local Pre-plan collaborations stay local. Set up the linked membership before the first plan-first release. The linked Preparing screen keeps direct implementation as its default.
 
-**Requirement.** Asynchronous execution continues, but a revision that moves a task to another owner never authorizes a new start of that task while its previous owner's device may still start it under the earlier revision.
+### Physical-device acceptance for Stages L, C and P
 
-**Rule.**
-- **Unchanged tasks keep running.** A task whose owner and path claims are the same in the old and new adopted revisions continues. Running turns are never stopped by a replan (R5 today).
-- **Old revisions stop on arrival.** A device that applies a later `plan_proposed` enters planning, so its members start nothing new under the old revision (P3).
-- **Each device reports what it applied.** When a device applies `plan_adopted rN`, it writes one fact, `plan_applied { revision }`. From then on its prompts present the new owners.
-- **Reassigned tasks wait.** For each task whose owner (or any claimed path's owner) differs from the previous adopted revision, the convener holds its "may start now" notice to the new owner. It sends the notice only once the previous owner's device has written `plan_applied` for that revision.
-- **On one device,** the previous owner's device is the convener itself, so nothing waits and single-device R5 is unchanged.
+Use three supported desktop devices, with macOS and Windows represented, isolated data and matching Stage P builds for the three-Host checks. Use a development build with admission enabled for those checks. Capture the build, OS, transport, peer identities, expected result and observed result for each item. Production admission stays disabled while this list is open. Use deterministic harnesses for execution in this checklist.
 
-A running turn of the previous owner is not a new start and is not stopped. Its later reports are attributed to the revision it ran under.
-
-**Acceptance (Stage P):**
-- r1 gives t to B's member and r2 gives it to C's member.
-- While B has not applied r2, C's member is not told t may start. Unchanged tasks on A proceed.
-- Once B's `plan_applied r2` arrives, C's member is told.
-- B never presents t to its member after applying r2.
-
-### P7. Release
-
-`release` stops refusing plan-first for a collaboration with peers.
-
-### Stage P acceptance
-
-All in `RuntimeTrioV1`, with fake harnesses, then once live:
-- Members on A, B and C plan read-only, propose from B and C, accept by digest and converge. Every device records the same adopted revision, and no device starts an implementation turn before its copy holds `plan_adopted`.
-- A wrong-digest acceptance is refused and told only to its author.
-- A proposal reaching the convener after adoption sends every device back to planning when that entry arrives.
-- A `plan_submitted` resent after a convener restart is numbered once.
-- A member out of planning turns is paused on its device, and nothing is implemented anywhere.
-- A `done` file deliverable on C is hashed on C, and B's dependent member is told it may start.
-- `independent=` with the re-deriver on another peer: Maris's record of the original is withheld from it, and agreement is recorded.
-- Claims with equal relative paths on different peers do not collide.
-- The R5 single-device tests (`collaboration::tests`, `plan::tests`) pass unchanged.
-
-**Live check:** three physical Hosts (macOS and Windows among them), with Codex and Claude Code at the lowest effort and bounded grants. Run plan-first to adoption and through one dependency, take one device offline and bring it back (outbox), and end with a departure.
+- [ ] **L · Upgrade and production pair.** Pair A and B through the ordinary flow. Upgrade a copy with history, a workspace share and Full Access. Verify the labels, history, pinned identities, permissions and reconnect. Repeat the ordinary flow with a mixed-version pair and confirm that production builds do not admit a third device.
+- [ ] **L · Pair and reconnect.** Show and renew A's Add a device code, join C, then pair B and C directly. Verify stable existing labels and refusal of invalid, expired and spent codes. Restart C, sleep and wake it, and move it off and back onto the LAN while A and B exchange clipboard items and have work pending. Verify C's fresh authenticated session and continuity between A and B. Repeat using configured private-network addresses and the internet carrier where supported.
+- [ ] **L · Isolate authority.** Give B and C different workspace shares and Full Access grants. Confirm that revoking one leaves the other grant and its work active. Exercise forget, departure and fresh-key re-pair per peer. Exercise Burn with connected peers and separately with a peer offline. Verify that the surviving direct link between B and C remains usable.
+- [ ] **C · Invite, release and deliver.** Invite B and C from the same collaboration and accept locally. Check invitation withdrawal and decline. Verify one roster and Journal ID, a local approval that waits for convener release, and a separate receipt for each destination. Take B offline while sending entries, then reconnect and verify each entry appears once. Delay B–C pairing in a separate pass and confirm their direct delivery starts once paired.
+- [ ] **C · Revoke and end.** Revoke one guest's workspace share and check that it alone pauses. Remove or disconnect one guest, confirm the other can continue, and exercise convener end. Verify the unaffected Bridge link and grants separately from the collaboration state.
+- [ ] **P · Plan and adopt.** On a fresh linked collaboration select Plan together first. Use deterministic Codex and Claude Code harnesses to verify each native read-only profile, the local approval or grant boundary, the same digest and adoption on all three Hosts, and refusal of a stale or wrong-digest acceptance only to its author. Verify the local planning pause and that a guest cannot adopt on behalf of the convener.
+- [ ] **P · Verify and reassign.** Check C's file digest and a local git commit, B's dependency notice, and a B–C independent re-derivation. Disconnect the previous owner before reassigning its work. Verify unrelated work continues, the new owner sees a hold, and reconnect clears it only after the applied adoption. Keep an old turn running to verify its report still names its starting revision. End with a guest departure.
 
 ## 5. Correctness requirements kept
 
@@ -253,10 +210,10 @@ All in `RuntimeTrioV1`, with fake harnesses, then once live:
 | Departure, forgetting a device and fresh trust affect exactly one peer; Burn affects all | L3, L4, C3 |
 | An entry about a member is accepted only from that member's peer, proven in session; nothing is relayed | C2 |
 | Roster, goal and plan record have one writer, the convener | C2, P1 |
-| Every device holds the same adopted revision or none yet; none implements before holding it | P2, P3 |
+| Each device implements under an adoption from the convener; copies can lag while disconnected | P2, P3 |
 | A revision is numbered once per proposal, across restarts | P2 |
-| No member turn before release | C4 |
-| A turn starts only on its own device, under that device's approval or grant | Unchanged (`Elsewhere`, M4) |
+| No scheduled member turn before release | C4 |
+| A turn starts only on its own device, under that device's approval or grant | M4 and P3 |
 | Nothing reruns; the outbox resends data only | Unchanged |
 | No entry is silently stuck | C5 |
 
@@ -267,16 +224,16 @@ All in `RuntimeTrioV1`, with fake harnesses, then once live:
 | A mesh of separate pairwise Bridges managed by the collaboration | Claude rev. 2 | Replaced by Stage L. The collaboration sees one Bridge |
 | Sealing per arrival Bridge | Claude rev. 2 | One Bridge, one payload key |
 | Two-Host scope first, then a separate design for more | Codex | The Bridge becomes multi-peer in Stage L, so the collaboration needs no second design |
-| Fences and two-phase adoption commit | Codex | Members on different peers work in different filesystems. A device acts only on the adopted revision it holds, and all of a device's members share one view. A lagging device can only continue under the previous adopted revision until the change arrives, which is R5's own stale-acceptance case on one device |
-| Link incarnations, per-origin sequences, application acknowledgements, watermarks and gap re-requests | Codex | The outbox already sends in author order and stops at the first failure. The receipt is returned after storing. Entries are deduplicated by id. The one non-idempotent effect, numbering, gets P2's guard |
+| Two-phase adoption commit | Codex | Adoption has one writer. P6b waits for the previous owner only when a task is reassigned |
+| Link incarnations, per-origin sequences, general application acknowledgements, watermarks and gap re-requests | Codex | The outbox already sends in author order and stops at the first failure. The receipt is returned after storing. Entries are deduplicated by id. The one non-idempotent effect, numbering, gets P2's guard |
 | Per-entry content digests and conflict detection | Codex | Entry ids are UUIDs written once by their author, and only the author's peer can send them |
 | Segmented plan snapshots | Codex | A 16 KiB entry bound holds a 6 KiB plan block |
-| Readiness and capability fact exchange | Both | R2 documents remote readiness as "joined". Its one plan effect is handled by P6 |
+| Readiness and capability fact exchange | Both | The convener sees whether a remote member joined. The guest retains its execution checks and approval |
 | Shared waits and cross-device cycle detection | Claude rev. 1 | R3 documents waits as device-local; a liveness feature |
 | Artifact exchange, staged copies, private landing | Codex | Nothing in this roadmap moves bytes. Agents use their own channels, and Maris records digests |
 | Durable source release holds | Codex | Reachable only with handoff or Movement of a member's folder, which this roadmap does not add. The X4 gate stays the precondition |
-| Audience-aware projection for independence | Codex | The contract withholds Maris's own record of the deliverable, and that already holds. A member's own `done` text is its statement, like a message, which the contract does not hold |
-| Phase check for turns the user types | Codex | A single-device R5 behaviour (the user's authority), unchanged by more devices |
+| A separate independence data path | Codex | The existing R5 prompt and tool views withhold Maris's deliverable record from the independent member |
+| Phase checks for ordinary local turns | Codex | Local R5 keeps its existing user-started behavior. A linked Pre-plan member uses its current round in both collaboration-aware start paths |
 | Per-entry settlement of refused entries; persisted declines; one end path | Codex | Visibility and robustness of M4 as it is, not requirements of more peers |
 | Wire v2 with author sequence numbers; mesh-complete release gate; folderless invitation; `user` per device; per-device user adoption; attestation across devices | Claude rev. 1 | Already removed in rev. 2; decided otherwise or not needed for correctness |
 
@@ -286,7 +243,7 @@ All in `RuntimeTrioV1`, with fake harnesses, then once live:
 2. **Stage C** next: collaboration storage and wire. With two devices it behaves exactly as M4.
 3. **Stage P** last: R5's handler refactor and the plan wire rules.
 
-Each stage ends with its harness tests. Only Stage P has a live check, run once at the end.
+Each stage ends with its harness tests. Physical-device acceptance covers the three stages together.
 
 Stage L touches:
 - `storage.rs` (schema and migration);

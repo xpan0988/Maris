@@ -1,4 +1,4 @@
-//! Stage C over the production room router, with isolated Host data and
+//! Stages C and P over the production room router, with isolated Host data and
 //! local scheduler plans. No provider turn can start in these fixtures.
 
 use std::path::Path;
@@ -9,9 +9,15 @@ use serde_json::{json, Value};
 use crate::collaboration::{
     readiness::MemberReadinessV1,
     remote::{self, OutboxV1, RemoteMemberInputV1, COLLAB_ENTRIES_KIND, COLLAB_MEMBER_KIND},
-    CollaborationStateV1, CollaborationViewV1, EntryBodyV1, EntryV1, MemberInputV1, ProviderV1,
+    CollaborationServiceV1, CollaborationStateV1, CollaborationViewV1, EntryBodyV1, EntryV1,
+    MemberInputV1, PhaseV1, ProviderV1, StartPlanV1, StatusV1,
 };
-use crate::{session_read_access, storage};
+use crate::{
+    native_agent::{
+        NativeAgentTaskStateV1, OpaqueCapabilityPayloadV1, TurnEndedV1, CODEX_CAPABILITY_ID,
+    },
+    session_read_access, storage,
+};
 
 use super::{
     multi_peer_tests::{device_key, RuntimeTrioV1},
@@ -211,6 +217,10 @@ impl CollaborationTrio {
     }
 
     fn release(&self) {
+        self.release_with_plan(false);
+    }
+
+    fn release_with_plan(&self, plan_first: bool) {
         let ready: Vec<_> = ["alpha", "beta", "gamma"]
             .into_iter()
             .map(|alias| MemberReadinessV1 {
@@ -226,7 +236,7 @@ impl CollaborationTrio {
             .runtime
             .collaborations
             .lock()
-            .release(&self.id, &ready, false)
+            .release(&self.id, &ready, plan_first)
             .unwrap();
     }
 }
@@ -652,4 +662,571 @@ async fn larger_entries_cross_and_oversize_entries_settle_for_each_peer() {
     }
     assert!(test.view(&trio.c).entries.iter().any(|entry|
         matches!(&entry.body, EntryBodyV1::Attention { text } if text.contains("exceeded the Journal"))));
+}
+
+impl CollaborationTrio {
+    async fn release_for_planning(&self) {
+        self.accept().await;
+        for host in [&self.trio.a, &self.trio.b, &self.trio.c] {
+            assert!(!self.view(host).summary.released);
+            assert!(host
+                .runtime
+                .collaborations
+                .lock()
+                .plan_starts(|_| false)
+                .is_empty());
+        }
+        self.release_with_plan(true);
+        self.until("all Hosts applied planning release", || {
+            [&self.trio.a, &self.trio.b, &self.trio.c]
+                .iter()
+                .all(|host| {
+                    let view = self.view(host);
+                    view.summary.released
+                        && view.summary.plan_first
+                        && view.summary.phase == PhaseV1::Planning
+                })
+        })
+        .await;
+    }
+
+    fn start_plan_turn(&self, host: &PairHostV1, alias: &str, task: &str) -> StartPlanV1 {
+        let mut service = host.runtime.collaborations.lock();
+        service
+            .user_message(&self.id, alias, "Continue the collaboration.")
+            .unwrap();
+        let plan = service
+            .plan_starts(|_| false)
+            .into_iter()
+            .find(|plan| plan.alias == alias)
+            .unwrap();
+        service.started(&plan, task).unwrap();
+        plan
+    }
+
+    fn finish_plan_turn(&self, host: &PairHostV1, plan: &StartPlanV1, task: &str, text: &str) {
+        host.runtime
+            .collaborations
+            .lock()
+            .turn_ended(&TurnEndedV1 {
+                task_id: task.into(),
+                capability_id: CODEX_CAPABILITY_ID.into(),
+                workspace: Some(plan.workspace.clone()),
+                state: NativeAgentTaskStateV1::Completed,
+                code: None,
+                output: Some(OpaqueCapabilityPayloadV1::text_for_tests(text)),
+                activity: None,
+            })
+            .unwrap();
+    }
+
+    fn play_plan_turn(&self, host: &PairHostV1, alias: &str, text: &str) -> StartPlanV1 {
+        let task = format!("fake-turn:{}", uuid::Uuid::new_v4());
+        let plan = self.start_plan_turn(host, alias, &task);
+        self.finish_plan_turn(host, &plan, &task, text);
+        plan
+    }
+
+    fn digest(&self, host: &PairHostV1, wanted: u32) -> Option<String> {
+        self.view(host)
+            .entries
+            .iter()
+            .find_map(|entry| match &entry.body {
+                EntryBodyV1::PlanProposed {
+                    revision,
+                    proposal,
+                    problems,
+                    ..
+                } if *revision == wanted => {
+                    assert!(problems.is_empty(), "{problems:?}");
+                    Some(crate::collaboration::plan::content_digest(proposal))
+                }
+                _ => None,
+            })
+    }
+
+    async fn wait_for_proposal(&self, revision: u32) -> String {
+        self.until("all Hosts have the numbered proposal", || {
+            [&self.trio.a, &self.trio.b, &self.trio.c]
+                .iter()
+                .all(|host| self.digest(host, revision).is_some())
+        })
+        .await;
+        let digest = self.digest(&self.trio.a, revision).unwrap();
+        assert_eq!(self.digest(&self.trio.b, revision), Some(digest.clone()));
+        assert_eq!(self.digest(&self.trio.c, revision), Some(digest.clone()));
+        digest
+    }
+
+    async fn wait_for_adoption(&self, revision: u32) {
+        self.until("all Hosts applied the adoption", || {
+            [&self.trio.a, &self.trio.b, &self.trio.c]
+                .iter()
+                .all(|host| {
+                    let view = self.view(host);
+                    view.summary.adopted == Some(revision)
+                        && view.summary.phase == PhaseV1::Implementing
+                })
+        })
+        .await;
+    }
+
+    fn status_for(&self, host: &PairHostV1, to: &str, subject: &str) -> Option<StatusV1> {
+        self.view(host)
+            .entries
+            .into_iter()
+            .rev()
+            .find_map(|entry| match entry.body {
+                EntryBodyV1::Message {
+                    to: member,
+                    subject: actual,
+                    ..
+                } if member == to && actual == subject => entry.status,
+                _ => None,
+            })
+    }
+}
+
+const PLAN: &str = "task check: Read test output | owner=alpha | after=original
+task compare: Re-derive the result | owner=beta | paths=result.txt | independent=original
+task consume: Integrate the verified output | owner=beta | after=original
+task original: Produce the result | owner=gamma | paths=result.txt
+task commit: Record the result | owner=gamma";
+
+fn proposal(plan: &str) -> String {
+    format!(
+        "```pastey-plan
+{plan}
+```"
+    )
+}
+
+fn acceptance(revision: u32, digest: &str) -> String {
+    format!(
+        "```pastey-plan accept=r{revision}@{digest}
+```"
+    )
+}
+
+fn read_only(plan: &StartPlanV1) -> bool {
+    plan.execution.as_ref().is_some_and(|profile| {
+        profile.codex.sandbox.as_deref() == Some("read-only")
+            && profile.claude.permission_mode.as_deref() == Some("plan")
+            && profile.codex.writable_roots.is_empty()
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preplan_three_hosts_agree_by_digest_and_verify_artifacts_where_they_run() {
+    let test = CollaborationTrio::invite(true).await;
+    let CollaborationTrio { trio, .. } = &test;
+    test.release_for_planning().await;
+    assert!(read_only(&test.play_plan_turn(
+        &trio.b,
+        "beta",
+        &proposal(PLAN)
+    )));
+    let r1 = test.wait_for_proposal(1).await;
+    assert!(read_only(&test.play_plan_turn(
+        &trio.c,
+        "gamma",
+        &proposal(&format!(
+            "{PLAN}
+integration: compare then integrate"
+        ))
+    )));
+    let r2 = test.wait_for_proposal(2).await;
+    assert_ne!(r1, r2);
+    assert!(trio
+        .b
+        .runtime
+        .collaborations
+        .lock()
+        .adopt_by_user(&test.id, 2)
+        .is_err());
+
+    // A stale local acceptance never leaves its author's Host.
+    assert!(read_only(&test.play_plan_turn(
+        &trio.b,
+        "beta",
+        &acceptance(1, &r1)
+    )));
+    assert!(test.view(&trio.b).entries.iter().any(|entry| {
+        entry.member.as_deref() == Some("beta") && entry.outbox.is_empty()
+            && matches!(&entry.body, EntryBodyV1::Attention { text } if text.contains("r1 is not a current acceptance"))
+    }));
+    // A wrong digest exercised across the wire produces a private refusal from A.
+    assert!(trio.send_native(
+        &trio.b,
+        &trio.a,
+        COLLAB_ENTRIES_KIND,
+        test.batch(json!({
+            "id": format!("entry:{}", uuid::Uuid::new_v4()), "at": storage::now_ts(),
+            "member": "beta", "basis": "claim",
+            "body": {"type": "plan_accepted", "revision": 2, "digest": "000000000000"}
+        })),
+    )
+    .await
+    .is_err());
+    let wrong_digest = |host| {
+        test.view(host).entries.iter().any(|entry| {
+            entry.member.as_deref() == Some("beta")
+                && matches!(&entry.body, EntryBodyV1::Attention { text }
+            if text.contains("not 000000000000"))
+        })
+    };
+    test.until("B received its refusal", || wrong_digest(&trio.b))
+        .await;
+    assert!(!wrong_digest(&trio.c));
+
+    // C cannot author a plan allocation even for its own alias.
+    let forged = test
+        .view(&trio.a)
+        .entries
+        .into_iter()
+        .find(|entry| matches!(entry.body, EntryBodyV1::PlanProposed { revision: 2, .. }))
+        .unwrap();
+    let mut forged = remote::wire_entry(&forged).unwrap();
+    forged["id"] = json!(format!("entry:{}", uuid::Uuid::new_v4()));
+    forged["body"]["revision"] = json!(3);
+    assert!(trio
+        .send_native(&trio.c, &trio.b, COLLAB_ENTRIES_KIND, test.batch(forged))
+        .await
+        .is_err());
+    assert!(test.digest(&trio.b, 3).is_none());
+
+    assert!(read_only(&test.play_plan_turn(
+        &trio.a,
+        "alpha",
+        &acceptance(2, &r2)
+    )));
+    assert!(test.view(&trio.a).summary.adopted.is_none());
+    assert!(read_only(&test.play_plan_turn(
+        &trio.b,
+        "beta",
+        &acceptance(2, &r2)
+    )));
+    test.wait_for_adoption(2).await;
+    for (host, to) in [(&trio.b, "beta"), (&trio.c, "gamma")] {
+        let subject = "Shared plan r2 adopted";
+        test.until("guest has a local approval prompt", || {
+            test.status_for(host, to, subject) == Some(StatusV1::Waiting)
+        })
+        .await;
+        assert!(host
+            .runtime
+            .collaborations
+            .lock()
+            .plan_starts(|_| false)
+            .is_empty());
+    }
+
+    let original = trio.root.join("project-c/result.txt");
+    std::fs::write(&original, "the same checked answer").unwrap();
+    std::fs::write(
+        trio.root.join("project-a/result.txt"),
+        "different file on the convener",
+    )
+    .unwrap();
+    let digest = format!(
+        "{:x}",
+        <sha2::Sha256 as sha2::Digest>::digest(b"the same checked answer")
+    );
+    let git = |args: &[&str]| {
+        let result = std::process::Command::new("git")
+            .current_dir(trio.root.join("project-c"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        String::from_utf8(result.stdout).unwrap().trim().to_owned()
+    };
+    git(&["init", "--quiet", "--template="]);
+    git(&[
+        "-c",
+        "user.name=Pre-plan Test",
+        "-c",
+        "user.email=preplan@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        "C's result",
+    ]);
+    let commit = git(&["rev-parse", "HEAD"]);
+    let completed = test.play_plan_turn(
+        &trio.c,
+        "gamma",
+        &proposal(&format!(
+            "done: original artifact=file:result.txt\ndone: commit artifact=main@{commit}",
+        )),
+    );
+    assert!(!read_only(&completed));
+    assert!(completed.prompt.contains("Shared plan r2"));
+    test.until("B has C's progress and the ready notice", || {
+        test.status_for(&trio.b, "beta", "Ready: task consume") == Some(StatusV1::Waiting)
+            && test.view(&trio.b).entries.iter().any(|entry| matches!(&entry.body,
+                EntryBodyV1::PlanProgress { verified, .. } if verified.iter().any(|line| line.contains(&digest))))
+    }).await;
+    let report = test.view(&trio.a).entries.into_iter().find(|entry| matches!(&entry.body,
+        EntryBodyV1::PlanProgress { revision: Some(2), verified, .. } if verified.iter().any(|line| line.contains(&digest)))).unwrap();
+    assert_eq!(report.host.as_deref(), Some(trio.c.host_ref().as_str()));
+    assert!(
+        matches!(&report.body, EntryBodyV1::PlanProgress { verified, .. }
+        if verified.iter().any(|line| line == &format!("task commit: commit {commit} exists in its repository")))
+    );
+
+    // B spent its local budget in the acceptance round. The convener's
+    // adoption changes B's plan while B's user still controls its pause.
+    assert_eq!(
+        test.view(&trio.b).summary.state,
+        CollaborationStateV1::Paused
+    );
+    trio.b
+        .runtime
+        .collaborations
+        .lock()
+        .set_state(&test.id, CollaborationStateV1::Active)
+        .unwrap();
+    let independent = test.start_plan_turn(&trio.b, "beta", "independent");
+    assert!(independent
+        .prompt
+        .contains("compare re-derives original independently"));
+    assert!(!independent.prompt.contains("file:result.txt"));
+    assert!(!independent.prompt.contains(&digest));
+    {
+        let mut service = trio.b.runtime.collaborations.lock();
+        service.set_tools(&test.id, true).unwrap();
+        let (_, tool_view) = service.member_tools(&test.id, "beta", &[]).unwrap();
+        assert!(!tool_view.contains("file:result.txt"));
+        assert!(!tool_view.contains(&digest));
+    }
+    std::fs::write(
+        trio.root.join("project-b/result.txt"),
+        "the same checked answer",
+    )
+    .unwrap();
+    test.finish_plan_turn(
+        &trio.b,
+        &independent,
+        "independent",
+        &proposal("done: compare artifact=file:result.txt"),
+    );
+    test.until(
+        "the convener's independence result reached all Hosts",
+        || {
+            [&trio.a, &trio.b, &trio.c].iter().all(|host| {
+                test.view(host).entries.iter().any(|entry| {
+                    matches!(&entry.body, EntryBodyV1::PlanAgreement { revision: 2, task, text }
+                if task == "compare" && text.contains("same SHA-256"))
+                })
+            })
+        },
+    )
+    .await;
+    let service = trio.b.runtime.collaborations.lock();
+    let (_, tool_view) = service.member_tools(&test.id, "beta", &[]).unwrap();
+    assert!(tool_view.contains(&digest));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preplan_reassignment_waits_for_the_previous_host_across_skipped_adoptions() {
+    let test = CollaborationTrio::invite(true).await;
+    let CollaborationTrio { trio, .. } = &test;
+    test.release_for_planning().await;
+    let first = "task same: Stay on A | owner=alpha
+task move: Takes a result | owner=beta | paths=result.txt";
+    test.play_plan_turn(&trio.a, "alpha", &proposal(first));
+    test.wait_for_proposal(1).await;
+    trio.a
+        .runtime
+        .collaborations
+        .lock()
+        .adopt_by_user(&test.id, 1)
+        .unwrap();
+    test.wait_for_adoption(1).await;
+    test.until("A has B's applied revision", || {
+        test.view(&trio.a).entries.iter().any(|entry| {
+            entry.host.as_deref() == Some(trio.b.host_ref().as_str())
+                && matches!(entry.body, EntryBodyV1::PlanApplied { revision: 1 })
+        })
+    })
+    .await;
+    let previous = test.start_plan_turn(&trio.b, "beta", "still-running-r1");
+    assert!(!read_only(&previous));
+    assert!(previous.prompt.contains("Your commitments: move"));
+
+    // Preserve the Bridge pin (and B's authority over its own old revision),
+    // but make the A↔B route temporarily unavailable.
+    for (local, peer) in [(&trio.a, &trio.b), (&trio.b, &trio.a)] {
+        assert!(storage::mark_bridge_peer_reconnecting(
+            &local.runtime.paths,
+            ROOM,
+            &peer.route_ref()
+        )
+        .unwrap());
+    }
+    let second = first.replace("owner=beta", "owner=gamma");
+    for (number, text) in [
+        (2, second.clone()),
+        (
+            3,
+            format!(
+                "{second}
+integration: continue after reconnect"
+            ),
+        ),
+    ] {
+        test.play_plan_turn(&trio.c, "gamma", &proposal(&text));
+        test.until("convener and connected guest are planning again", || {
+            [&trio.a, &trio.c].iter().all(|host| {
+                test.digest(host, number).is_some()
+                    && test.view(host).summary.phase == PhaseV1::Planning
+            })
+        })
+        .await;
+        assert_eq!(test.view(&trio.b).summary.adopted, Some(1));
+        if number == 2 {
+            assert!(read_only(&test.play_plan_turn(
+                &trio.c,
+                "gamma",
+                "Still planning."
+            )));
+        }
+        trio.a
+            .runtime
+            .collaborations
+            .lock()
+            .adopt_by_user(&test.id, number)
+            .unwrap();
+        test.until("C applied the adoption", || {
+            test.view(&trio.c).summary.adopted == Some(number)
+        })
+        .await;
+        let ready = test.status_for(&trio.c, "gamma", "Ready: task move");
+        assert_eq!(ready, None);
+        let unaffected = test.play_plan_turn(&trio.a, "alpha", "Continuing my assignment.");
+        assert!(!read_only(&unaffected));
+        assert!(unaffected.prompt.contains("Your commitments: same"));
+        let held = test.play_plan_turn(
+            &trio.c,
+            "gamma",
+            &proposal("done: move artifact=file:result.txt"),
+        );
+        assert!(read_only(&held));
+        assert!(held
+            .prompt
+            .contains("Wait for Maris before starting reassigned tasks: move"));
+        assert!(!test.view(&trio.c).entries.iter().any(|entry| matches!(&entry.body,
+            EntryBodyV1::PlanProgress { items, .. } if items.iter().any(|item| item.task == "move"))));
+    }
+    for (local, peer) in [(&trio.a, &trio.b), (&trio.b, &trio.a)] {
+        introduce(local, peer);
+    }
+
+    test.wait_for_adoption(3).await;
+    test.until("C was told to start once B applied r3", || {
+        test.status_for(&trio.c, "gamma", "Ready: task move") == Some(StatusV1::Waiting)
+    })
+    .await;
+    assert!(test.view(&trio.a).entries.iter().any(|entry| {
+        entry.host.as_deref() == Some(trio.b.host_ref().as_str())
+            && matches!(entry.body, EntryBodyV1::PlanApplied { revision: 3 })
+    }));
+    std::fs::write(
+        trio.root.join("project-b/old-result.txt"),
+        "old owner output",
+    )
+    .unwrap();
+    test.finish_plan_turn(
+        &trio.b,
+        &previous,
+        "still-running-r1",
+        &proposal("done: move artifact=file:old-result.txt"),
+    );
+    test.until("B's old turn report kept its start revision", || test.view(&trio.a).entries.iter().any(|entry| {
+        matches!(&entry.body, EntryBodyV1::PlanProgress { revision: Some(1), items, .. } if items.iter().any(|report| report.task == "move"))
+    })).await;
+    let now_b = test.play_plan_turn(&trio.b, "beta", "No implementation is mine.");
+    assert!(!now_b.prompt.contains("Your commitments: move"));
+    assert!(!now_b.prompt.contains("old-result.txt"));
+    let now_c = test.play_plan_turn(&trio.c, "gamma", "I can now implement.");
+    assert!(!read_only(&now_c));
+    assert!(now_c.prompt.contains("Your commitments: move"));
+    assert!(!now_c.prompt.contains("old-result.txt"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preplan_guest_budget_is_local_and_submissions_are_numbered_once_after_convener_restart() {
+    let test = CollaborationTrio::invite(true).await;
+    let CollaborationTrio { trio, .. } = &test;
+    test.release_for_planning().await;
+    test.play_plan_turn(&trio.b, "beta", &proposal(PLAN));
+    test.wait_for_proposal(1).await;
+    let submitted = test
+        .view(&trio.b)
+        .entries
+        .into_iter()
+        .find(|entry| matches!(entry.body, EntryBodyV1::PlanSubmitted { .. }))
+        .unwrap();
+    assert_eq!(submitted.outbox.len(), 1);
+    assert!(submitted.outbox.contains_key(trio.a.host_ref().as_str()));
+
+    {
+        let mut service = trio.a.runtime.collaborations.lock();
+        let key = crate::config::master_key(&trio.a.runtime.config.read()).unwrap();
+        *service =
+            CollaborationServiceV1::new_with_key(Some(trio.a.runtime.paths.clone()), Some(key))
+                .unwrap();
+    }
+    trio.send_native(
+        &trio.b,
+        &trio.a,
+        COLLAB_ENTRIES_KIND,
+        test.batch(remote::wire_entry(&submitted).unwrap()),
+    )
+    .await
+    .unwrap();
+    let view = test.view(&trio.a);
+    assert_eq!(
+        view.entries
+            .iter()
+            .filter(|entry| matches!(&entry.body,
+        EntryBodyV1::PlanProposed { source_entry_id: Some(id), .. } if id == &submitted.id))
+            .count(),
+        1
+    );
+    assert!(test.digest(&trio.a, 2).is_none());
+
+    for _ in 1..3 {
+        assert!(read_only(&test.play_plan_turn(
+            &trio.b,
+            "beta",
+            "Still planning."
+        )));
+    }
+    assert_eq!(
+        test.view(&trio.b).summary.state,
+        CollaborationStateV1::Paused
+    );
+    assert!(trio
+        .b
+        .runtime
+        .collaborations
+        .lock()
+        .plan_starts(|_| false)
+        .is_empty());
+    for host in [&trio.a, &trio.c] {
+        assert_eq!(test.view(host).summary.state, CollaborationStateV1::Active);
+        assert!(test.view(host).summary.adopted.is_none());
+        assert_eq!(test.view(host).summary.phase, PhaseV1::Planning);
+    }
 }

@@ -72,7 +72,7 @@ pub(crate) struct ProgressV1 {
     pub(crate) detail: String,
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 40
         && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
@@ -231,7 +231,8 @@ pub(crate) fn claims_meet(left_folder: Option<&str>, left: &str, right_folder: O
 pub(crate) struct OwnerAbilityV1<'a> {
     pub(crate) alias: &'a str,
     /// It may edit files in its folder (as its execution profile says).
-    pub(crate) can_edit: bool,
+    pub(crate) can_edit: Option<bool>,
+    pub(crate) peer: Option<&'a str>,
     /// Its folder on this device, if known: claims are relative to it.
     pub(crate) folder: Option<&'a str>,
 }
@@ -246,11 +247,16 @@ pub(crate) fn problems(proposal: &ProposalV1, owners: &[OwnerAbilityV1<'_>]) -> 
             problems.push(format!("task {} appears twice", task.id));
         }
         match owners.iter().find(|owner| owner.alias == task.owner) {
-            None => problems.push(format!("task {}'s owner \"{}\" is not a member", task.id, task.owner)),
-            Some(owner) if !owner.can_edit && !task.paths.is_empty() => problems.push(format!(
-                "task {} claims files, but {} may not edit files under its execution profile",
+            None => problems.push(format!(
+                "task {}'s owner \"{}\" is not a member",
                 task.id, task.owner
             )),
+            Some(owner) if owner.can_edit == Some(false) && !task.paths.is_empty() => {
+                problems.push(format!(
+                    "task {} claims files, but {} may not edit files under its execution profile",
+                    task.id, task.owner
+                ));
+            }
             Some(_) => {}
         }
         for dependency in &task.after {
@@ -277,15 +283,24 @@ pub(crate) fn problems(proposal: &ProposalV1, owners: &[OwnerAbilityV1<'_>]) -> 
     if let Some(cycle) = dependency_cycle(proposal) {
         problems.push(format!("tasks depend on each other in a cycle: {}", cycle.join(" → ")));
     }
-    let folder = |alias: &str| owners.iter().find(|owner| owner.alias == alias).and_then(|owner| owner.folder);
+    let owner_of = |alias: &str| owners.iter().find(|owner| owner.alias == alias);
     for (index, task) in proposal.tasks.iter().enumerate() {
         for other in &proposal.tasks[index + 1..] {
             if task.owner == other.owner {
                 continue;
             }
-            let (here, there) = (folder(&task.owner), folder(&other.owner));
+            let (Some(here), Some(there)) = (owner_of(&task.owner), owner_of(&other.owner)) else {
+                continue;
+            };
+            if here.peer != there.peer {
+                continue;
+            }
             for left in &task.paths {
-                if let Some(right) = other.paths.iter().find(|right| claims_meet(here, left, there, right)) {
+                if let Some(right) = other
+                    .paths
+                    .iter()
+                    .find(|right| claims_meet(here.folder, left, there.folder, right))
+                {
                     problems.push(format!(
                         "{} ({}) and {} ({}) both claim {left} / {right}",
                         task.id, task.owner, other.id, other.owner
@@ -295,6 +310,43 @@ pub(crate) fn problems(proposal: &ProposalV1, owners: &[OwnerAbilityV1<'_>]) -> 
         }
     }
     problems
+}
+
+/// Bounds a typed wire proposal before doing structural checks or numbering it.
+pub(crate) fn shareable_proposal(proposal: &ProposalV1) -> bool {
+    let bounded = |text: &str| text.chars().count() <= MAX_FIELD_CHARS;
+    !proposal.tasks.is_empty()
+        && proposal.tasks.len() <= MAX_TASKS
+        && proposal.understanding.chars().count() <= MAX_FIELD_CHARS * 2
+        && proposal.integration.chars().count() <= MAX_FIELD_CHARS * 2
+        && proposal.tasks.iter().all(|task| {
+            valid_id(&task.id)
+                && super::valid_alias(&task.owner)
+                && !task.title.is_empty()
+                && bounded(&task.title)
+                && bounded(&task.deliver)
+                && task.after.len() <= MAX_TASKS
+                && task.after.iter().all(|id| valid_id(id))
+                && (task.independent.is_empty() || valid_id(&task.independent))
+                && task.paths.len() <= MAX_PATHS_PER_TASK
+                && task.paths.iter().all(|path| {
+                    !path.is_empty()
+                        && path.len() <= 256
+                        && !path.contains([':', '\\', '\0'])
+                        && !path.starts_with(['/', '~'])
+                        && !path.split('/').any(|part| part == "..")
+                })
+        })
+        && serde_json::to_vec(proposal).is_ok_and(|bytes| bytes.len() <= 10 * 1024)
+}
+
+pub(crate) fn shareable_progress(items: &[ProgressV1]) -> bool {
+    !items.is_empty()
+        && items.len() <= MAX_TASKS
+        && items
+            .iter()
+            .all(|item| valid_id(&item.task) && item.detail.len() <= 512)
+        && serde_json::to_vec(items).is_ok_and(|bytes| bytes.len() <= 6 * 1024)
 }
 
 /// The plan's independence budget: each task that re-derives another one
@@ -385,7 +437,20 @@ mod tests {
     const PROPOSAL: &str = "understanding: phone is a Bridge peer\ntask split: Split the crate | owner=codex | paths=src-tauri/src/lib.rs,src-tauri/src/main.rs | deliver=lib crate compiles\ntask ui: Phone layout | owner=claude | paths=src/** | after=split\nintegration: claude merges split first";
 
     fn owners() -> Vec<OwnerAbilityV1<'static>> {
-        vec![OwnerAbilityV1 { alias: "codex", can_edit: true, folder: None }, OwnerAbilityV1 { alias: "claude", can_edit: true, folder: None }]
+        vec![
+            OwnerAbilityV1 {
+                alias: "codex",
+                can_edit: Some(true),
+                peer: None,
+                folder: None,
+            },
+            OwnerAbilityV1 {
+                alias: "claude",
+                can_edit: Some(true),
+                peer: None,
+                folder: None,
+            },
+        ]
     }
 
     #[test]
@@ -397,7 +462,20 @@ mod tests {
         assert_eq!(parse("accept=r3", "").unwrap(), PlanBlockV1::Accept(3, None));
         // The independence budget: a task that re-derives another.
         let PlanBlockV1::Proposal(proposal) = parse("", "task build: Build it | owner=api | deliver=out.txt\ntask check: Build it again | owner=web | independent=build\ntask self: x | owner=api | independent=build\ntask lean: y | owner=web | after=build | independent=build").unwrap() else { panic!() };
-        let owners = [OwnerAbilityV1 { alias: "api", can_edit: true, folder: None }, OwnerAbilityV1 { alias: "web", can_edit: true, folder: None }];
+        let owners = [
+            OwnerAbilityV1 {
+                alias: "api",
+                can_edit: Some(true),
+                peer: None,
+                folder: None,
+            },
+            OwnerAbilityV1 {
+                alias: "web",
+                can_edit: Some(true),
+                peer: None,
+                folder: None,
+            },
+        ];
         let found = problems(&proposal, &owners);
         assert!(found.iter().any(|problem| problem.contains("task self re-derives build independently, but api owns both")), "{found:?}");
         assert!(found.iter().any(|problem| problem.contains("task lean is independent of build but waits for it")), "{found:?}");
@@ -424,8 +502,29 @@ mod tests {
         let PlanBlockV1::Proposal(mut proposal) = parse("", PROPOSAL).unwrap() else { panic!() };
         proposal.tasks[1].paths.push("src-tauri/**".into());
         proposal.tasks[0].after.push("ui".into());
-        proposal.tasks.push(TaskV1 { id: "docs".into(), title: "Docs".into(), owner: "gemini".into(), ..TaskV1::default() });
-        let found = problems(&proposal, &[OwnerAbilityV1 { alias: "codex", can_edit: false, folder: None }, OwnerAbilityV1 { alias: "claude", can_edit: true, folder: None }]);
+        proposal.tasks.push(TaskV1 {
+            id: "docs".into(),
+            title: "Docs".into(),
+            owner: "gemini".into(),
+            ..TaskV1::default()
+        });
+        let found = problems(
+            &proposal,
+            &[
+                OwnerAbilityV1 {
+                    alias: "codex",
+                    can_edit: Some(false),
+                    peer: None,
+                    folder: None,
+                },
+                OwnerAbilityV1 {
+                    alias: "claude",
+                    can_edit: Some(true),
+                    peer: None,
+                    folder: None,
+                },
+            ],
+        );
         let text = found.join("\n");
         assert!(text.contains("both claim src-tauri/src/lib.rs / src-tauri/**"), "{text}");
         assert!(text.contains("cycle"), "{text}");
@@ -445,13 +544,33 @@ mod tests {
         )
         .unwrap() else { panic!() };
         let apart = [
-            OwnerAbilityV1 { alias: "codex", can_edit: true, folder: Some("/ws/codex") },
-            OwnerAbilityV1 { alias: "claude", can_edit: true, folder: Some("/ws/claude") },
+            OwnerAbilityV1 {
+                alias: "codex",
+                can_edit: Some(true),
+                peer: None,
+                folder: Some("/ws/codex"),
+            },
+            OwnerAbilityV1 {
+                alias: "claude",
+                can_edit: Some(true),
+                peer: None,
+                folder: Some("/ws/claude"),
+            },
         ];
         assert!(problems(&proposal, &apart).is_empty());
         let shared = [
-            OwnerAbilityV1 { alias: "codex", can_edit: true, folder: Some("/repo") },
-            OwnerAbilityV1 { alias: "claude", can_edit: true, folder: Some("/repo/") },
+            OwnerAbilityV1 {
+                alias: "codex",
+                can_edit: Some(true),
+                peer: None,
+                folder: Some("/repo"),
+            },
+            OwnerAbilityV1 {
+                alias: "claude",
+                can_edit: Some(true),
+                peer: None,
+                folder: Some("/repo/"),
+            },
         ];
         assert!(problems(&proposal, &shared).join("\n").contains("both claim results/ledger.jsonl"));
         // One folder inside the other: the inner claim is rebased.

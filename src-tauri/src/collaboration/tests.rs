@@ -1933,7 +1933,7 @@ fn the_user_may_adopt_a_valid_revision_and_claimed_files_crossed_are_flagged() {
     service.turn_ended(&ended("p1", ProviderV1::Codex, &fixture.api, Some(PROPOSAL))).unwrap();
     service.adopt_by_user(&id, 1).unwrap();
     assert!(entries(&service, &id).iter().any(|entry| entry.basis == BasisV1::User
-        && matches!(entry.body, EntryBodyV1::PlanAdopted { revision: 1, by_user: true })));
+        && matches!(entry.body, EntryBodyV1::PlanAdopted { revision: 1, by_user: true, .. })));
     // web edits a file api's task claims: flagged, not reverted.
     let plans = service.plan_starts(free);
     let web = plans.iter().find(|plan| plan.alias == "web").unwrap();

@@ -222,6 +222,7 @@ export type CollaborationUserAction =
   | { type: "options_changed"; alias: string; model?: string; effort?: string }
   /** Every member was ready, and the user released the collaboration. */
   | { type: "released" }
+  | { type: "released_for_planning" }
   /** The user changed this collaboration's own preferences. */
   | { type: "preferences_changed"; note: string }
   /** The execution choice of the collaboration, or of `alias`, changed. */
@@ -271,10 +272,14 @@ export type CollaborationEntryBody =
   | { type: "grant"; alias: string; change: "ended"; reason: GrantEnd }
   /** Plan-first (R5): a proposal (with Pastey's checks), an acceptance, the
    * adopted shared plan, and progress on it. */
-  | { type: "plan_proposed"; revision: number; proposal: PlanProposal; problems?: string[] }
+  | { type: "plan_submitted"; proposal: PlanProposal }
+  | { type: "plan_proposed"; revision: number; proposal: PlanProposal; problems?: string[]; sourceEntryId?: string }
   | { type: "plan_accepted"; revision: number; digest?: string }
-  | { type: "plan_adopted"; revision: number; byUser?: boolean }
-  | { type: "plan_progress"; items: Array<{ task: string; done: boolean; detail?: string }>; verified?: string[] }
+  | { type: "plan_adopted"; revision: number; byUser?: boolean; holds?: Record<string, string[]>; owners?: Record<string, string> }
+  | { type: "plan_applied"; revision: number }
+  | { type: "plan_ready"; revision: number; task: string }
+  | { type: "plan_agreement"; revision: number; task: string; text: string }
+  | { type: "plan_progress"; revision?: number; items: Array<{ task: string; done: boolean; detail?: string }>; verified?: string[] }
   /** A member declared it cannot go on until `on` answers (R3). */
   | { type: "wait"; on: string; reason: string; until: number }
   /** Maris's observation for a member's attestation request: whether the
@@ -463,7 +468,7 @@ export interface MemberReadiness {
   facts: MemberFact[];
 }
 
-export interface PlanTask { id: string; title: string; owner: string; paths?: string[]; after?: string[]; deliver?: string }
+export interface PlanTask { id: string; title: string; owner: string; paths?: string[]; after?: string[]; deliver?: string; independent?: string }
 export interface PlanProposal { understanding?: string; tasks: PlanTask[]; integration?: string }
 
 /** Folders where Codex members may reach the network from inside their

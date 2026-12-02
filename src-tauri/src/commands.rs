@@ -1295,31 +1295,14 @@ pub fn start_native_codex_task(
     options: Option<crate::native_agent::NativeSessionOptionsV1>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
-    // A collaboration member's turn carries the collaboration note (and its
-    // first, the briefing); its folder is scanned for file state.
-    let (task, member) = crate::collaboration::user_turn_task(
+    crate::collaboration::start_user_turn(
         &state,
         crate::collaboration::ProviderV1::Codex,
         std::path::Path::new(&workspace),
         &task,
-    );
-    let execution = member
-        .then(|| {
-            state
-                .collaborations
-                .lock()
-                .member_execution(crate::collaboration::ProviderV1::Codex, std::path::Path::new(&workspace))
-        })
-        .flatten();
-    let mut natives = state.native_agents.lock();
-    let path = std::path::Path::new(&workspace);
-    let new_conversation = new_conversation.unwrap_or(false);
-    let options = options.unwrap_or_default();
-    if member {
-        natives.start_codex_member_task(path, &task, new_conversation, &options, execution.as_ref())
-    } else {
-        natives.start_codex_conversation_task(path, &task, new_conversation, &options)
-    }
+        new_conversation.unwrap_or(false),
+        &options.unwrap_or_default(),
+    )
     .map_err(|error| error.message())
 }
 
@@ -1335,31 +1318,14 @@ pub fn start_native_claude_code_task(
     options: Option<crate::native_agent::NativeSessionOptionsV1>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
-    // A collaboration member's turn carries the collaboration note, and
-    // Claude Code refuses other sessions' messages for it.
-    let (task, member) = crate::collaboration::user_turn_task(
+    crate::collaboration::start_user_turn(
         &state,
         crate::collaboration::ProviderV1::ClaudeCode,
         std::path::Path::new(&workspace),
         &task,
-    );
-    let execution = member
-        .then(|| {
-            state
-                .collaborations
-                .lock()
-                .member_execution(crate::collaboration::ProviderV1::ClaudeCode, std::path::Path::new(&workspace))
-        })
-        .flatten();
-    let mut natives = state.native_agents.lock();
-    let workspace = std::path::Path::new(&workspace);
-    let new_conversation = new_conversation.unwrap_or(false);
-    let options = options.unwrap_or_default();
-    if member {
-        natives.start_claude_code_member_task(workspace, &task, new_conversation, &options, execution.as_ref())
-    } else {
-        natives.start_claude_code_conversation_task(workspace, &task, new_conversation, &options)
-    }
+        new_conversation.unwrap_or(false),
+        &options.unwrap_or_default(),
+    )
     .map_err(|error| error.message())
 }
 
