@@ -90,7 +90,7 @@ async fn linked() -> LinkedV1 {
             }],
         )
         .unwrap();
-    let link = remote::link_for(&pair.mac.runtime.paths, ROOM).unwrap();
+    let link = remote::link_for(&pair.mac.runtime.paths, ROOM, None).unwrap();
     let scope_ref = crate::session_read_access::scope_ref(ROOM, &codex.workspace.to_string_lossy());
     pair.mac
         .runtime
@@ -116,7 +116,7 @@ async fn linked() -> LinkedV1 {
     linked
         .until("the Mac knows web joined and Windows has the history", |linked| {
             linked.mac().view(&linked.id, |_| Default::default()).unwrap().summary.members.iter().any(|member| {
-                member.member.alias == "web" && member.member.remote && member.member.invite.is_none()
+                member.member.alias == "web" && member.member.peer.is_some() && member.member.invite.is_none()
             }) && linked.windows_entries().iter().any(|entry| {
                 matches!(&entry.body, EntryBodyV1::Message { to, .. } if to == "web")
             })
@@ -147,12 +147,12 @@ async fn a_refused_entry_in_a_batch_is_never_reported_delivered() {
     linked
         .until("every entry of the batch settled", |linked| {
             linked.mac_entries().iter().filter(|entry| [&first, &forged, &last].contains(&&entry.id)).all(|entry| {
-                !matches!(entry.outbox, Some(remote::OutboxV1::Pending))
+                !matches!(entry.outbox.values().next().cloned(), Some(remote::OutboxV1::Pending))
             })
         })
         .await;
     let mac = linked.mac_entries();
-    let outbox = |id: &str| mac.iter().find(|entry| entry.id == id).unwrap().outbox.clone();
+    let outbox = |id: &str| mac.iter().find(|entry| entry.id == id).unwrap().outbox.values().next().cloned();
     assert!(matches!(outbox(&first), Some(remote::OutboxV1::Delivered { .. })));
     assert!(matches!(outbox(&forged), Some(remote::OutboxV1::Refused { .. })));
     assert!(matches!(outbox(&last), Some(remote::OutboxV1::Delivered { .. })));
@@ -164,7 +164,7 @@ async fn a_refused_entry_in_a_batch_is_never_reported_delivered() {
     // Refused stays refused: later passes neither send it nor change it.
     remote::sync(linked.pair.mac.runtime.clone()).await;
     assert!(matches!(
-        linked.mac_entries().iter().find(|entry| entry.id == forged).unwrap().outbox,
+        linked.mac_entries().iter().find(|entry| entry.id == forged).unwrap().outbox.values().next().cloned(),
         Some(remote::OutboxV1::Refused { .. })
     ));
 }
@@ -189,7 +189,7 @@ async fn a_member_on_another_device_joins_with_consent_and_messages_cross_with_r
     // On the Mac it is decided elsewhere, and was stored there (receipt).
     let mac_hello = linked.mac_entries().into_iter().find(|entry| entry.id == hello.id).unwrap();
     assert_eq!(mac_hello.status, Some(StatusV1::Elsewhere));
-    assert!(matches!(mac_hello.outbox, Some(remote::OutboxV1::Delivered { .. })));
+    assert!(matches!(mac_hello.outbox.values().next().cloned(), Some(remote::OutboxV1::Delivered { .. })));
 
     // Windows's user approves: web's first turn carries the briefing, the
     // message from the Mac's user, and a note naming where api runs.
@@ -244,7 +244,7 @@ async fn a_member_on_another_device_joins_with_consent_and_messages_cross_with_r
     // Each entry is stored once, however often it is sent.
     let count = mac.len();
     for entry in linked.windows_entries().iter().filter(|entry| entry.host.is_none()) {
-        assert!(matches!(entry.outbox, Some(remote::OutboxV1::Delivered { .. })), "{entry:?}");
+        assert!(matches!(entry.outbox.values().next().cloned(), Some(remote::OutboxV1::Delivered { .. })), "{entry:?}");
     }
     remote::sync(linked.pair.windows.runtime.clone()).await;
     assert_eq!(linked.mac_entries().len(), count);
@@ -267,7 +267,7 @@ async fn an_entry_from_a_device_whose_key_differs_from_the_pin_is_refused_and_th
     assert!(linked
         .windows_entries()
         .iter()
-        .any(|entry| entry.host.is_none() && entry.outbox == Some(remote::OutboxV1::Pending)));
+        .any(|entry| entry.host.is_none() && entry.outbox.values().any(|state| *state == remote::OutboxV1::Pending)));
     // The Mac's link ended: web and everything Windows wrote are gone there.
     remote::settle(&linked.pair.mac.runtime);
     let view = linked.mac().view(&linked.id, |_| Default::default()).unwrap();
@@ -377,7 +377,7 @@ async fn only_a_shared_folder_can_be_invited_and_declining_tells_the_inviter() {
         role: String::new(),
         scope_ref: crate::session_read_access::scope_ref(ROOM, &codex.workspace.to_string_lossy()),
     };
-    let link = remote::link_for(&pair.mac.runtime.paths, ROOM).unwrap();
+    let link = remote::link_for(&pair.mac.runtime.paths, ROOM, None).unwrap();
     pair.mac.runtime.collaborations.lock().invite_member(&id, link.clone(), invite("web"), None).unwrap();
     remote::sync(pair.mac.runtime.clone()).await;
     assert!(pair.windows.runtime.collaborations.lock().invitations().is_empty(), "refused there");

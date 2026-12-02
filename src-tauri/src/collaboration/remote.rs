@@ -1,37 +1,8 @@
-//! Agent collaboration across two devices: M4 of
-//! `docs/research/agent-collaboration-links.md`.
-//!
-//! A collaboration may span this device and one other, over one Bridge
-//! paired by code (`bridge_peer_pins`). The device that creates it invites
-//! a conversation in a folder the other device shares with it (Sessions and
-//! Agent requests on); that device's user accepts or declines. Each device
-//! then keeps its own copy of the collaboration, writes only its own
-//! entries, and sends them to the other over Room Control
-//! (`native_agent.collab_entries`), where the transport receipt says the
-//! receiver stored them. Entries not yet stored there wait in the sender's
-//! outbox (the user decided on 2026-11-21: until the membership or the
-//! collaboration ends) and are sent again when the device is reachable.
-//!
-//! Authority stays with each device: a turn runs only on the device whose
-//! member it is, admitted by that device's user (an approval or that
-//! device's own auto grant). Nothing the other device sends can start a turn
-//! without that, change a grant, or add a member here without this user's
-//! acceptance.
-//!
-//! Identity: an event counts only if the device proved its pinned key in
-//! exactly the session it arrived on, and that key is the one the Bridge's
-//! pairing pinned and the link recorded. A changed or missing pin (the
-//! device was forgotten, the Bridge re-paired with another key, or Burned)
-//! ends the link: this device deletes the other device's members and
-//! entries, and a copy of a collaboration the other device created is
-//! deleted whole, with its running turns asked to stop.
-//!
-//! Disclosure: an entry crosses in a wire form that carries no task id and
-//! no folder; paths in it are relative to a member's folder, and commands
-//! appear only as counts. Messages and summaries cross as the Agent wrote
-//! them, within their bounds. A linked collaboration's records are sealed at
-//! rest with that Bridge's payload key, which Burn deletes.
+//! M4 sends each Host's Journal entries directly over the Collaboration's
+//! Bridge. The convener assigns aliases to Hosts. The receiving Host
+//! authenticates each author against its own pin and admits its own turns.
 
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -53,7 +24,7 @@ const WIRE_SCHEMA: &str = "pastey-collaboration-wire-v1";
 const MAX_BATCH_ENTRIES: usize = 50;
 const MAX_BATCH_BYTES: usize = 40 * 1024;
 /// One entry on the wire.
-const MAX_WIRE_ENTRY_BYTES: usize = 8 * 1024;
+const MAX_WIRE_ENTRY_BYTES: usize = 16 * 1024;
 /// Invitations one Bridge may have waiting here.
 const MAX_INVITATIONS_PER_BRIDGE: usize = 10;
 const MAX_SUBJECT_CHARS: usize = 300;
@@ -62,21 +33,140 @@ const MAX_LISTED_PATHS: usize = 20;
 /// The code a turn gets when it is asked to stop because its link ended.
 pub(crate) const LINK_ENDED_CODE: &str = "native_agent_collaboration_link_ended";
 
-/// The other device a collaboration spans.
+/// A Collaboration uses one Bridge. Only guests name a remote convener.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BridgeLinkV1 {
     pub(crate) bridge_id: String,
-    pub(crate) peer_host_ref: String,
-    /// The other device's key, as the Bridge's pairing pinned it when the
-    /// link was made. Anything else ends the link.
-    pub(crate) peer_device_key: String,
-    pub(crate) device_label: String,
-    /// This device created the collaboration and invited the other.
-    pub(crate) home: bool,
-    /// Entries written here are sent there: once a member there accepted
-    /// (always, on the invited device), until none is left.
+    pub(crate) convener: Option<String>,
+    pub(crate) peers: Vec<PeerLinkV1>,
+    /// The invitation carries ownership metadata on a multi-peer Bridge.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    mesh: bool,
+}
+
+impl BridgeLinkV1 {
+    pub(crate) fn is_home(&self) -> bool {
+        self.convener.is_none()
+    }
+
+    pub(crate) fn peer(&self, host_ref: &str) -> Option<&PeerLinkV1> {
+        self.peers
+            .iter()
+            .find(|peer| peer.info.host_ref == host_ref)
+    }
+
+    pub(crate) fn device_label(&self) -> &str {
+        self.convener
+            .as_deref()
+            .and_then(|host| self.peer(host))
+            .or_else(|| self.peers.first())
+            .map_or("the other device", |peer| peer.info.label.as_str())
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PeerLinkV1 {
+    pub(crate) info: WirePeerV1,
     pub(crate) accepted: bool,
+    /// An advertised peer can wait for direct pairing. Once its pin has
+    /// matched, a missing or changed pin ends its membership here.
+    #[serde(default)]
+    pinned: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct WirePeerV1 {
+    pub(crate) host_ref: String,
+    pub(crate) fingerprint: String,
+    pub(crate) label: String,
+}
+
+impl WirePeerV1 {
+    fn valid(&self) -> bool {
+        crate::host_identity::HostRef::parse(self.host_ref.clone()).is_ok()
+            && self
+                .fingerprint
+                .strip_prefix("device:v1:")
+                .is_some_and(|hex| {
+                    hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
+            && !self.label.trim().is_empty()
+            && self.label.chars().count() <= 64
+            && !self.label.chars().any(char::is_control)
+    }
+
+    fn matches_key(&self, key: &str) -> bool {
+        fingerprint_of(key).as_deref() == Some(self.fingerprint.as_str())
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct InvitationMeshV1 {
+    convener: String,
+    peers: Vec<WirePeerV1>,
+    owners: BTreeMap<String, String>,
+}
+
+/// Old sealed records used one link, a boolean remote member flag, and
+/// one outbox receipt. Their peer is known from the old link itself.
+pub(super) fn read_record(json: &str) -> Option<CollaborationRecordV1> {
+    let mut value: Value = serde_json::from_str(json).ok()?;
+    if let Some(link) = value
+        .get("link")
+        .filter(|link| link.get("peerHostRef").is_some())
+    {
+        let host = link.get("peerHostRef")?.as_str()?.to_owned();
+        let public_key = link.get("peerDeviceKey")?.as_str()?;
+        let converted = BridgeLinkV1 {
+            bridge_id: link.get("bridgeId")?.as_str()?.to_owned(),
+            convener: (!link.get("home")?.as_bool()?).then(|| host.clone()),
+            peers: vec![PeerLinkV1 {
+                info: WirePeerV1 {
+                    host_ref: host.clone(),
+                    fingerprint: fingerprint_of(public_key)?,
+                    label: link.get("deviceLabel")?.as_str()?.to_owned(),
+                },
+                accepted: link.get("accepted")?.as_bool()?,
+                pinned: true,
+            }],
+            mesh: false,
+        };
+        value["link"] = serde_json::to_value(converted).ok()?;
+        for member in value.get_mut("members")?.as_array_mut()? {
+            let member = member.as_object_mut()?;
+            if member
+                .remove("remote")
+                .and_then(|value| value.as_bool())
+                .unwrap_or_default()
+            {
+                member.insert("peer".into(), Value::String(host.clone()));
+            }
+        }
+    }
+    serde_json::from_value(value).ok()
+}
+
+pub(super) fn read_stored_entry(json: &str, link: Option<&BridgeLinkV1>) -> Option<EntryV1> {
+    let mut value: Value = serde_json::from_str(json).ok()?;
+    let entry = value.as_object_mut()?;
+    if let Some(old) = entry
+        .get("outbox")
+        .filter(|old| old.is_null() || old.get("state").is_some())
+    {
+        let mut outbox = BTreeMap::new();
+        if let (Some(peer), Ok(state)) = (
+            link.and_then(|link| link.peers.first()),
+            serde_json::from_value::<OutboxV1>(old.clone()),
+        ) {
+            outbox.insert(peer.info.host_ref.clone(), state);
+        }
+        entry.insert("outbox".into(), serde_json::to_value(outbox).ok()?);
+    }
+    serde_json::from_value(value).ok()
 }
 
 /// A member invited on the linked device, until its user answers.
@@ -95,10 +185,14 @@ pub(crate) struct MemberInviteV1 {
 #[serde(tag = "state", rename_all = "snake_case")]
 pub(crate) enum OutboxV1 {
     Pending,
-    Delivered { at: i64 },
+    Delivered {
+        at: i64,
+    },
     /// The linked device received it and refused to keep it (its bounds or
     /// authorship checks): it is not shown there, and it is not sent again.
-    Refused { at: i64 },
+    Refused {
+        at: i64,
+    },
 }
 
 /// A member as an invitation describes it: no folder, no session.
@@ -109,6 +203,16 @@ pub(crate) struct WireMemberV1 {
     pub(crate) provider: ProviderV1,
     #[serde(default)]
     pub(crate) role: String,
+}
+
+impl From<&MemberV1> for WireMemberV1 {
+    fn from(member: &MemberV1) -> Self {
+        Self {
+            alias: member.alias.clone(),
+            provider: member.provider,
+            role: member.role.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -138,6 +242,8 @@ pub(crate) struct CollabMemberPayloadV1 {
     /// Invite only: the members already there.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) members: Vec<WireMemberV1>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mesh: Option<InvitationMeshV1>,
 }
 
 /// `native_agent.collab_entries`: entries the sender wrote.
@@ -160,7 +266,10 @@ fn valid_id(value: &str, prefix: &str) -> bool {
 /// shape check (the handler checks the rest).
 pub(crate) fn replay_id(kind: &str, payload: &Value) -> AppResult<String> {
     let refused = || AppError::InvalidInput("Invalid collaboration event.".into());
-    let request = payload.get("requestId").and_then(Value::as_str).ok_or_else(refused)?;
+    let request = payload
+        .get("requestId")
+        .and_then(Value::as_str)
+        .ok_or_else(refused)?;
     if payload.get("schemaVersion").and_then(Value::as_str) != Some(WIRE_SCHEMA)
         || uuid::Uuid::parse_str(request).is_err()
     {
@@ -168,11 +277,13 @@ pub(crate) fn replay_id(kind: &str, payload: &Value) -> AppResult<String> {
     }
     match kind {
         COLLAB_MEMBER_KIND => {
-            serde_json::from_value::<CollabMemberPayloadV1>(payload.clone()).map_err(|_| refused())?;
+            serde_json::from_value::<CollabMemberPayloadV1>(payload.clone())
+                .map_err(|_| refused())?;
             Ok(format!("native-agent-collab-member:{request}"))
         }
         COLLAB_ENTRIES_KIND => {
-            let batch = serde_json::from_value::<CollabEntriesPayloadV1>(payload.clone()).map_err(|_| refused())?;
+            let batch = serde_json::from_value::<CollabEntriesPayloadV1>(payload.clone())
+                .map_err(|_| refused())?;
             if batch.entries.is_empty() || batch.entries.len() > MAX_BATCH_ENTRIES {
                 return Err(refused());
             }
@@ -203,6 +314,9 @@ pub(crate) fn wire_entry(entry: &EntryV1) -> AppResult<Value> {
     if let Some(member) = &entry.member {
         wire["member"] = Value::String(member.clone());
     }
+    if let Some(owner) = &entry.member_peer {
+        wire["memberPeer"] = serde_json::to_value(owner)?;
+    }
     Ok(wire)
 }
 
@@ -223,6 +337,7 @@ struct IncomingV1 {
     member: Option<String>,
     basis: BasisV1,
     body: EntryBodyV1,
+    member_peer: Option<WirePeerV1>,
 }
 
 fn bounded(text: &str, bytes: usize) -> bool {
@@ -231,31 +346,52 @@ fn bounded(text: &str, bytes: usize) -> bool {
 
 fn paths_bounded(paths: &[String]) -> bool {
     paths.len() <= MAX_LISTED_PATHS
-        && paths
-            .iter()
-            .all(|path| path.len() <= 1024 && !Path::new(path).is_absolute() && !path.starts_with('/') && !path.contains(":\\"))
+        && paths.iter().all(|path| {
+            path.len() <= 1024
+                && !Path::new(path).is_absolute()
+                && !path.starts_with('/')
+                && !path.contains(":\\")
+        })
 }
 
 /// Reads one wire entry, refusing anything over its bounds or carrying an
 /// absolute path.
 fn read_wire_entry(value: &Value) -> AppResult<IncomingV1> {
-    let refused = |why: &str| AppError::InvalidInput(format!("A collaboration entry was refused: {why}."));
+    let refused =
+        |why: &str| AppError::InvalidInput(format!("A collaboration entry was refused: {why}."));
     if serde_json::to_vec(value)?.len() > MAX_WIRE_ENTRY_BYTES {
         return Err(refused("it is too large"));
     }
-    let object = value.as_object().ok_or_else(|| refused("it is not an entry"))?;
-    if object.keys().any(|key| !["id", "at", "member", "basis", "body"].contains(&key.as_str())) {
+    let object = value
+        .as_object()
+        .ok_or_else(|| refused("it is not an entry"))?;
+    if object
+        .keys()
+        .any(|key| !["id", "at", "member", "basis", "body", "memberPeer"].contains(&key.as_str()))
+    {
         return Err(refused("it has unknown fields"));
     }
-    let id = object.get("id").and_then(Value::as_str).filter(|id| valid_id(id, "entry:")).ok_or_else(|| refused("its id"))?;
-    let at = object.get("at").and_then(Value::as_i64).ok_or_else(|| refused("its time"))?;
+    let id = object
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| valid_id(id, "entry:"))
+        .ok_or_else(|| refused("its id"))?;
+    let at = object
+        .get("at")
+        .and_then(Value::as_i64)
+        .ok_or_else(|| refused("its time"))?;
     let member = match object.get("member") {
         None => None,
         Some(Value::String(alias)) if valid_alias(alias) => Some(alias.clone()),
         Some(_) => return Err(refused("its member")),
     };
-    let basis: BasisV1 = serde_json::from_value(object.get("basis").cloned().unwrap_or(Value::Null)).map_err(|_| refused("its basis"))?;
-    let mut body = object.get("body").cloned().ok_or_else(|| refused("no body"))?;
+    let basis: BasisV1 =
+        serde_json::from_value(object.get("basis").cloned().unwrap_or(Value::Null))
+            .map_err(|_| refused("its basis"))?;
+    let mut body = object
+        .get("body")
+        .cloned()
+        .ok_or_else(|| refused("no body"))?;
     if let Some(fields) = body.as_object_mut() {
         if fields.get("type").and_then(Value::as_str) == Some("turn") {
             if fields.contains_key("taskId") || fields.contains_key("code") {
@@ -270,18 +406,33 @@ fn read_wire_entry(value: &Value) -> AppResult<IncomingV1> {
     }
     let body: EntryBodyV1 = serde_json::from_value(body).map_err(|_| refused("its body"))?;
     let within = match &body {
-        EntryBodyV1::Turn { code, activity, files, .. } => {
+        EntryBodyV1::Turn {
+            code,
+            activity,
+            files,
+            ..
+        } => {
             code.as_deref().is_none_or(|code| code.len() <= 128)
-                && activity.as_ref().is_none_or(|activity| paths_bounded(&activity.files))
+                && activity
+                    .as_ref()
+                    .is_none_or(|activity| paths_bounded(&activity.files))
                 && match files {
                     Some(super::FileStateV1::Observed { changes }) => {
-                        paths_bounded(&changes.added) && paths_bounded(&changes.changed) && paths_bounded(&changes.removed)
+                        paths_bounded(&changes.added)
+                            && paths_bounded(&changes.changed)
+                            && paths_bounded(&changes.removed)
                     }
                     Some(super::FileStateV1::Unavailable { reason }) => bounded(reason, 300),
                     None => true,
                 }
         }
-        EntryBodyV1::Message { from, to, subject, body, hop } => {
+        EntryBodyV1::Message {
+            from,
+            to,
+            subject,
+            body,
+            hop,
+        } => {
             (from == USER_ALIAS || valid_alias(from))
                 && (to == USER_ALIAS || valid_alias(to))
                 && subject.chars().count() <= MAX_SUBJECT_CHARS
@@ -289,14 +440,27 @@ fn read_wire_entry(value: &Value) -> AppResult<IncomingV1> {
                 && bounded(body, MAX_MESSAGE_BODY_BYTES)
                 && *hop <= super::HOP_LIMIT + 1
         }
-        EntryBodyV1::Summary { summary } => [&summary.done, &summary.decisions, &summary.open, &summary.next]
-            .iter()
-            .all(|field| field.as_deref().is_none_or(|text| bounded(text, MAX_TEXT_BYTES))),
+        EntryBodyV1::Summary { summary } => [
+            &summary.done,
+            &summary.decisions,
+            &summary.open,
+            &summary.next,
+        ]
+        .iter()
+        .all(|field| {
+            field
+                .as_deref()
+                .is_none_or(|text| bounded(text, MAX_TEXT_BYTES))
+        }),
         EntryBodyV1::Attention { text } => bounded(text, 1024),
         EntryBodyV1::User { action } => match action {
-            UserActionV1::Created { name, goal } => name.chars().count() <= MAX_NAME_CHARS && goal.chars().count() <= MAX_GOAL_CHARS,
+            UserActionV1::Created { name, goal } => {
+                name.chars().count() <= MAX_NAME_CHARS && goal.chars().count() <= MAX_GOAL_CHARS
+            }
             UserActionV1::GoalChanged { goal } => goal.chars().count() <= MAX_GOAL_CHARS,
-            UserActionV1::RoleChanged { alias, role } => valid_alias(alias) && role.chars().count() <= MAX_ROLE_CHARS,
+            UserActionV1::RoleChanged { alias, role } => {
+                valid_alias(alias) && role.chars().count() <= MAX_ROLE_CHARS
+            }
             UserActionV1::MemberResumed { alias } => valid_alias(alias),
             UserActionV1::Decided { entry, .. } => valid_id(entry, "entry:"),
             UserActionV1::Accepted { .. }
@@ -310,14 +474,23 @@ fn read_wire_entry(value: &Value) -> AppResult<IncomingV1> {
             UserActionV1::ExecutionChanged { alias, name } => {
                 alias.as_deref().is_none_or(valid_alias) && name.chars().count() <= 60
             }
-            UserActionV1::OptionsChanged { alias, model, effort } => {
+            UserActionV1::OptionsChanged {
+                alias,
+                model,
+                effort,
+            } => {
                 valid_alias(alias)
-                    && crate::native_agent::NativeSessionOptionsV1 { model: model.clone(), effort: effort.clone() }
-                        .validate()
-                        .is_ok()
+                    && crate::native_agent::NativeSessionOptionsV1 {
+                        model: model.clone(),
+                        effort: effort.clone(),
+                    }
+                    .validate()
+                    .is_ok()
             }
         },
-        EntryBodyV1::Member { alias, role, .. } => valid_alias(alias) && role.chars().count() <= MAX_ROLE_CHARS,
+        EntryBodyV1::Member { alias, role, .. } => {
+            valid_alias(alias) && role.chars().count() <= MAX_ROLE_CHARS
+        }
         EntryBodyV1::Grant { alias, .. } => valid_alias(alias),
         // Plans stay on the device of a collaboration that planned (plan
         // first is refused for a linked one): a peer's is refused.
@@ -332,18 +505,33 @@ fn read_wire_entry(value: &Value) -> AppResult<IncomingV1> {
             (on == USER_ALIAS || valid_alias(on)) && reason.chars().count() <= MAX_SUBJECT_CHARS
         }
         EntryBodyV1::FilesOutside { alias, changes } => {
-            valid_alias(alias) && paths_bounded(&changes.added) && paths_bounded(&changes.changed) && paths_bounded(&changes.removed)
+            valid_alias(alias)
+                && paths_bounded(&changes.added)
+                && paths_bounded(&changes.changed)
+                && paths_bounded(&changes.removed)
         }
     };
     if !within {
         return Err(refused("it is over its bounds"));
     }
+    let member_peer = object
+        .get("memberPeer")
+        .map(|value| {
+            let peer: WirePeerV1 = serde_json::from_value(value.clone())
+                .map_err(|_| refused("its member's device"))?;
+            if !peer.valid() {
+                return Err(refused("its member's device"));
+            }
+            Ok(peer)
+        })
+        .transpose()?;
     Ok(IncomingV1 {
         id: id.to_owned(),
         at,
         member,
         basis,
         body,
+        member_peer,
     })
 }
 
@@ -364,6 +552,8 @@ pub(crate) struct InvitationV1 {
     pub(crate) member: WireMemberV1,
     pub(crate) workspace: String,
     pub(crate) received_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mesh: Option<InvitationMeshV1>,
 }
 
 /// What one event sent from here carries, and what its receipt settles.
@@ -381,29 +571,30 @@ impl OutgoingV1 {
     /// request id, so that a receipt settles exactly one entry. Empty for
     /// anything but a batch of more than one entry.
     pub(crate) fn singles(&self) -> Vec<OutgoingV1> {
-        let SettlesV1::Entries { collaboration_id, ids } = &self.settles else { return Vec::new() };
-        let Some(entries) = self.payload.get("entries").and_then(Value::as_array) else { return Vec::new() };
+        let SettlesV1::Entries {
+            collaboration_id,
+            ids,
+        } = &self.settles
+        else {
+            return Vec::new();
+        };
+        let Some(entries) = self.payload.get("entries").and_then(Value::as_array) else {
+            return Vec::new();
+        };
         if ids.len() < 2 || entries.len() != ids.len() {
             return Vec::new();
         }
         entries
             .iter()
             .zip(ids)
-            .filter_map(|(entry, id)| {
-                let payload = serde_json::to_value(CollabEntriesPayloadV1 {
-                    schema_version: WIRE_SCHEMA.into(),
-                    request_id: uuid::Uuid::new_v4().to_string(),
-                    collaboration_id: collaboration_id.clone(),
-                    entries: vec![entry.clone()],
-                })
-                .ok()?;
-                Some(OutgoingV1 {
-                    bridge_id: self.bridge_id.clone(),
-                    peer_host_ref: self.peer_host_ref.clone(),
-                    kind: COLLAB_ENTRIES_KIND,
-                    payload,
-                    settles: SettlesV1::Entries { collaboration_id: collaboration_id.clone(), ids: vec![id.clone()] },
-                })
+            .map(|(entry, id)| {
+                entries_for(
+                    collaboration_id,
+                    &self.bridge_id,
+                    &self.peer_host_ref,
+                    vec![entry.clone()],
+                    vec![id.clone()],
+                )
             })
             .collect()
     }
@@ -418,9 +609,54 @@ impl OutgoingV1 {
 
 #[derive(Clone, Debug)]
 enum SettlesV1 {
-    Invite { collaboration_id: String, alias: String },
-    Decline,
-    Entries { collaboration_id: String, ids: Vec<String> },
+    Invite {
+        collaboration_id: String,
+        alias: String,
+    },
+    Decline {
+        device_key: String,
+    },
+    Entries {
+        collaboration_id: String,
+        ids: Vec<String>,
+    },
+}
+
+fn pending_for(entry: &EntryV1, peer: &PeerLinkV1) -> bool {
+    entry.outbox.get(&peer.info.host_ref) == Some(&OutboxV1::Pending)
+        && (peer.accepted
+            || matches!(
+                entry.body,
+                EntryBodyV1::Member {
+                    change: MemberChangeV1::Left,
+                    ..
+                }
+            ))
+}
+
+fn entries_for(
+    id: &str,
+    bridge_id: &str,
+    host: &str,
+    entries: Vec<Value>,
+    ids: Vec<String>,
+) -> OutgoingV1 {
+    OutgoingV1 {
+        bridge_id: bridge_id.into(),
+        peer_host_ref: host.into(),
+        kind: COLLAB_ENTRIES_KIND,
+        payload: serde_json::to_value(CollabEntriesPayloadV1 {
+            schema_version: WIRE_SCHEMA.into(),
+            request_id: uuid::Uuid::new_v4().to_string(),
+            collaboration_id: id.into(),
+            entries,
+        })
+        .expect("serializable Journal entries"),
+        settles: SettlesV1::Entries {
+            collaboration_id: id.into(),
+            ids,
+        },
+    }
 }
 
 /// The pin a Bridge has now, as the runtime reads it.
@@ -434,11 +670,38 @@ pub(crate) struct PinV1 {
 /// proved in that session, already checked against the Bridge's pin.
 #[derive(Clone, Debug)]
 pub(crate) struct SenderV1 {
+    local_host_ref: String,
     pub(crate) bridge_id: String,
     pub(crate) peer_host_ref: String,
     pub(crate) device_key: String,
     pub(crate) device_label: String,
     pub(crate) display_fingerprint: String,
+}
+
+fn member_from_wire(member: &WireMemberV1, peer: Option<String>, workspace: String) -> MemberV1 {
+    MemberV1 {
+        alias: member.alias.clone(),
+        provider: member.provider,
+        workspace,
+        role: member.role.clone(),
+        peer,
+        invite: None,
+        options: Default::default(),
+        execution: None,
+        facts: Vec::new(),
+        paused: false,
+        grant: None,
+        auto_task: None,
+        auto_counted: false,
+        auto_starts: Vec::new(),
+        joined_seq: 0,
+        preferences_seen: String::new(),
+        note_seen: String::new(),
+        plan_rules_seen: String::new(),
+        plan_state_seen: String::new(),
+        planning_turns: 0,
+        stance: None,
+    }
 }
 
 /// A member of the linked device, as the invite dialog names it.
@@ -470,17 +733,35 @@ impl CollaborationServiceV1 {
             return invalid("This collaboration has ended.");
         }
         if item.record.members.len() >= MAX_MEMBERS {
-            return invalid(format!("A collaboration has at most {MAX_MEMBERS} members."));
+            return invalid(format!(
+                "A collaboration has at most {MAX_MEMBERS} members."
+            ));
         }
-        match &item.record.link {
-            Some(existing) if !existing.home => {
-                return invalid(format!("Only {}, which created this collaboration, can invite members.", existing.device_label));
-            }
-            Some(existing) if existing.bridge_id != link.bridge_id || existing.peer_device_key != link.peer_device_key => {
-                return invalid(format!("This collaboration already spans {}; it can span one other device.", existing.device_label));
-            }
-            _ => {}
+        let target = link
+            .peers
+            .first()
+            .ok_or_else(|| AppError::InvalidInput("Choose a paired device.".into()))?;
+        if item.record.plan_first {
+            return invalid("Planning together first is only available for a local collaboration.");
         }
+        if let Some(existing) = &item.record.link {
+            if !existing.is_home() {
+                return invalid(format!(
+                    "Only {}, which created this collaboration, can invite members.",
+                    existing.device_label()
+                ));
+            }
+            if existing.bridge_id != link.bridge_id {
+                return invalid("Invite a device paired on this collaboration's Bridge.");
+            }
+            if existing
+                .peer(&target.info.host_ref)
+                .is_some_and(|peer| peer.info.fingerprint != target.info.fingerprint)
+            {
+                return invalid("That device's pairing has changed.");
+            }
+        }
+        let host = target.info.host_ref.clone();
         let alias = input.alias.trim().to_owned();
         if !valid_alias(&alias) || alias == USER_ALIAS {
             return invalid(format!("\"{alias}\" is not a usable alias."));
@@ -489,7 +770,9 @@ impl CollaborationServiceV1 {
             return invalid(format!("Two members are called \"{alias}\"."));
         }
         if input.role.chars().count() > MAX_ROLE_CHARS {
-            return invalid(format!("{alias}'s role is over {MAX_ROLE_CHARS} characters."));
+            return invalid(format!(
+                "{alias}'s role is over {MAX_ROLE_CHARS} characters."
+            ));
         }
         if !input.scope_ref.starts_with("scope:") || input.scope_ref.len() > 64 {
             return invalid("Choose a folder that device shares with this one.");
@@ -501,12 +784,13 @@ impl CollaborationServiceV1 {
         let role = input.role.trim().to_owned();
         let item = self.item_mut(id)?;
         let newly_linked = item.record.link.is_none();
-        if newly_linked {
-            item.record.link = Some(BridgeLinkV1 {
-                home: true,
-                accepted: false,
-                ..link
-            });
+        if let Some(existing) = &mut item.record.link {
+            existing.mesh |= link.mesh || existing.peer(&host).is_none();
+            if existing.peer(&host).is_none() {
+                existing.peers.push(target.clone());
+            }
+        } else {
+            item.record.link = Some(link);
         }
         item.record.members.push(MemberV1 {
             options: Default::default(),
@@ -528,20 +812,40 @@ impl CollaborationServiceV1 {
             auto_counted: false,
             auto_starts: Vec::new(),
             joined_seq: 0,
-            remote: true,
+            peer: Some(host),
             invite: Some(MemberInviteV1 {
                 scope_ref: input.scope_ref,
                 sent: false,
             }),
         });
-        self.save_record(id)?;
         if newly_linked {
-            // From now on its records are sealed with that Bridge's key,
-            // those written before too.
-            let all: Vec<EntryV1> = self.item(id)?.entries.clone();
-            for entry in all {
-                self.save_entry(id, &entry)?;
-            }
+            self.rewrite_journal(id)?;
+        } else {
+            self.save_record(id)?;
+        }
+        // Collaborations written before the readiness gate can already be
+        // released without a Journal entry. Send the convener's release
+        // fact so a newly accepted guest can follow it.
+        if self.item(id)?.record.released
+            && !self.item(id)?.entries.iter().any(|entry| {
+                entry.host.is_none()
+                    && matches!(
+                        entry.body,
+                        EntryBodyV1::User {
+                            action: UserActionV1::Released
+                        }
+                    )
+            })
+        {
+            self.append(
+                id,
+                None,
+                BasisV1::User,
+                EntryBodyV1::User {
+                    action: UserActionV1::Released,
+                },
+                None,
+            )?;
         }
         self.append(
             id,
@@ -561,45 +865,117 @@ impl CollaborationServiceV1 {
         Ok(())
     }
 
-    /// Everything waiting to be sent, in order: invitations, declines, then
-    /// each collaboration's entries in batches.
-    pub(crate) fn outgoing(&self) -> Vec<OutgoingV1> {
+    fn matches_destination(&self, paths: &crate::storage::AppPaths, sent: &OutgoingV1) -> bool {
+        let Some(pin) = pin_of(paths, &sent.bridge_id, Some(&sent.peer_host_ref)) else {
+            return false;
+        };
+        let id = match &sent.settles {
+            SettlesV1::Invite {
+                collaboration_id, ..
+            }
+            | SettlesV1::Entries {
+                collaboration_id, ..
+            } => collaboration_id,
+            SettlesV1::Decline { device_key } => {
+                return *device_key == pin.device_key
+                    && self
+                        .declines
+                        .iter()
+                        .any(|decline| decline.payload == sent.payload)
+            }
+        };
+        let Some(item) = self.items.get(id) else {
+            return false;
+        };
+        let Some(peer) = item
+            .record
+            .link
+            .as_ref()
+            .filter(|link| link.bridge_id == sent.bridge_id)
+            .and_then(|link| link.peer(&sent.peer_host_ref))
+            .filter(|peer| peer.info.matches_key(&pin.device_key))
+        else {
+            return false;
+        };
+        match &sent.settles {
+            SettlesV1::Invite { alias, .. } => item
+                .member(alias)
+                .filter(|member| member.peer.as_deref() == Some(sent.peer_host_ref.as_str()))
+                .and_then(|member| member.invite.as_ref())
+                .is_some_and(|invite| {
+                    !invite.sent
+                        && sent.payload["scopeRef"].as_str() == Some(invite.scope_ref.as_str())
+                }),
+            SettlesV1::Entries { ids, .. } => ids.iter().all(|id| {
+                item.entries
+                    .iter()
+                    .any(|entry| entry.id == *id && pending_for(entry, peer))
+            }),
+            SettlesV1::Decline { .. } => false,
+        }
+    }
+
+    /// Invitations precede Journal entries. Each peer gets a separate batch
+    /// and receipt, even when two peers need the same entries.
+    pub(crate) fn outgoing(&mut self, local_host_ref: &str) -> Vec<OutgoingV1> {
         let mut out = Vec::new();
+        let mut unsendable = Vec::new();
         for item in self.items.values() {
-            let Some(link) = &item.record.link else { continue };
+            let Some(link) = &item.record.link else {
+                continue;
+            };
             for member in &item.record.members {
-                let Some(invite) = member.invite.as_ref().filter(|invite| !invite.sent) else { continue };
-                let members = item
+                let Some(invite) = member.invite.as_ref().filter(|invite| !invite.sent) else {
+                    continue;
+                };
+                let Some(host) = member.peer.as_deref() else {
+                    continue;
+                };
+                // An earlier invitation for the same alias must be withdrawn
+                // there before a replacement can be shown.
+                if item.entries.iter().any(|entry| entry.outbox.get(host) == Some(&OutboxV1::Pending)
+                    && matches!(&entry.body, EntryBodyV1::Member { alias, change: MemberChangeV1::Left, .. } if alias == &member.alias))
+                {
+                    continue;
+                }
+                let roster: Vec<_> = item
                     .record
                     .members
                     .iter()
                     .filter(|other| other.invite.is_none())
-                    .map(|other| WireMemberV1 {
-                        alias: other.alias.clone(),
-                        provider: other.provider,
-                        role: other.role.clone(),
-                    })
                     .collect();
+                let mesh = link.mesh.then(|| InvitationMeshV1 {
+                    convener: local_host_ref.to_owned(),
+                    peers: link
+                        .peers
+                        .iter()
+                        .filter(|peer| peer.accepted && peer.info.host_ref != host)
+                        .map(|peer| peer.info.clone())
+                        .collect(),
+                    owners: roster
+                        .iter()
+                        .filter_map(|other| {
+                            Some((other.alias.clone(), other.peer.as_ref()?.clone()))
+                        })
+                        .collect(),
+                });
                 out.push(OutgoingV1 {
                     bridge_id: link.bridge_id.clone(),
-                    peer_host_ref: link.peer_host_ref.clone(),
+                    peer_host_ref: host.to_owned(),
                     kind: COLLAB_MEMBER_KIND,
                     payload: serde_json::to_value(CollabMemberPayloadV1 {
                         schema_version: WIRE_SCHEMA.into(),
                         request_id: uuid::Uuid::new_v4().to_string(),
                         collaboration_id: item.record.id.clone(),
                         op: MemberOpV1::Invite,
-                        member: WireMemberV1 {
-                            alias: member.alias.clone(),
-                            provider: member.provider,
-                            role: member.role.clone(),
-                        },
+                        member: WireMemberV1::from(member),
                         scope_ref: Some(invite.scope_ref.clone()),
                         name: Some(item.record.name.clone()),
                         goal: Some(item.record.goal.clone()),
-                        members,
+                        members: roster.into_iter().map(WireMemberV1::from).collect(),
+                        mesh,
                     })
-                    .unwrap_or(Value::Null),
+                    .expect("serializable invitation"),
                     settles: SettlesV1::Invite {
                         collaboration_id: item.record.id.clone(),
                         alias: member.alias.clone(),
@@ -607,127 +983,158 @@ impl CollaborationServiceV1 {
                 });
             }
         }
-        for (bridge_id, peer_host_ref, payload) in &self.declines {
-            out.push(OutgoingV1 {
-                bridge_id: bridge_id.clone(),
-                peer_host_ref: peer_host_ref.clone(),
-                kind: COLLAB_MEMBER_KIND,
-                payload: payload.clone(),
-                settles: SettlesV1::Decline,
-            });
-        }
+        out.extend(self.declines.iter().cloned());
         for item in self.items.values() {
-            let Some(link) = item.record.link.as_ref().filter(|link| link.accepted) else { continue };
-            let pending: Vec<&EntryV1> = item
-                .entries
-                .iter()
-                .filter(|entry| entry.host.is_none() && entry.outbox == Some(OutboxV1::Pending))
-                .collect();
-            let mut batch: Vec<Value> = Vec::new();
-            let mut ids: Vec<String> = Vec::new();
-            let mut bytes = 0;
-            let flush = |batch: &mut Vec<Value>, ids: &mut Vec<String>, out: &mut Vec<OutgoingV1>| {
-                if batch.is_empty() {
-                    return;
-                }
-                out.push(OutgoingV1 {
-                    bridge_id: link.bridge_id.clone(),
-                    peer_host_ref: link.peer_host_ref.clone(),
-                    kind: COLLAB_ENTRIES_KIND,
-                    payload: serde_json::to_value(CollabEntriesPayloadV1 {
-                        schema_version: WIRE_SCHEMA.into(),
-                        request_id: uuid::Uuid::new_v4().to_string(),
-                        collaboration_id: item.record.id.clone(),
-                        entries: std::mem::take(batch),
-                    })
-                    .unwrap_or(Value::Null),
-                    settles: SettlesV1::Entries {
-                        collaboration_id: item.record.id.clone(),
-                        ids: std::mem::take(ids),
-                    },
-                });
+            let Some(link) = &item.record.link else {
+                continue;
             };
-            for entry in pending {
-                let Ok(wire) = wire_entry(entry) else { continue };
-                let size = serde_json::to_vec(&wire).map_or(usize::MAX, |bytes| bytes.len());
-                if size > MAX_WIRE_ENTRY_BYTES {
-                    continue;
+            for peer in &link.peers {
+                let host = &peer.info.host_ref;
+                let mut batch = Vec::new();
+                let mut ids = Vec::new();
+                let mut bytes = 2;
+                for entry in item.entries.iter().filter(|entry| pending_for(entry, peer)) {
+                    let wire = wire_entry(entry).ok();
+                    let size = wire
+                        .as_ref()
+                        .and_then(|wire| serde_json::to_vec(wire).ok())
+                        .map_or(usize::MAX, |bytes| bytes.len());
+                    let Some(wire) = wire.filter(|_| size <= MAX_WIRE_ENTRY_BYTES) else {
+                        unsendable.push((item.record.id.clone(), host.clone(), entry.id.clone()));
+                        continue;
+                    };
+                    if batch.len() >= MAX_BATCH_ENTRIES || bytes + size + 1 > MAX_BATCH_BYTES {
+                        out.push(entries_for(
+                            &item.record.id,
+                            &link.bridge_id,
+                            host,
+                            std::mem::take(&mut batch),
+                            std::mem::take(&mut ids),
+                        ));
+                        bytes = 2;
+                    }
+                    bytes += size + 1;
+                    batch.push(wire);
+                    ids.push(entry.id.clone());
                 }
-                if batch.len() >= MAX_BATCH_ENTRIES || bytes + size > MAX_BATCH_BYTES {
-                    flush(&mut batch, &mut ids, &mut out);
-                    bytes = 0;
+                if !batch.is_empty() {
+                    out.push(entries_for(
+                        &item.record.id,
+                        &link.bridge_id,
+                        host,
+                        batch,
+                        ids,
+                    ));
                 }
-                bytes += size;
-                batch.push(wire);
-                ids.push(entry.id.clone());
             }
-            flush(&mut batch, &mut ids, &mut out);
+        }
+        for (id, host, entry) in unsendable {
+            let _ = self.settle_entries(
+                &id,
+                &host,
+                &[entry],
+                false,
+                "An entry exceeded the Journal's wire limit",
+            );
         }
         out
     }
 
-    /// The linked device stored what `sent` carried (its receipt).
     pub(crate) fn delivered(&mut self, sent: &OutgoingV1) -> AppResult<()> {
         match &sent.settles {
-            SettlesV1::Invite { collaboration_id, alias } => {
+            SettlesV1::Invite {
+                collaboration_id,
+                alias,
+            } => {
                 if let Some(invite) = self
                     .items
                     .get_mut(collaboration_id)
                     .and_then(|item| item.member_mut(alias))
+                    .filter(|member| member.peer.as_deref() == Some(&sent.peer_host_ref))
                     .and_then(|member| member.invite.as_mut())
+                    .filter(|invite| sent.payload["scopeRef"].as_str() == Some(&invite.scope_ref))
                 {
                     invite.sent = true;
                     self.save_record(collaboration_id)?;
                 }
             }
-            SettlesV1::Decline => {
-                self.declines.retain(|(_, _, payload)| payload != &sent.payload);
+            SettlesV1::Decline { .. } => {
+                self.declines
+                    .retain(|decline| decline.payload != sent.payload);
             }
-            SettlesV1::Entries { collaboration_id, ids } => {
-                let at = now();
-                let Some(item) = self.items.get_mut(collaboration_id) else { return Ok(()) };
-                let mut changed = Vec::new();
-                for entry in item.entries.iter_mut().filter(|entry| ids.contains(&entry.id)) {
-                    entry.outbox = Some(OutboxV1::Delivered { at });
-                    changed.push(entry.clone());
-                }
-                for entry in changed {
-                    self.save_entry(collaboration_id, &entry)?;
-                }
+            SettlesV1::Entries {
+                collaboration_id,
+                ids,
+            } => {
+                self.settle_entries(collaboration_id, &sent.peer_host_ref, ids, true, "")?;
             }
         }
         Ok(())
     }
 
-    /// The linked device received what `sent` carried and refused it: one
-    /// entry, sent on its own after a batch that was not kept whole. It is
-    /// not sent again; this device's user is told.
     pub(crate) fn refused(&mut self, sent: &OutgoingV1) -> AppResult<()> {
-        let SettlesV1::Entries { collaboration_id, ids } = &sent.settles else { return Ok(()) };
-        let at = now();
-        let Some(item) = self.items.get_mut(collaboration_id) else { return Ok(()) };
-        let device_label = Self::device_of(&item.record).to_owned();
-        let mut changed = Vec::new();
-        for entry in item.entries.iter_mut().filter(|entry| ids.contains(&entry.id) && entry.outbox == Some(OutboxV1::Pending)) {
-            entry.outbox = Some(OutboxV1::Refused { at });
-            changed.push(entry.clone());
-        }
-        if changed.is_empty() {
-            return Ok(());
-        }
-        for entry in &changed {
-            self.save_entry(collaboration_id, entry)?;
-        }
-        let what = changed
-            .iter()
-            .map(|entry| entry_label(&entry.body))
-            .collect::<Vec<_>>()
-            .join(", ");
-        self.attention(
+        let SettlesV1::Entries {
             collaboration_id,
-            None,
-            format!("{device_label} refused {what} written here: it is not shown there and is not sent again."),
-        )?;
+            ids,
+        } = &sent.settles
+        else {
+            return Ok(());
+        };
+        self.settle_entries(collaboration_id, &sent.peer_host_ref, ids, false, "")
+    }
+
+    fn settle_entries(
+        &mut self,
+        id: &str,
+        peer: &str,
+        ids: &[String],
+        kept: bool,
+        reason: &str,
+    ) -> AppResult<()> {
+        let Some(item) = self.items.get(id) else {
+            return Ok(());
+        };
+        let Some(link) = item.record.link.as_ref().and_then(|link| link.peer(peer)) else {
+            return Ok(());
+        };
+        let label = link.info.label.clone();
+        let at = now();
+        let changed: Vec<_> = item
+            .entries
+            .iter()
+            .filter(|entry| {
+                ids.contains(&entry.id) && entry.outbox.get(peer) == Some(&OutboxV1::Pending)
+            })
+            .cloned()
+            .collect();
+        for mut entry in changed {
+            entry.outbox.insert(
+                peer.to_owned(),
+                if kept {
+                    OutboxV1::Delivered { at }
+                } else {
+                    OutboxV1::Refused { at }
+                },
+            );
+            self.save_entry(id, &entry)?;
+            let what = entry_label(&entry.body);
+            if let Some(current) = self
+                .item_mut(id)?
+                .entries
+                .iter_mut()
+                .find(|current| current.id == entry.id)
+            {
+                *current = entry;
+            }
+            if !kept {
+                let text = if reason.is_empty() {
+                    format!("{label} refused {what} written here.")
+                } else {
+                    format!("{reason}: {what} for {label}.")
+                };
+                self.attention(id, None, text)?;
+            }
+        }
         Ok(())
     }
 
@@ -736,10 +1143,12 @@ impl CollaborationServiceV1 {
     pub(crate) fn receive_invitation(
         &mut self,
         sender: &SenderV1,
-        payload: CollabMemberPayloadV1,
+        mut payload: CollabMemberPayloadV1,
         workspace: &Path,
     ) -> AppResult<()> {
-        if !valid_id(&payload.collaboration_id, "collaboration:") || !valid_alias(&payload.member.alias) {
+        if !valid_id(&payload.collaboration_id, "collaboration:")
+            || !valid_alias(&payload.member.alias)
+        {
             return invalid("Invalid invitation.");
         }
         let name = payload.name.unwrap_or_default();
@@ -750,21 +1159,108 @@ impl CollaborationServiceV1 {
             || payload.member.role.chars().count() > MAX_ROLE_CHARS
             || payload.members.len() >= MAX_MEMBERS
             || payload.members.iter().any(|member| {
-                !valid_alias(&member.alias) || member.alias == payload.member.alias || member.role.chars().count() > MAX_ROLE_CHARS
+                !valid_alias(&member.alias)
+                    || member.alias == payload.member.alias
+                    || member.role.chars().count() > MAX_ROLE_CHARS
             })
         {
             return invalid("Invalid invitation.");
         }
-        if self.items.contains_key(&payload.collaboration_id) {
-            return invalid("That collaboration is already here.");
+        let aliases: BTreeSet<_> = payload
+            .members
+            .iter()
+            .map(|member| member.alias.as_str())
+            .collect();
+        if aliases.len() != payload.members.len()
+            || aliases.contains(USER_ALIAS)
+            || payload.member.alias == USER_ALIAS
+        {
+            return invalid("Invalid invitation roster.");
+        }
+        if let Some(mesh) = &payload.mesh {
+            let peers: BTreeSet<_> = mesh
+                .peers
+                .iter()
+                .map(|peer| peer.host_ref.as_str())
+                .collect();
+            if mesh.convener != sender.peer_host_ref
+                || peers.len() != mesh.peers.len()
+                || peers.len() >= MAX_MEMBERS
+                || mesh.peers.iter().any(|peer| {
+                    !peer.valid()
+                        || peer.host_ref == sender.peer_host_ref
+                        || peer.host_ref == sender.local_host_ref
+                })
+                || mesh.owners.iter().any(|(alias, peer)| {
+                    !aliases.contains(alias.as_str())
+                        || (!peers.contains(peer.as_str()) && peer != &sender.local_host_ref)
+                })
+            {
+                return invalid("Invalid invitation devices.");
+            }
         }
         let workspace = canonical_workspace(&workspace.to_string_lossy())?;
-        if self.member_of(payload.member.provider, &workspace).is_some() {
+        if let Some(item) = self.items.get(&payload.collaboration_id) {
+            if item.record.state == CollaborationStateV1::Ended
+                || !item.record.link.as_ref().is_some_and(|link| {
+                    link.convener.as_deref() == Some(sender.peer_host_ref.as_str())
+                        && link.bridge_id == sender.bridge_id
+                        && link
+                            .peer(&sender.peer_host_ref)
+                            .is_some_and(|peer| peer.info.matches_key(&sender.device_key))
+                })
+            {
+                return invalid("That collaboration is already here.");
+            }
+            if let Some(member) = item.member(&payload.member.alias) {
+                if member.peer.is_none()
+                    && member.provider == payload.member.provider
+                    && Path::new(&member.workspace) == workspace
+                {
+                    return Ok(());
+                }
+                return invalid("That alias is already in the collaboration.");
+            }
+            if item.record.members.len() >= MAX_MEMBERS {
+                return invalid("This collaboration is full.");
+            }
+        }
+        if !self.items.contains_key(&payload.collaboration_id) {
+            if let Some(mesh) = &mut payload.mesh {
+                payload.members.retain(|member| {
+                    mesh.owners.get(&member.alias) != Some(&sender.local_host_ref)
+                });
+                mesh.owners
+                    .retain(|_, owner| owner != &sender.local_host_ref);
+            }
+        }
+        if self
+            .member_of(payload.member.provider, &workspace)
+            .is_some()
+        {
             return invalid("That conversation is already in a collaboration.");
         }
-        let waiting = self.invitations.values().filter(|invitation| invitation.bridge_id == sender.bridge_id).count();
-        let key = (payload.collaboration_id.clone(), payload.member.alias.clone());
-        if waiting >= MAX_INVITATIONS_PER_BRIDGE && !self.invitations.contains_key(&key) {
+        let key = (
+            payload.collaboration_id.clone(),
+            payload.member.alias.clone(),
+        );
+        if let Some(pending) = self.invitations.get(&key) {
+            if pending.bridge_id == sender.bridge_id
+                && pending.peer_host_ref == sender.peer_host_ref
+                && pending.peer_device_key == sender.device_key
+                && pending.member == payload.member
+                && Path::new(&pending.workspace) == workspace
+            {
+                return Ok(());
+            }
+            return invalid("A different invitation for that alias is already here.");
+        }
+        let waiting = self
+            .invitations
+            .values()
+            .filter(|invitation| invitation.bridge_id == sender.bridge_id)
+            .count();
+        if waiting >= MAX_INVITATIONS_PER_BRIDGE {
             return invalid("Too many invitations from that device are waiting.");
         }
         let invitation = InvitationV1 {
@@ -780,6 +1276,7 @@ impl CollaborationServiceV1 {
             member: payload.member,
             workspace: workspace.to_string_lossy().into_owned(),
             received_at: now(),
+            mesh: payload.mesh,
         };
         self.save_invitation(&invitation)?;
         self.invitations.insert(key, invitation);
@@ -808,7 +1305,10 @@ impl CollaborationServiceV1 {
         let Some(invitation) = self.invitations.get(&key).cloned() else {
             return invalid("That invitation is no longer here.");
         };
-        let pinned = pin.is_some_and(|pin| pin.device_key == invitation.peer_device_key && pin.peer_host_ref == invitation.peer_host_ref);
+        let pinned = pin.is_some_and(|pin| {
+            pin.device_key == invitation.peer_device_key
+                && pin.peer_host_ref == invitation.peer_host_ref
+        });
         if !accept {
             self.invitations.remove(&key);
             self.delete_invitation(&invitation);
@@ -823,109 +1323,121 @@ impl CollaborationServiceV1 {
                     name: None,
                     goal: None,
                     members: Vec::new(),
+                    mesh: None,
                 })?;
-                self.declines.push((invitation.bridge_id.clone(), invitation.peer_host_ref.clone(), payload));
+                self.declines.push(OutgoingV1 {
+                    bridge_id: invitation.bridge_id.clone(),
+                    peer_host_ref: invitation.peer_host_ref.clone(),
+                    kind: COLLAB_MEMBER_KIND,
+                    payload,
+                    settles: SettlesV1::Decline {
+                        device_key: invitation.peer_device_key,
+                    },
+                });
             }
             return Ok(());
         }
         if !pinned {
-            return invalid(format!("{} is no longer paired with this device by the same key.", invitation.device_label));
+            return invalid(format!(
+                "{} is no longer paired with this device by the same key.",
+                invitation.device_label
+            ));
         }
         if !share_holds {
             return invalid("That folder is no longer shared with that device with Sessions and Agent requests on.");
         }
-        if self.items.contains_key(collaboration_id) {
-            return invalid("That collaboration is already here.");
-        }
         let workspace = canonical_workspace(&invitation.workspace)?;
-        if self.member_of(invitation.member.provider, &workspace).is_some() {
+        if self
+            .member_of(invitation.member.provider, &workspace)
+            .is_some()
+        {
             return invalid("That conversation is already in a collaboration.");
         }
-        let mut members: Vec<MemberV1> = invitation
-            .members
-            .iter()
-            .map(|member| MemberV1 {
-                options: Default::default(),
-            execution: None,
-            facts: Vec::new(),
-            preferences_seen: String::new(),
-            note_seen: String::new(),
-            plan_rules_seen: String::new(),
-            plan_state_seen: String::new(),
-            planning_turns: 0,
-            stance: None,
-                alias: member.alias.clone(),
-                provider: member.provider,
-                workspace: String::new(),
-                role: member.role.clone(),
-                paused: false,
-                grant: None,
-                auto_task: None,
-                auto_counted: false,
-                auto_starts: Vec::new(),
-                joined_seq: 0,
-                remote: true,
-                invite: None,
-            })
-            .collect();
-        members.push(MemberV1 {
-            options: Default::default(),
-            execution: None,
-            facts: Vec::new(),
-            preferences_seen: String::new(),
-            note_seen: String::new(),
-            plan_rules_seen: String::new(),
-            plan_state_seen: String::new(),
-            planning_turns: 0,
-            stance: None,
-            alias: invitation.member.alias.clone(),
-            provider: invitation.member.provider,
-            workspace: workspace.to_string_lossy().into_owned(),
-            role: invitation.member.role.clone(),
-            paused: false,
-            grant: None,
-            auto_task: None,
-            auto_counted: false,
-            auto_starts: Vec::new(),
-            joined_seq: 0,
-            remote: false,
-            invite: None,
-        });
-        let record = CollaborationRecordV1 {
-            execution: None,
-            // The device that created it held its readiness barrier.
-            released: true,
-            no_progress: 0,
-            preferences_note: String::new(),
-            plan_first: false,
-            tools: false,
-            pull: false,
-            attestation: false,
-            phase: super::PhaseV1::Implementing,
-            adopted: None,
-            schema_version: SCHEMA_VERSION.into(),
-            id: invitation.collaboration_id.clone(),
-            name: invitation.name.clone(),
-            goal: invitation.goal.clone(),
-            state: CollaborationStateV1::Active,
-            created_at: now(),
-            members,
-            link: Some(BridgeLinkV1 {
-                bridge_id: invitation.bridge_id.clone(),
-                peer_host_ref: invitation.peer_host_ref.clone(),
-                peer_device_key: invitation.peer_device_key.clone(),
-                device_label: invitation.device_label.clone(),
-                home: false,
-                accepted: true,
-            }),
-        };
-        self.items.insert(
-            collaboration_id.to_owned(),
-            CollaborationV1 {
-                record,
-                entries: Vec::new(),
-            },
+        let local = member_from_wire(
+            &invitation.member,
+            None,
+            workspace.to_string_lossy().into_owned(),
         );
+        if let Some(item) = self.items.get_mut(collaboration_id) {
+            if item.record.state == CollaborationStateV1::Ended
+                || !item.record.link.as_ref().is_some_and(|link| {
+                    link.bridge_id == invitation.bridge_id
+                        && link.convener.as_deref() == Some(invitation.peer_host_ref.as_str())
+                        && link
+                            .peer(&invitation.peer_host_ref)
+                            .is_some_and(|peer| peer.info.matches_key(&invitation.peer_device_key))
+                })
+                || item.member(alias).is_some()
+                || item.record.members.len() >= MAX_MEMBERS
+            {
+                return invalid("That invitation no longer fits this collaboration.");
+            }
+            item.record.members.push(local);
+        } else {
+            let mut members: Vec<_> = invitation
+                .members
+                .iter()
+                .map(|member| {
+                    let owner = invitation
+                        .mesh
+                        .as_ref()
+                        .and_then(|mesh| mesh.owners.get(&member.alias))
+                        .unwrap_or(&invitation.peer_host_ref);
+                    member_from_wire(member, Some(owner.clone()), String::new())
+                })
+                .collect();
+            members.push(local);
+            let mut peers = vec![PeerLinkV1 {
+                info: WirePeerV1 {
+                    host_ref: invitation.peer_host_ref.clone(),
+                    fingerprint: fingerprint_of(&invitation.peer_device_key).ok_or_else(|| {
+                        AppError::InvalidInput("Invalid inviting device key.".into())
+                    })?,
+                    label: invitation.device_label.clone(),
+                },
+                accepted: true,
+                pinned: true,
+            }];
+            if let Some(mesh) = &invitation.mesh {
+                peers.extend(mesh.peers.iter().cloned().map(|info| PeerLinkV1 {
+                    info,
+                    accepted: true,
+                    pinned: false,
+                }));
+            }
+            let record = CollaborationRecordV1 {
+                execution: None,
+                released: false,
+                no_progress: 0,
+                preferences_note: String::new(),
+                plan_first: false,
+                tools: false,
+                pull: false,
+                attestation: false,
+                phase: super::PhaseV1::Implementing,
+                adopted: None,
+                schema_version: SCHEMA_VERSION.into(),
+                id: invitation.collaboration_id.clone(),
+                name: invitation.name.clone(),
+                goal: invitation.goal.clone(),
+                state: CollaborationStateV1::Active,
+                created_at: now(),
+                members,
+                link: Some(BridgeLinkV1 {
+                    bridge_id: invitation.bridge_id.clone(),
+                    convener: Some(invitation.peer_host_ref.clone()),
+                    peers,
+                    mesh: invitation.mesh.is_some(),
+                }),
+            };
+            self.items.insert(
+                collaboration_id.to_owned(),
+                CollaborationV1 {
+                    record,
+                    entries: Vec::new(),
+                },
+            );
+        }
         self.save_record(collaboration_id)?;
         self.invitations.remove(&key);
         self.delete_invitation(&invitation);
@@ -962,17 +1474,36 @@ impl CollaborationServiceV1 {
     }
 
     /// The linked device declined an invitation from here.
-    pub(crate) fn receive_decline(&mut self, sender: &SenderV1, payload: CollabMemberPayloadV1) -> AppResult<()> {
+    pub(crate) fn receive_decline(
+        &mut self,
+        sender: &SenderV1,
+        payload: CollabMemberPayloadV1,
+    ) -> AppResult<()> {
         let id = payload.collaboration_id;
         let item = self.item(&id)?;
-        let linked = item.record.link.as_ref().is_some_and(|link| link.home && link.bridge_id == sender.bridge_id);
-        let invited = item.member(&payload.member.alias).is_some_and(|member| member.invite.is_some());
+        let linked = item.record.link.as_ref().is_some_and(|link| {
+            link.is_home()
+                && link.bridge_id == sender.bridge_id
+                && link
+                    .peer(&sender.peer_host_ref)
+                    .is_some_and(|peer| peer.info.matches_key(&sender.device_key))
+        });
+        let invited = item.member(&payload.member.alias).is_some_and(|member| {
+            member.invite.is_some() && member.peer.as_deref() == Some(sender.peer_host_ref.as_str())
+        });
         if !linked || !invited {
             return invalid("No such invitation.");
         }
         let alias = payload.member.alias;
-        let (provider, role) = item.member(&alias).map(|member| (member.provider, member.role.clone())).expect("invited");
-        self.drop_remote_member(&id, &alias, &format!("{alias} was declined on {}", sender.device_label))?;
+        let (provider, role) = item
+            .member(&alias)
+            .map(|member| (member.provider, member.role.clone()))
+            .expect("invited");
+        self.drop_remote_member(
+            &id,
+            &alias,
+            &format!("{alias} was declined on {}", sender.device_label),
+        )?;
         self.append(
             &id,
             Some(&alias),
@@ -990,181 +1521,436 @@ impl CollaborationServiceV1 {
 
     /// Removes a member of the linked device here: what waited for it is
     /// not delivered. Publishing stops when none is left.
-    pub(super) fn drop_remote_member(&mut self, id: &str, alias: &str, reason: &str) -> AppResult<()> {
-        let pending: Vec<String> = self
-            .item(id)?
+    pub(super) fn withdraw_remote_member(
+        &mut self,
+        id: &str,
+        alias: &str,
+        host: &str,
+    ) -> AppResult<()> {
+        let item = self.item(id)?;
+        let member = item.member(alias).expect("member to withdraw");
+        let link = item.record.link.as_ref().expect("remote member has a link");
+        let info = link
+            .mesh
+            .then(|| link.peer(host).expect("member's peer").info.clone());
+        let invited = member.invite.is_some();
+        let body = EntryBodyV1::Member {
+            alias: alias.into(),
+            provider: member.provider,
+            role: member.role.clone(),
+            change: MemberChangeV1::Left,
+        };
+        let reason = if invited {
+            format!("{alias}'s invitation was withdrawn")
+        } else {
+            format!("{alias} left the collaboration")
+        };
+        self.drop_remote_member(id, alias, &reason)?;
+        let entry = self.append_entry(id, Some(alias), BasisV1::User, body, None, info)?;
+        let stored = self
+            .item_mut(id)?
+            .entries
+            .iter_mut()
+            .find(|current| current.id == entry)
+            .expect("new entry");
+        stored.outbox.insert(host.into(), OutboxV1::Pending);
+        let stored = stored.clone();
+        self.save_entry(id, &stored)
+    }
+
+    pub(super) fn drop_remote_member(
+        &mut self,
+        id: &str,
+        alias: &str,
+        reason: &str,
+    ) -> AppResult<()> {
+        let item = self.item(id)?;
+        let Some(host) = item.member(alias).and_then(|member| member.peer.clone()) else {
+            return Ok(());
+        };
+        let pending: Vec<_> = item
             .entries
             .iter()
-            .filter(|entry| entry.host.is_none() && entry.addressed_to(alias) && entry.status == Some(StatusV1::Elsewhere) && entry.outbox == Some(OutboxV1::Pending))
+            .filter(|entry| {
+                entry.host.is_none()
+                    && entry.addressed_to(alias)
+                    && entry.status == Some(StatusV1::Elsewhere)
+                    && entry
+                        .outbox
+                        .get(&host)
+                        .is_none_or(|state| *state == OutboxV1::Pending)
+            })
             .map(|entry| entry.id.clone())
             .collect();
         for entry_id in pending {
-            self.set_status(id, &entry_id, StatusV1::Undeliverable { reason: reason.into() })?;
+            self.set_status(
+                id,
+                &entry_id,
+                StatusV1::Undeliverable {
+                    reason: reason.into(),
+                },
+            )?;
         }
         let item = self.item_mut(id)?;
         item.record.members.retain(|member| member.alias != alias);
-        let any_remote = item.record.members.iter().any(|member| member.remote);
         if let Some(link) = item.record.link.as_mut() {
-            if !any_remote {
-                link.accepted = false;
+            let still_has_members = item.record.members.iter().any(|member| {
+                member.peer.as_deref() == Some(host.as_str()) && member.invite.is_none()
+            });
+            if !still_has_members && link.convener.as_deref() != Some(host.as_str()) {
+                if let Some(peer) = link
+                    .peers
+                    .iter_mut()
+                    .find(|peer| peer.info.host_ref == host)
+                {
+                    peer.accepted = false;
+                }
+                for entry in &mut item.entries {
+                    if entry.outbox.get(&host) == Some(&OutboxV1::Pending)
+                        && !matches!(
+                            entry.body,
+                            EntryBodyV1::Member {
+                                change: MemberChangeV1::Left,
+                                ..
+                            }
+                        )
+                    {
+                        entry.outbox.remove(&host);
+                    }
+                }
+                return self.rewrite_journal(id);
             }
         }
         self.save_record(id)
     }
 
-    /// Entries the linked device wrote. Each is checked against what that
-    /// device may write here: its own members' turns, messages, summaries
-    /// and grants, its user's own actions, and nothing about this device's
-    /// members. Each is stored once. Returns how many it refused: an entry
-    /// already stored here counts as kept.
-    pub(crate) fn receive_entries(&mut self, sender: &SenderV1, payload: CollabEntriesPayloadV1) -> AppResult<usize> {
-        let id = payload.collaboration_id.clone();
-        let item = self.item(&id)?;
-        let Some(link) = item.record.link.clone() else {
-            return invalid("That collaboration does not span that device.");
-        };
-        if link.bridge_id != sender.bridge_id || link.peer_host_ref != sender.peer_host_ref || link.peer_device_key != sender.device_key {
+    /// Receipts are per entry. A known id only counts as a retry from the
+    /// same authenticated author with the same content.
+    pub(crate) fn receive_entries(
+        &mut self,
+        sender: &SenderV1,
+        payload: CollabEntriesPayloadV1,
+    ) -> AppResult<usize> {
+        let id = payload.collaboration_id;
+        if serde_json::to_vec(&payload.entries)?.len() > MAX_BATCH_BYTES {
+            return invalid("That Journal batch is too large.");
+        }
+        if !self.items.contains_key(&id) {
+            let mut refused = 0;
+            for value in &payload.entries {
+                let Ok(entry) = read_wire_entry(value) else {
+                    refused += 1;
+                    continue;
+                };
+                let EntryBodyV1::Member {
+                    alias,
+                    provider,
+                    change: MemberChangeV1::Left,
+                    ..
+                } = entry.body
+                else {
+                    refused += 1;
+                    continue;
+                };
+                if entry.member.as_deref() != Some(alias.as_str())
+                    || entry
+                        .member_peer
+                        .as_ref()
+                        .is_some_and(|peer| peer.host_ref != sender.local_host_ref)
+                {
+                    refused += 1;
+                    continue;
+                }
+                let key = (id.clone(), alias);
+                let Some(invitation) = self.invitations.get(&key) else {
+                    continue;
+                };
+                if invitation.bridge_id != sender.bridge_id
+                    || invitation.peer_host_ref != sender.peer_host_ref
+                    || invitation.peer_device_key != sender.device_key
+                    || invitation.member.provider != provider
+                {
+                    refused += 1;
+                    continue;
+                }
+                let invitation = invitation.clone();
+                self.invitations.remove(&key);
+                self.delete_invitation(&invitation);
+            }
+            return Ok(refused);
+        }
+        let link = self.item(&id)?.record.link.as_ref();
+        if !link.is_some_and(|link| {
+            link.bridge_id == sender.bridge_id
+                && link
+                    .peer(&sender.peer_host_ref)
+                    .is_some_and(|peer| peer.info.matches_key(&sender.device_key))
+        }) {
             return invalid("That collaboration does not span that device.");
         }
-        // Each entry on its own: one this device refuses is noted here and
-        // never blocks the rest, nor the sender's outbox.
-        let mut stored = 0;
         let mut refused = 0;
         for value in &payload.entries {
             let Ok(entry) = read_wire_entry(value) else {
                 refused += 1;
                 continue;
             };
-            if self.item(&id)?.entries.iter().any(|known| known.id == entry.id) {
+            if let Some(known) = self
+                .item(&id)?
+                .entries
+                .iter()
+                .find(|known| known.id == entry.id)
+            {
+                if known.host.as_deref() != Some(sender.peer_host_ref.as_str())
+                    || known.at != entry.at
+                    || known.basis != entry.basis
+                    || known.member != entry.member
+                    || known.body != entry.body
+                    || known.member_peer != entry.member_peer
+                {
+                    refused += 1;
+                }
                 continue;
             }
-            match self.store_peer_entry(&id, &link, sender, entry) {
-                Ok(()) => stored += 1,
-                Err(_) => refused += 1,
+            if self.store_peer_entry(&id, sender, entry).is_err() {
+                refused += 1;
             }
         }
         if refused > 0 {
-            self.attention(
-                &id,
-                None,
-                format!(
-                    "Maris refused {refused} entr{} from {}: over its bounds, or about members it does not run.",
-                    if refused == 1 { "y" } else { "ies" },
-                    sender.device_label
-                ),
-            )?;
+            self.attention(&id, None, format!(
+                "Maris refused {refused} entr{} from {}: over its bounds, or about members it does not run.",
+                if refused == 1 { "y" } else { "ies" }, sender.device_label,
+            ))?;
         }
-        let _ = stored;
         Ok(refused)
     }
 
-    fn store_peer_entry(&mut self, id: &str, link: &BridgeLinkV1, sender: &SenderV1, entry: IncomingV1) -> AppResult<()> {
+    fn store_peer_entry(
+        &mut self,
+        id: &str,
+        sender: &SenderV1,
+        entry: IncomingV1,
+    ) -> AppResult<()> {
         let item = self.item(id)?;
-        let peer_member = |alias: &str| item.member(alias).is_some_and(|member| member.remote && member.invite.is_none());
-        let refused = |why: String| -> AppResult<()> { invalid(format!("A collaboration entry was refused: {why}.")) };
-        // Who may it speak for?
-        let member_ok = match (&entry.body, entry.member.as_deref()) {
-            (EntryBodyV1::Member { alias, change: MemberChangeV1::Joined, .. }, Some(member)) if member == alias => {
-                if link.home {
-                    // A member it accepted an invitation for.
-                    item.member(alias).is_some_and(|member| member.invite.is_some())
+        let link = item.record.link.as_ref().expect("checked link");
+        let from_convener = link.convener.as_deref() == Some(sender.peer_host_ref.as_str());
+        let home = link.is_home();
+        let mesh = link.mesh;
+        let sender_accepted = link
+            .peer(&sender.peer_host_ref)
+            .is_some_and(|peer| peer.accepted);
+        let owns = |alias: &str| {
+            item.member(alias)
+                .is_some_and(|member| member.peer.as_deref() == Some(sender.peer_host_ref.as_str()))
+        };
+        let active_owner = |alias: &str| {
+            owns(alias)
+                && item
+                    .member(alias)
+                    .is_some_and(|member| member.invite.is_none())
+        };
+        let owned_roster = entry.member_peer.as_ref();
+        if owned_roster.is_some()
+            && !(from_convener && matches!(entry.body, EntryBodyV1::Member { .. }))
+        {
+            return invalid("Only the convener announces ownership.");
+        }
+        let valid = match (&entry.body, entry.member.as_deref()) {
+            (
+                EntryBodyV1::Member {
+                    alias,
+                    provider,
+                    change: MemberChangeV1::Joined,
+                    ..
+                },
+                Some(member),
+            ) if member == alias => {
+                if from_convener {
+                    let owner = owned_roster
+                        .map_or(sender.peer_host_ref.as_str(), |peer| peer.host_ref.as_str());
+                    item.member(alias).is_none_or(|known| {
+                        known.provider == *provider
+                            && match known.peer.as_deref() {
+                                Some(peer) => peer == owner,
+                                None => owner == sender.local_host_ref,
+                            }
+                    }) && owned_roster.is_none_or(|info| {
+                        link.peer(owner).is_none_or(|peer| {
+                            peer.info.fingerprint == info.fingerprint || !peer.accepted
+                        })
+                    })
                 } else {
-                    // A member added there.
-                    item.member(alias).is_none_or(|member| member.remote)
+                    owns(alias)
+                        && item
+                            .member(alias)
+                            .is_some_and(|known| known.provider == *provider)
                 }
             }
-            (EntryBodyV1::Member { alias, change: MemberChangeV1::Left, .. }, Some(member)) if member == alias => {
-                peer_member(alias) || (!link.home && item.member(alias).is_some())
-            }
-            (EntryBodyV1::Member { alias, .. }, Some(member)) if member == alias => !link.home,
-            (EntryBodyV1::Message { from, to, .. }, member) => {
-                if from == USER_ALIAS {
-                    entry.basis == BasisV1::User && member == Some(to.as_str())
+            (
+                EntryBodyV1::Member {
+                    alias,
+                    change: MemberChangeV1::Left,
+                    ..
+                },
+                Some(member),
+            ) if member == alias => {
+                if let Some(owner) = owned_roster {
+                    item.member(alias).is_none_or(|known| {
+                        known.peer.as_deref().unwrap_or(&sender.local_host_ref) == owner.host_ref
+                    })
                 } else {
-                    entry.basis == BasisV1::Claim && member == Some(from.as_str()) && peer_member(from)
+                    active_owner(alias)
+                        || (from_convener
+                            && item.member(alias).is_none_or(|known| {
+                                known.peer.as_deref() == Some(sender.peer_host_ref.as_str())
+                                    || (!mesh && known.peer.is_none())
+                            }))
                 }
+            }
+            (EntryBodyV1::Member { alias, .. }, Some(member)) => {
+                member == alias && from_convener && owned_roster.is_none()
+            }
+            (EntryBodyV1::Member { .. }, None) => false,
+            (EntryBodyV1::Message { from, to, .. }, member) if from == USER_ALIAS => {
+                sender_accepted && entry.basis == BasisV1::User && member == Some(to.as_str())
+            }
+            (EntryBodyV1::Message { from, .. }, member) => {
+                entry.basis == BasisV1::Claim && member == Some(from.as_str()) && active_owner(from)
             }
             (EntryBodyV1::User { action }, member) => match action {
                 UserActionV1::RoleChanged { alias, .. } => {
-                    member == Some(alias.as_str()) && (!link.home || peer_member(alias))
+                    member == Some(alias.as_str()) && (from_convener || active_owner(alias))
                 }
-                UserActionV1::GoalChanged { .. } | UserActionV1::Created { .. } => !link.home && member.is_none(),
-                UserActionV1::Decided { entry: decided, .. } => item.entries.iter().any(|known| &known.id == decided),
-                _ => member.is_none_or(|alias| peer_member(alias) || !link.home),
+                UserActionV1::GoalChanged { .. }
+                | UserActionV1::Created { .. }
+                | UserActionV1::Released => {
+                    from_convener && member.is_none() && entry.basis == BasisV1::User
+                }
+                UserActionV1::Accepted { alias } => {
+                    member.is_none() && owns(alias) && entry.basis == BasisV1::User
+                }
+                UserActionV1::MemberResumed { alias } => {
+                    member == Some(alias.as_str()) && active_owner(alias)
+                }
+                UserActionV1::Decided { .. } => sender_accepted && entry.basis == BasisV1::User,
+                _ => sender_accepted && member.is_none_or(active_owner),
             },
-            (_, None) => true,
-            (_, Some(member)) => peer_member(member) || (!link.home && item.member(member).is_some_and(|known| known.remote)),
+            (
+                EntryBodyV1::Grant { alias, .. } | EntryBodyV1::FilesOutside { alias, .. },
+                member,
+            ) => member == Some(alias.as_str()) && active_owner(alias),
+            (
+                EntryBodyV1::Turn { .. } | EntryBodyV1::Summary { .. } | EntryBodyV1::Wait { .. },
+                member,
+            ) => member.is_some_and(active_owner),
+            (_, member) => sender_accepted && member.is_none_or(active_owner),
         };
-        if !member_ok {
-            return refused(format!("{} may not write that", sender.device_label));
+        if !valid {
+            return invalid(format!(
+                "{} may not write that Journal entry.",
+                sender.device_label
+            ));
         }
-        // Its effect here.
+
         let mut status = None;
+        let mut announce = None;
         match &entry.body {
             EntryBodyV1::Message { from, to, hop, .. } => {
                 status = Some(self.delivery_status(id, from, to, *hop)?);
             }
-            EntryBodyV1::Member { alias, provider, role, change } => match change {
-                MemberChangeV1::Joined => {
+            EntryBodyV1::Member {
+                alias,
+                provider,
+                role,
+                change: MemberChangeV1::Joined,
+            } => {
+                if from_convener {
+                    let owner = owned_roster.map_or(&sender.peer_host_ref, |info| &info.host_ref);
+                    let adds_member =
+                        item.member(alias).is_none() && owner != &sender.local_host_ref;
+                    if adds_member && item.record.members.len() >= MAX_MEMBERS {
+                        return invalid("This collaboration is full.");
+                    }
+                    if let Some(info) =
+                        owned_roster.filter(|info| info.host_ref != sender.local_host_ref)
+                    {
+                        self.accept_peer(id, info.clone(), false)?;
+                    }
                     let item = self.item_mut(id)?;
-                    match item.member_mut(alias) {
-                        Some(member) => {
-                            member.invite = None;
-                            member.remote = true;
-                        }
-                        None => item.record.members.push(MemberV1 {
-                            options: Default::default(),
-            execution: None,
-            facts: Vec::new(),
-            preferences_seen: String::new(),
-            note_seen: String::new(),
-            plan_rules_seen: String::new(),
-            plan_state_seen: String::new(),
-            planning_turns: 0,
-            stance: None,
+                    if adds_member {
+                        let member = WireMemberV1 {
                             alias: alias.clone(),
                             provider: *provider,
-                            workspace: String::new(),
                             role: role.clone(),
-                            paused: false,
-                            grant: None,
-                            auto_task: None,
-                            auto_counted: false,
-                            auto_starts: Vec::new(),
-                            joined_seq: 0,
-                            remote: true,
-                            invite: None,
-                        }),
+                        };
+                        item.record.members.push(member_from_wire(
+                            &member,
+                            Some(owner.clone()),
+                            String::new(),
+                        ));
                     }
-                    if let Some(link) = item.record.link.as_mut() {
-                        link.accepted = true;
-                    }
-                    // What waited for its acceptance goes now, history first.
-                    for known in item
-                        .entries
-                        .iter_mut()
-                        .filter(|known| known.host.is_none() && known.outbox.is_none() && !super::device_private(&known.body))
-                    {
-                        known.outbox = Some(OutboxV1::Pending);
-                    }
-                    let all: Vec<EntryV1> = item.entries.iter().filter(|known| known.host.is_none()).cloned().collect();
                     self.save_record(id)?;
-                    for known in all {
-                        self.save_entry(id, &known)?;
+                } else if home
+                    && item
+                        .member(alias)
+                        .is_some_and(|member| member.invite.is_some())
+                {
+                    let info = link
+                        .peer(&sender.peer_host_ref)
+                        .expect("linked sender")
+                        .info
+                        .clone();
+                    let item = self.item_mut(id)?;
+                    let member = item.member_mut(alias).expect("invited member");
+                    member.invite = None;
+                    let roster = EntryBodyV1::Member {
+                        alias: alias.clone(),
+                        provider: member.provider,
+                        role: member.role.clone(),
+                        change: MemberChangeV1::Joined,
+                    };
+                    self.accept_peer(id, info.clone(), true)?;
+                    if mesh {
+                        announce = Some((alias.clone(), info, roster));
                     }
                 }
-                MemberChangeV1::Left => {
-                    let local = self.item(id)?.member(alias).is_some_and(|member| !member.remote);
-                    if local {
-                        // The device that created it removed this device's
-                        // member: this copy ends.
-                        self.end_copy(id)?;
-                    } else {
-                        self.drop_remote_member(id, alias, &format!("{alias} left the collaboration"))?;
+            }
+            EntryBodyV1::Member {
+                alias,
+                provider,
+                role,
+                change: MemberChangeV1::Left,
+            } => {
+                let info = link
+                    .peer(&sender.peer_host_ref)
+                    .map(|peer| peer.info.clone());
+                if from_convener {
+                    let key = (id.to_owned(), alias.clone());
+                    if let Some(invitation) = self.invitations.remove(&key) {
+                        self.delete_invitation(&invitation);
                     }
                 }
-                MemberChangeV1::Invited | MemberChangeV1::Declined => {}
-            },
+                if self
+                    .item(id)?
+                    .member(alias)
+                    .is_some_and(|member| member.peer.is_none())
+                {
+                    self.end_local_member(id, alias)?;
+                } else {
+                    if let Some(info) = info.filter(|_| home && mesh) {
+                        announce = Some((
+                            alias.clone(),
+                            info,
+                            EntryBodyV1::Member {
+                                alias: alias.clone(),
+                                provider: *provider,
+                                role: role.clone(),
+                                change: MemberChangeV1::Left,
+                            },
+                        ));
+                    }
+                    self.drop_remote_member(id, alias, &format!("{alias} left the collaboration"))?;
+                }
+            }
             EntryBodyV1::User { action } => match action {
                 UserActionV1::GoalChanged { goal } => {
                     self.item_mut(id)?.record.goal = goal.clone();
@@ -1176,29 +1962,107 @@ impl CollaborationServiceV1 {
                     }
                     self.save_record(id)?;
                 }
-                UserActionV1::Ended if !link.home => {
-                    self.end_copy(id)?;
+                UserActionV1::Released => {
+                    self.item_mut(id)?.record.released = true;
+                    self.save_record(id)?;
                 }
+                UserActionV1::Ended if from_convener => self.end_copy(id)?,
                 _ => {}
             },
-            EntryBodyV1::Attention { .. } => {}
             _ => {}
         }
-        let host = Some(sender.peer_host_ref.clone());
-        let item = self.item_mut(id)?;
         let stored = EntryV1 {
             id: entry.id,
-            seq: item.entries.last().map_or(1, |last| last.seq + 1),
+            seq: self.item(id)?.entries.last().map_or(1, |last| last.seq + 1),
             at: entry.at,
             member: entry.member,
             basis: entry.basis,
             body: entry.body,
             status,
-            host,
-            outbox: None,
+            host: Some(sender.peer_host_ref.clone()),
+            outbox: BTreeMap::new(),
+            member_peer: entry.member_peer,
         };
-        item.entries.push(stored.clone());
-        self.save_entry(id, &stored)
+        self.save_entry(id, &stored)?;
+        self.item_mut(id)?.entries.push(stored);
+        if let Some((alias, peer, body)) = announce {
+            self.append_entry(id, Some(&alias), BasisV1::Fact, body, None, Some(peer))?;
+        }
+        Ok(())
+    }
+
+    fn accept_peer(&mut self, id: &str, info: WirePeerV1, pinned: bool) -> AppResult<()> {
+        let item = self.item_mut(id)?;
+        let link = item.record.link.as_mut().expect("linked collaboration");
+        let host = info.host_ref.clone();
+        if let Some(peer) = link
+            .peers
+            .iter_mut()
+            .find(|peer| peer.info.host_ref == host)
+        {
+            if !peer.accepted && peer.info.fingerprint != info.fingerprint {
+                peer.info = info;
+                peer.pinned = false;
+            }
+            peer.accepted = true;
+            peer.pinned |= pinned;
+        } else {
+            link.peers.push(PeerLinkV1 {
+                info,
+                accepted: true,
+                pinned,
+            });
+        }
+        let mut backfill = Vec::new();
+        for entry in item
+            .entries
+            .iter_mut()
+            .filter(|entry| entry.host.is_none() && !super::device_private(&entry.body))
+        {
+            if !entry.outbox.contains_key(&host) {
+                entry.outbox.insert(host.clone(), OutboxV1::Pending);
+                backfill.push(entry.clone());
+            }
+        }
+        self.save_record(id)?;
+        for entry in backfill {
+            self.save_entry(id, &entry)?;
+        }
+        Ok(())
+    }
+
+    fn end_local_member(&mut self, id: &str, alias: &str) -> AppResult<()> {
+        let another_local = self
+            .item(id)?
+            .record
+            .members
+            .iter()
+            .any(|member| member.peer.is_none() && member.alias != alias);
+        if !another_local {
+            return self.end_copy(id);
+        }
+        self.end_grant(id, alias, GrantEndV1::CollaborationEnded)?;
+        let ids: Vec<_> = self
+            .item(id)?
+            .entries
+            .iter()
+            .filter(|entry| {
+                entry.addressed_to(alias)
+                    && matches!(
+                        entry.status,
+                        Some(StatusV1::Waiting | StatusV1::Approved { .. } | StatusV1::Auto { .. })
+                    )
+            })
+            .map(|entry| entry.id.clone())
+            .collect();
+        for entry in ids {
+            self.set_status(id, &entry, StatusV1::Dismissed)?;
+        }
+        self.item_mut(id)?
+            .record
+            .members
+            .retain(|member| member.alias != alias);
+        self.save_record(id)
     }
 
     /// The other device's copy ends: no turn starts here any more and what
@@ -1222,7 +2086,14 @@ impl CollaborationServiceV1 {
             .item(id)?
             .entries
             .iter()
-            .filter(|entry| matches!(entry.status, Some(StatusV1::Waiting) | Some(StatusV1::Approved { .. }) | Some(StatusV1::Auto { .. })))
+            .filter(|entry| {
+                matches!(
+                    entry.status,
+                    Some(StatusV1::Waiting)
+                        | Some(StatusV1::Approved { .. })
+                        | Some(StatusV1::Auto { .. })
+                )
+            })
             .map(|entry| entry.id.clone())
             .collect();
         for entry_id in pending {
@@ -1236,19 +2107,26 @@ impl CollaborationServiceV1 {
     /// device is told), and this copy ends.
     pub(crate) fn leave(&mut self, id: &str) -> AppResult<()> {
         let item = self.item(id)?;
-        if !item.record.link.as_ref().is_some_and(|link| !link.home) {
+        if !item
+            .record
+            .link
+            .as_ref()
+            .is_some_and(|link| !link.is_home())
+        {
             return invalid("Only a collaboration another device created can be left.");
         }
         let local: Vec<(String, ProviderV1, String)> = item
             .record
             .members
             .iter()
-            .filter(|member| !member.remote)
+            .filter(|member| member.peer.is_none())
             .map(|member| (member.alias.clone(), member.provider, member.role.clone()))
             .collect();
         for (alias, provider, role) in local {
             if self.item(id)?.scheduled_for(&alias) {
-                return invalid(format!("{alias} has a turn running: stop it or wait for it to end first."));
+                return invalid(format!(
+                    "{alias} has a turn running: stop it or wait for it to end first."
+                ));
             }
             self.append(
                 id,
@@ -1264,8 +2142,16 @@ impl CollaborationServiceV1 {
             )?;
         }
         self.end_copy(id)?;
-        self.append(id, None, BasisV1::User, EntryBodyV1::User { action: UserActionV1::Ended }, None)
-            .map(|_| ())
+        self.append(
+            id,
+            None,
+            BasisV1::User,
+            EntryBodyV1::User {
+                action: UserActionV1::Ended,
+            },
+            None,
+        )
+        .map(|_| ())
     }
 
     /// The Bridge to `bridge_id` no longer carries this device's trust
@@ -1279,12 +2165,18 @@ impl CollaborationServiceV1 {
 
     /// Ends the links over `bridge_id` to `peer` (or, with none, to every
     /// device of it): a link to another device of the same Bridge stays.
-    pub(crate) fn purge_bridge_for(&mut self, bridge_id: &str, peer: Option<&str>) -> AppResult<Vec<String>> {
+    pub(crate) fn purge_bridge_for(
+        &mut self,
+        bridge_id: &str,
+        peer: Option<&str>,
+    ) -> AppResult<Vec<String>> {
         let to_peer = |host_ref: &str| peer.is_none_or(|peer| peer == host_ref);
         let invitations: Vec<_> = self
             .invitations
             .iter()
-            .filter(|(_, invitation)| invitation.bridge_id == bridge_id && to_peer(&invitation.peer_host_ref))
+            .filter(|(_, invitation)| {
+                invitation.bridge_id == bridge_id && to_peer(&invitation.peer_host_ref)
+            })
             .map(|(key, invitation)| (key.clone(), invitation.clone()))
             .collect();
         for (key, invitation) in invitations {
@@ -1292,81 +2184,189 @@ impl CollaborationServiceV1 {
             self.delete_invitation(&invitation);
         }
         self.declines
-            .retain(|(bridge, host_ref, _)| !(bridge == bridge_id && to_peer(host_ref)));
+            .retain(|decline| !(decline.bridge_id == bridge_id && to_peer(&decline.peer_host_ref)));
         if peer.is_none() {
             self.sealing_keys.borrow_mut().remove(bridge_id);
         }
-        let linked: Vec<(String, bool)> = self
+        let linked: Vec<_> = self
             .items
             .values()
             .filter_map(|item| {
                 let link = item.record.link.as_ref()?;
-                (link.bridge_id == bridge_id && to_peer(&link.peer_host_ref))
-                    .then(|| (item.record.id.clone(), link.home))
+                (link.bridge_id == bridge_id).then(|| {
+                    (
+                        item.record.id.clone(),
+                        link.peers
+                            .iter()
+                            .filter(|peer| to_peer(&peer.info.host_ref))
+                            .map(|peer| peer.info.host_ref.clone())
+                            .collect::<Vec<_>>(),
+                    )
+                })
             })
             .collect();
         let mut stop = Vec::new();
-        for (id, home) in linked {
-            if !home {
-                let item = self.item(&id)?;
-                stop.extend(item.record.members.iter().filter_map(|member| member.auto_task.clone()));
-                stop.extend(item.entries.iter().filter_map(|entry| match &entry.status {
-                    Some(StatusV1::Scheduled { task_id, .. }) => Some(task_id.clone()),
-                    _ => None,
-                }));
-                self.remove_collaboration(&id)?;
-                continue;
-            }
-            let item = self.item_mut(&id)?;
-            let label = item.record.link.as_ref().map(|link| link.device_label.clone()).unwrap_or_default();
-            item.record.members.retain(|member| !member.remote);
-            item.record.link = None;
-            item.entries.retain(|entry| entry.host.is_none());
-            for entry in item.entries.iter_mut() {
-                entry.outbox = None;
-                if entry.status == Some(StatusV1::Elsewhere) {
-                    entry.status = Some(StatusV1::Undeliverable {
-                        reason: format!("{label} is no longer linked"),
-                    });
-                }
-            }
-            if let Some(paths) = self.paths.as_ref() {
-                crate::storage::delete_collaboration(paths, &id)?;
-            }
-            self.save_record(&id)?;
-            let all: Vec<EntryV1> = self.item(&id)?.entries.clone();
-            for entry in all {
-                self.save_entry(&id, &entry)?;
-            }
-            self.attention(
-                &id,
-                None,
-                format!("The link to {label} ended (the Bridge was burned, the device forgotten, or paired with another key): its members and what it wrote were removed here."),
-            )?;
+        for (id, peers) in linked {
+            stop.extend(self.purge_collaboration_peers(&id, &peers)?);
         }
         Ok(stop)
     }
 
-    /// Ends every link whose Bridge pin no longer matches (`pin_of`).
-    /// Returns the tasks of turns to ask to stop.
-    pub(crate) fn settle_links(&mut self, pin_of: impl Fn(&str, &str) -> Option<PinV1>) -> AppResult<Vec<String>> {
-        let mut bridges: Vec<(String, String, String)> = self
-            .items
-            .values()
-            .filter_map(|item| item.record.link.as_ref())
-            .map(|link| (link.bridge_id.clone(), link.peer_host_ref.clone(), link.peer_device_key.clone()))
-            .chain(self.invitations.values().map(|invitation| {
-                (invitation.bridge_id.clone(), invitation.peer_host_ref.clone(), invitation.peer_device_key.clone())
-            }))
+    fn purge_collaboration_peers(&mut self, id: &str, hosts: &[String]) -> AppResult<Vec<String>> {
+        if hosts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let item = self.item(id)?;
+        let link = item.record.link.as_ref().expect("linked collaboration");
+        if link
+            .convener
+            .as_ref()
+            .is_some_and(|host| hosts.contains(host))
+        {
+            let stop = item
+                .record
+                .members
+                .iter()
+                .filter_map(|member| member.auto_task.clone())
+                .chain(item.entries.iter().filter_map(|entry| match &entry.status {
+                    Some(StatusV1::Scheduled { task_id, .. }) => Some(task_id.clone()),
+                    _ => None,
+                }))
+                .collect();
+            self.remove_collaboration(id)?;
+            return Ok(stop);
+        }
+        let departing: Vec<_> = link
+            .peers
+            .iter()
+            .filter(|peer| hosts.contains(&peer.info.host_ref))
+            .map(|peer| peer.info.clone())
             .collect();
-        bridges.sort();
-        bridges.dedup();
-        let mut stop = Vec::new();
-        for (bridge_id, peer_host_ref, device_key) in bridges {
-            let holds = pin_of(&bridge_id, &peer_host_ref).is_some_and(|pin| pin.device_key == device_key && pin.peer_host_ref == peer_host_ref);
-            if !holds {
-                stop.extend(self.purge_bridge_for(&bridge_id, Some(&peer_host_ref))?);
+        let removed: Vec<_> = item
+            .record
+            .members
+            .iter()
+            .filter_map(|member| {
+                let peer = departing
+                    .iter()
+                    .find(|peer| member.peer.as_deref() == Some(peer.host_ref.as_str()))?;
+                Some((WireMemberV1::from(member), peer.clone()))
+            })
+            .collect();
+        let announce = link.is_home() && link.mesh;
+        let item = self.item_mut(id)?;
+        let link = item.record.link.as_mut().expect("linked collaboration");
+        link.peers
+            .retain(|peer| !hosts.contains(&peer.info.host_ref));
+        if link.peers.is_empty() {
+            item.record.link = None;
+        }
+        item.record.members.retain(|member| {
+            !member
+                .peer
+                .as_ref()
+                .is_some_and(|peer| hosts.contains(peer))
+        });
+        item.entries
+            .retain(|entry| !entry.host.as_ref().is_some_and(|host| hosts.contains(host)));
+        for entry in &mut item.entries {
+            entry.outbox.retain(|host, _| !hosts.contains(host));
+            if entry.status == Some(StatusV1::Elsewhere) {
+                if let Some((_, peer)) = removed
+                    .iter()
+                    .find(|(member, _)| entry.addressed_to(&member.alias))
+                {
+                    entry.status = Some(StatusV1::Undeliverable {
+                        reason: format!("{} is no longer linked", peer.label),
+                    });
+                }
             }
+        }
+        self.rewrite_journal(id)?;
+        if announce {
+            for (member, peer) in removed {
+                self.append_entry(
+                    id,
+                    Some(&member.alias),
+                    BasisV1::Fact,
+                    EntryBodyV1::Member {
+                        alias: member.alias.clone(),
+                        provider: member.provider,
+                        role: member.role,
+                        change: MemberChangeV1::Left,
+                    },
+                    None,
+                    Some(peer),
+                )?;
+            }
+        }
+        for peer in departing {
+            self.attention(
+                id,
+                None,
+                format!(
+                    "The link to {} ended. Its members and the entries it wrote were removed here.",
+                    peer.label
+                ),
+            )?;
+        }
+        Ok(Vec::new())
+    }
+
+    /// A guest can learn about an unpaired member from the convener.
+    /// A pin that once matched is required for continued membership.
+    pub(crate) fn settle_links(
+        &mut self,
+        pin_of: impl Fn(&str, &str) -> Option<PinV1>,
+    ) -> AppResult<Vec<String>> {
+        let invitations: Vec<_> = self
+            .invitations
+            .iter()
+            .filter(|(_, invitation)| {
+                !pin_of(&invitation.bridge_id, &invitation.peer_host_ref)
+                    .is_some_and(|pin| pin.device_key == invitation.peer_device_key)
+            })
+            .map(|(key, invitation)| (key.clone(), invitation.clone()))
+            .collect();
+        for (key, invitation) in invitations {
+            self.invitations.remove(&key);
+            self.delete_invitation(&invitation);
+        }
+        self.declines.retain(|decline| match &decline.settles {
+            SettlesV1::Decline { device_key } => pin_of(&decline.bridge_id, &decline.peer_host_ref)
+                .is_some_and(|pin| pin.device_key == *device_key),
+            _ => false,
+        });
+        let mut expired = Vec::new();
+        let mut updated = Vec::new();
+        for item in self.items.values_mut() {
+            let Some(link) = item.record.link.as_mut() else {
+                continue;
+            };
+            let mut missing = Vec::new();
+            for peer in &mut link.peers {
+                let host = &peer.info.host_ref;
+                let valid = pin_of(&link.bridge_id, host)
+                    .is_some_and(|pin| peer.info.matches_key(&pin.device_key));
+                match (peer.pinned, valid) {
+                    (true, false) => missing.push(host.clone()),
+                    (false, true) => {
+                        peer.pinned = true;
+                        updated.push(item.record.id.clone());
+                    }
+                    _ => {}
+                }
+            }
+            if !missing.is_empty() {
+                expired.push((item.record.id.clone(), missing));
+            }
+        }
+        for id in updated {
+            self.save_record(&id)?;
+        }
+        let mut stop = Vec::new();
+        for (id, hosts) in expired {
+            stop.extend(self.purge_collaboration_peers(&id, &hosts)?);
         }
         Ok(stop)
     }
@@ -1374,16 +2374,30 @@ impl CollaborationServiceV1 {
     /// Members of copies of collaborations created elsewhere whose folder is
     /// no longer shared with that device as it must be (`share_holds`) are
     /// paused, with the reason.
-    pub(crate) fn pause_unshared(&mut self, share_holds: impl Fn(&BridgeLinkV1, &Path) -> bool) -> AppResult<()> {
+    pub(crate) fn pause_unshared(
+        &mut self,
+        share_holds: impl Fn(&BridgeLinkV1, &Path) -> bool,
+    ) -> AppResult<()> {
         let mut pause = Vec::new();
         for item in self.items.values() {
-            let Some(link) = item.record.link.as_ref().filter(|link| !link.home) else { continue };
+            let Some(link) = item.record.link.as_ref().filter(|link| !link.is_home()) else {
+                continue;
+            };
             if item.record.state == CollaborationStateV1::Ended {
                 continue;
             }
-            for member in item.record.members.iter().filter(|member| !member.remote && !member.paused) {
+            for member in item
+                .record
+                .members
+                .iter()
+                .filter(|member| member.peer.is_none() && !member.paused)
+            {
                 if !share_holds(link, Path::new(&member.workspace)) {
-                    pause.push((item.record.id.clone(), member.alias.clone(), link.device_label.clone()));
+                    pause.push((
+                        item.record.id.clone(),
+                        member.alias.clone(),
+                        link.device_label().to_owned(),
+                    ));
                 }
             }
         }
@@ -1404,14 +2418,26 @@ impl CollaborationServiceV1 {
     // --- at rest -----------------------------------------------------------
 
     fn invitation_file(&self, invitation: &InvitationV1) -> Option<PathBuf> {
-        let key = blake3::hash(format!("{}\0{}", invitation.collaboration_id, invitation.member.alias).as_bytes()).to_hex();
-        self.paths
-            .as_ref()
-            .map(|paths| paths.app_data_dir.join("collaboration-invitations").join(format!("{}.json", &key[..32])))
+        let key = blake3::hash(
+            format!(
+                "{}\0{}",
+                invitation.collaboration_id, invitation.member.alias
+            )
+            .as_bytes(),
+        )
+        .to_hex();
+        self.paths.as_ref().map(|paths| {
+            paths
+                .app_data_dir
+                .join("collaboration-invitations")
+                .join(format!("{}.json", &key[..32]))
+        })
     }
 
     fn save_invitation(&self, invitation: &InvitationV1) -> AppResult<()> {
-        let Some(file) = self.invitation_file(invitation) else { return Ok(()) };
+        let Some(file) = self.invitation_file(invitation) else {
+            return Ok(());
+        };
         let json = self.seal(&invitation.bridge_id, serde_json::to_string(invitation)?)?;
         if let Some(parent) = file.parent() {
             std::fs::create_dir_all(parent)?;
@@ -1428,8 +2454,16 @@ impl CollaborationServiceV1 {
 
     /// Invitations kept on disk (those whose Bridge key is gone are deleted).
     pub(super) fn load_invitations(&mut self) {
-        let Some(dir) = self.paths.as_ref().map(|paths| paths.app_data_dir.join("collaboration-invitations")) else { return };
-        let Ok(listing) = std::fs::read_dir(&dir) else { return };
+        let Some(dir) = self
+            .paths
+            .as_ref()
+            .map(|paths| paths.app_data_dir.join("collaboration-invitations"))
+        else {
+            return;
+        };
+        let Ok(listing) = std::fs::read_dir(&dir) else {
+            return;
+        };
         for file in listing.flatten() {
             let opened = std::fs::read_to_string(file.path())
                 .ok()
@@ -1437,8 +2471,13 @@ impl CollaborationServiceV1 {
                 .and_then(|json| serde_json::from_str::<InvitationV1>(&json).ok());
             match opened {
                 Some(invitation) => {
-                    self.invitations
-                        .insert((invitation.collaboration_id.clone(), invitation.member.alias.clone()), invitation);
+                    self.invitations.insert(
+                        (
+                            invitation.collaboration_id.clone(),
+                            invitation.member.alias.clone(),
+                        ),
+                        invitation,
+                    );
                 }
                 None if self.master_key.is_some() => {
                     let _ = std::fs::remove_file(file.path());
@@ -1453,10 +2492,16 @@ impl CollaborationServiceV1 {
             return *key;
         }
         let key = match (self.paths.as_ref(), self.master_key.as_ref()) {
-            (Some(paths), Some(master_key)) => crate::storage::bridge_sealing_key(paths, master_key, bridge_id).ok().flatten(),
+            (Some(paths), Some(master_key)) => {
+                crate::storage::bridge_sealing_key(paths, master_key, bridge_id)
+                    .ok()
+                    .flatten()
+            }
             _ => None,
         };
-        self.sealing_keys.borrow_mut().insert(bridge_id.to_owned(), key);
+        self.sealing_keys
+            .borrow_mut()
+            .insert(bridge_id.to_owned(), key);
         key
     }
 
@@ -1485,14 +2530,18 @@ impl CollaborationServiceV1 {
         };
         let key = self.sealing_key(&sealed.sealed)?;
         let nonce = crate::crypto::decode_nonce(&sealed.nonce).ok()?;
-        let data = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &sealed.data).ok()?;
+        let data = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &sealed.data)
+            .ok()?;
         let plain = crate::crypto::decrypt_bytes(&data, &key, &nonce).ok()?;
         String::from_utf8(plain).ok()
     }
 
     /// The label the linked device has in this collaboration.
     pub(super) fn device_of(record: &CollaborationRecordV1) -> &str {
-        record.link.as_ref().map_or("the other device", |link| link.device_label.as_str())
+        record
+            .link
+            .as_ref()
+            .map_or("the other device", |link| link.device_label())
     }
 }
 
@@ -1507,21 +2556,31 @@ struct SealedV1 {
 /// Whether `workspace` is shared with the device `fingerprint` names over
 /// `bridge_id` now, with Sessions and Agent requests on, or opened by that
 /// device under its Full Access.
-pub(crate) fn share_holds(paths: &crate::storage::AppPaths, bridge_id: &str, fingerprint: &str, workspace: &Path) -> bool {
+pub(crate) fn share_holds(
+    paths: &crate::storage::AppPaths,
+    bridge_id: &str,
+    fingerprint: &str,
+    workspace: &Path,
+) -> bool {
     let now = crate::storage::now_ts();
-    let shared = crate::session_read_access::bridge_shares(paths, bridge_id, now).is_ok_and(|shares| {
-        shares.iter().any(|share| {
-            share.state == crate::session_read_access::SessionReadGrantStateV1::Active
-                && share.device_fingerprint == fingerprint
-                && share.read_sessions
-                && share.agent_requests
-                && Path::new(&share.workspace) == workspace
-        })
-    });
+    let shared =
+        crate::session_read_access::bridge_shares(paths, bridge_id, now).is_ok_and(|shares| {
+            shares.iter().any(|share| {
+                share.state == crate::session_read_access::SessionReadGrantStateV1::Active
+                    && share.device_fingerprint == fingerprint
+                    && share.read_sessions
+                    && share.agent_requests
+                    && Path::new(&share.workspace) == workspace
+            })
+        });
     shared
         || crate::full_access::active_grants(paths).is_ok_and(|grants| {
             grants.iter().any(|grant| {
-                grant.bridge_id == bridge_id && grant.folders.iter().any(|folder| Path::new(folder) == workspace)
+                grant.bridge_id == bridge_id
+                    && grant
+                        .folders
+                        .iter()
+                        .any(|folder| Path::new(folder) == workspace)
             })
         })
 }
@@ -1556,17 +2615,33 @@ fn pin_of(paths: &crate::storage::AppPaths, bridge_id: &str, peer: Option<&str>)
 
 /// The label this device's user knows the device by: as trusted, as paired
 /// by code, as the Bridge shows its peer, or as the Bridge names it.
-pub(crate) fn device_label(paths: &crate::storage::AppPaths, bridge_id: &str, fingerprint: &str) -> String {
+pub(crate) fn device_label(
+    paths: &crate::storage::AppPaths,
+    bridge_id: &str,
+    fingerprint: &str,
+) -> String {
     // The pin of the device this fingerprint names, among the Bridge's peers.
     let pin = crate::storage::bridge_peer_pins(paths, bridge_id)
         .ok()
-        .and_then(|pins| pins.into_iter().find(|pin| crate::device_identity::fingerprint(&pin.peer_device_public_key) == fingerprint));
+        .and_then(|pins| {
+            pins.into_iter().find(|pin| {
+                crate::device_identity::fingerprint(&pin.peer_device_public_key) == fingerprint
+            })
+        });
     crate::storage::list_trusted_devices(paths)
         .ok()
-        .and_then(|devices| devices.into_iter().find(|device| device.fingerprint == fingerprint).map(|device| device.label))
+        .and_then(|devices| {
+            devices
+                .into_iter()
+                .find(|device| device.fingerprint == fingerprint)
+                .map(|device| device.label)
+        })
         .or_else(|| {
             let pin = pin.as_ref()?;
-            crate::storage::known_device(paths, &pin.peer_device_public_key).ok().flatten().map(|device| device.label)
+            crate::storage::known_device(paths, &pin.peer_device_public_key)
+                .ok()
+                .flatten()
+                .map(|device| device.label)
         })
         .or_else(|| {
             let pin = pin.as_ref()?;
@@ -1581,24 +2656,38 @@ pub(crate) fn device_label(paths: &crate::storage::AppPaths, bridge_id: &str, fi
                 .ok()
                 .and_then(|room| room.peer_device_name)
         })
-        .filter(|label| !label.trim().is_empty() && label.chars().count() <= 64 && !label.chars().any(char::is_control))
+        .filter(|label| {
+            !label.trim().is_empty()
+                && label.chars().count() <= 64
+                && !label.chars().any(char::is_control)
+        })
         .unwrap_or_else(|| "the other device".into())
 }
 
 /// The link a new invitation over `bridge_id` makes: the Bridge must be
 /// paired with a device by code.
-pub(crate) fn link_for(paths: &crate::storage::AppPaths, bridge_id: &str) -> AppResult<BridgeLinkV1> {
-    let pin = pin_of(paths, bridge_id, None).ok_or_else(|| {
-        AppError::InvalidInput("That Bridge is not paired with a device. Pair it with a code first.".into())
+pub(crate) fn link_for(
+    paths: &crate::storage::AppPaths,
+    bridge_id: &str,
+    host: Option<&str>,
+) -> AppResult<BridgeLinkV1> {
+    let pin = crate::storage::bridge_peer_pin(paths, bridge_id, host)?.ok_or_else(|| {
+        AppError::InvalidInput("That device is not paired on this Bridge.".into())
     })?;
-    let fingerprint = fingerprint_of(&pin.device_key).unwrap_or_default();
+    let fingerprint = crate::device_identity::fingerprint(&pin.peer_device_public_key);
     Ok(BridgeLinkV1 {
         bridge_id: bridge_id.to_owned(),
-        peer_host_ref: pin.peer_host_ref,
-        device_label: device_label(paths, bridge_id, &fingerprint),
-        peer_device_key: pin.device_key,
-        home: true,
-        accepted: false,
+        convener: None,
+        mesh: crate::storage::bridge_peer_pins(paths, bridge_id)?.len() > 1,
+        peers: vec![PeerLinkV1 {
+            info: WirePeerV1 {
+                host_ref: pin.peer_host_ref,
+                label: device_label(paths, bridge_id, &fingerprint),
+                fingerprint,
+            },
+            accepted: false,
+            pinned: true,
+        }],
     })
 }
 
@@ -1614,13 +2703,20 @@ pub(crate) fn settle(runtime: &HostRuntime) {
 
 fn stop_turns(runtime: &HostRuntime, task_ids: &[String]) {
     if !task_ids.is_empty() {
-        runtime.native_agents.lock().stop_tasks_with_code(task_ids, LINK_ENDED_CODE);
+        runtime
+            .native_agents
+            .lock()
+            .stop_tasks_with_code(task_ids, LINK_ENDED_CODE);
     }
 }
 
 /// One device of `bridge_id` left, was forgotten or paired anew, while the
 /// Bridge keeps others: only links to that device end.
-pub(crate) fn purge_peer(runtime: &HostRuntime, bridge_id: &str, peer_host_ref: &str) -> AppResult<()> {
+pub(crate) fn purge_peer(
+    runtime: &HostRuntime,
+    bridge_id: &str,
+    peer_host_ref: &str,
+) -> AppResult<()> {
     let stop = runtime
         .collaborations
         .lock()
@@ -1639,10 +2735,17 @@ pub(crate) fn purge(runtime: &HostRuntime, bridge_id: &str) -> AppResult<()> {
 /// Pauses members whose folder is no longer shared as it must be.
 pub(crate) fn pause_unshared(runtime: &HostRuntime) {
     let paths = runtime.paths.clone();
-    let _ = runtime.collaborations.lock().pause_unshared(|link, workspace| {
-        fingerprint_of(&link.peer_device_key)
-            .is_some_and(|fingerprint| share_holds(&paths, &link.bridge_id, &fingerprint, workspace))
-    });
+    let _ = runtime
+        .collaborations
+        .lock()
+        .pause_unshared(|link, workspace| {
+            link.convener
+                .as_deref()
+                .and_then(|host| link.peer(host))
+                .is_some_and(|peer| {
+                    share_holds(&paths, &link.bridge_id, &peer.info.fingerprint, workspace)
+                })
+        });
 }
 
 /// Sends what waits in the outbox, soon, off the caller's thread.
@@ -1661,24 +2764,44 @@ pub(crate) async fn sync(runtime: Arc<HostRuntime>) {
         return;
     }
     settle(&runtime);
-    let outgoing = runtime.collaborations.lock().outgoing();
-    let mut sessions: std::collections::HashMap<String, Option<HostSessionBinding>> = std::collections::HashMap::new();
+    let outgoing = runtime
+        .collaborations
+        .lock()
+        .outgoing(runtime.local_host_ref.as_str());
+    let mut sessions: HashMap<(String, String), Option<HostSessionBinding>> = HashMap::new();
     for item in outgoing {
-        if !sessions.contains_key(&item.bridge_id) {
-            let session = match crate::host_identity::HostRef::parse_peer(item.peer_host_ref.clone(), &runtime.local_host_ref) {
-                Ok(target) => runtime.resolve_current_remote_host_session(&item.bridge_id, &target).await.ok(),
+        let route = (item.bridge_id.clone(), item.peer_host_ref.clone());
+        let allowed = {
+            let service = runtime.collaborations.lock();
+            service.matches_destination(&runtime.paths, &item)
+        };
+        if !allowed {
+            continue;
+        }
+        if !sessions.contains_key(&route) {
+            let session = match crate::host_identity::HostRef::parse_peer(
+                item.peer_host_ref.clone(),
+                &runtime.local_host_ref,
+            ) {
+                Ok(target) => runtime
+                    .resolve_current_remote_host_session(&item.bridge_id, &target)
+                    .await
+                    .ok(),
                 Err(_) => None,
             };
             let binding = match session {
-                Some(session) => crate::commands::present_device_identity_over(runtime.clone(), session.binding())
-                    .await
-                    .ok()
-                    .map(|()| session.binding().clone()),
+                Some(session) => crate::commands::present_device_identity_over(
+                    runtime.clone(),
+                    session.binding(),
+                )
+                .await
+                .ok()
+                .map(|()| session.binding().clone()),
                 None => None,
             };
-            sessions.insert(item.bridge_id.clone(), binding);
+            sessions.insert(route.clone(), binding);
         }
-        let Some(binding) = sessions.get(&item.bridge_id).cloned().flatten() else {
+        let Some(binding) = sessions.get(&route).cloned().flatten() else {
             continue;
         };
         let settled = match send_one(&runtime, &binding, &item).await {
@@ -1714,7 +2837,7 @@ pub(crate) async fn sync(runtime: Arc<HostRuntime>) {
         };
         if !settled {
             // Order matters within a device: the rest wait.
-            sessions.insert(item.bridge_id.clone(), None);
+            sessions.insert(route, None);
         }
     }
     syncing.store(false, Ordering::Release);
@@ -1730,15 +2853,37 @@ enum Sent {
     Failed,
 }
 
-async fn send_one(runtime: &Arc<HostRuntime>, binding: &HostSessionBinding, item: &OutgoingV1) -> Sent {
+async fn send_one(
+    runtime: &Arc<HostRuntime>,
+    binding: &HostSessionBinding,
+    item: &OutgoingV1,
+) -> Sent {
+    if binding.peer_host_ref.as_str() != item.peer_host_ref {
+        return Sent::Failed;
+    }
     let sent = async {
-        let context =
-            crate::room_control::room_control_session_context_for_peer(runtime, &binding.bridge_id, &binding.peer_route_ref)?;
+        let context = crate::room_control::room_control_session_context_for_peer(
+            runtime,
+            &binding.bridge_id,
+            &binding.peer_route_ref,
+        )?;
         crate::room_control::send_room_control_event_with_backpressure(
             runtime.clone(),
             &binding.bridge_id,
-            || crate::room_control::native_agent_event(item.kind, item.payload.clone(), &context),
-            Some(crate::room_control::selected_peer_route(&binding.bridge_id, &binding.peer_route_ref)),
+            || {
+                if !runtime
+                    .collaborations
+                    .lock()
+                    .matches_destination(&runtime.paths, item)
+                {
+                    return invalid("That Journal delivery is no longer pending for this device.");
+                }
+                crate::room_control::native_agent_event(item.kind, item.payload.clone(), &context)
+            },
+            Some(crate::room_control::selected_peer_route(
+                &binding.bridge_id,
+                &binding.peer_route_ref,
+            )),
             SEND_PATIENCE,
         )
         .await
@@ -1747,7 +2892,8 @@ async fn send_one(runtime: &Arc<HostRuntime>, binding: &HostSessionBinding, item
     match sent {
         Ok(_) => Sent::Kept,
         Err(error)
-            if crate::room_control::delivery_failure(&error) == crate::room_control::ControlDeliveryFailureV1::PartlyKept =>
+            if crate::room_control::delivery_failure(&error)
+                == crate::room_control::ControlDeliveryFailureV1::PartlyKept =>
         {
             Sent::PartlyKept
         }
@@ -1768,15 +2914,30 @@ pub(crate) enum RefusedV1 {
 /// transport receipt is sent; what it makes possible starts afterwards.
 /// `Ok(true)` when this device kept everything the event carried;
 /// `Ok(false)` when it refused part of a batch (and kept the rest).
-pub(crate) fn receive(runtime: &Arc<HostRuntime>, kind: &str, payload: Value, binding: &HostSessionBinding) -> Result<bool, RefusedV1> {
-    let device = crate::host_runtime::verified_peer_device_for(runtime, binding).ok_or(RefusedV1::Identity)?;
-    let pin = pin_of(&runtime.paths, &binding.bridge_id, Some(binding.peer_host_ref.as_str())).ok_or(RefusedV1::Identity)?;
+pub(crate) fn receive(
+    runtime: &Arc<HostRuntime>,
+    kind: &str,
+    payload: Value,
+    binding: &HostSessionBinding,
+) -> Result<bool, RefusedV1> {
+    let device = crate::host_runtime::verified_peer_device_for(runtime, binding)
+        .ok_or(RefusedV1::Identity)?;
+    let pin = pin_of(
+        &runtime.paths,
+        &binding.bridge_id,
+        Some(binding.peer_host_ref.as_str()),
+    )
+    .ok_or(RefusedV1::Identity)?;
     let device_key = crate::crypto::encode_key(&device.public_key);
-    if pin.device_key != device_key || pin.peer_host_ref != binding.peer_host_ref.as_str() || device.binding.bridge_id != binding.bridge_id {
+    if pin.device_key != device_key
+        || pin.peer_host_ref != binding.peer_host_ref.as_str()
+        || device.binding.bridge_id != binding.bridge_id
+    {
         return Err(RefusedV1::Identity);
     }
     settle(runtime);
     let sender = SenderV1 {
+        local_host_ref: binding.local_host_ref.as_str().to_owned(),
         bridge_id: binding.bridge_id.clone(),
         peer_host_ref: binding.peer_host_ref.as_str().to_owned(),
         device_label: device_label(&runtime.paths, &binding.bridge_id, &device.fingerprint),
@@ -1786,8 +2947,8 @@ pub(crate) fn receive(runtime: &Arc<HostRuntime>, kind: &str, payload: Value, bi
     let refused = |error: AppError| RefusedV1::Invalid(error.message());
     match kind {
         COLLAB_MEMBER_KIND => {
-            let payload: CollabMemberPayloadV1 =
-                serde_json::from_value(payload).map_err(|_| RefusedV1::Invalid("Invalid collaboration invitation.".into()))?;
+            let payload: CollabMemberPayloadV1 = serde_json::from_value(payload)
+                .map_err(|_| RefusedV1::Invalid("Invalid collaboration invitation.".into()))?;
             match payload.op {
                 MemberOpV1::Invite => {
                     let scope_ref = payload.scope_ref.clone().unwrap_or_default();
@@ -1810,12 +2971,17 @@ pub(crate) fn receive(runtime: &Arc<HostRuntime>, kind: &str, payload: Value, bi
                         .map(|()| true)
                         .map_err(refused)
                 }
-                MemberOpV1::Decline => runtime.collaborations.lock().receive_decline(&sender, payload).map(|()| true).map_err(refused),
+                MemberOpV1::Decline => runtime
+                    .collaborations
+                    .lock()
+                    .receive_decline(&sender, payload)
+                    .map(|()| true)
+                    .map_err(refused),
             }
         }
         COLLAB_ENTRIES_KIND => {
-            let payload: CollabEntriesPayloadV1 =
-                serde_json::from_value(payload).map_err(|_| RefusedV1::Invalid("Invalid collaboration entries.".into()))?;
+            let payload: CollabEntriesPayloadV1 = serde_json::from_value(payload)
+                .map_err(|_| RefusedV1::Invalid("Invalid collaboration entries.".into()))?;
             runtime
                 .collaborations
                 .lock()
@@ -1838,6 +3004,7 @@ pub(crate) struct InvitationViewV1 {
     pub(crate) name: String,
     pub(crate) goal: String,
     pub(crate) members: Vec<WireMemberV1>,
+    pub(crate) peers: Vec<WirePeerV1>,
     pub(crate) member: WireMemberV1,
     /// The folder here (this device's own).
     pub(crate) workspace: String,
@@ -1854,6 +3021,11 @@ impl From<&InvitationV1> for InvitationViewV1 {
             name: invitation.name.clone(),
             goal: invitation.goal.clone(),
             members: invitation.members.clone(),
+            peers: invitation
+                .mesh
+                .as_ref()
+                .map(|mesh| mesh.peers.clone())
+                .unwrap_or_default(),
             member: invitation.member.clone(),
             workspace: invitation.workspace.clone(),
             received_at: invitation.received_at,
@@ -1862,20 +3034,36 @@ impl From<&InvitationV1> for InvitationViewV1 {
 }
 
 /// This device's user answers an invitation (a local command only).
-pub(crate) fn answer(runtime: &Arc<HostRuntime>, collaboration_id: &str, alias: &str, accept: bool) -> AppResult<()> {
+pub(crate) fn answer(
+    runtime: &Arc<HostRuntime>,
+    collaboration_id: &str,
+    alias: &str,
+    accept: bool,
+) -> AppResult<()> {
     settle(runtime);
     let invitation = runtime
         .collaborations
         .lock()
         .invitations()
         .into_iter()
-        .find(|invitation| invitation.collaboration_id == collaboration_id && invitation.member.alias == alias);
+        .find(|invitation| {
+            invitation.collaboration_id == collaboration_id && invitation.member.alias == alias
+        });
     let Some(invitation) = invitation else {
         return invalid("That invitation is no longer here.");
     };
-    let pin = pin_of(&runtime.paths, &invitation.bridge_id, Some(&invitation.peer_host_ref));
+    let pin = pin_of(
+        &runtime.paths,
+        &invitation.bridge_id,
+        Some(&invitation.peer_host_ref),
+    );
     let holds = fingerprint_of(&invitation.peer_device_key).is_some_and(|fingerprint| {
-        share_holds(&runtime.paths, &invitation.bridge_id, &fingerprint, Path::new(&invitation.workspace))
+        share_holds(
+            &runtime.paths,
+            &invitation.bridge_id,
+            &fingerprint,
+            Path::new(&invitation.workspace),
+        )
     });
     runtime
         .collaborations
@@ -1883,4 +3071,128 @@ pub(crate) fn answer(runtime: &Arc<HostRuntime>, collaboration_id: &str, alias: 
         .answer_invitation(collaboration_id, alias, accept, pin, holds)?;
     sync_soon(runtime);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_prepared_journal_batch_cannot_send_after_its_peer_loses_membership() {
+        use crate::{host_identity::HostRef, models::LocalRole, storage};
+        let root =
+            std::env::temp_dir().join(format!("pastey-queued-journal-{}", uuid::Uuid::new_v4()));
+        let paths = storage::AppPaths::new(root.join("app"), root.join("logs"));
+        paths.ensure_directories().unwrap();
+        storage::init_database(&paths).unwrap();
+        let room = storage::create_room(
+            &paths,
+            &[3; 32],
+            "12345678",
+            15,
+            LocalRole::Creator,
+            None,
+            None,
+        )
+        .unwrap();
+        let host = HostRef::from_device_id("guest").unwrap();
+        storage::pin_bridge_peer(&paths, &room.id, host.as_str(), &[19; 32]).unwrap();
+        let workspace = root.join("project");
+        std::fs::create_dir(&workspace).unwrap();
+        let mut service = CollaborationServiceV1::new(None).unwrap();
+        let id = service
+            .create(
+                "Queued receipt",
+                "",
+                vec![super::super::MemberInputV1 {
+                    alias: "alpha".into(),
+                    provider: ProviderV1::Codex,
+                    workspace: workspace.to_string_lossy().into_owned(),
+                    role: String::new(),
+                    options: Default::default(),
+                }],
+            )
+            .unwrap();
+        let link = link_for(&paths, &room.id, Some(host.as_str())).unwrap();
+        let info = link.peers[0].info.clone();
+        service
+            .invite_member(
+                &id,
+                link,
+                RemoteMemberInputV1 {
+                    alias: "beta".into(),
+                    provider: ProviderV1::Codex,
+                    role: String::new(),
+                    scope_ref: "scope:test".into(),
+                },
+                None,
+            )
+            .unwrap();
+        service
+            .item_mut(&id)
+            .unwrap()
+            .member_mut("beta")
+            .unwrap()
+            .invite = None;
+        service.accept_peer(&id, info, true).unwrap();
+        service
+            .user_message(&id, "beta", "Pending for beta")
+            .unwrap();
+        let snapshot = service
+            .outgoing("local")
+            .into_iter()
+            .find(|item| item.kind == COLLAB_ENTRIES_KIND)
+            .unwrap();
+        assert!(service.matches_destination(&paths, &snapshot));
+
+        service
+            .withdraw_remote_member(&id, "beta", host.as_str())
+            .unwrap();
+        assert!(
+            storage::bridge_peer_pin(&paths, &room.id, Some(host.as_str()))
+                .unwrap()
+                .is_some()
+        );
+        assert!(!service.matches_destination(&paths, &snapshot));
+        let withdrawal = service
+            .outgoing("local")
+            .into_iter()
+            .find(|item| item.kind == COLLAB_ENTRIES_KIND)
+            .unwrap();
+        assert!(service.matches_destination(&paths, &withdrawal));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn old_m4_records_and_receipts_keep_their_peer() {
+        let key = crate::crypto::encode_key(&[31; 32]);
+        let record = read_record(&json!({
+            "schemaVersion": "pastey-collaboration-v1",
+            "id": "collaboration:legacy", "name": "Legacy", "goal": "",
+            "state": "active", "createdAt": 1,
+            "members": [
+                {"alias": "here", "provider": "codex", "workspace": "/local", "role": ""},
+                {"alias": "there", "provider": "codex", "workspace": "", "role": "", "remote": true},
+            ],
+            "link": {"bridgeId": "old", "peerHostRef": "their-host", "peerDeviceKey": key,
+                "deviceLabel": "Old peer", "home": false, "accepted": true},
+        }).to_string()).unwrap();
+        let link = record.link.as_ref().unwrap();
+        assert_eq!(link.convener.as_deref(), Some("their-host"));
+        assert!(link.peers[0].info.matches_key(&key));
+        assert_eq!(record.members[0].peer, None);
+        assert_eq!(record.members[1].peer.as_deref(), Some("their-host"));
+        assert!(record.released);
+
+        let stored = read_stored_entry(&json!({
+            "id": "entry:old", "seq": 1, "at": 2, "basis": "user",
+            "body": {"type": "message", "from": "user", "to": "there", "body": "Keep this", "hop": 0},
+            "outbox": {"state": "delivered", "at": 3},
+        }).to_string(), Some(link)).unwrap();
+        assert_eq!(
+            stored.outbox.get("their-host"),
+            Some(&OutboxV1::Delivered { at: 3 })
+        );
+    }
 }

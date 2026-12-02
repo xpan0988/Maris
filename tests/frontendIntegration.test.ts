@@ -2434,20 +2434,21 @@ test("decisions show the user's latest choice, and file state reads from Pastey'
 });
 
 test("entries from the linked device say so, and what it has not stored yet is shown as waiting for it", () => {
-  const link = { deviceLabel: "Windows-PC", home: true, unsent: 1 };
-  const local: CollaborationEntry = { id: "a", seq: 1, at: 1, basis: "claim", body: { type: "attention", text: "x" }, outbox: { state: "pending" } };
+  const link = { bridgeId: "bridge", peers: [{ hostRef: "host-windows", fingerprint: "f", label: "Windows-PC" }, { hostRef: "host-linux", fingerprint: "l", label: "Linux PC" }], deviceLabel: "Windows-PC", home: true, unsent: 1 };
+  const local: CollaborationEntry = { id: "a", seq: 1, at: 1, basis: "claim", body: { type: "attention", text: "x" }, outbox: { "host-windows": { state: "pending" } } };
   const peer: CollaborationEntry = { id: "b", seq: 2, at: 2, basis: "claim", host: "host-windows", body: { type: "attention", text: "y" } };
   const peerUser: CollaborationEntry = { ...peer, id: "c", basis: "user" };
   assert.equal(originLabel(local, link), "Agent's statement");
   assert.equal(originLabel(peer, link), "Agent's statement · on Windows-PC");
   assert.equal(originLabel(peerUser, link), "Its user, on Windows-PC");
   assert.equal(outboxLabel(local, link), "Waiting for Windows-PC");
-  assert.equal(outboxLabel({ ...local, outbox: { state: "delivered", at: 3 } }, link), null);
-  assert.equal(outboxLabel({ ...local, outbox: { state: "refused", at: 3 } }, link), "Refused by Windows-PC");
+  assert.equal(outboxLabel({ ...local, outbox: { "host-windows": { state: "delivered", at: 3 } } }, link), null);
+  assert.equal(outboxLabel({ ...local, outbox: { "host-windows": { state: "refused", at: 3 } } }, link), "Refused by Windows-PC");
+  assert.equal(outboxLabel({ ...local, outbox: { "host-windows": { state: "pending" }, "host-linux": { state: "refused", at: 3 } } }, link), "Waiting for Windows-PC · Refused by Linux PC");
   assert.equal(outboxLabel(local, undefined), null);
   assert.equal(statusLabel({ state: "elsewhere" }), "Its device decides when it runs");
   assert.equal(needsUser({ ...local, status: { state: "elsewhere" } }), false);
-  const remote: CollaborationMember = { alias: "web", provider: "claude_code", workspace: "", role: "", paused: false, busy: false, waiting: 0, remote: true };
+  const remote: CollaborationMember = { alias: "web", provider: "claude_code", workspace: "", role: "", paused: false, busy: false, waiting: 0, peer: "host-windows" };
   assert.equal(memberStateLabel(remote), "On the other device");
   assert.equal(memberStateLabel({ ...remote, invite: { scopeRef: "scope:0123456789abcdef", sent: false } }), "Invited · not yet sent");
   assert.equal(memberStateLabel({ ...remote, invite: { scopeRef: "scope:0123456789abcdef", sent: true } }), "Invited · waiting for its device's user");

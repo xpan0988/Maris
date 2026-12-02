@@ -1,6 +1,6 @@
 # Multi-peer Bridge, then M4 and R5 over it: minimal roadmap (2026-12-01)
 
-Stage L is implemented behind a production-disabled gate. Physical-device acceptance is pending. Stages C and P remain proposals. Source baseline `17f0d59`.
+Stages L and C are implemented. Production multi-peer admission is disabled and physical-device acceptance is pending. Stage P remains a proposal. Source baseline `17f0d59`.
 
 This roadmap reconciles the two Remote Office proposals:
 - `remote-office.md`: a two-Host protocol with fences, origin sequences, application acknowledgements, artifact exchange and source release holds;
@@ -121,48 +121,43 @@ Test: `room_control::collaboration_pair_tests::a_refused_entry_in_a_batch_is_nev
 
 ### C1. Record and members
 
-All in `collaboration.rs` and `collaboration/remote.rs`:
-- `link: Option<BridgeLinkV1>` becomes:
-  - `bridge_id`;
-  - `convener: Option<peer_host_ref>` (absent on the creating device);
-  - `peers: Vec<PeerLinkV1 { peer_host_ref, peer_device_key, device_label, accepted }>`.
-- `MemberV1.remote: bool` becomes `peer: Option<peer_host_ref>`.
-- `EntryV1.outbox` becomes one state per peer.
-- `invite_member` invites on any pinned peer of the collaboration's Bridge, within `MAX_MEMBERS`. It no longer refuses a second device.
+A collaboration keeps one ID, one membership pool of up to six members, and one logical Journal. A linked record names its Bridge, its convener on a guest device, and participating peers by HostRef and device-key fingerprint. A remote member names its owning HostRef. Old M4 records and receipts load with the owner from their existing single-peer link.
+
+The convener can invite a member on any pinned device of that Bridge. Inviting names the exact device and a folder it shares with the convener. Each guest still accepts or declines locally. The convener announces an accepted member's owner in its own Journal entry so other participants can recognize the owner's entries. A guest can withdraw its own membership. The convener can withdraw an invitation or remove a member.
 
 ### C2. Delivery and authorship
 
-- `outgoing` sends this device's own entries to each accepted peer this device has pinned.
-- An entry for a peer this device has not pinned yet stays `Pending`, as for an offline device. Nothing is relayed.
-- `store_peer_entry` accepts an entry about member `m` only from `m`'s peer (proven in that session against that peer's pin). Roster and goal entries are accepted only from the convener (M4's rule, now keyed by peer).
+Each Host sends only its own Journal entries, in order to each destination, over the destination's authenticated Bridge session. Each entry has separate receipts for each peer. A missing direct pairing leaves that peer's receipt pending while other peers continue. Each send rechecks the destination's pin and pending membership or receipt before it sends. The convener publishes roster changes from its own Journal and never forwards another Host's entries.
+
+The receiver checks the proven device key against the pin and collaboration link. Member entries must come from the member's owner. Goal, release and authoritative roster changes come from the convener. A retry counts as kept only when the entry's ID, author and content match the stored entry.
 
 ### C3. Ending per peer
 
-- `settle_links` and `purge_bridge` act per peer through L3's per-peer purge:
-  - when a peer's pin ends, that peer's members and entries go;
-  - when the convener's pin ends, the copy ends (M4's rules).
-- Sealing stays the Bridge's one payload key, which Burn deletes. One Bridge needs one key.
+A lost or changed pin removes that peer's members, Journal entries and pending deliveries. The surviving participants can continue. Loss of the convener's pin deletes the guest copy and asks its running turns to stop. The Journal remains sealed with the existing Bridge payload key while linked. Removing a peer rewrites the retained Journal and its record in one transaction.
+
+Revoking the convener's workspace share pauses the affected local member. Other participants keep their own grants and local approval rules.
 
 ### C4. Release follows the convener
 
-- `answer_invitation` creates the copy with `released: false`.
-- The convener's `released` user entry (it already crosses the wire) sets it. This closes the R2 gap.
+A newly accepted copy waits for the convener's authenticated release entry. The guest can approve a message before release. The local scheduler still needs both release and the local approval or grant before it can start the member's turn.
 
-### C5. Two guards that become reachable
+### C5. Wire guards
 
-- **Entry size.** `MAX_WIRE_ENTRY_BYTES` rises to 16 KiB, still within the 40 KiB batch and 64 KiB event, so a plan entry fits. `outgoing` turns an entry it still cannot send into an attention, instead of leaving it `Pending`.
-- **Version.** The invitation carries the convener's peer and the Bridge's member list (HostRefs, fingerprints). `CollabMemberPayloadV1` is `deny_unknown_fields`, so an older device refuses it before acting.
+- A Journal entry can be up to 16 KiB in a 40 KiB batch. An entry that exceeds that limit settles as refused for each affected peer and is surfaced in the Journal.
+- A multi-peer invitation includes the convener's HostRef and the participating devices' HostRefs and fingerprints. An older strict decoder refuses that invitation. The ordinary one-peer invitation retains its existing wire shape.
 
 ### Stage C acceptance
 
-All in `RuntimeTrioV1`:
-- Members on A, B and C, with A convening. Every entry is stored once on every device that has its author pinned, and only from its author.
-- An entry about C's member arriving from B is refused.
-- With B↔C not pinned, entries between them stay `Pending`. They settle once B and C are paired, with nothing passing through A.
-- C's departure removes C's members and entries on A and B, and ends C's copy. A's Burn ends B's and C's copies.
-- B's member does not start before A releases, even with B's user approving a waiting message.
-- An older device refuses the invitation.
-- The existing five `collaboration_pair_tests` pass unchanged.
+On 2026-12-02, the locked, offline macOS Rust suite passed 1,117 unit tests and one integration test, with 45 ignored. It included all seven three-Host scenarios and six two-Host regressions. The frontend build, 90 frontend integration tests and version check passed. Chrome against the three-Host Tauri IPC fixture verified that the convener could select and invite two devices from the same Bridge and that both guests joined the same collaboration and saw the release wait. Validation used no provider quota.
+
+The loopback tests exercise the production Room Control router with three isolated Host runtimes. They verify the shared roster and distinct per-peer receipts, rejection of forged authorship, direct delivery after a missing pairing is added, invitation withdrawal, release after local approval, share revocation, peer departure and convener Burn. They also check the older invitation decoder, larger Journal entries and oversize refusal. The six existing pair tests cover compatible two-Host invitations, delivery and membership cleanup. A migration fixture checks existing M4 member ownership and receipts.
+
+### Stage C limits
+
+- A device needs a direct pairing with each other participant to receive its entries. Authorship and per-peer receipts do not provide a globally ordered Journal. Each Host orders the entries it keeps locally.
+- Multi-peer participation requires Stage C on each device. A decoder from before Stage C can continue the ordinary pair flow. The guest release barrier requires the Stage C scheduler.
+- Invitation declines waiting to send are process-local. A restart can lose an unsent decline.
+- Physical three-device testing and native provider execution remain unverified. Release acceptance exercises the local scheduler decision with provider execution disabled. Linked Pre-plan remains unavailable.
 
 ## 4. Stage P: R5 over the multi-peer collaboration
 

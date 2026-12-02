@@ -2088,7 +2088,11 @@ pub(crate) fn delete_bridge_peer_native_agent_conversations(
 
 /// One collaboration's record, inserted or replaced.
 pub(crate) fn save_collaboration(paths: &AppPaths, id: &str, record_json: &str) -> AppResult<()> {
-    connection(paths)?.execute(
+    save_collaboration_in(&connection(paths)?, id, record_json)
+}
+
+fn save_collaboration_in(conn: &Connection, id: &str, record_json: &str) -> AppResult<()> {
+    conn.execute(
         r#"
         INSERT INTO collaborations (id, record_json, updated_at) VALUES (?1, ?2, ?3)
         ON CONFLICT(id) DO UPDATE SET
@@ -2222,16 +2226,50 @@ pub(crate) fn save_collaboration_entry(
     seq: i64,
     entry_json: &str,
 ) -> AppResult<()> {
-    connection(paths)?.execute(
+    save_collaboration_entry_in(&connection(paths)?, id, collaboration_id, seq, entry_json)
+}
+
+fn save_collaboration_entry_in(
+    conn: &Connection,
+    id: &str,
+    collaboration_id: &str,
+    seq: i64,
+    entry_json: &str,
+) -> AppResult<()> {
+    let changed = conn.execute(
         r#"
         INSERT INTO collaboration_entries (id, collaboration_id, seq, entry_json, updated_at)
         VALUES (?1, ?2, ?3, ?4, ?5)
         ON CONFLICT(id) DO UPDATE SET
             entry_json = excluded.entry_json,
             updated_at = excluded.updated_at
+        WHERE collaboration_entries.collaboration_id = excluded.collaboration_id
+          AND collaboration_entries.seq = excluded.seq
         "#,
         params![id, collaboration_id, seq, entry_json, now_ts()],
     )?;
+    if changed != 1 {
+        return Err(AppError::InvalidInput("Journal entry id already belongs to another entry.".into()));
+    }
+    Ok(())
+}
+
+/// Rewrites the kept Journal and its record together, including when a
+/// peer's entries must be removed or the remaining records re-sealed.
+pub(crate) fn rewrite_collaboration_journal(
+    paths: &AppPaths,
+    id: &str,
+    record_json: &str,
+    entries: &[(String, i64, String)],
+) -> AppResult<()> {
+    let mut conn = connection(paths)?;
+    let tx = conn.transaction()?;
+    save_collaboration_in(&tx, id, record_json)?;
+    tx.execute("DELETE FROM collaboration_entries WHERE collaboration_id = ?1", [id])?;
+    for (entry, seq, json) in entries {
+        save_collaboration_entry_in(&tx, entry, id, *seq, json)?;
+    }
+    tx.commit()?;
     Ok(())
 }
 

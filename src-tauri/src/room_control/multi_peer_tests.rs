@@ -15,7 +15,7 @@ use super::runtime_pair_tests::{introduce, start_host, PairHostV1, ONE_PAIR_AT_A
 use crate::native_agent::{NativeAgentTaskStateV1, NATIVE_AGENT_PROTOCOL_SCHEMA};
 use crate::storage::{self, PinModeV1};
 
-fn device_key(host: &PairHostV1) -> [u8; 32] {
+pub(crate) fn device_key(host: &PairHostV1) -> [u8; 32] {
     let master_key = crate::config::master_key(&host.runtime.config.read()).unwrap();
     crate::device_identity::load_or_create(&host.runtime.paths, &master_key)
         .unwrap()
@@ -26,7 +26,7 @@ fn device_key(host: &PairHostV1) -> [u8; 32] {
 /// its two other devices.
 pub(crate) struct RuntimeTrioV1 {
     _turn: tokio::sync::MutexGuard<'static, ()>,
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     pub(crate) a: PairHostV1,
     pub(crate) b: PairHostV1,
     pub(crate) c: PairHostV1,

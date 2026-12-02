@@ -167,10 +167,9 @@ pub(crate) struct MemberV1 {
     /// turn after this carries the briefing.
     #[serde(default)]
     pub(crate) joined_seq: i64,
-    /// It runs on the linked device: this device never starts its turns
-    /// and knows no folder of it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) remote: bool,
+    /// The HostRef that runs this member. Its folder stays on that device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) peer: Option<String>,
     /// Invited on the linked device, not yet accepted there (on the device
     /// that invited it only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -445,7 +444,7 @@ pub(crate) struct CollaborationRecordV1 {
     pub(crate) state: CollaborationStateV1,
     pub(crate) created_at: i64,
     pub(crate) members: Vec<MemberV1>,
-    /// The other device it spans (M4: at most one), over one Bridge.
+    /// The peers it spans over one Bridge.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) link: Option<remote::BridgeLinkV1>,
     /// Its members' execution choice (absent: the user's default).
@@ -774,10 +773,12 @@ pub(crate) struct EntryV1 {
     /// Written on the linked device (its HostRef); absent when written here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) host: Option<String>,
-    /// For an entry written here in a linked collaboration: whether the
-    /// linked device has stored it.
+    /// Each destination's receipt for an entry written here.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) outbox: BTreeMap<String, remote::OutboxV1>,
+    /// The convener's ownership announcement for a roster entry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) outbox: Option<remote::OutboxV1>,
+    pub(crate) member_peer: Option<remote::WirePeerV1>,
 }
 
 impl EntryV1 {
@@ -881,6 +882,8 @@ pub(crate) enum MemberConditionV1 {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LinkViewV1 {
+    pub(crate) bridge_id: String,
+    pub(crate) peers: Vec<remote::WirePeerV1>,
     pub(crate) device_label: String,
     /// This device created the collaboration.
     pub(crate) home: bool,
@@ -990,8 +993,8 @@ pub(crate) struct CollaborationServiceV1 {
     /// Invitations from linked devices this user has not answered, by
     /// collaboration and alias.
     invitations: BTreeMap<(String, String), remote::InvitationV1>,
-    /// Declines to send: Bridge, peer HostRef, payload.
-    declines: Vec<(String, String, serde_json::Value)>,
+    /// Declines waiting for the same pinned convener.
+    declines: Vec<remote::OutgoingV1>,
     /// One outbox pass at a time on this Host (`remote::sync`).
     pub(crate) syncing: Arc<std::sync::atomic::AtomicBool>,
     /// Members whose turn a scheduler pass is starting now, until that
@@ -1060,11 +1063,11 @@ fn note(record: &CollaborationRecordV1, member: &MemberV1) -> String {
             format!(": {}", other.role.trim())
         };
         // A member on the linked device runs there, in its own folder.
-        let place = match (&record.link, other.remote) {
-            (Some(link), true) if other.invite.is_some() => format!(" on {} (invited, not yet joined)", link.device_label),
-            (Some(link), true) => format!(" on {}", link.device_label),
-            _ => String::new(),
-        };
+        let place = other.peer.as_deref().map(|host| {
+            let label = record.link.as_ref().and_then(|link| link.peer(host))
+                .map_or("the other device", |peer| peer.info.label.as_str());
+            if other.invite.is_some() { format!(" on {label} (invited, not yet joined)") } else { format!(" on {label}") }
+        }).unwrap_or_default();
         members.push_str(&format!(
             "- {}{you}, a {} session{place}{role}\n",
             other.alias,
@@ -1113,12 +1116,12 @@ fn note(record: &CollaborationRecordV1, member: &MemberV1) -> String {
             if section.is_empty() { section } else { format!("{section}\n") }
         },
         tools = {
-            let tools = match (record.tools && !member.remote, record.pull) {
+            let tools = match (record.tools && member.peer.is_none(), record.pull) {
                 (true, true) => format!("{TOOLS_PARAGRAPH}{PULL_PARAGRAPH}"),
                 (true, false) => TOOLS_PARAGRAPH.to_owned(),
                 _ => String::new(),
             };
-            if record.attestation && !member.remote { format!("{tools}{ATTEST_PARAGRAPH}") } else { tools }
+            if record.attestation && member.peer.is_none() { format!("{tools}{ATTEST_PARAGRAPH}") } else { tools }
         },
     )
 }
@@ -1167,7 +1170,7 @@ fn note_reminder(record: &CollaborationRecordV1, member: &MemberV1) -> String {
         members = members.join(", "),
         msg_kib = MAX_MESSAGE_BODY_BYTES / 1024,
         sum_kib = MAX_SUMMARY_BYTES / 1024,
-        publish = if record.tools && !member.remote {
+        publish = if record.tools && member.peer.is_none() {
             "Publish with the maris tools (message, wait, summary, plan; read for your view), or, where they are not available, with blocks at the very end of your answer, fenced as the note shows."
         } else {
             "Blocks go at the very end of your answer, fenced as the note shows: pastey-message to=<member>, pastey-wait on=<member>, pastey-summary."
@@ -1301,9 +1304,7 @@ impl CollaborationServiceV1 {
         for stored in storage::load_collaborations(&paths)? {
             // A sealed record whose Bridge key is gone (Burn) is deleted; one
             // unreadable for another reason never keeps Pastey from starting.
-            let record = service
-                .open(&stored)
-                .and_then(|json| serde_json::from_str::<CollaborationRecordV1>(&json).ok());
+            let record = service.open(&stored).and_then(|json| remote::read_record(&json));
             let Some(record) = record else {
                 crate::logging::write_error_line(
                     "[pastey collaboration] event=load error_code=unreadable_record",
@@ -1317,7 +1318,7 @@ impl CollaborationServiceV1 {
             let entries = storage::load_collaboration_entries(&paths, &record.id)?
                 .iter()
                 .filter_map(|stored| service.open(stored))
-                .filter_map(|json| serde_json::from_str::<EntryV1>(&json).ok())
+                .filter_map(|json| remote::read_stored_entry(&json, record.link.as_ref()))
                 .collect();
             service
                 .items
@@ -1404,6 +1405,16 @@ impl CollaborationServiceV1 {
         Ok(())
     }
 
+    fn rewrite_journal(&self, id: &str) -> AppResult<()> {
+        let Some(paths) = &self.paths else { return Ok(()) };
+        let item = self.item(id)?;
+        let record = self.at_rest(id, serde_json::to_string(&item.record)?)?;
+        let entries = item.entries.iter().map(|entry| {
+            Ok((entry.id.clone(), entry.seq, self.at_rest(id, serde_json::to_string(entry)?)?))
+        }).collect::<AppResult<Vec<_>>>()?;
+        storage::rewrite_collaboration_journal(paths, id, &record, &entries)
+    }
+
     fn item(&self, id: &str) -> AppResult<&CollaborationV1> {
         self.items
             .get(id)
@@ -1424,18 +1435,24 @@ impl CollaborationServiceV1 {
         body: EntryBodyV1,
         status: Option<StatusV1>,
     ) -> AppResult<String> {
-        let item = self.item_mut(id)?;
-        // Written here in a collaboration that spans another device: it goes
-        // there too.
-        // A member's model and effort are this device's own configuration,
-        // like its folder: they stay here.
-        let device_private = device_private(&body);
-        let outbox = item
-            .record
-            .link
-            .as_ref()
-            .filter(|link| link.accepted && !device_private)
-            .map(|_| remote::OutboxV1::Pending);
+        self.append_entry(id, member, basis, body, status, None)
+    }
+
+    fn append_entry(
+        &mut self,
+        id: &str,
+        member: Option<&str>,
+        basis: BasisV1,
+        body: EntryBodyV1,
+        status: Option<StatusV1>,
+        member_peer: Option<remote::WirePeerV1>,
+    ) -> AppResult<String> {
+        let item = self.item(id)?;
+        let outbox = item.record.link.iter()
+            .flat_map(|link| &link.peers)
+            .filter(|peer| peer.accepted && !device_private(&body))
+            .map(|peer| (peer.info.host_ref.clone(), remote::OutboxV1::Pending))
+            .collect();
         let entry = EntryV1 {
             id: format!("entry:{}", Uuid::new_v4()),
             seq: item.entries.last().map_or(1, |last| last.seq + 1),
@@ -1446,10 +1463,11 @@ impl CollaborationServiceV1 {
             status,
             host: None,
             outbox,
+            member_peer,
         };
         let entry_id = entry.id.clone();
-        item.entries.push(entry.clone());
         self.save_entry(id, &entry)?;
+        self.item_mut(id)?.entries.push(entry);
         Ok(entry_id)
     }
 
@@ -1548,7 +1566,7 @@ impl CollaborationServiceV1 {
             auto_counted: false,
             auto_starts: Vec::new(),
             joined_seq: 0,
-            remote: false,
+            peer: None,
             invite: None,
             options: input.options.clone(),
             execution: None,
@@ -1675,7 +1693,7 @@ impl CollaborationServiceV1 {
 
     pub(crate) fn set_state(&mut self, id: &str, state: CollaborationStateV1) -> AppResult<()> {
         if state == CollaborationStateV1::Ended
-            && self.item(id)?.record.link.as_ref().is_some_and(|link| !link.home)
+            && self.item(id)?.record.link.as_ref().is_some_and(|link| !link.is_home())
             && self.item(id)?.record.state != CollaborationStateV1::Ended
         {
             // Here, ending a collaboration another device created is leaving it.
@@ -1745,7 +1763,7 @@ impl CollaborationServiceV1 {
         let Some(member) = item.member_mut(alias) else {
             return invalid("That member no longer exists.");
         };
-        if member.remote {
+        if member.peer.is_some() {
             return invalid(format!("{alias} runs on {device}: it is resumed there."));
         }
         if !member.paused {
@@ -1781,8 +1799,8 @@ impl CollaborationServiceV1 {
         if item.record.members.len() >= MAX_MEMBERS {
             return invalid(format!("A collaboration has at most {MAX_MEMBERS} members."));
         }
-        if let Some(link) = item.record.link.as_ref().filter(|link| !link.home) {
-            return invalid(format!("{} created this collaboration: members are added there.", link.device_label));
+        if let Some(link) = item.record.link.as_ref().filter(|link| !link.is_home()) {
+            return invalid(format!("{} created this collaboration: members are added there.", link.device_label()));
         }
         let first_message = first_message.map(str::trim).filter(|text| !text.is_empty());
         if first_message.is_some_and(|text| text.len() > MAX_MESSAGE_BODY_BYTES) {
@@ -1826,7 +1844,7 @@ impl CollaborationServiceV1 {
         let Some(member) = item.member(alias) else {
             return invalid("That member no longer exists.");
         };
-        if item.record.link.as_ref().is_some_and(|link| !link.home) {
+        if item.record.link.as_ref().is_some_and(|link| !link.is_home()) {
             return invalid(format!(
                 "{} created this collaboration: members are removed there. Leave it to take this device's members out.",
                 Self::device_of(&item.record)
@@ -1839,24 +1857,8 @@ impl CollaborationServiceV1 {
             return invalid(format!("{alias} has a turn running: stop it or wait for it to end first."));
         }
         let (provider, role) = (member.provider, member.role.clone());
-        if member.remote {
-            // A member of the linked device: its leaving is written here and
-            // reaches that device, which ends its copy.
-            let invited = member.invite.is_some();
-            self.append(
-                id,
-                Some(alias),
-                BasisV1::User,
-                EntryBodyV1::Member {
-                    alias: alias.into(),
-                    provider,
-                    role,
-                    change: MemberChangeV1::Left,
-                },
-                None,
-            )?;
-            let reason = if invited { format!("{alias}'s invitation was withdrawn") } else { format!("{alias} left the collaboration") };
-            return self.drop_remote_member(id, alias, &reason);
+        if let Some(peer) = member.peer.clone() {
+            return self.withdraw_remote_member(id, alias, &peer);
         }
         self.end_grant(id, alias, GrantEndV1::Withdrawn)?;
         let pending: Vec<String> = self
@@ -1909,8 +1911,8 @@ impl CollaborationServiceV1 {
         if item.record.state == CollaborationStateV1::Ended {
             return invalid("This collaboration has ended.");
         }
-        if let Some(link) = item.record.link.as_ref().filter(|link| !link.home) {
-            return invalid(format!("{} created this collaboration: its goal is edited there.", link.device_label));
+        if let Some(link) = item.record.link.as_ref().filter(|link| !link.is_home()) {
+            return invalid(format!("{} created this collaboration: its goal is edited there.", link.device_label()));
         }
         if item.record.goal == goal {
             return Ok(());
@@ -1939,11 +1941,11 @@ impl CollaborationServiceV1 {
         if item.record.state == CollaborationStateV1::Ended {
             return invalid("This collaboration has ended.");
         }
-        let peer_copy = item.record.link.as_ref().is_some_and(|link| !link.home);
+        let peer_copy = item.record.link.as_ref().is_some_and(|link| !link.is_home());
         let Some(member) = item.member_mut(alias) else {
             return invalid("That member no longer exists.");
         };
-        if peer_copy && member.remote {
+        if peer_copy && member.peer.is_some() {
             return invalid(format!("{alias} runs on the device that created this collaboration: its role is edited there."));
         }
         if member.role == role {
@@ -1973,7 +1975,7 @@ impl CollaborationServiceV1 {
     pub(crate) fn set_member_options(&mut self, id: &str, alias: &str, options: NativeSessionOptionsV1) -> AppResult<()> {
         options.validate()?;
         let item = self.item_mut(id)?;
-        let Some(member) = item.member_mut(alias).filter(|member| !member.remote) else {
+        let Some(member) = item.member_mut(alias).filter(|member| member.peer.is_none()) else {
             return invalid("That member is not on this device.");
         };
         if member.options == options {
@@ -2072,7 +2074,7 @@ impl CollaborationServiceV1 {
         }
         // To a member on the linked device: that device's user (or its own
         // grant) decides when it runs.
-        let status = if item.member(to).is_some_and(|member| member.remote) {
+        let status = if item.member(to).is_some_and(|member| member.peer.is_some()) {
             StatusV1::Elsewhere
         } else {
             StatusV1::Approved { attempts: 0 }
@@ -2146,7 +2148,7 @@ impl CollaborationServiceV1 {
         let Some(member) = item.member_mut(alias) else {
             return invalid("That member no longer exists.");
         };
-        if member.remote {
+        if member.peer.is_some() {
             return invalid(format!("{alias} runs on {device}: only that device's user can allow it automatic turns."));
         }
         let expires_at = now + i64::from(hours) * HOUR;
@@ -2999,7 +3001,7 @@ impl CollaborationServiceV1 {
                 .collect::<Vec<_>>()
                 .join(", ")
         );
-        let members: Vec<String> = item.record.members.iter().filter(|member| !member.remote).map(|member| member.alias.clone()).collect();
+        let members: Vec<String> = item.record.members.iter().filter(|member| member.peer.is_none()).map(|member| member.alias.clone()).collect();
         for alias in members {
             self.pastey_message(id, &alias, "Planning has not converged", &state)?;
         }
@@ -3071,7 +3073,7 @@ impl CollaborationServiceV1 {
             self.attention(id, Some(alias), format!("Maris did not take progress from {alias}: no shared plan is adopted."))?;
             return Ok(false);
         };
-        let workspace = item.member(alias).filter(|member| !member.remote).map(|member| PathBuf::from(&member.workspace));
+        let workspace = item.member(alias).filter(|member| member.peer.is_none()).map(|member| PathBuf::from(&member.workspace));
         let mut verified = Vec::new();
         let mut unverified = Vec::new();
         let mut taken = Vec::new();
@@ -3372,7 +3374,7 @@ impl CollaborationServiceV1 {
             StatusV1::Undeliverable {
                 reason: format!("it is {hop} messages deep with no progress (no file changed, no stage recorded), over the limit of {HOP_LIMIT}"),
             }
-        } else if recipient.is_some_and(|member| member.remote) {
+        } else if recipient.is_some_and(|member| member.peer.is_some()) {
             StatusV1::Elsewhere
         } else if item.waiting_for(to) >= MAX_WAITING_PER_MEMBER {
             StatusV1::Undeliverable {
@@ -3446,7 +3448,7 @@ impl CollaborationServiceV1 {
             }
             for member in &item.record.members {
                 if !item.record.released
-                    || member.remote
+                    || member.peer.is_some()
                     || member.paused
                     || item.scheduled_for(&member.alias)
                     || member.auto_task.is_some()
@@ -3749,7 +3751,7 @@ impl CollaborationServiceV1 {
             (None, None, None) => (None, ExecutionSourceV1::None),
         };
         match choice {
-            Some(ExecutionChoiceV1::Profile { mut profile, authorized_at }) if !member.remote => {
+            Some(ExecutionChoiceV1::Profile { mut profile, authorized_at }) if member.peer.is_none() => {
                 // Network for Codex is never in a preset: only this user's
                 // grant for the member's folder turns it on, and only inside
                 // a sandbox the profile chose.
@@ -3869,6 +3871,9 @@ impl CollaborationServiceV1 {
         let item = self.item_mut(id)?;
         if item.record.state == CollaborationStateV1::Ended {
             return invalid("This collaboration has ended.");
+        }
+        if item.record.link.as_ref().is_some_and(|link| !link.is_home()) {
+            return invalid("Only the device that created this collaboration can release it.");
         }
         if plan_first && item.record.link.is_some() {
             return invalid("Planning together first is not available yet for a collaboration that spans another device.");
@@ -4004,7 +4009,7 @@ impl CollaborationServiceV1 {
     /// Whether `alias`'s next turn observes command output for attestation:
     /// its collaboration has attestation on, and it runs on this device.
     pub(crate) fn member_attests(&self, id: &str, alias: &str) -> bool {
-        self.items.get(id).is_some_and(|item| item.record.attestation && item.member(alias).is_some_and(|member| !member.remote))
+        self.items.get(id).is_some_and(|item| item.record.attestation && item.member(alias).is_some_and(|member| member.peer.is_none()))
     }
 
     /// `alias`'s collaboration tools for its next turn, with the view they
@@ -4018,7 +4023,7 @@ impl CollaborationServiceV1 {
         delivering: &[String],
     ) -> Option<(crate::native_agent::published::CollaborationToolsV1, String)> {
         let item = self.items.get(id)?;
-        let member = item.member(alias).filter(|member| !member.remote)?;
+        let member = item.member(alias).filter(|member| member.peer.is_none())?;
         if !item.record.tools {
             return None;
         }
@@ -4069,7 +4074,7 @@ impl CollaborationServiceV1 {
         let item = self.item_mut(id)?;
         match alias {
             Some(alias) => {
-                let Some(member) = item.member_mut(alias).filter(|member| !member.remote) else {
+                let Some(member) = item.member_mut(alias).filter(|member| member.peer.is_none()) else {
                     return invalid("That member is not on this device.");
                 };
                 member.execution = choice;
@@ -4096,7 +4101,7 @@ impl CollaborationServiceV1 {
     pub(crate) fn local_member_folder(&self, id: &str, alias: &str) -> AppResult<PathBuf> {
         let item = self.item(id)?;
         match item.member(alias) {
-            Some(member) if !member.remote => Ok(PathBuf::from(&member.workspace)),
+            Some(member) if member.peer.is_none() => Ok(PathBuf::from(&member.workspace)),
             Some(_) => invalid("That member runs on the other device; its user stops it there."),
             None => invalid(format!("There is no member \"{alias}\".")),
         }
@@ -4134,7 +4139,7 @@ impl CollaborationServiceV1 {
                 item.record
                     .members
                     .iter()
-                    .find(|member| !member.remote && Path::new(&member.workspace) == folder)
+                    .find(|member| member.peer.is_none() && Path::new(&member.workspace) == folder)
                     .filter(|_| item.record.state != CollaborationStateV1::Ended)
                     .map(|member| (item.record.id.clone(), member.alias.clone(), member.provider))
             });
@@ -4168,7 +4173,7 @@ impl CollaborationServiceV1 {
                 item.record
                     .members
                     .iter()
-                    .find(|member| !member.remote && Path::new(&member.workspace) == folder)
+                    .find(|member| member.peer.is_none() && Path::new(&member.workspace) == folder)
                     .filter(|_| item.record.state != CollaborationStateV1::Ended)
                     .map(|member| (item.record.id.clone(), member.alias.clone()))
             });
@@ -4201,7 +4206,7 @@ impl CollaborationServiceV1 {
                 item.record
                     .members
                     .iter()
-                    .find(|member| !member.remote && Path::new(&member.workspace) == folder)
+                    .find(|member| member.peer.is_none() && Path::new(&member.workspace) == folder)
                     .filter(|_| item.record.state != CollaborationStateV1::Ended)
                     .map(|member| (item.record.id.clone(), member.alias.clone()))
             });
@@ -4248,7 +4253,7 @@ impl CollaborationServiceV1 {
                 };
                 items.push(notify::NeedsYouV1 { key: entry.id.clone(), collaboration: name.clone(), kind, member, text: short(&text, 160) });
             }
-            for member in item.record.members.iter().filter(|member| !member.remote) {
+            for member in item.record.members.iter().filter(|member| member.peer.is_none()) {
                 let Some(live) = runtime(Path::new(&member.workspace)).live else { continue };
                 let pending: Vec<String> = live
                     .decisions
@@ -4294,7 +4299,7 @@ impl CollaborationServiceV1 {
                         .record
                         .members
                         .iter()
-                        .filter(|member| !member.remote)
+                        .filter(|member| member.peer.is_none())
                         .map(|member| pending_decisions(&runtime(Path::new(&member.workspace))))
                         .sum::<usize>()
             })
@@ -4336,13 +4341,12 @@ impl CollaborationServiceV1 {
                 })
                 .collect(),
             link: item.record.link.as_ref().map(|link| LinkViewV1 {
-                device_label: link.device_label.clone(),
-                home: link.home,
-                unsent: item
-                    .entries
-                    .iter()
-                    .filter(|entry| entry.outbox == Some(remote::OutboxV1::Pending))
-                    .count(),
+                device_label: link.device_label().to_owned(),
+                home: link.is_home(),
+                bridge_id: link.bridge_id.clone(),
+                peers: link.peers.iter().map(|peer| peer.info.clone()).collect(),
+                unsent: item.entries.iter().flat_map(|entry| entry.outbox.values())
+                    .filter(|state| **state == remote::OutboxV1::Pending).count(),
             }),
             needs_you: item.entries.iter().filter(|entry| entry.needs_user()).count()
                 + if item.record.state == CollaborationStateV1::Ended {
@@ -4351,7 +4355,7 @@ impl CollaborationServiceV1 {
                     item.record
                         .members
                         .iter()
-                        .filter(|member| !member.remote)
+                        .filter(|member| member.peer.is_none())
                         .map(|member| pending_decisions(&runtime(Path::new(&member.workspace))))
                         .sum::<usize>()
                 },
@@ -4391,7 +4395,7 @@ impl CollaborationServiceV1 {
                 item.record
                     .members
                     .iter()
-                    .filter(|member| !member.remote)
+                    .filter(|member| member.peer.is_none())
                     .map(|member| PathBuf::from(&member.workspace))
             })
             .collect()
@@ -4415,7 +4419,9 @@ fn prompt(
         };
         Some(if from == USER_ALIAS && entry.host.is_some() {
             // The user of the linked device; this device's user let it run.
-            let device = record.link.as_ref().map_or("the other device", |link| link.device_label.as_str());
+            let device = record.link.as_ref()
+                .and_then(|link| link.peer(entry.host.as_deref()?))
+                .map_or("the other device", |peer| peer.info.label.as_str());
             (format!("From: {USER_ALIAS} on {device} (the person working on that device)\n\n{body}\n"), false)
         } else if from == USER_ALIAS {
             (format!("From: {USER_ALIAS} (the person you work for)\n\n{body}\n"), false)
@@ -4427,7 +4433,7 @@ fn prompt(
                 .iter()
                 .find(|other| &other.alias == from)
                 .map_or("Agent", |other| other.provider.label());
-            if record.tools && record.pull && !member.remote {
+            if record.tools && record.pull && member.peer.is_none() {
                 // Announced only: its text is in the view, read with `read`
                 // when the Agent chooses, never pushed into the prompt.
                 (format!(
@@ -4541,7 +4547,7 @@ fn refused_block(text: &str) -> Option<String> {
 
 /// A member's folder on this device, if it has one here.
 fn member_folder(member: &MemberV1) -> Option<&str> {
-    (!member.remote && !member.workspace.is_empty()).then_some(member.workspace.as_str())
+    (member.peer.is_none() && !member.workspace.is_empty()).then_some(member.workspace.as_str())
 }
 
 /// What changed since `member`'s last turn, compiled from the Journal with

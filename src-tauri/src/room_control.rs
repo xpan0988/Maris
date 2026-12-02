@@ -6333,6 +6333,8 @@ mod tests {
 
 #[cfg(all(test, unix))]
 mod collaboration_pair_tests;
+#[cfg(test)]
+mod collaboration_trio_tests;
 #[cfg(all(test, unix))]
 mod full_access_pair_tests;
 #[cfg(all(test, unix))]

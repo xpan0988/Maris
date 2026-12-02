@@ -8,7 +8,7 @@ import type { NativeDecisionReview } from "./tauri";
  * user's own messages need no approval. Delivery always happens at a turn
  * boundary. A member's first turn carries a briefing compiled from the
  * Journal, and Pastey scans each member's folder at its turns' start and end
- * for file state (paths only). A collaboration may span one other device
+ * for file state (paths only). A collaboration may span several devices
  * paired by code: its members there run there, admitted by that device's
  * user, and each device sends the other the entries it writes. */
 
@@ -140,8 +140,8 @@ export interface CollaborationMember {
   waiting: number;
   /** The turn running in its folder, with what it has done so far. */
   live?: RunningTurn;
-  /** It runs on the linked device; this device knows no folder of it. */
-  remote?: boolean;
+  /** The HostRef of the device that runs this member. */
+  peer?: string;
   /** Invited on the linked device, not yet accepted there. */
   invite?: { scopeRef: string; sent: boolean };
   /** Model and effort of the turns the collaboration starts for it. */
@@ -154,8 +154,16 @@ export interface CollaborationMember {
   condition?: MemberCondition;
 }
 
-/** The other device a collaboration spans. */
+export interface CollaborationPeer {
+  hostRef: string;
+  fingerprint: string;
+  label: string;
+}
+
+/** The devices this collaboration spans over one Bridge. */
 export interface CollaborationLink {
+  bridgeId: string;
+  peers: CollaborationPeer[];
   deviceLabel: string;
   /** This device created the collaboration. */
   home: boolean;
@@ -304,7 +312,8 @@ export interface CollaborationEntry {
   /** Written on the linked device (its HostRef). */
   host?: string;
   /** For an entry written here in a linked collaboration. */
-  outbox?: { state: "pending" } | { state: "delivered"; at: number } | { state: "refused"; at: number };
+  outbox?: Record<string, { state: "pending" } | { state: "delivered"; at: number } | { state: "refused"; at: number }>;
+  memberPeer?: CollaborationPeer;
 }
 
 /** A member of a linked device, invited from here: the folder is the one
@@ -329,6 +338,7 @@ export interface CollaborationInvitation {
   /** This device's own folder. */
   workspace: string;
   receivedAt: number;
+  peers?: CollaborationPeer[];
 }
 
 export interface CollaborationView extends CollaborationSummary {
@@ -423,8 +433,8 @@ export function decideCollaborationSummary(collaborationId: string, entryId: str
 /** Invites a conversation on the device a Bridge is paired with, in a
  * folder it shares with this one (Sessions and Agent requests on). Its user
  * accepts or declines there. */
-export function inviteCollaborationMember(collaborationId: string, roomId: string, member: RemoteMemberInput, firstMessage?: string): Promise<CollaborationView> {
-  return invoke("invite_collaboration_member", { collaborationId, roomId, member, firstMessage: firstMessage?.trim() || null });
+export function inviteCollaborationMember(collaborationId: string, roomId: string, targetHostRef: string, member: RemoteMemberInput, firstMessage?: string): Promise<CollaborationView> {
+  return invoke("invite_collaboration_member", { collaborationId, roomId, targetHostRef, member, firstMessage: firstMessage?.trim() || null });
 }
 
 export function listCollaborationInvitations(): Promise<CollaborationInvitation[]> {
@@ -755,21 +765,30 @@ export function elapsedLabel(seconds: number): string {
  * on which device when it is the linked one. */
 export function originLabel(entry: CollaborationEntry, link: CollaborationLink | undefined): string {
   if (!entry.host) return basisLabel(entry.basis);
-  const device = link?.deviceLabel ?? "the other device";
+  const device = collaborationDeviceLabel(link, entry.host);
   return entry.basis === "user" ? `Its user, on ${device}` : `${basisLabel(entry.basis)} · on ${device}`;
 }
 
-/** Whether the linked device has stored an entry written here, for display. */
+export function collaborationDeviceLabel(link: CollaborationLink | undefined, host?: string): string {
+  if (!host) return link?.deviceLabel ?? "the other device";
+  return link?.peers.find((peer) => peer.hostRef === host)?.label ?? "the other device";
+}
+
+/** Pending and refused receipts name the device that owes each one. */
 export function outboxLabel(entry: CollaborationEntry, link: CollaborationLink | undefined): string | null {
   if (!entry.outbox || !link) return null;
-  if (entry.outbox.state === "pending") return `Waiting for ${link.deviceLabel}`;
-  if (entry.outbox.state === "refused") return `Refused by ${link.deviceLabel}`;
-  return null;
+  const receipts = Object.entries(entry.outbox);
+  const pending = receipts.filter(([, receipt]) => receipt.state === "pending").map(([host]) => collaborationDeviceLabel(link, host));
+  const refused = receipts.filter(([, receipt]) => receipt.state === "refused").map(([host]) => collaborationDeviceLabel(link, host));
+  return [
+    pending.length ? `Waiting for ${pending.join(", ")}` : null,
+    refused.length ? `Refused by ${refused.join(", ")}` : null,
+  ].filter(Boolean).join(" · ") || null;
 }
 
 export function memberStateLabel(member: CollaborationMember): string {
   if (member.invite) return member.invite.sent ? "Invited · waiting for its device's user" : "Invited · not yet sent";
-  if (member.remote) return member.waiting > 0 ? `${member.waiting} waiting` : "On the other device";
+  if (member.peer) return member.waiting > 0 ? `${member.waiting} waiting` : "On the other device";
   if (pendingDecisions(member) > 0) return "Waiting for your approval";
   switch (member.condition?.kind) {
     case "working": return member.condition.quietMinutes !== undefined && member.condition.quietMinutes >= 10

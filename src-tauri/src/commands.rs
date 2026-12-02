@@ -10355,11 +10355,13 @@ pub fn decide_collaboration_summary(
 pub fn invite_collaboration_member(
     collaboration_id: String,
     room_id: String,
+    target_host_ref: Option<String>,
     member: crate::collaboration::remote::RemoteMemberInputV1,
     first_message: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    let link = crate::collaboration::remote::link_for(&state.paths, &room_id).map_err(|error| error.message())?;
+    crate::collaboration::remote::settle(&state);
+    let link = crate::collaboration::remote::link_for(&state.paths, &room_id, target_host_ref.as_deref()).map_err(|error| error.message())?;
     state
         .collaborations
         .lock()

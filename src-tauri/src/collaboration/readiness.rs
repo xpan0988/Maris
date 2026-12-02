@@ -181,8 +181,9 @@ pub(crate) fn check(runtime: &HostRuntime, id: &str) -> AppResult<Vec<MemberRead
                 alias: member.alias.clone(),
                 provider: member.provider,
                 workspace: PathBuf::from(&member.workspace),
-                remote: member.remote.then(|| {
-                    item.record.link.as_ref().map_or_else(|| "the other device".to_owned(), |link| link.device_label.clone())
+                remote: member.peer.as_ref().map(|peer| {
+                    item.record.link.as_ref().and_then(|link| link.peer(peer))
+                        .map_or_else(|| "the other device".to_owned(), |peer| peer.info.label.clone())
                 }),
                 invited: member.invite.is_some(),
                 options_line: match (&member.options.model, &member.options.effort) {

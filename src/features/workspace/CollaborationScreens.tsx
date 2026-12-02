@@ -4,7 +4,7 @@ import { listRemoteSharedWorkspaces, listRooms } from "../../lib/tauri";
 import type { RoomInfo } from "../../lib/types";
 import type { SharedWorkspace } from "../../lib/tauri";
 import {
-  answerCollaborationInvitation, inviteCollaborationMember, listCollaborationInvitations, originLabel, outboxLabel,
+  answerCollaborationInvitation, inviteCollaborationMember, listCollaborationInvitations, collaborationDeviceLabel, originLabel, outboxLabel,
   type CollaborationInvitation, type CollaborationLink,
   activityCounts, addCollaborationMember, approveCollaborationMessages, decideCollaborationSummary, fileChangesLabel, fileStateLabel,
   removeCollaborationMember, setCollaborationGoal, setCollaborationRole, summaryDecider, summaryDecision, basisLabel, createCollaboration, currentStep, DEFAULT_AUTO_HOURS, DEFAULT_AUTO_TURNS,
@@ -54,7 +54,7 @@ export function CollaborationsScreen({ menuButton }: { menuButton?: ReactNode })
   if (selected) return <CollaborationDetail id={selected} menuButton={menuButton} onBack={() => setSelected(null)} />;
   return (
     <section className="page">
-      <header className="page-header">{menuButton}<div className="page-header-main"><h1>Collaborations</h1><p>Agents that leave each other messages, on this device and one paired with it. Nothing reaches an Agent mid-turn, and a message for an Agent waits for the approval of its device's user unless they allowed it a few automatic turns.</p></div>
+      <header className="page-header">{menuButton}<div className="page-header-main"><h1>Collaborations</h1><p>Agents that leave each other messages across devices on one Bridge. Nothing reaches an Agent mid-turn, and a message for an Agent waits for the approval of its device's user unless they allowed it a few automatic turns.</p></div>
         <div className="page-header-actions"><button type="button" className="btn btn-sm btn-primary" onClick={() => setCreating(true)}><Icon name="plus" small />New collaboration</button></div></header>
       <div className="page-body"><div className="content stack-lg">
         {error ? <Notice tone="bad">{error}</Notice> : null}
@@ -64,7 +64,7 @@ export function CollaborationsScreen({ menuButton }: { menuButton?: ReactNode })
           Start with a Codex or Claude Code conversation of this device, then add others here or invite one from a device paired with this one. Each Agent can then leave the others a message when its turn ends.
         </EmptyState> : <div className="list">
           {list.map((item) => <ListRow key={item.id} title={item.name}
-            meta={<span>{item.members.map((member) => `${member.alias} (${providerLabel(member.provider)})`).join(" · ")}{item.link ? ` · with ${item.link.deviceLabel}` : ""}</span>}
+            meta={<span>{item.members.map((member) => `${member.alias} (${providerLabel(member.provider)})`).join(" · ")}{item.link ? ` · with ${item.link.peers.map((peer) => peer.label).join(", ")}` : ""}</span>}
             side={<span className="row" style={{ gap: 6 }}>
               {item.state !== "active" ? <Badge>{item.state === "paused" ? "Paused" : "Ended"}</Badge> : null}
               {item.needsYou > 0 ? <Badge tone="warn">{item.needsYou} need you</Badge> : null}
@@ -136,7 +136,11 @@ function CollaborationDetail({ id, menuButton, onBack }: { id: string; menuButto
       <div className="page-body"><div className="content stack-lg">
         {error ? <Notice tone="bad">{error}</Notice> : null}
         {view.state === "paused" ? <Notice tone="warn" title="Paused">No member turn starts. Messages still arrive and wait.</Notice> : null}
-        {!ended && view.released === false ? <ReadinessPanel id={id} disabled={pending} onReleased={setView} /> : null}
+        {!ended && view.released === false
+          ? guest
+            ? <Notice title="Waiting for release">{link.deviceLabel} will release this collaboration. You can approve messages here before it starts.</Notice>
+            : <ReadinessPanel key={view.members.map((member) => member.alias + (member.invite ? ":invited" : "")).join(",")} id={id} linked={!!link} disabled={pending} onReleased={setView} />
+          : null}
         {!ended && view.planFirst ? <PlanPanel view={view} disabled={pending} onAdopt={(revision) => void act(() => adoptCollaborationPlan(id, revision))} /> : null}
         {ended ? <Notice title="Ended">Its members are ordinary conversations again. The Journal stays until you delete it.</Notice> : null}
         {link ? <LinkNotice link={link} ended={ended} /> : null}
@@ -167,7 +171,7 @@ function CollaborationDetail({ id, menuButton, onBack }: { id: string; menuButto
         </div>}
       </div></div>
       {inviting ? <InviteMemberDialog view={view} onClose={() => setInviting(false)}
-        onInvite={async (roomId, member, firstMessage) => { const next = await inviteCollaborationMember(id, roomId, member, firstMessage); setView(next); setInviting(false); }} /> : null}
+        onInvite={async (roomId, hostRef, member, firstMessage) => { const next = await inviteCollaborationMember(id, roomId, hostRef, member, firstMessage); setView(next); setInviting(false); }} /> : null}
       {adding ? <AddMemberDialog view={view} onClose={() => setAdding(false)}
         onAdd={async (member, firstMessage) => { const next = await addCollaborationMember(id, member, firstMessage); setView(next); setAdding(false); }} /> : null}
       {editing ? <TextEditDialog
@@ -218,7 +222,7 @@ const BASIS_WORD: Record<string, string> = { configured: "configured", probed: "
 
 /** Preparing: no member turn starts until every member is ready. Checks
  * need no model call; facts say how each is known. */
-function ReadinessPanel({ id, disabled, onReleased }: { id: string; disabled: boolean; onReleased: (view: CollaborationView) => void }) {
+function ReadinessPanel({ id, linked, disabled, onReleased }: { id: string; linked: boolean; disabled: boolean; onReleased: (view: CollaborationView) => void }) {
   const [results, setResults] = useState<MemberReadiness[] | null>(null);
   const [planFirst, setPlanFirst] = useState(true);
   const [checking, setChecking] = useState(false);
@@ -235,12 +239,12 @@ function ReadinessPanel({ id, disabled, onReleased }: { id: string; disabled: bo
       <span className="small muted" style={{ flex: 1 }}>No member turn starts until every member is ready. Messages you send now wait, and all members start together.</span>
       <button type="button" className="btn btn-sm" disabled={checking} onClick={() => void check()}>{checking ? "Checking…" : "Check again"}</button>
       <button type="button" className="btn btn-sm btn-primary" disabled={disabled || checking || !allReady}
-        onClick={() => void releaseCollaboration(id, planFirst).then(onReleased).catch((cause) => setError(errorText(cause, "It could not start.")))}>Start collaboration</button>
+        onClick={() => void releaseCollaboration(id, !linked && planFirst).then(onReleased).catch((cause) => setError(errorText(cause, "It could not start.")))}>Start collaboration</button>
     </div>
-    <label className="row small" style={{ gap: 8 }}>
+    {!linked ? <label className="row small" style={{ gap: 8 }}>
       <input type="checkbox" checked={planFirst} onChange={(event) => setPlanFirst(event.target.checked)} />
       <span>Plan together first: members plan read only and must all accept one plan Maris finds no structural problem in before anyone implements.</span>
-    </label>
+    </label> : null}
     {error ? <Notice tone="bad">{error}</Notice> : null}
     {results === null ? <span className="small subtle">Checking each member…</span> : results.map((result) => <div key={result.alias} className="stack" style={{ gap: 4 }}>
       <span className="small"><strong>{result.alias}</strong> · {providerLabel(result.provider)} · {result.ready ? "ready" : "not ready"}</span>
@@ -297,7 +301,7 @@ function MemberCard({ member, link, guest, waiting, disabled, onApprove, onResum
   member: CollaborationMember; link?: CollaborationLink; guest: boolean; waiting: string[]; disabled: boolean; onApprove: (ids: string[]) => void; onResume: () => void; onGrant: () => void; onWithdraw: () => void;
   onEditRole: () => void; onStop: () => void; onOptions: () => void; onExecution: () => void; onRemove?: () => void;
 }) {
-  if (member.remote) {
+  if (member.peer) {
     // Runs on the linked device: its user there approves its turns and
     // grants it automatic turns.
     const editable = !disabled && !guest;
@@ -307,7 +311,7 @@ function MemberCard({ member, link, guest, waiting, disabled, onApprove, onResum
           <button type="button" role="menuitem" onClick={() => { close(); onEditRole(); }}><Icon name="file" /><span>Edit role…</span></button>
           {onRemove ? <button type="button" role="menuitem" onClick={() => { close(); onRemove(); }}><Icon name="close" /><span>{member.invite ? "Withdraw invitation…" : "Remove from collaboration…"}</span></button> : null}
         </>}</MenuButton></span> : null}</div>
-      <span className="xsmall subtle"><Icon name="device" small /> on {link?.deviceLabel ?? "the other device"}</span>
+      <span className="xsmall subtle"><Icon name="device" small /> on {collaborationDeviceLabel(link, member.peer)}</span>
       {member.role ? <span className="small">{member.role}</span> : null}
       <span className="small muted">{memberStateLabel(member)}</span>
       <span className="xsmall subtle">Its turns and automatic turns are allowed on that device.</span>
@@ -421,8 +425,8 @@ function Composer({ members, link, disabled, onSend }: { members: CollaborationM
       <select id="collaboration-to" className="select select-sm" value={to} disabled={disabled} onChange={(event) => setTo(event.target.value)}>
         {members.map((member) => <option key={member.alias} value={member.alias}>{member.alias} ({providerLabel(member.provider)})</option>)}
       </select>
-      <span className="xsmall subtle">{members.find((member) => member.alias === to)?.remote
-        ? `Waits on ${link?.deviceLabel ?? "the other device"} until its user (or its automatic turns there) lets it run.`
+      <span className="xsmall subtle">{members.find((member) => member.alias === to)?.peer
+        ? `Waits on ${collaborationDeviceLabel(link, members.find((member) => member.alias === to)?.peer)} until its user (or its automatic turns there) lets it run.`
         : "Delivered when its current turn ends. Your messages need no approval."}</span>
     </div>
     <textarea className="textarea" rows={3} maxLength={4096} value={text} disabled={disabled} placeholder={`Write to ${to || "a member"}…`}
@@ -457,14 +461,14 @@ function EntryCard({ entry, entries, members, link, disabled, onApprove, onDismi
     case "message": {
       const fromProvider = provider(body.from);
       return <div className="card"><div className="card-body stack" style={{ gap: 6 }}>
-        <span className="small"><strong>{body.from === USER_ALIAS ? (entry.host ? `The user on ${link?.deviceLabel ?? "the other device"}` : "You") : body.from}</strong>{fromProvider ? ` (${providerLabel(fromProvider)})` : ""} → <strong>{body.to === USER_ALIAS ? "you" : body.to}</strong>{body.subject ? `: ${body.subject}` : ""}</span>
+        <span className="small"><strong>{body.from === USER_ALIAS ? (entry.host ? `The user on ${collaborationDeviceLabel(link, entry.host)}` : "You") : body.from}</strong>{fromProvider ? ` (${providerLabel(fromProvider)})` : ""} → <strong>{body.to === USER_ALIAS ? "you" : body.to}</strong>{body.subject ? `: ${body.subject}` : ""}</span>
         <div className="small" style={{ whiteSpace: "pre-wrap" }}>{body.body}</div>
         {meta}{actions}
       </div></div>;
     }
     case "summary": {
       const decision = body.summary.decisions ? summaryDecision(entries, entry.id) : null;
-      const decider = decision !== null && summaryDecider(entries, entry.id) ? `The user on ${link?.deviceLabel ?? "the other device"}` : "You";
+      const decider = decision !== null && summaryDecider(entries, entry.id) ? `The user on ${collaborationDeviceLabel(link, summaryDecider(entries, entry.id) ?? undefined)}` : "You";
       return <div className="card"><div className="card-body stack" style={{ gap: 4 }}>
         <span className="small"><strong>{entry.member}</strong> · stage summary</span>
         {(["done", "decisions", "open", "next"] as const).map((field) => body.summary[field] ? <div key={field} className="small" style={{ whiteSpace: "pre-wrap" }}><span className="muted">{field}: </span>{body.summary[field]}</div> : null)}
@@ -517,11 +521,11 @@ function EntryCard({ entry, entries, members, link, disabled, onApprove, onDismi
         : action.type === "attestation_changed" ? (action.enabled ? "You let this device's members ask Maris to attest values against their command output" : "You turned attestation off")
         : action.type === "tools_changed" ? (action.enabled ? `You gave this device's members Maris's collaboration tools${action.pull ? ", reading other members' messages with them" : ""}` : "You took Maris's collaboration tools away; members publish with blocks")
         : `You ${action.confirmed ? "confirmed" : "rejected"} ${decided ?? "a member"}'s decisions`;
-      const who = entry.host ? text.replace(/^You /, `The user on ${link?.deviceLabel ?? "the other device"} `) : text;
+      const who = entry.host ? text.replace(/^You /, `The user on ${collaborationDeviceLabel(link, entry.host)} `) : text;
       return <div className="stack" style={{ gap: 2 }}><span className="small">{who}</span>{meta}</div>;
     }
     case "member":
-      return <div className="stack" style={{ gap: 2 }}><span className="small"><strong>{body.alias}</strong> {body.change === "left" ? "left" : body.change === "invited" ? (entry.host ? `was invited from ${link?.deviceLabel ?? "the other device"}` : `was invited on ${link?.deviceLabel ?? "the other device"}`) : body.change === "declined" ? "was declined by its device's user" : "joined"} ({providerLabel(body.provider)}){body.role && body.change !== "left" ? ` · ${body.role}` : ""}</span>{meta}</div>;
+      return <div className="stack" style={{ gap: 2 }}><span className="small"><strong>{body.alias}</strong> {body.change === "left" ? "left" : body.change === "invited" ? (entry.host ? `was invited from ${collaborationDeviceLabel(link, entry.host)}` : `was invited on ${collaborationDeviceLabel(link, members.find((member) => member.alias === body.alias)?.peer)}`) : body.change === "declined" ? "was declined by its device's user" : "joined"} ({providerLabel(body.provider)}){body.role && body.change !== "left" ? ` · ${body.role}` : ""}</span>{meta}</div>;
     case "files_outside":
       return <div className="stack" style={{ gap: 2 }}><span className="small"><strong>{body.alias}</strong>'s folder changed between its turns</span>
         <span className="xsmall subtle mono" title="From Maris's scans: by you, another app, or another client of its conversation">{fileChangesLabel(body)}</span>{meta}</div>;
@@ -642,11 +646,12 @@ function AddMemberDialog({ view, onClose, onAdd }: { view: CollaborationView; on
 }
 
 function LinkNotice({ link, ended }: { link: CollaborationLink; ended: boolean }) {
-  return <Notice tone={link.unsent > 0 ? "warn" : "info"} title={link.home ? `Spans ${link.deviceLabel}` : `Created on ${link.deviceLabel}`}>
+  const devices = link.peers.map((peer) => peer.label).join(", ");
+  return <Notice tone={link.unsent > 0 ? "warn" : "info"} title={link.home ? `Spans ${devices}` : `Created on ${link.deviceLabel}`}>
     {link.home
-      ? `Members on ${link.deviceLabel} run there: its user approves their turns and allows automatic turns. Each device sends the other what it writes.`
-      : `This device runs its own members here, with your approval or your automatic-turn allowance. The goal and members are edited on ${link.deviceLabel}.`}
-    {link.unsent > 0 && !ended ? ` ${link.unsent} entr${link.unsent === 1 ? "y waits" : "ies wait"} for ${link.deviceLabel}; Maris sends ${link.unsent === 1 ? "it" : "them"} when it is reachable.` : ""}
+      ? "Each device sends its own Journal entries and approves its own members’ turns."
+      : `You approve turns on this device. ${link.deviceLabel} manages the goal and membership.`}
+    {link.unsent > 0 && !ended ? ` Waiting for ${link.unsent} device receipt${link.unsent === 1 ? "" : "s"}.` : ""}
   </Notice>;
 }
 
@@ -656,7 +661,7 @@ function InvitationCard({ invitation, pending, onAnswer }: { invitation: Collabo
     <span className="small"><strong>{invitation.deviceLabel}</strong> <span className="mono xsmall subtle">{invitation.displayFingerprint}</span> invites your {providerLabel(invitation.member.provider)} conversation in <strong>{folderName(invitation.workspace)}</strong> to <strong>{invitation.name}</strong> as <strong>{invitation.member.alias}</strong>{invitation.member.role ? ` (${invitation.member.role})` : ""}.</span>
     {invitation.goal ? <span className="small muted">Goal: {invitation.goal}</span> : null}
     {others.length > 0 ? <span className="xsmall subtle">Members there: {others.join(" · ")}</span> : null}
-    <Notice tone="info">Its turns run here, on this device's {providerLabel(invitation.member.provider)} account and the conversation's own permissions. Messages from {invitation.deviceLabel} wait for your approval unless you allow it automatic turns here. Accepting gives {invitation.deviceLabel} this collaboration's Journal from this device: turns, messages and summaries, with paths only relative to the folder.</Notice>
+    <Notice tone="info">Its turns run here, on this device's {providerLabel(invitation.member.provider)} account and the conversation's own permissions. Messages from {invitation.deviceLabel} wait for your approval unless you allow it automatic turns here. Accepting shares this device’s Journal entries with the collaboration’s participating devices over their direct pairings. {invitation.peers?.length ? `Other devices already participating: ${invitation.peers.map((peer) => peer.label).join(", ")}.` : ""} File paths are relative to the folder.</Notice>
     <div className="row" style={{ gap: 6 }}>
       <button type="button" className="btn btn-sm btn-primary" disabled={pending} onClick={() => onAnswer(true)}>Accept</button>
       <button type="button" className="btn btn-sm" disabled={pending} onClick={() => onAnswer(false)}>Decline</button>
@@ -664,24 +669,24 @@ function InvitationCard({ invitation, pending, onAnswer }: { invitation: Collabo
   </div></div>;
 }
 
-interface PairedDeviceV1 { roomId: string; hostRef: string; label: string; connected: boolean }
+interface PairedDeviceV1 { id: string; roomId: string; hostRef: string; label: string; connected: boolean }
 
 function pairedDevices(rooms: RoomInfo[]): PairedDeviceV1[] {
   const devices: PairedDeviceV1[] = [];
   for (const room of rooms) {
     if (room.status !== "active" || room.pairing_state !== "paired") continue;
-    const peer = (room.peers ?? []).find((candidate) => candidate.hostRef);
-    if (!peer?.hostRef) continue;
-    devices.push({ roomId: room.id, hostRef: peer.hostRef, label: peer.pairedDeviceLabel || peer.displayName || room.peer_device_name || "Paired device", connected: peer.connected });
+    for (const peer of room.paired_devices ?? []) {
+      devices.push({ id: `${room.id}/${peer.hostRef}`, roomId: room.id, hostRef: peer.hostRef, label: peer.label, connected: peer.connected });
+    }
   }
   return devices;
 }
 
 function InviteMemberDialog({ view, onClose, onInvite }: {
-  view: CollaborationView; onClose: () => void; onInvite: (roomId: string, member: { alias: string; provider: CollaborationProvider; role: string; scopeRef: string }, firstMessage: string) => Promise<void>;
+  view: CollaborationView; onClose: () => void; onInvite: (roomId: string, hostRef: string, member: { alias: string; provider: CollaborationProvider; role: string; scopeRef: string }, firstMessage: string) => Promise<void>;
 }) {
   const [devices, setDevices] = useState<PairedDeviceV1[] | null>(null);
-  const [roomId, setRoomId] = useState<string>("");
+  const [deviceId, setDeviceId] = useState("");
   const [folders, setFolders] = useState<SharedWorkspace[] | null>(null);
   const [scopeRef, setScopeRef] = useState("");
   const [provider, setProvider] = useState<CollaborationProvider>("claude_code");
@@ -692,21 +697,24 @@ function InviteMemberDialog({ view, onClose, onInvite }: {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     void listRooms().then((rooms) => {
-      const found = pairedDevices(rooms);
+      const found = pairedDevices(rooms).filter((device) => !view.link || device.roomId === view.link.bridgeId);
       setDevices(found);
-      if (found.length > 0) setRoomId((current) => current || found[0].roomId);
+      setDeviceId((current) => current || found.find((device) => device.connected)?.id || found[0]?.id || "");
     }).catch((cause) => setError(errorText(cause, "Paired devices could not be read.")));
-  }, []);
-  const device = devices?.find((candidate) => candidate.roomId === roomId);
+  }, [view.link?.bridgeId]);
+  const device = devices?.find((candidate) => candidate.id === deviceId);
   useEffect(() => {
-    setFolders(null); setScopeRef("");
-    if (!device) return;
-    void listRemoteSharedWorkspaces(device.roomId, device.hostRef).then((response) => {
-      const usable = response.scopes.filter((scope) => scope.readSessions && scope.agentRequests);
-      setFolders(usable);
-      if (usable.length > 0) { setScopeRef(usable[0].scopeRef); setAlias((current) => current || suggestAlias(usable[0].label, view.members.map((member) => member.alias))); }
-    }).catch((cause) => setError(errorText(cause, `${device.label} could not be asked.`)));
-  }, [device?.roomId, device?.hostRef]);
+    let cancelled = false;
+    if (device) {
+      void listRemoteSharedWorkspaces(device.roomId, device.hostRef).then((response) => {
+        if (cancelled) return;
+        const usable = response.scopes.filter((scope) => scope.readSessions && scope.agentRequests);
+        setFolders(usable);
+        if (usable.length > 0) { setScopeRef(usable[0].scopeRef); setAlias((current) => current || suggestAlias(usable[0].label, view.members.map((member) => member.alias))); }
+      }).catch((cause) => { if (!cancelled) setError(errorText(cause, `${device.label} could not be asked.`)); });
+    }
+    return () => { cancelled = true; };
+  }, [device]);
   const taken = view.members.map((member) => member.alias);
   const problem = !device ? "Choose a paired device."
     : !scopeRef ? "Choose a folder that device shares with this one."
@@ -715,17 +723,17 @@ function InviteMemberDialog({ view, onClose, onInvite }: {
   const invite = async () => {
     if (!device) return;
     setPending(true);
-    try { await onInvite(device.roomId, { alias, provider, role: role.trim(), scopeRef }, firstMessage); } catch (cause) { setError(errorText(cause, "The invitation could not be made.")); } finally { setPending(false); }
+    try { await onInvite(device.roomId, device.hostRef, { alias, provider, role: role.trim(), scopeRef }, firstMessage); } catch (cause) { setError(errorText(cause, "The invitation could not be made.")); } finally { setPending(false); }
   };
   return <Dialog wide title={`Invite a member from another device`} onClose={onClose}
-    description={`A Codex or Claude Code conversation on a device paired with this one by code, in a folder that device shares with this one with Sessions and Agent requests on. Its user accepts or declines there; its turns run there, with that user's approval or allowance. Once accepted, it receives this collaboration's Journal${view.link ? "" : " (a collaboration spans at most one other device)"}.`}
+    description={`A Codex or Claude Code conversation on a device paired with this one by code, in a folder that device shares with this one with Sessions and Agent requests on. Its user accepts or declines there; its turns run there, with that user's approval or allowance. After accepting, it exchanges Journal entries directly with the collaboration’s paired devices.`}
     footer={<><button type="button" className="btn btn-sm" onClick={onClose}>Cancel</button>
       <button type="button" className="btn btn-sm btn-primary" disabled={pending || !!problem} onClick={() => void invite()}>Invite</button></>}>
     <div className="stack-lg">
       {devices === null ? <span className="small muted">Looking for paired devices…</span>
         : devices.length === 0 ? <Notice tone="warn">No device is paired with this one by code. Pair a Bridge first.</Notice>
-        : <Field label="Device" htmlFor="invite-device"><select id="invite-device" className="select select-sm" value={roomId} onChange={(event) => setRoomId(event.target.value)}>
-            {devices.map((candidate) => <option key={candidate.roomId} value={candidate.roomId}>{candidate.label}{candidate.connected ? "" : " (not connected)"}</option>)}
+        : <Field label="Device" htmlFor="invite-device"><select id="invite-device" className="select select-sm" value={deviceId} onChange={(event) => { setFolders(null); setScopeRef(""); setError(null); setDeviceId(event.target.value); }}>
+            {devices.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.label}{candidate.connected ? "" : " (not connected)"}</option>)}
           </select></Field>}
       {device && folders === null ? <span className="small muted">Asking {device.label} which folders it shares…</span> : null}
       {device && folders && folders.length === 0 ? <Notice tone="warn">{device.label} shares no folder with this device with Sessions and Agent requests on. Share one there first.</Notice> : null}
