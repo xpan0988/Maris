@@ -4784,6 +4784,9 @@ fn backfill_legacy_bridge_peers(conn: &Connection) -> AppResult<()> {
             liveness = excluded.liveness,
             join_method = excluded.join_method,
             updated_at = excluded.updated_at
+        -- A session that a reconnect replaced, or that left, stays as it is:
+        -- reviving it at the next launch would list the same device twice.
+        WHERE bridge_peers.liveness NOT IN ('stale', 'left', 'expired')
         "#,
         [now_ts()],
     )?;
@@ -5615,6 +5618,51 @@ mod tests {
             .peers
             .iter()
             .all(|peer| peer.peer_session_id != "legacy-room-peer:room"));
+        let _ = fs::remove_dir_all(paths.app_data_dir);
+    }
+
+    #[test]
+    fn relaunch_after_a_reconnect_keeps_one_session_per_device() {
+        let paths = test_paths("pastey_bridge_relaunch_keeps_replaced_session_stale");
+        init_database(&paths).unwrap();
+        let master_key = crypto::random_key();
+        create_room(
+            &paths,
+            &master_key,
+            "123456",
+            5,
+            LocalRole::Joined,
+            Some("room".into()),
+            None,
+        )
+        .unwrap();
+        for (port, key) in [(9000, "peer-key-a"), (9001, "peer-key-b")] {
+            update_room_peer(
+                &paths,
+                "room",
+                Some("127.0.0.1"),
+                Some(port),
+                Some("Device"),
+                Some(key),
+                RoomStatus::Active,
+            )
+            .unwrap();
+        }
+
+        // The next launch: schema setup, then the startup disconnect.
+        init_database(&paths).unwrap();
+        mark_rooms_left_on_startup(&paths).unwrap();
+
+        let peers = list_bridge_peer_endpoints(&paths, "room").unwrap();
+        let old = peers
+            .iter()
+            .find(|peer| peer.peer_session_id == "legacy-room-peer:room")
+            .unwrap();
+        assert_eq!(old.liveness, BridgePeerLiveness::Stale);
+        let room = get_room_by_id(&paths, "room").unwrap();
+        let info = room_to_info_with_bridge_peers(&paths, room, &master_key).unwrap();
+        assert_eq!(info.peers.len(), 1, "{:?}", info.peers);
+        assert_eq!(info.peers[0].peer_session_id, "legacy-room-peer:room:reconnect:1");
         let _ = fs::remove_dir_all(paths.app_data_dir);
     }
 
