@@ -1950,13 +1950,8 @@ pub fn rotate_device_identity(
         .map_err(|error| error.message())
 }
 
-fn peer_name_for(state: &AppState) -> impl Fn(&str) -> String + '_ {
-    move |room_id| {
-        storage::get_room_by_id(&state.paths, room_id)
-            .ok()
-            .and_then(|room| room.peer_device_name)
-            .unwrap_or_else(|| "Bridge device".into())
-    }
+fn peer_name_for(state: &AppState) -> impl Fn(&str, Option<&str>) -> String + '_ {
+    move |room_id, peer| storage::bridge_peer_device_name(&state.paths, room_id, peer)
 }
 
 /// Devices that proved their identity in a current session on this Host.
@@ -1978,7 +1973,7 @@ pub fn trust_peer_device(
     let label = current
         .iter()
         .find(|device| device.fingerprint == fingerprint)
-        .map(|device| peer_name_for(&state)(&device.binding.bridge_id))
+        .map(|device| peer_name_for(&state)(&device.binding.bridge_id, Some(device.binding.peer_host_ref.as_str())))
         .unwrap_or_default();
     crate::device_trust::trust_seen_device(&state.paths, &current, &fingerprint, &label)
         .and_then(|()| crate::device_trust::trusted_devices(&state.paths))
@@ -2039,7 +2034,7 @@ fn paired_device_label(state: &AppState, room_id: &str, peer: Option<&str>) -> S
                 .find(|endpoint| endpoint.logical_host_ref.as_deref() == Some(peer))
                 .and_then(|endpoint| endpoint.display_name)
                 .unwrap_or_else(|| "Bridge device".into()),
-            None => peer_name_for(state)(room_id),
+            None => peer_name_for(state)(room_id, None),
         })
 }
 

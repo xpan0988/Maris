@@ -221,9 +221,26 @@ After the fixes, Rust passed 1,123 tests with 45 ignored. The frontend build and
 | Share revocation pauses only its member | Passed | beta paused at the next scheduler pass, not at the moment of the click. An approval given while it was paused started no turn. alpha on A was unaffected. |
 | Forget, then fresh-code re-pair | Passed | Forget required a code to reconnect. The convener ended the collaboration link with a notice. The new code paired, and a spent code was refused. The refusal message is generic: "The other device did not answer". |
 | Workspace-release safety | Passed | The member folders hashed the same before and after revocation, Forget and re-pair. Nothing was moved. |
-| Burn with a connected peer and with the peer offline | Unverified | Left for the next segment. |
-| Live check of `644bc87` and `70f71b2` in the app | Unverified | Covered by tests and the rebuild, not yet seen in the UI. |
-| Third device, refusal of production admission | Unverified | This run had only two copies. The production gate was checked in code only. |
+
+### Same-machine three-instance acceptance (2026-12-04, second segment)
+
+Three copies (A, B, C) ran with the same isolation as above. A, B and C used a development build with admission enabled, except where the production bundle was used on purpose. A fifth defect was found and fixed:
+
+| Commit | Defect |
+|---|---|
+| this commit | In a Bridge of three, trusting a device saved it under the name of the device paired last. C trusted A's correct fingerprint, but saved it as "Maris-B". The paired-device list prefers that label. The name now comes from that device's own session row (`storage::bridge_peer_device_name`). |
+
+| Area | Result | What was seen |
+|---|---|---|
+| Live check of `644bc87` | Passed | B relaunched alone after a reconnect. It showed "Maris-A · Not reachable" with one disconnected row; the older rows stayed stale. |
+| Live check of `70f71b2` | Passed | With B's Bridge details open, A's row went from "Member · disconnected" to "Connected now" without reopening. When C joined, the open panel also changed to three devices. |
+| Production build refuses a third device | Passed | Dev A opened an Add a device code. A was then relaunched on the production bundle with the same data. C entered the valid, unexpired code: "No device on this network answered for that code". A kept one pin, and C had no Bridge. The production details show no Add a device section. Control: A was relaunched on the dev build and C joined with the same code. |
+| Add a device, then a direct B–C pairing | Passed | B showed a code and C entered it in its own details. All three saw the other two connected. |
+| Per-device trust and shares | Passed after this fix | B shared AcceptB with A only. C trusted A after a fingerprint match and shared AcceptC with A. Each share lists only its own device. |
+| Convener end | Passed | Ending the earlier collaboration on A turned its members into ordinary conversations. A's folder could then join a new collaboration. |
+| Three-Host Collaboration and Pre-plan | Unverified | Not reached. Background Maris windows do not paint dialogs: their entry animation stalls while the window is covered. Full-screen control kept losing the front to another app. |
+| Burn with a connected peer and with the peer offline | Unverified | Not reached in this segment. |
+| Workspace release with a command left running | Unverified | The fake Codex can now leave a detached `sleep` reported as started and never finished (the `bg` flag). It has not been run in the app. |
 
 Still outstanding beyond this run:
 

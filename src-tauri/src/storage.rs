@@ -2782,6 +2782,23 @@ pub fn remove_departed_bridge_peer(
 /// other peers' rows are untouched. `rooms.peer_*` mirrors the most recent
 /// peer for display and the legacy single-peer entry points.
 #[allow(clippy::too_many_arguments)]
+/// The name of one peer device of a Bridge: its own session row's name when
+/// it has one. The Bridge's single peer name is the device paired last, so in
+/// a Bridge of several devices it is only the fallback.
+pub(crate) fn bridge_peer_device_name(paths: &AppPaths, room_id: &str, peer_host_ref: Option<&str>) -> String {
+    peer_host_ref
+        .and_then(|peer| {
+            list_bridge_peer_endpoints(paths, room_id)
+                .ok()?
+                .into_iter()
+                .rev()
+                .find(|endpoint| endpoint.logical_host_ref.as_deref() == Some(peer))?
+                .display_name
+        })
+        .or_else(|| get_room_by_id(paths, room_id).ok().and_then(|room| room.peer_device_name))
+        .unwrap_or_else(|| "Bridge device".into())
+}
+
 pub(crate) fn record_joined_bridge_peer(
     paths: &AppPaths,
     room_id: &str,
@@ -5618,6 +5635,27 @@ mod tests {
             .peers
             .iter()
             .all(|peer| peer.peer_session_id != "legacy-room-peer:room"));
+        let _ = fs::remove_dir_all(paths.app_data_dir);
+    }
+
+    #[test]
+    fn each_device_of_a_bridge_of_three_keeps_its_own_name() {
+        let paths = test_paths("pastey_bridge_device_names_per_peer");
+        init_database(&paths).unwrap();
+        let master_key = crypto::random_key();
+        create_room(&paths, &master_key, "123456", 5, LocalRole::Joined, Some("room".into()), None).unwrap();
+        for (peer, port, name, key) in [
+            ("host:v1:aaaa", 9000, "Maris-A", "peer-key-a"),
+            ("host:v1:bbbb", 9001, "Maris-B", "peer-key-b"),
+        ] {
+            record_joined_bridge_peer(&paths, "room", peer, "127.0.0.1", port, name, key, PinModeV1::Add).unwrap();
+        }
+
+        // The device paired first is still named as itself, not as the
+        // device paired last.
+        assert_eq!(bridge_peer_device_name(&paths, "room", Some("host:v1:aaaa")), "Maris-A");
+        assert_eq!(bridge_peer_device_name(&paths, "room", Some("host:v1:bbbb")), "Maris-B");
+        assert_eq!(bridge_peer_device_name(&paths, "room", None), "Maris-B");
         let _ = fs::remove_dir_all(paths.app_data_dir);
     }
 
