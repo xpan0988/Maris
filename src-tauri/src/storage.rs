@@ -4020,6 +4020,11 @@ fn ensure_bridge_payload_key(
     let mut conn = connection(paths)?;
     let tx = conn.transaction()?;
     for item in items {
+        // A received file is kept as plaintext in the inbox and stores no
+        // payload key, so there is nothing to rewrap.
+        if item.wrapped_key.is_empty() && item.key_nonce.is_empty() {
+            continue;
+        }
         if crypto::unwrap_bytes(&item.wrapped_key, &item.key_nonce, &bridge_key).is_ok() {
             continue;
         }
@@ -5413,6 +5418,43 @@ mod tests {
             Some("file (1).pdf")
         );
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn bridge_key_migration_after_a_received_file_still_starts() {
+        let paths = test_paths("pastey_migration_after_received_file");
+        init_database(&paths).unwrap();
+        let master_key = crypto::random_key();
+        create_room(
+            &paths,
+            &master_key,
+            "123456",
+            5,
+            LocalRole::Creator,
+            Some("room".into()),
+            None,
+        )
+        .unwrap();
+        fs::create_dir_all(&paths.inbox_dir).unwrap();
+        let final_path = paths.inbox_dir.join("payload.bin");
+        fs::write(&final_path, [1_u8, 2, 3]).unwrap();
+        persist_incoming_file_item_metadata(
+            &paths,
+            &master_key,
+            "room",
+            "transfer",
+            3,
+            Some("payload.bin".into()),
+            Some("application/octet-stream".into()),
+            now_ts(),
+            Some(final_path.display().to_string()),
+        )
+        .unwrap();
+
+        // Every launch runs this migration; a received file must not stop it.
+        migrate_bridge_payload_keys(&paths, &master_key).unwrap();
+        migrate_bridge_payload_keys(&paths, &master_key).unwrap();
+        assert!(bridge_sealing_key(&paths, &master_key, "room").unwrap().is_some());
     }
 
     #[test]
