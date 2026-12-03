@@ -7092,6 +7092,7 @@ pub(crate) async fn execute_bridge_plan_transfer_attempt_inner(
                     Some(private_file.mime_type.clone()),
                     storage::now_ts(),
                     Some(destination.display().to_string()),
+                    None,
                 )?;
                 Ok(())
             }

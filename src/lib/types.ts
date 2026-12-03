@@ -297,6 +297,14 @@ export interface RoomItem {
   saved_path?: string | null;
   error_message?: string | null;
   bridge_send_operation?: BridgeSendOperation | null;
+  /** The device whose authenticated session delivered an incoming item.
+   * Absent for items kept from before senders were recorded. */
+  sender?: ItemSender | null;
+}
+
+export interface ItemSender {
+  hostRef: string;
+  name?: string | null;
 }
 
 export interface AppConfig {

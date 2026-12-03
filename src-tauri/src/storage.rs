@@ -15,7 +15,7 @@ use crate::{
     logging,
     models::{
         BridgePairingMethod, BridgePairingRotationState, BridgePairingState, BridgePeerJoinMethod,
-        BridgePeerLiveness, BridgeRoomPeerInfo, LocalRole, PayloadType, RoomInfo, RoomItem,
+        BridgePeerLiveness, BridgeRoomPeerInfo, ItemSender, LocalRole, PayloadType, RoomInfo, RoomItem,
         RoomItemDirection, RoomItemStatus, RoomStatus, StoredBridgeDurableIdentity,
         StoredBridgePeerEndpoint, StoredRoom, StoredRoomItem,
     },
@@ -124,6 +124,8 @@ pub fn init_database(paths: &AppPaths) -> AppResult<()> {
             wrapped_key TEXT NOT NULL,
             key_nonce TEXT NOT NULL,
             saved_path TEXT,
+            sender_host_ref TEXT,
+            sender_name TEXT,
             FOREIGN KEY(room_id) REFERENCES rooms(id) ON DELETE CASCADE
         );
 
@@ -395,6 +397,7 @@ pub fn init_database(paths: &AppPaths) -> AppResult<()> {
         "#,
     )?;
     ensure_room_schema(&conn)?;
+    ensure_room_item_schema(&conn)?;
     ensure_bridge_peer_schema(&conn)?;
     ensure_bridge_peer_pin_schema(&conn)?;
     ensure_bridge_peer_address_schema(&conn)?;
@@ -3433,7 +3436,9 @@ fn list_room_items_query(conn: &Connection, room_id: &str) -> AppResult<Vec<Stor
             nonce,
             wrapped_key,
             key_nonce,
-            saved_path
+            saved_path,
+            sender_host_ref,
+            sender_name
         FROM room_items
         WHERE room_id = ?1
         ORDER BY created_at ASC
@@ -3462,7 +3467,9 @@ pub fn get_room_item_by_id(paths: &AppPaths, item_id: &str) -> AppResult<StoredR
             nonce,
             wrapped_key,
             key_nonce,
-            saved_path
+            saved_path,
+            sender_host_ref,
+            sender_name
         FROM room_items
         WHERE id = ?1
           AND EXISTS(
@@ -3509,6 +3516,7 @@ pub fn create_outgoing_text_item(
         RoomItemStatus::Created,
         None,
         None,
+        None,
     )
 }
 
@@ -3550,6 +3558,7 @@ pub fn create_outgoing_file_item_with_metadata(
         file_name,
         resolved_mime_type,
         RoomItemStatus::Created,
+        None,
         None,
         None,
     )
@@ -3623,6 +3632,7 @@ pub fn persist_incoming_item(
     mime_type: Option<String>,
     created_at: i64,
     saved_path: Option<String>,
+    sender: Option<ItemSender>,
 ) -> AppResult<StoredRoomItem> {
     persist_room_item(
         paths,
@@ -3636,6 +3646,7 @@ pub fn persist_incoming_item(
         RoomItemStatus::Received,
         Some(item_id.to_string()),
         Some((created_at, saved_path)),
+        sender,
     )
 }
 
@@ -3649,6 +3660,7 @@ pub fn persist_incoming_file_item_metadata(
     mime_type: Option<String>,
     created_at: i64,
     saved_path: Option<String>,
+    sender: Option<ItemSender>,
 ) -> AppResult<StoredRoomItem> {
     let item = StoredRoomItem {
         id: item_id.to_string(),
@@ -3665,9 +3677,36 @@ pub fn persist_incoming_file_item_metadata(
         wrapped_key: String::new(),
         key_nonce: String::new(),
         saved_path,
+        sender,
     };
     insert_room_item(paths, &item)?;
     Ok(item)
+}
+
+/// The device whose current, connected session on `room_id` uses
+/// `transport_public_key`: the same unique match that authenticates an
+/// incoming item (`bridge_auth::is_current_peer_key`). `None` when there is no
+/// single such session or it has no logical host reference yet.
+pub fn authenticated_item_sender(
+    paths: &AppPaths,
+    room_id: &str,
+    transport_public_key: &str,
+) -> Option<ItemSender> {
+    let mut matches = list_bridge_peer_endpoints(paths, room_id)
+        .ok()?
+        .into_iter()
+        .filter(|peer| {
+            peer.liveness == BridgePeerLiveness::Connected
+                && peer.transport_public_key.as_deref() == Some(transport_public_key)
+        });
+    let peer = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
+    Some(ItemSender {
+        host_ref: peer.logical_host_ref?,
+        name: peer.display_name.filter(|name| !name.trim().is_empty()),
+    })
 }
 
 pub fn set_room_item_status(
@@ -4239,6 +4278,7 @@ pub fn room_item_to_info(
         saved_path: item.saved_path,
         error_message,
         bridge_send_operation: None,
+        sender: item.sender,
     })
 }
 
@@ -4385,6 +4425,7 @@ fn persist_room_item(
     status: RoomItemStatus,
     item_id_override: Option<String>,
     created_saved_override: Option<(i64, Option<String>)>,
+    sender: Option<ItemSender>,
 ) -> AppResult<StoredRoomItem> {
     persist_room_item_with_size(
         paths,
@@ -4399,6 +4440,7 @@ fn persist_room_item(
         status,
         item_id_override,
         created_saved_override,
+        sender,
     )
 }
 
@@ -4415,6 +4457,7 @@ fn persist_room_item_with_size(
     status: RoomItemStatus,
     item_id_override: Option<String>,
     created_saved_override: Option<(i64, Option<String>)>,
+    sender: Option<ItemSender>,
 ) -> AppResult<StoredRoomItem> {
     let id = item_id_override.unwrap_or_else(|| Uuid::new_v4().to_string());
     let relative_path = format!("payloads/{room_id}/item_{id}.bin");
@@ -4445,6 +4488,7 @@ fn persist_room_item_with_size(
         wrapped_key,
         key_nonce,
         saved_path,
+        sender,
     };
 
     if let Err(error) = insert_room_item(paths, &item) {
@@ -4473,9 +4517,11 @@ fn insert_room_item(paths: &AppPaths, item: &StoredRoomItem) -> AppResult<()> {
             nonce,
             wrapped_key,
             key_nonce,
-            saved_path
+            saved_path,
+            sender_host_ref,
+            sender_name
         )
-        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14
+        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16
         WHERE EXISTS(SELECT 1 FROM rooms WHERE id = ?2 AND status != 'burned')
         "#,
         params![
@@ -4492,7 +4538,9 @@ fn insert_room_item(paths: &AppPaths, item: &StoredRoomItem) -> AppResult<()> {
             &item.nonce,
             &item.wrapped_key,
             &item.key_nonce,
-            &item.saved_path
+            &item.saved_path,
+            item.sender.as_ref().map(|sender| sender.host_ref.as_str()),
+            item.sender.as_ref().and_then(|sender| sender.name.as_deref())
         ],
     )?;
     if inserted == 0 {
@@ -4594,6 +4642,21 @@ fn ensure_room_schema(conn: &Connection) -> AppResult<()> {
         conn.execute("ALTER TABLE rooms ADD COLUMN peer_burned_at INTEGER", [])?;
     }
 
+    Ok(())
+}
+
+/// Items kept from before senders were recorded keep both columns empty: a
+/// sender is never inferred for them.
+fn ensure_room_item_schema(conn: &Connection) -> AppResult<()> {
+    let columns = conn
+        .prepare("PRAGMA table_info(room_items)")?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for column in ["sender_host_ref", "sender_name"] {
+        if !columns.iter().any(|existing| existing == column) {
+            conn.execute(&format!("ALTER TABLE room_items ADD COLUMN {column} TEXT"), [])?;
+        }
+    }
     Ok(())
 }
 
@@ -5026,6 +5089,15 @@ fn row_to_room_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredRoomItem>
         wrapped_key: row.get(11)?,
         key_nonce: row.get(12)?,
         saved_path: row.get(13)?,
+        sender: row
+            .get::<_, Option<String>>(14)?
+            .map(|host_ref| -> rusqlite::Result<ItemSender> {
+                Ok(ItemSender {
+                    host_ref,
+                    name: row.get(15)?,
+                })
+            })
+            .transpose()?,
     })
 }
 
@@ -5468,6 +5540,7 @@ mod tests {
             Some("application/octet-stream".into()),
             now_ts(),
             Some(final_path.display().to_string()),
+            None,
         )
         .unwrap();
 
@@ -5506,6 +5579,7 @@ mod tests {
             Some("application/octet-stream".into()),
             now_ts(),
             Some(final_path.display().to_string()),
+            None,
         )
         .unwrap();
 
@@ -5656,6 +5730,54 @@ mod tests {
         assert_eq!(bridge_peer_device_name(&paths, "room", Some("host:v1:aaaa")), "Maris-A");
         assert_eq!(bridge_peer_device_name(&paths, "room", Some("host:v1:bbbb")), "Maris-B");
         assert_eq!(bridge_peer_device_name(&paths, "room", None), "Maris-B");
+        let _ = fs::remove_dir_all(paths.app_data_dir);
+    }
+
+    #[test]
+    fn each_received_item_keeps_its_authenticated_sender_and_older_items_name_none() {
+        let paths = test_paths("pastey_room_item_sender_per_peer");
+        init_database(&paths).unwrap();
+        let master_key = crypto::random_key();
+        create_room(&paths, &master_key, "123456", 5, LocalRole::Joined, Some("room".into()), None).unwrap();
+        persist_incoming_item(&paths, &master_key, "room", "older", PayloadType::Text, b"before senders", None, None, 1, None, None).unwrap();
+        // A database from before senders were recorded: the item has no
+        // sender columns at all until the schema is brought up to date.
+        {
+            let conn = connection(&paths).unwrap();
+            conn.execute("ALTER TABLE room_items DROP COLUMN sender_name", []).unwrap();
+            conn.execute("ALTER TABLE room_items DROP COLUMN sender_host_ref", []).unwrap();
+        }
+        init_database(&paths).unwrap();
+        for (peer, port, name, key) in [
+            ("host:v1:aaaa", 9000, "Maris-A", "peer-key-a"),
+            ("host:v1:cccc", 9001, "Maris-C", "peer-key-c"),
+        ] {
+            record_joined_bridge_peer(&paths, "room", peer, "127.0.0.1", port, name, key, PinModeV1::Add).unwrap();
+        }
+        assert_eq!(authenticated_item_sender(&paths, "room", "unknown-key"), None);
+        for (id, key) in [("from-a", "peer-key-a"), ("from-c", "peer-key-c")] {
+            let sender = authenticated_item_sender(&paths, "room", key);
+            persist_incoming_item(&paths, &master_key, "room", id, PayloadType::Text, id.as_bytes(), None, None, 2, None, sender).unwrap();
+        }
+        persist_incoming_file_item_metadata(&paths, &master_key, "room", "file-from-a", 3, Some("a.bin".into()), None, 3, None, authenticated_item_sender(&paths, "room", "peer-key-a")).unwrap();
+
+        let senders: Vec<(String, Option<ItemSender>)> = list_room_items(&paths, "room")
+            .unwrap()
+            .into_iter()
+            .map(|item| room_item_to_info(&paths, &master_key, item).unwrap())
+            .map(|item| (item.id, item.sender))
+            .collect();
+        let sender = |host_ref: &str, name: &str| Some(ItemSender { host_ref: host_ref.into(), name: Some(name.into()) });
+        assert_eq!(
+            senders,
+            vec![
+                // Never inferred from the Bridge's last-paired peer name.
+                ("older".into(), None),
+                ("from-a".into(), sender("host:v1:aaaa", "Maris-A")),
+                ("from-c".into(), sender("host:v1:cccc", "Maris-C")),
+                ("file-from-a".into(), sender("host:v1:aaaa", "Maris-A")),
+            ]
+        );
         let _ = fs::remove_dir_all(paths.app_data_dir);
     }
 
@@ -5875,6 +5997,7 @@ mod tests {
             Some("text/plain".into()),
             now_ts(),
             Some(paths.inbox_dir.join("keep.txt").display().to_string()),
+            None,
         )
         .unwrap();
 
@@ -6372,6 +6495,7 @@ mod tests {
             Some("application/zip".into()),
             now_ts(),
             Some(missing_path.display().to_string()),
+            None,
         )
         .unwrap();
 
@@ -6416,6 +6540,7 @@ mod tests {
             wrapped_key: "not-base64".into(),
             key_nonce: "not-base64".into(),
             saved_path: None,
+            sender: None,
         };
         insert_room_item(&paths, &broken_text).unwrap();
         fs::create_dir_all(&paths.inbox_dir).unwrap();
@@ -6431,6 +6556,7 @@ mod tests {
             Some("application/zip".into()),
             now_ts(),
             Some(final_path.display().to_string()),
+            None,
         )
         .unwrap();
 
@@ -6476,6 +6602,7 @@ mod tests {
             Some("application/octet-stream".into()),
             now_ts(),
             Some(final_path.display().to_string()),
+            None,
         )
         .unwrap();
 
@@ -6518,6 +6645,7 @@ mod tests {
             Some("application/octet-stream".into()),
             now_ts(),
             Some(first_path.display().to_string()),
+            None,
         )
         .unwrap();
         persist_incoming_file_item_metadata(
@@ -6530,6 +6658,7 @@ mod tests {
             Some("application/octet-stream".into()),
             now_ts(),
             Some(second_path.display().to_string()),
+            None,
         )
         .unwrap();
 
@@ -6570,6 +6699,7 @@ mod tests {
             Some("application/octet-stream".into()),
             now_ts(),
             Some(transient_path.display().to_string()),
+            None,
         )
         .unwrap();
 
@@ -6633,6 +6763,7 @@ mod tests {
             Some("application/octet-stream".into()),
             now_ts(),
             Some(missing_path.display().to_string()),
+            None,
         )
         .unwrap();
 
@@ -6676,6 +6807,7 @@ mod tests {
             Some("application/octet-stream".into()),
             now_ts(),
             Some(outside_path.display().to_string()),
+            None,
         )
         .unwrap();
 
@@ -6711,6 +6843,7 @@ mod tests {
             Some("payload.bin".into()),
             Some("application/octet-stream".into()),
             now_ts(),
+            None,
             None,
         )
         .unwrap();
@@ -6774,6 +6907,7 @@ mod tests {
             Some("image/png".into()),
             now_ts(),
             Some(transient_received.display().to_string()),
+            None,
         )
         .unwrap();
 
@@ -6840,6 +6974,7 @@ mod tests {
             Some("application/octet-stream".into()),
             now_ts(),
             Some(paths.inbox_dir.join("late.bin").display().to_string()),
+            None,
         )
         .is_err());
         assert!(list_room_items(&paths, "room").unwrap().is_empty());
@@ -6871,6 +7006,7 @@ mod tests {
             None,
             Some("text/plain".into()),
             now_ts(),
+            None,
             None,
         )
         .unwrap();
@@ -6918,6 +7054,7 @@ mod tests {
             Some("text/plain".into()),
             now_ts(),
             None,
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -6954,6 +7091,7 @@ mod tests {
             None,
             Some("text/plain".into()),
             now_ts(),
+            None,
             None,
         );
         assert!(detached.is_err());

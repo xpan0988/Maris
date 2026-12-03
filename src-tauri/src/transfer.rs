@@ -153,6 +153,9 @@ enum ActiveFileTransferKind {
         timing: ReceiverTimingSummary,
         /// Ordinary transfers from a Host that resumes (`resume`).
         resume: Option<resume::ReceiverResumeState>,
+        /// The device whose authenticated session started the transfer,
+        /// recorded with the Inbox item it lands as.
+        sender: Option<crate::models::ItemSender>,
     },
 }
 
@@ -3455,6 +3458,7 @@ async fn receive_item_handler(
         upload.mime_type,
         upload.created_at,
         saved_path,
+        storage::authenticated_item_sender(&ctx.state.paths, &room_id, &upload.sender_public_key),
     )
     .is_err()
     {
@@ -3960,6 +3964,11 @@ async fn start_file_transfer_handler(
             received_chunks,
             timing: ReceiverTimingSummary::default(),
             resume: resume_state,
+            sender: storage::authenticated_item_sender(
+                &ctx.state.paths,
+                &room_id,
+                &start.sender_public_key,
+            ),
         },
     };
     emit_event(
@@ -4616,6 +4625,7 @@ async fn finish_file_transfer_handler(
         transferred_bytes,
         expected_chunk_index,
         timing,
+        sender,
         ..
     } = &transfer.kind
     else {
@@ -4959,6 +4969,7 @@ async fn finish_file_transfer_handler(
         mime_type.clone(),
         *created_at,
         Some(final_path.display().to_string()),
+        sender.clone(),
     ) {
         if room_is_burned(&ctx.state, &room_id) || error.message() == ROOM_BURNED_MESSAGE {
             return abort_receiver_finalize_for_burn(
@@ -6344,6 +6355,7 @@ mod tests {
                 received_chunks: vec![false; 4],
                 timing: ReceiverTimingSummary::default(),
                 resume: None,
+                sender: None,
             },
         }
     }
@@ -8010,6 +8022,42 @@ mod join_authentication {
         assert_eq!(host.connected_peers().len(), 1);
     }
 
+    /// Each item received on a Bridge of three records the device whose
+    /// authenticated session delivered it, for texts and for files, whichever
+    /// device was paired last.
+    #[tokio::test]
+    async fn each_received_item_records_the_device_that_sent_it() {
+        let host = HostFixture::new("item-senders").await;
+        let second = Joiner::new("second-device");
+        second.pair(&host, CODE).await.expect("B pairs");
+        const ADD_CODE: &str = "87654321";
+        storage::open_add_device_pairing_window(&host.state.paths, &[41u8; 32], ROOM_ID, storage::now_ts() + 600, ADD_CODE).unwrap();
+        let third = Joiner::new("third-device");
+        third.pair(&host, ADD_CODE).await.expect("C pairs with the add code");
+
+        let client = reqwest::Client::new();
+        let mut sent = Vec::new();
+        for joiner in [&second, &third] {
+            let upload = item_upload(&joiner.secret, &host.server_public_key);
+            sent.push((upload.item_id.clone(), joiner.host_ref.clone()));
+            let status = client.post(format!("{}/items", host.base_url)).json(&upload).send().await.unwrap().status();
+            assert_eq!(status, StatusCode::OK);
+        }
+        let key = start_small_transfer(&host, &second, "from-second").await;
+        for (index, body) in [(0, b"AAAA"), (1, b"BBBB"), (2, b"CCCC")] {
+            assert_eq!(post_chunk(&host, "from-second", index, index, body, &key).await, StatusCode::OK);
+        }
+        let digest = blake3::hash(b"AAAABBBBCCCC").to_hex().to_string();
+        assert_eq!(signed_finish(&host, &second, "from-second", &digest).await, StatusCode::OK);
+        sent.push(("item-from-second".into(), second.host_ref.clone()));
+
+        let items = storage::list_room_items(&host.state.paths, ROOM_ID).unwrap();
+        for (item_id, host_ref) in sent {
+            let item = items.iter().find(|item| item.id == item_id).expect("received");
+            assert_eq!(item.sender.as_ref().map(|sender| sender.host_ref.as_str()), Some(host_ref.as_str()), "{item_id}");
+        }
+    }
+
     /// Decision 1: a legacy Bridge (no verified device key) re-pairs only as
     /// fresh trust. The code holder is admitted, but nothing granted under
     /// the old, unverified peer carries over; Bridge history stays.
@@ -8039,6 +8087,7 @@ mod join_authentication {
             None,
             None,
             storage::now_ts(),
+            None,
             None,
         )
         .unwrap();

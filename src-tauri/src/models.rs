@@ -375,6 +375,20 @@ pub struct RoomItem {
     pub error_message: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bridge_send_operation: Option<BridgeSendOperation>,
+    /// The device whose authenticated session delivered an incoming item.
+    /// Absent for items kept from before senders were recorded: no sender is
+    /// inferred for them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender: Option<ItemSender>,
+}
+
+/// The device an incoming item came from, recorded when it arrived: its
+/// logical host reference and the name it gave for itself, if any.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemSender {
+    pub host_ref: String,
+    pub name: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -545,6 +559,7 @@ pub struct StoredRoomItem {
     pub wrapped_key: String,
     pub key_nonce: String,
     pub saved_path: Option<String>,
+    pub sender: Option<ItemSender>,
 }
 
 /// A remembered device, as this device's user sees it.

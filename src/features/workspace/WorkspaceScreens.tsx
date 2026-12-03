@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { NearbyDevice, NearbyJoinPending, RoomInfo, RoomItem } from "../../lib/types";
 import { MessageCard } from "./BridgeWorkspace";
 import { Badge, Dot, EmptyState, Field, Icon, ListRow, Notice, Segmented } from "./ui";
-import { bridgeCode, uniqueNearbyDevices } from "./workspaceViewModel";
+import { receivedFrom, uniqueNearbyDevices } from "./workspaceViewModel";
 
 export function NewBridgeScreen({
   onCreate,
@@ -143,10 +143,6 @@ export function InboxScreen({ items, rooms, inboxDir, onRevealInFolder, menuButt
   const [filter, setFilter] = useState<InboxFilter>("all");
   const filtered = received.filter((item) => filter === "all" || (filter === "text" ? item.payload_type === "text" : item.payload_type === "file"));
   const count = (value: InboxFilter) => value === "all" ? received.length : received.filter((item) => value === "text" ? item.payload_type === "text" : item.payload_type === "file").length;
-  const bridgeName = (roomId: string) => {
-    const room = rooms.find((candidate) => candidate.id === roomId);
-    return room ? room.peer_device_name ?? `Bridge ${bridgeCode(room)}` : "An ended Bridge";
-  };
   return (
     <section className="page">
       <header className="page-header">{menuButton}<div className="page-header-main"><h1>Inbox</h1><p>Text and files received on this device, from every Bridge.</p></div>
@@ -155,7 +151,7 @@ export function InboxScreen({ items, rooms, inboxDir, onRevealInFolder, menuButt
         <Segmented label="Show" value={filter} onChange={setFilter} options={(["all", "text", "files"] as const).map((value) => ({ value, label: `${value === "all" ? "All" : value === "text" ? "Text" : "Files"} ${count(value)}` }))} />
         {filtered.length === 0 ? <EmptyState title="Nothing here yet">Text and files other devices send you appear here.</EmptyState> : <div className="stack-lg">
           {filtered.map((item) => <div key={item.id} className="stack" style={{ gap: 4 }}>
-            <span className="xsmall subtle">From {bridgeName(item.room_id)}</span>
+            <span className="xsmall subtle">From {receivedFrom(item, rooms.find((room) => room.id === item.room_id))}</span>
             <MessageCard item={item} onRevealInFolder={onRevealInFolder} />
           </div>)}
         </div>}

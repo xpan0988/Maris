@@ -7,7 +7,7 @@ import { chooseInitialBridgeId, reconcileSelectedBridgeId, visibleBridgeRooms } 
 import { ownAsyncDisposer } from "../src/lib/subscriptionLifecycle";
 import { fullAccessDeviceRows, openCodeCopy, showsDeviceList } from "../src/lib/bridgeDevices";
 import { mergeTransferEvent } from "../src/lib/transferState";
-import { uniqueNearbyDevices } from "../src/features/workspace/workspaceViewModel";
+import { receivedFrom, uniqueNearbyDevices } from "../src/features/workspace/workspaceViewModel";
 import {
   activityCounts, changedPaths, currentStep, elapsedLabel, fileChangesLabel, fileStateLabel, grantUsable, journalCount, journalEntries,
   memberStateLabel, needsUser, originLabel, outboxLabel, policyLabel, statusLabel, suggestAlias, summaryDecider, summaryDecision, turnOutcomeLabel, validAlias,
@@ -2486,4 +2486,19 @@ test("a Bridge lists its paired devices only when it has several or can add one,
   const rows = fullAccessDeviceRows(state, twoDevices);
   assert.deepEqual(rows.map((row) => [row.label, row.grant !== null]), [["B", true], ["C", false]]);
   assert.deepEqual(fullAccessDeviceRows({ ...state, devices: state.devices.slice(0, 1) }, twoDevices), []);
+});
+
+test("the Inbox names the recorded sender of each item and never guesses one for older items", () => {
+  const bridge: RoomInfo = { ...room(true), room_code_display: "65695374", peer_device_name: "Maris-C" };
+  const received = (sender?: RoomItem["sender"]): RoomItem => ({ ...item("received"), direction: "incoming", sender });
+  // Two devices of one Bridge: each item keeps its own sender, whichever
+  // device was paired last.
+  assert.equal(receivedFrom(received({ hostRef: "host:v1:aaaa", name: "Maris-A" }), bridge), "Maris-A · Bridge 6569 5374");
+  assert.equal(receivedFrom(received({ hostRef: "host:v1:cccc", name: "Maris-C" }), bridge), "Maris-C · Bridge 6569 5374");
+  // An item from before senders were recorded names only its Bridge, not
+  // the Bridge's legacy peer name.
+  assert.equal(receivedFrom(received(), bridge), "Bridge 6569 5374");
+  assert.equal(receivedFrom(received(null), bridge), "Bridge 6569 5374");
+  assert.equal(receivedFrom(received({ hostRef: "host:v1:gone" }), bridge), "A device of Bridge 6569 5374");
+  assert.equal(receivedFrom(received({ hostRef: "host:v1:aaaa", name: "Maris-A" }), undefined), "An ended Bridge");
 });
