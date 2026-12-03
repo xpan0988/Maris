@@ -178,6 +178,10 @@ pub(crate) struct MemberInviteV1 {
     /// The invitation reached that device (its receipt).
     #[serde(default)]
     pub(crate) sent: bool,
+    /// That device refused it, and this device's user was told once. It is
+    /// still offered: the refusal can pass (a share turned on there).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) refused: bool,
 }
 
 /// Whether the linked device has stored an entry written here.
@@ -905,6 +909,7 @@ impl CollaborationServiceV1 {
             invite: Some(MemberInviteV1 {
                 scope_ref: input.scope_ref,
                 sent: false,
+                refused: false,
             }),
         });
         if newly_linked {
@@ -1170,6 +1175,45 @@ impl CollaborationServiceV1 {
             return Ok(());
         };
         self.settle_entries(collaboration_id, &sent.peer_host_ref, ids, false, "")
+    }
+
+    /// The linked device refused an invitation before acting on it. It stays
+    /// unsent, so a later pass offers it again; this device's user is told
+    /// once, since until then nothing waits there for that device's user.
+    pub(crate) fn refused_offer(&mut self, sent: &OutgoingV1) -> AppResult<()> {
+        let SettlesV1::Invite {
+            collaboration_id,
+            alias,
+        } = &sent.settles
+        else {
+            return Ok(());
+        };
+        let Some(item) = self.items.get_mut(collaboration_id) else {
+            return Ok(());
+        };
+        let label = item
+            .record
+            .link
+            .as_ref()
+            .and_then(|link| link.peer(&sent.peer_host_ref))
+            .map_or_else(|| "The other device".to_owned(), |peer| peer.info.label.clone());
+        let Some(invite) = item
+            .member_mut(alias)
+            .filter(|member| member.peer.as_deref() == Some(&sent.peer_host_ref))
+            .and_then(|member| member.invite.as_mut())
+            .filter(|invite| !invite.sent && !invite.refused && sent.payload["scopeRef"].as_str() == Some(&invite.scope_ref))
+        else {
+            return Ok(());
+        };
+        invite.refused = true;
+        self.save_record(collaboration_id)?;
+        self.attention(
+            collaboration_id,
+            None,
+            format!(
+                "{label} refused the invitation for {alias}, so nothing waits there for its user yet. Its folder may not be shared with this device with Sessions and Agent requests on, or its conversation may already be in another collaboration there. Maris keeps offering it."
+            ),
+        )
     }
 
     fn settle_entries(
@@ -3016,7 +3060,7 @@ pub(crate) async fn sync(runtime: Arc<HostRuntime>) {
                         Sent::PartlyKept => {
                             let _ = runtime.collaborations.lock().refused(&single);
                         }
-                        Sent::Failed => {
+                        Sent::Refused | Sent::Failed => {
                             all = false;
                             break;
                         }
@@ -3026,6 +3070,10 @@ pub(crate) async fn sync(runtime: Arc<HostRuntime>) {
             }
             Sent::PartlyKept => {
                 let _ = runtime.collaborations.lock().refused(&item);
+                true
+            }
+            Sent::Refused => {
+                let _ = runtime.collaborations.lock().refused_offer(&item);
                 true
             }
             Sent::Failed => false,
@@ -3044,6 +3092,10 @@ enum Sent {
     Kept,
     /// The receipt says it kept only part (or, for one entry, none).
     PartlyKept,
+    /// The device refused an invitation or a decline before acting on it.
+    /// It is offered again on a later pass, but no longer holds back what
+    /// follows it for that device. Journal entries never end this way.
+    Refused,
     /// Not delivered, or not known to be: it stays in the outbox.
     Failed,
 }
@@ -3091,6 +3143,13 @@ async fn send_one(
                 == crate::room_control::ControlDeliveryFailureV1::PartlyKept =>
         {
             Sent::PartlyKept
+        }
+        Err(error)
+            if crate::room_control::delivery_failure(&error)
+                == crate::room_control::ControlDeliveryFailureV1::Refused
+                && !matches!(item.settles, SettlesV1::Entries { .. }) =>
+        {
+            Sent::Refused
         }
         Err(_) => Sent::Failed,
     }

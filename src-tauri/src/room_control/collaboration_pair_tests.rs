@@ -169,6 +169,70 @@ async fn a_refused_entry_in_a_batch_is_never_reported_delivered() {
     ));
 }
 
+/// An invitation the other device refuses (its conversation is already in a
+/// collaboration there) is reported here once. It is still offered, but it
+/// no longer holds back later Journal entries for that device.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refused_invitation_is_reported_once_and_does_not_hold_back_later_entries() {
+    let linked = linked().await;
+    let api2 = linked.pair.root.join("mac-api2");
+    std::fs::create_dir_all(&api2).unwrap();
+    let second = linked
+        .mac()
+        .create_released(
+            "orders-v3",
+            "A second collaboration for the same Windows folder",
+            vec![MemberInputV1 {
+                options: Default::default(),
+                alias: "api2".into(),
+                provider: ProviderV1::Codex,
+                workspace: api2.canonicalize().unwrap().to_string_lossy().into(),
+                role: "owns api/".into(),
+            }],
+        )
+        .unwrap();
+    let link = remote::link_for(&linked.pair.mac.runtime.paths, ROOM, None).unwrap();
+    let scope_ref = crate::session_read_access::scope_ref(ROOM, &linked.codex.workspace.to_string_lossy());
+    linked
+        .mac()
+        .invite_member(
+            &second,
+            link,
+            remote::RemoteMemberInputV1 { alias: "web2".into(), provider: ProviderV1::Codex, role: "owns web/".into(), scope_ref },
+            None,
+        )
+        .unwrap();
+    // Queued behind the invitation for the same device.
+    let later = linked
+        .mac()
+        .append_for_test(
+            &linked.id,
+            Some("api"),
+            BasisV1::Claim,
+            EntryBodyV1::Summary { summary: crate::native_agent::PublishedSummaryV1 { done: Some("later".into()), ..Default::default() } },
+        )
+        .unwrap();
+    linked
+        .until("the later entry reached Windows", |linked| linked.windows_entries().iter().any(|entry| entry.id == later))
+        .await;
+    assert!(linked.windows().invitations().iter().all(|invitation| invitation.member.alias != "web2"));
+    let notices = |linked: &LinkedV1| {
+        linked
+            .mac()
+            .view(&second, |_| Default::default())
+            .unwrap()
+            .entries
+            .iter()
+            .filter(|entry| matches!(&entry.body, EntryBodyV1::Attention { text } if text.contains("refused the invitation for web2")))
+            .count()
+    };
+    assert_eq!(notices(&linked), 1);
+    // Later passes offer it again without repeating the notice.
+    remote::sync(linked.pair.mac.runtime.clone()).await;
+    remote::sync(linked.pair.mac.runtime.clone()).await;
+    assert_eq!(notices(&linked), 1);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_member_on_another_device_joins_with_consent_and_messages_cross_with_receipts() {
     let linked = linked().await;

@@ -666,6 +666,11 @@ pub struct RoomControlDeliveryReceipt {
 /// What a sender reads when the receiver's receipt says it did not keep
 /// everything the event carried.
 const PARTLY_KEPT_MESSAGE: &str = "The other device received this but did not keep all of it.";
+/// A collaboration event the receiver refused before acting on it (an
+/// invitation for a conversation already in a collaboration there, say).
+/// Without its own code the sender read the 409 as a replay and sent the
+/// event again forever, holding back everything after it for that device.
+const COLLABORATION_REFUSED_MESSAGE: &str = "The other device refused this collaboration event.";
 
 /// A fully authenticated and encrypted current-session delivery captured
 /// before local Burn removes route/key material. It contains no reusable
@@ -2949,7 +2954,7 @@ pub async fn receive_room_control_event_handler(
                         return control_error(
                             StatusCode::CONFLICT,
                             "collaboration_refused",
-                            "The collaboration event was refused.",
+                            COLLABORATION_REFUSED_MESSAGE,
                         )
                     }
                 }
@@ -4066,6 +4071,7 @@ const DELIVERY_REFUSALS: &[(&str, &str, ControlDeliveryFailureV1)] = {
     use ControlDeliveryFailureV1::*;
     &[
         ("partly_kept", PARTLY_KEPT_MESSAGE, PartlyKept),
+        ("collaboration_refused", COLLABORATION_REFUSED_MESSAGE, Refused),
         ("event_expired", "Room control event expired before delivery.", Expired),
         ("event_replayed", "Room control event was already received.", Replayed),
         ("native_decision_expired", "This request expired.", Rejected),
