@@ -242,10 +242,31 @@ Three copies (A, B, C) ran with the same isolation as above. A, B and C used a d
 | Burn with a connected peer and with the peer offline | Unverified | Not reached in this segment. |
 | Workspace release with a command left running | Unverified | The fake Codex can now leave a detached `sleep` reported as started and never finished (the `bg` flag). It has not been run in the app. |
 
+### Same-machine three-instance acceptance (2026-12-04, third segment)
+
+This segment resumed from `d05beb6` with the same copies, isolation and fake Codex. A, B and C ran a development build with admission enabled. The gate was set only for that build and restored afterwards. No passed scenario was repeated and no provider quota was used. Two more defects were found and fixed:
+
+| Commit | Defect |
+|---|---|
+| `c97a4a9` | When a linked device refused a collaboration invitation, the convener resent it forever without telling anyone, and every later entry for that device waited behind it. The receiver's `collaboration_refused` 409 had no entry in the delivery table, so the sender read it as a replay. The refusal is now classified as Refused. The convener is told once, the invitation is still offered (the refusal can pass), and it no longer holds back later deliveries. The trigger was B, which still had a guest copy that kept AcceptB's conversation in another collaboration. |
+| `e09f459` | In a Bridge of three, the Inbox labelled every received item with the Bridge's peer name, which is the device paired last. B showed A's items as "From Maris-C". Each received item now records the device whose authenticated session delivered it: the logical host ref and that device's own name, for texts and for files. Items from before this change keep both columns empty. The Inbox names only their Bridge and never infers a sender from the legacy peer name. |
+
+| Area | Result | What was seen |
+|---|---|---|
+| Device-name fix (`d05beb6`) in the app | Passed | C's trusted row for A's fingerprint was labelled "Maris-B" before the fix. After re-trusting on the fixed build it is "Maris-A". The Bridge-level name stays the last-paired device, as designed. |
+| Three-Host Collaboration and Pre-plan | Passed after `c97a4a9` | B left its stale guest copy. B and C then accepted A's trio-plan invitations, and A started it with Plan together first. Each planning turn ran read-only (`readOnly`, no network). Gamma proposed r1 (digest `90f674b5ff4a`). Beta's acceptance with digest `000000000000` was refused only on B: "r1's content is 90f674b5ff4a, not 000000000000". C's Journal shows beta's turn with no refusal. Beta and alpha then accepted with the right digest. "Shared plan r1" was adopted on all three Hosts, and each guest got a local approval prompt. Beta's entries reached C marked "on Maris-B", with no relay through A. |
+| Workspace release with a real background command | Passed | Alpha's first implementation turn (not read-only) started a real detached `sleep 1800` in AcceptA and reported it as never finished. A showed: "alpha's turn ended with 1 command its harness never reported finished: `sleep 1800`… Maris does not stop processes". The next turn started in the same folder while the process kept running. File hashes and git HEADs of all three folders matched the earlier snapshot. The process was stopped by hand afterwards. |
+| Inbox sender (`e09f459`) in the app | Passed | On the rebuilt dev bundle, the schema migration added the sender columns, and B's two older items kept no sender. A text from A and a text from C showed on B as "From Maris-A · Bridge 6569 5374" and "From Maris-C · Bridge 6569 5374". The older items show "From Bridge 6569 5374". |
+| Burn with one peer connected and one offline | Passed | C was quit, then A burned the Bridge while B was connected. A kept no Bridge and no Inbox items. A's trio-plan kept only alpha. B marked A's sessions stale, and the convener's Burn removed B's guest collaboration copy. B's Bridge stayed, with C as its peer. Relaunched C reconnected to B directly. A stayed "reconnecting" with no session, and C kept its guest copy of trio-plan, which it can leave. A text from C reached B, recorded as from Maris-C. |
+
+Final regression on `e09f459`, run locally on macOS: 1,127 Rust unit tests and one integration test passed, with 45 ignored. The version check, the frontend build and 91 frontend integration tests also passed.
+
+Finding, not changed: a guest that is offline when the convener burns keeps its collaboration copy, because the burn notice reaches only connected devices. This matches the two-device Bridge, where an offline peer keeps a disconnected copy.
+
 Still outstanding beyond this run:
 
 - Windows and mixed-version pairs.
-- A third device and every three-Host item.
+- Every three-Host item on separate physical machines.
 - Real sleep and wake, and LAN moves.
 - The internet carrier and private-network addresses.
 - Claude Code and real providers.
