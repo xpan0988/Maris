@@ -1,6 +1,6 @@
 # Multi-peer Bridge, then M4 and R5 over it: minimal roadmap (2026-12-01)
 
-Stages L, C and P are implemented. Production multi-peer admission is disabled. The [consolidated physical-device checklist](#physical-device-acceptance-for-stages-l-c-and-p) remains open. Original audit baseline `17f0d59`.
+Stages L, C and P are implemented. Production multi-peer admission is disabled. A [same-machine two-instance run](#same-machine-two-instance-acceptance-2026-12-0304-first-segment) fixed four defects. The [consolidated physical-device checklist](#physical-device-acceptance-for-stages-l-c-and-p) remains open. Original audit baseline `17f0d59`.
 
 This roadmap reconciles the two Remote Office proposals:
 - `remote-office.md`: a two-Host protocol with fences, origin sequences, application acknowledgements, artifact exchange and source release holds;
@@ -188,6 +188,51 @@ On 2026-12-02 the locked, offline macOS Rust regression passed 1,120 unit tests 
 - A recorded the SHA-256 of C's local result file and the presence of a commit checked in C's repository. B received its dependency notice and completed an independent re-derivation. Its prompt and tool view withheld the original progress and digest until then. The convener recorded the agreement, and equal relative claims on B and C validated.
 
 An adopted plan and each member's progress still use Stage C's direct, per-peer delivery. A missing direct pairing can delay another guest's progress view. Verified facts do not move artifacts. A disconnection can leave copies at different revisions temporarily. Previously released local Pre-plan collaborations stay local. Set up the linked membership before the first plan-first release. The linked Preparing screen keeps direct implementation as its default.
+
+### Same-machine two-instance acceptance (2026-12-03/04, first segment)
+
+This run used two copies of the debug app on one Mac (macOS 26.5, Apple M5). Each copy had its own data folder, identity, bundle id, HOME and CODEX_HOME. They ran over the LAN address of that one machine. Codex was a deterministic fake app server with scripted replies. No provider quota was used. Production data and single-instance protection were untouched. Multi-peer admission stayed off, because a two-device Bridge does not need it. **This is not physical-device acceptance:** the checklist below stays open.
+
+Four defects were found and fixed, each with a regression test:
+
+| Commit | Defect |
+|---|---|
+| `a5b89f3` | Any relaunch after receiving a file failed in setup with "invalid nonce size". The per-Bridge key migration tried to unwrap the empty key of a received file. |
+| `24b8a49` | A Pre-plan guest paused as "did not converge" when its member's last budgeted turn was the acceptance that converged. The convener had adopted the plan. |
+| `644bc87` | Every launch revived the original session row that a reconnect had replaced. The Bridge was then titled "3 devices" for one paired device until the peer returned. |
+| `70f71b2` | An open Bridge details panel showed the peer as disconnected after it reconnected. |
+
+After the fixes, Rust passed 1,123 tests with 45 ignored. The frontend build and 90 integration tests passed.
+
+| Area | Result | What was seen |
+|---|---|---|
+| Discovery, code pairing, wrong-code refusal | Passed | The two copies found each other. A wrong code was refused with a message. |
+| Device identity | Passed | Each side's fingerprint matched the other's Settings → This device page, and it stayed the same across restarts. |
+| Reconnect after quit and relaunch | Passed | Each relaunch reconnected without user action. History and the received file were kept. Collaboration entries had no duplicate ids. Before `a5b89f3`, B could not restart after receiving a file. |
+| Text both ways, 3 MiB file | Passed | The received file had the same SHA-256 as the original. |
+| Workspace share and trust | Passed | The other device sees the share name but not its path. |
+| Remote Native Agent | Passed | A request waits for Accept. Deny runs nothing. Stop sends `turn/interrupt`. |
+| Full Access grant and revoke | Passed | Turns start at once while it is on. Revoke needs a confirmation, after which requests wait for Accept again. The share stays. |
+| Invite, accept, release | Passed | The guest waits for the convener's release. |
+| Pre-plan proposal, digest and refusal | Passed | The guest submits and the convener numbers the revision. A wrong digest is refused only to its author. Planning turns run read-only. A later proposal returns both copies to Planning. |
+| Planning budget on the guest | Passed after `24b8a49` | Before the fix, the guest falsely paused. |
+| Adoption, progress and dependencies | Passed | The file artifact's SHA-256 and the commit artifact were both checked on the Host that ran the member. The dependency notice reached its owner. Done tasks carried forward to r2. |
+| Reassignment with the previous owner offline (two-Host form) | Passed | The convener's user adopted r3 while B was offline. t-c showed "waiting for the previous owner's device". After B relaunched: "Maris-B applied plan r3", then "Reassignment cleared", then "Ready: t-c". |
+| Share revocation pauses only its member | Passed | beta paused at the next scheduler pass, not at the moment of the click. An approval given while it was paused started no turn. alpha on A was unaffected. |
+| Forget, then fresh-code re-pair | Passed | Forget required a code to reconnect. The convener ended the collaboration link with a notice. The new code paired, and a spent code was refused. The refusal message is generic: "The other device did not answer". |
+| Workspace-release safety | Passed | The member folders hashed the same before and after revocation, Forget and re-pair. Nothing was moved. |
+| Burn with a connected peer and with the peer offline | Unverified | Left for the next segment. |
+| Live check of `644bc87` and `70f71b2` in the app | Unverified | Covered by tests and the rebuild, not yet seen in the UI. |
+| Third device, refusal of production admission | Unverified | This run had only two copies. The production gate was checked in code only. |
+
+Still outstanding beyond this run:
+
+- Windows and mixed-version pairs.
+- A third device and every three-Host item.
+- Real sleep and wake, and LAN moves.
+- The internet carrier and private-network addresses.
+- Claude Code and real providers.
+- Separate physical machines.
 
 ### Physical-device acceptance for Stages L, C and P
 
