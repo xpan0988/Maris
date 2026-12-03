@@ -3483,20 +3483,28 @@ impl CollaborationServiceV1 {
         if !item.record.plan_first || item.record.phase != PhaseV1::Planning || item.record.state != CollaborationStateV1::Active {
             return Ok(());
         }
+        let converged = latest_revision(item).and_then(|(latest, _, problems)| {
+            (problems.is_empty() && item.record.members.iter().all(|member| member.stance == Some(latest))).then_some(latest)
+        });
         if item
             .record
             .link
             .as_ref()
             .is_some_and(|link| !link.is_home())
         {
-            return self.planning_budget(id);
+            // A guest never adopts: once every member accepts a valid latest
+            // revision it waits for the convener's adoption instead of
+            // pausing because its last budgeted turn was that acceptance.
+            return match converged {
+                Some(_) => Ok(()),
+                None => self.planning_budget(id),
+            };
         }
-        let Some((latest, _, problems)) = latest_revision(item) else {
-            return self.planning_budget(id);
-        };
-        let converged = problems.is_empty() && item.record.members.iter().all(|member| member.stance == Some(latest));
-        if converged {
+        if let Some(latest) = converged {
             return self.adopt(id, latest, false);
+        }
+        if latest_revision(item).is_none() {
+            return self.planning_budget(id);
         }
         self.planning_budget(id)?;
         self.planning_nudge(id)

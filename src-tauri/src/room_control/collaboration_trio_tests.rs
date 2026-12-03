@@ -1230,3 +1230,34 @@ async fn preplan_guest_budget_is_local_and_submissions_are_numbered_once_after_c
         assert_eq!(test.view(host).summary.phase, PhaseV1::Planning);
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preplan_guest_whose_last_budgeted_turn_converges_waits_for_adoption_without_pausing() {
+    let test = CollaborationTrio::invite(true).await;
+    let CollaborationTrio { trio, .. } = &test;
+    test.release_for_planning().await;
+    test.play_plan_turn(&trio.b, "beta", &proposal(PLAN));
+    let digest = test.wait_for_proposal(1).await;
+    test.play_plan_turn(&trio.a, "alpha", &acceptance(1, &digest));
+    test.until("the guest saw alpha accept r1", || {
+        test.view(&trio.c).entries.iter().any(|entry| {
+            entry.member.as_deref() == Some("alpha")
+                && matches!(entry.body, EntryBodyV1::PlanAccepted { revision: 1, .. })
+        })
+    })
+    .await;
+    for _ in 1..3 {
+        test.play_plan_turn(&trio.c, "gamma", "Still planning.");
+    }
+    assert_eq!(test.view(&trio.c).summary.state, CollaborationStateV1::Active);
+    test.play_plan_turn(&trio.c, "gamma", &acceptance(1, &digest));
+    assert_eq!(
+        test.view(&trio.c).summary.state,
+        CollaborationStateV1::Active,
+        "a guest whose last budgeted turn converged must not pause"
+    );
+    test.wait_for_adoption(1).await;
+    for host in [&trio.a, &trio.b, &trio.c] {
+        assert_eq!(test.view(host).summary.state, CollaborationStateV1::Active);
+    }
+}
