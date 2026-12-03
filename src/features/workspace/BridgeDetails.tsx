@@ -60,6 +60,10 @@ export function BridgeDetails({ room, onClose, onRefresh, onBurn, onOpenSettings
 export function BridgeDevices({ room, onOpenDevice }: { room: RoomInfo; onOpenDevice: (hostRef: string | null) => void }) {
   const peers = useMemo(() => roomMembers(room), [room]);
   const [nodeList, setNodeList] = useState<BridgeNodeListProjectionV1 | null>(null);
+  // Read the rows again whenever a session of this Bridge connects, drops or
+  // is replaced, so an open panel never shows a device as disconnected while
+  // the Bridge says it is connected.
+  const sessions = `${room.peer_connected}|${room.pairing_state ?? ""}|${peers.map((peer) => `${peer.peerSessionId}:${peer.liveness}`).join(",")}`;
 
   useEffect(() => {
     let cancelled = false;
@@ -67,7 +71,7 @@ export function BridgeDevices({ room, onOpenDevice }: { room: RoomInfo; onOpenDe
       .then((projection) => { if (!cancelled) setNodeList(projection); })
       .catch(() => { if (!cancelled) setNodeList(null); });
     return () => { cancelled = true; };
-  }, [room.id]);
+  }, [room.id, sessions]);
 
   const rows = nodeList
     ? nodeList.nodes.map((node) => {
