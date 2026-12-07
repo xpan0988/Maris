@@ -1,0 +1,27 @@
+11:10:13 START au1-sonnet-integrate_own-luna0 claude-sonnet-5-5 audit 1 integrate_own src=['au1-sonnet-indep-0', 'au1-luna-indep-0']
+11:10:13 START au2-sonnet-integrate-luna01 claude-sonnet-5-5 audit 2 integrate src=['au2-luna-indep-0', 'au2-luna-indep-1']
+11:10:13 START au2-sonnet-integrate-luna0-sonnet1 claude-sonnet-5-5 audit 2 integrate src=['au2-luna-indep-0', 'au2-sonnet-indep-1']
+11:10:13 START au1-sonnet-integrate-luna0-sonnet1 claude-sonnet-5-5 audit 1 integrate src=['au1-luna-indep-0', 'au1-sonnet-indep-1']
+11:10:13 START au1-sonnet-integrate-luna01 claude-sonnet-5-5 audit 1 integrate src=['au1-luna-indep-0', 'au1-luna-indep-1']
+11:10:22 claude utilization {'five_hour': 0.59, 'seven_day': 0.29}
+11:10:22 DONE  au1-sonnet-integrate_own-luna0 9.0s out=546 fail=None exit=0 recall 11/12 invalid 0
+11:10:22 START au2-sonnet-integrate_own-luna0 claude-sonnet-5-5 audit 2 integrate_own src=['au2-sonnet-indep-0', 'au2-luna-indep-0']
+11:10:31 claude utilization {'five_hour': 0.59, 'seven_day': 0.29}
+11:10:31 DONE  au2-sonnet-integrate_own-luna0 9.2s out=556 fail=None exit=0 recall 11/12 invalid 0
+11:10:31 START au3-sonnet-integrate-luna01 claude-sonnet-5-5 audit 3 integrate src=['au3-luna-indep-0', 'au3-luna-indep-1']
+11:10:33 claude utilization {'five_hour': 0.6, 'seven_day': 0.29}
+11:10:33 DONE  au1-sonnet-integrate-luna0-sonnet1 20.2s out=2224 fail=None exit=0 recall 11/12 invalid 0
+11:10:33 START au3-sonnet-integrate-luna0-sonnet1 claude-sonnet-5-5 audit 3 integrate src=['au3-luna-indep-0', 'au3-sonnet-indep-1']
+11:10:37 claude utilization {'five_hour': 0.6, 'seven_day': 0.29}
+11:10:37 DONE  au2-sonnet-integrate-luna0-sonnet1 24.1s out=2596 fail=None exit=0 recall 11/12 invalid 0
+11:10:37 START au3-sonnet-integrate_own-luna0 claude-sonnet-5-5 audit 3 integrate_own src=['au3-sonnet-indep-0', 'au3-luna-indep-0']
+11:10:42 claude utilization {'five_hour': 0.61, 'seven_day': 0.29}
+11:10:42 DONE  au1-sonnet-integrate-luna01 28.8s out=3395 fail=None exit=0 recall 11/12 invalid 0
+11:10:42 claude utilization {'five_hour': 0.61, 'seven_day': 0.29}
+11:10:42 DONE  au2-sonnet-integrate-luna01 29.0s out=3205 fail=None exit=0 recall 10/12 invalid 0
+11:10:48 claude utilization {'five_hour': 0.62, 'seven_day': 0.3}
+11:10:48 DONE  au3-sonnet-integrate_own-luna0 11.3s out=853 fail=None exit=0 recall 12/12 invalid 0
+11:10:49 claude utilization {'five_hour': 0.62, 'seven_day': 0.3}
+11:10:50 DONE  au3-sonnet-integrate-luna01 18.2s out=2030 fail=None exit=0 recall 12/12 invalid 0
+11:10:57 claude utilization {'five_hour': 0.62, 'seven_day': 0.3}
+11:10:57 DONE  au3-sonnet-integrate-luna0-sonnet1 23.4s out=2746 fail=None exit=0 recall 12/12 invalid 0

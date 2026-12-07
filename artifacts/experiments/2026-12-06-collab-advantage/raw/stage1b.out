@@ -1,0 +1,14 @@
+10:36:13 START tt1-astra-indep-1 gpt-6.2-astra tt 1 indep src=[]
+10:36:13 START tt1-sol-indep-0 gpt-6.2-sol tt 1 indep src=[]
+10:36:13 START tt0-sol-indep-1 gpt-6.2-sol tt 0 indep src=[]
+10:36:13 START tt2-sol-indep-1 gpt-6.2-sol tt 2 indep src=[]
+10:36:13 START tt1-luna-indep-0 gpt-5.6-luna tt 1 indep src=[]
+10:36:13 START tt0-sol-indep-0 gpt-6.2-sol tt 0 indep src=[]
+10:39:50 DONE  tt0-sol-indep-0 217.4s out=7727 fail=None exit=0 cost 10691 feasible True 
+10:39:52 START tt2-luna-indep-0 gpt-5.6-luna tt 2 indep src=[]
+10:40:08 DONE  tt1-astra-indep-1 235.4s out=4807 fail=None exit=0 cost 10582 feasible True 
+10:40:11 DONE  tt1-sol-indep-0 238.0s out=6456 fail=None exit=0 cost 10687 feasible True 
+10:40:11 DONE  tt2-sol-indep-1 238.4s out=6198 fail=None exit=0 cost 11049 feasible True 
+10:40:14 DONE  tt1-luna-indep-0 241.2s out=3726 fail=None exit=0 cost 13255 feasible True 
+10:40:30 DONE  tt0-sol-indep-1 256.9s out=6955 fail=None exit=0 cost 10401 feasible True 
+10:40:58 DONE  tt2-luna-indep-0 66.3s out=2829 fail=None exit=0 cost 11975 feasible True 

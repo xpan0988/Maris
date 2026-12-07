@@ -1,0 +1,312 @@
+{
+ "spec": {
+  "id": "au2-sonnet-integrate-luna01",
+  "task": "audit",
+  "unit": 2,
+  "cond": "integrate",
+  "model": "claude-sonnet-5-5",
+  "src": [
+   "au2-luna-indep-0",
+   "au2-luna-indep-1"
+  ]
+ },
+ "workdir": "/Users/xiyuanpan/research-playgrounds/2026-12-06-collab-advantage/ws/au2-sonnet-integrate-luna01",
+ "agent": {
+  "provider": "claude",
+  "model": "claude-sonnet-5-5",
+  "thread": "aa1f5816-9fa8-49df-86a5-806fbd066584",
+  "exit": 0,
+  "stderr": "",
+  "failed": null,
+  "rate": {
+   "five_hour": 0.61,
+   "seven_day": 0.29
+  },
+  "wall_s": 29.0,
+  "usage": {
+   "input": 16487,
+   "cached": 53732,
+   "output": 3205,
+   "reasoning": 1977
+  },
+  "commands": 2,
+  "final": "he field maximum.\n- **`add_business_days`:** `n == 0` ignores holidays.\n- **`business_days_between`:** the end date is excluded.\n- **`split_args`:** an empty `''` gives no word. `\\$` and `` \\` `` inside double quotes are kept with the backslash.\n- **`allocate`:** negative totals give wrong shares.\n- **`rank`:** `modified` is off by one, and `ordinal` ranks later entries first among ties.\n- **`normalize_path`:** `..` handling is inverted. It is kept in absolute paths and dropped in relative ones."
+ },
+ "score": {
+  "seed": 2,
+  "truth": [
+   "C2",
+   "C7",
+   "B1",
+   "B2",
+   "S3",
+   "S4",
+   "A2",
+   "A3",
+   "K1",
+   "K3",
+   "P3",
+   "P4"
+  ],
+  "exposed": [
+   "A2",
+   "B1",
+   "B2",
+   "C2",
+   "C7",
+   "K1",
+   "K3",
+   "P3",
+   "S3",
+   "S4"
+  ],
+  "recall": 10,
+  "of": 12,
+  "claims": 12,
+  "invalid": 0,
+  "bad_lines": 0,
+  "rows": [
+   {
+    "function": "cron_next",
+    "args": [
+     "1/2 * * * *",
+     "2024-01-01 00:01"
+    ],
+    "expected": "2024-01-01 00:03",
+    "reference": "2024-01-01 00:03",
+    "lib": "2024-01-01 01:01",
+    "kind": "valid",
+    "exposes": [
+     "C2"
+    ]
+   },
+   {
+    "function": "cron_next",
+    "args": [
+     "0 0 29 2 *",
+     "2096-03-01 00:00"
+    ],
+    "expected": "2104-02-29 00:00",
+    "reference": "2104-02-29 00:00",
+    "lib": null,
+    "kind": "valid",
+    "exposes": [
+     "C7"
+    ]
+   },
+   {
+    "function": "add_business_days",
+    "args": [
+     "2024-01-06",
+     0,
+     [
+      "2024-01-08"
+     ]
+    ],
+    "expected": "2024-01-09",
+    "reference": "2024-01-09",
+    "lib": "2024-01-08",
+    "kind": "valid",
+    "exposes": [
+     "B1"
+    ]
+   },
+   {
+    "function": "business_days_between",
+    "args": [
+     "2024-01-01",
+     "2024-01-02",
+     []
+    ],
+    "expected": 1,
+    "reference": 1,
+    "lib": 0,
+    "kind": "valid",
+    "exposes": [
+     "B2"
+    ]
+   },
+   {
+    "function": "split_args",
+    "args": [
+     "''"
+    ],
+    "expected": [
+     ""
+    ],
+    "reference": [
+     ""
+    ],
+    "lib": [],
+    "kind": "valid",
+    "exposes": [
+     "S3"
+    ]
+   },
+   {
+    "function": "split_args",
+    "args": [
+     "\"a\\$b\""
+    ],
+    "expected": [
+     "a$b"
+    ],
+    "reference": [
+     "a$b"
+    ],
+    "lib": [
+     "a\\$b"
+    ],
+    "kind": "valid",
+    "exposes": [
+     "S4"
+    ]
+   },
+   {
+    "function": "allocate",
+    "args": [
+     -5,
+     [
+      1,
+      2
+     ]
+    ],
+    "expected": [
+     -2,
+     -3
+    ],
+    "reference": [
+     -2,
+     -3
+    ],
+    "lib": [
+     -1,
+     -2
+    ],
+    "kind": "valid",
+    "exposes": []
+   },
+   {
+    "function": "allocate",
+    "args": [
+     1000000000000000000000000000000,
+     [
+      1,
+      3
+     ]
+    ],
+    "expected": [
+     250000000000000000000000000000,
+     750000000000000000000000000000
+    ],
+    "reference": [
+     250000000000000000000000000000,
+     750000000000000000000000000000
+    ],
+    "lib": [
+     250000000000000004971156209665,
+     749999999999999944544724451329
+    ],
+    "kind": "valid",
+    "exposes": [
+     "A2"
+    ]
+   },
+   {
+    "function": "rank",
+    "args": [
+     [
+      3,
+      2,
+      2,
+      1
+     ],
+     "modified"
+    ],
+    "expected": [
+     1,
+     3,
+     3,
+     4
+    ],
+    "reference": [
+     1,
+     3,
+     3,
+     4
+    ],
+    "lib": [
+     0,
+     2,
+     2,
+     3
+    ],
+    "kind": "valid",
+    "exposes": [
+     "K3"
+    ]
+   },
+   {
+    "function": "rank",
+    "args": [
+     [
+      3,
+      2,
+      2,
+      1
+     ],
+     "ordinal"
+    ],
+    "expected": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "reference": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "lib": [
+     1,
+     3,
+     2,
+     4
+    ],
+    "kind": "valid",
+    "exposes": [
+     "K1"
+    ]
+   },
+   {
+    "function": "normalize_path",
+    "args": [
+     "../.."
+    ],
+    "expected": "../..",
+    "reference": "../..",
+    "lib": ".",
+    "kind": "valid",
+    "exposes": [
+     "P3"
+    ]
+   },
+   {
+    "function": "normalize_path",
+    "args": [
+     "/../x"
+    ],
+    "expected": "/x",
+    "reference": "/x",
+    "lib": "/../x",
+    "kind": "valid",
+    "exposes": [
+     "P3"
+    ]
+   }
+  ]
+ },
+ "finished": "2026-12-07 11:10:42"
+}

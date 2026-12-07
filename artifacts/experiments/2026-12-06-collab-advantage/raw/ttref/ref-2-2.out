@@ -1,0 +1,2 @@
+nice: setpriority: Operation not permitted
+{"feasible": true, "cost": 11331, "clash": 0, "adjacent": 6835, "sameday": 2986, "overnight": 1085, "late": 425}

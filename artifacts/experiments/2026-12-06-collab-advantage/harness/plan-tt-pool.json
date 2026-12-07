@@ -1,0 +1,191 @@
+[
+{
+"id": "tt2-astra-indep-1",
+"task": "tt",
+"unit": 2,
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "tt1-astra-indep-0",
+"task": "tt",
+"unit": 1,
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "tt0-astra-indep-0",
+"task": "tt",
+"unit": 0,
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "tt2-luna-indep-2",
+"task": "tt",
+"unit": 2,
+"cond": "indep",
+"model": "gpt-5.6-luna"
+},
+{
+"id": "tt0-luna-indep-1",
+"task": "tt",
+"unit": 0,
+"cond": "indep",
+"model": "gpt-5.6-luna"
+},
+{
+"id": "tt2-sol-indep-0",
+"task": "tt",
+"unit": 2,
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "tt1-sol-indep-2",
+"task": "tt",
+"unit": 1,
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "tt0-astra-indep-1",
+"task": "tt",
+"unit": 0,
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "tt2-astra-indep-0",
+"task": "tt",
+"unit": 2,
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "tt1-luna-indep-1",
+"task": "tt",
+"unit": 1,
+"cond": "indep",
+"model": "gpt-5.6-luna"
+},
+{
+"id": "tt0-astra-indep-2",
+"task": "tt",
+"unit": 0,
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "tt0-luna-indep-0",
+"task": "tt",
+"unit": 0,
+"cond": "indep",
+"model": "gpt-5.6-luna"
+},
+{
+"id": "tt0-sol-indep-1",
+"task": "tt",
+"unit": 0,
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "tt1-astra-indep-2",
+"task": "tt",
+"unit": 1,
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "tt2-luna-indep-0",
+"task": "tt",
+"unit": 2,
+"cond": "indep",
+"model": "gpt-5.6-luna"
+},
+{
+"id": "tt1-astra-indep-1",
+"task": "tt",
+"unit": 1,
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "tt0-sol-indep-2",
+"task": "tt",
+"unit": 0,
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "tt2-astra-indep-2",
+"task": "tt",
+"unit": 2,
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "tt2-luna-indep-1",
+"task": "tt",
+"unit": 2,
+"cond": "indep",
+"model": "gpt-5.6-luna"
+},
+{
+"id": "tt1-sol-indep-1",
+"task": "tt",
+"unit": 1,
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "tt1-luna-indep-0",
+"task": "tt",
+"unit": 1,
+"cond": "indep",
+"model": "gpt-5.6-luna"
+},
+{
+"id": "tt2-sol-indep-1",
+"task": "tt",
+"unit": 2,
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "tt2-sol-indep-2",
+"task": "tt",
+"unit": 2,
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "tt1-luna-indep-2",
+"task": "tt",
+"unit": 1,
+"cond": "indep",
+"model": "gpt-5.6-luna"
+},
+{
+"id": "tt0-sol-indep-0",
+"task": "tt",
+"unit": 0,
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "tt1-sol-indep-0",
+"task": "tt",
+"unit": 1,
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "tt0-luna-indep-2",
+"task": "tt",
+"unit": 0,
+"cond": "indep",
+"model": "gpt-5.6-luna"
+}
+]

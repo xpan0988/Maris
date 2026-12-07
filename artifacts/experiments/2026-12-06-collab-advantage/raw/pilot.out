@@ -1,0 +1,55 @@
+17:59:38 START pilot-sol62-impl-cron gpt-6.2-sol impl cron indep src=[]
+17:59:38 START pilot-sol62-impl-busday gpt-6.2-sol impl busday indep src=[]
+17:59:38 START pilot-sol62-impl-split gpt-6.2-sol impl split indep src=[]
+17:59:38 START pilot-sol62-impl-alloc gpt-6.2-sol impl alloc indep src=[]
+17:59:38 START pilot-sol62-impl-rank gpt-6.2-sol impl rank indep src=[]
+18:00:08 DONE  pilot-sol62-impl-alloc 29.3s out=663 fail=None exit=0 pass 42/42 []
+18:00:10 DONE  pilot-sol62-impl-split 31.3s out=786 fail=None exit=0 pass 80/80 []
+18:00:16 DONE  pilot-sol62-impl-busday 37.7s out=992 fail=None exit=0 pass 44/44 []
+18:00:16 DONE  pilot-sol62-impl-rank 38.0s out=762 fail=None exit=0 pass 43/43 []
+18:00:29 DONE  pilot-sol62-impl-cron 50.7s out=1985 fail=None exit=0 pass 88/88 []
+Traceback (most recent call last):
+  File "/Users/xiyuanpan/Pastey/artifacts/experiments/2026-12-06-collab-advantage/harness/run.py", line 154, in <module>
+    log(f"STUCK: {len(pending)} runs wait on missing sources")
+    
+  File "/Users/xiyuanpan/Pastey/artifacts/experiments/2026-12-06-collab-advantage/harness/run.py", line 146, in main
+    def main():
+    
+  File "/Library/Frameworks/Python.framework/Versions/3.14/lib/python3.14/concurrent/futures/_base.py", line 645, in result_iterator
+    yield _result_or_cancel(fs.pop())
+          ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.14/lib/python3.14/concurrent/futures/_base.py", line 312, in _result_or_cancel
+    return fut.result(timeout)
+           ~~~~~~~~~~^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.14/lib/python3.14/concurrent/futures/_base.py", line 454, in result
+    return self.__get_result()
+           ~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.14/lib/python3.14/concurrent/futures/_base.py", line 396, in __get_result
+    raise self._exception
+  File "/Library/Frameworks/Python.framework/Versions/3.14/lib/python3.14/concurrent/futures/thread.py", line 86, in run
+    result = ctx.run(self.task)
+  File "/Library/Frameworks/Python.framework/Versions/3.14/lib/python3.14/concurrent/futures/thread.py", line 73, in run
+    return fn(*args, **kwargs)
+  File "/Users/xiyuanpan/Pastey/artifacts/experiments/2026-12-06-collab-advantage/harness/run.py", line 146, in <lambda>
+    def main():
+    
+  File "/Users/xiyuanpan/Pastey/artifacts/experiments/2026-12-06-collab-advantage/harness/run.py", line 86, in execute
+    resume = None
+            ^^^^^
+  File "/Users/xiyuanpan/Pastey/artifacts/experiments/2026-12-06-collab-advantage/harness/run.py", line 54, in fresh
+    subprocess.run([sys.executable, os.path.join(EXP, "kit", "auditkit.py"), "make", str(spec["unit"]), d], check=True)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/xiyuanpan/Pastey/artifacts/experiments/2026-12-06-collab-advantage/kit/auditkit.py", line 94, in make
+    src = apply(REF_SRC, seed_mutations(seed))
+                         ~~~~~~~~~~~~~~^^^^^^
+  File "/Users/xiyuanpan/Pastey/artifacts/experiments/2026-12-06-collab-advantage/kit/auditkit.py", line 72, in seed_mutations
+    if apply(REF_SRC, ids) is not None and exposed_by_tests(ids) == set(ids):
+                                           ~~~~~~~~~~~~~~~~^^^^^
+  File "/Users/xiyuanpan/Pastey/artifacts/experiments/2026-12-06-collab-advantage/kit/auditkit.py", line 83, in exposed_by_tests
+    r = call(ref, t["fn"], t["args"])
+  File "/Users/xiyuanpan/Pastey/artifacts/experiments/2026-12-06-collab-advantage/kit/auditkit.py", line 50, in call
+    signal.signal(signal.SIGALRM, _alarm)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.14/lib/python3.14/signal.py", line 58, in signal
+    handler = _signal.signal(_enum_to_int(signalnum), _enum_to_int(handler))
+ValueError: signal only works in main thread of the main interpreter

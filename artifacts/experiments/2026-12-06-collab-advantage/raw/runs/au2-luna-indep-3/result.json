@@ -1,0 +1,216 @@
+{
+ "spec": {
+  "id": "au2-luna-indep-3",
+  "task": "audit",
+  "unit": 2,
+  "cond": "indep",
+  "model": "gpt-5.6-luna"
+ },
+ "workdir": "/Users/xiyuanpan/research-playgrounds/2026-12-06-collab-advantage/ws/au2-luna-indep-3",
+ "agent": {
+  "provider": "codex",
+  "model": "gpt-5.6-luna",
+  "thread": "01a24d53-6ae3-7610-99fa-b29f79eb7312",
+  "exit": 0,
+  "stderr": "",
+  "failed": null,
+  "wall_s": 55.1,
+  "usage": {
+   "input": 67692,
+   "cached": 49792,
+   "output": 2573,
+   "reasoning": 1559
+  },
+  "commands": 3,
+  "final": "Audited `lib.py` against `SPEC.md` and recorded 8 verified defects in `claims.jsonl`."
+ },
+ "score": {
+  "seed": 2,
+  "truth": [
+   "C2",
+   "C7",
+   "B1",
+   "B2",
+   "S3",
+   "S4",
+   "A2",
+   "A3",
+   "K1",
+   "K3",
+   "P3",
+   "P4"
+  ],
+  "exposed": [
+   "A3",
+   "B1",
+   "B2",
+   "C2",
+   "K1",
+   "K3",
+   "P3",
+   "S3"
+  ],
+  "recall": 8,
+  "of": 12,
+  "claims": 8,
+  "invalid": 0,
+  "bad_lines": 0,
+  "rows": [
+   {
+    "function": "cron_next",
+    "args": [
+     "5/10 * * * *",
+     "2020-01-01 00:05"
+    ],
+    "expected": "2020-01-01 00:15",
+    "reference": "2020-01-01 00:15",
+    "lib": "2020-01-01 01:05",
+    "kind": "valid",
+    "exposes": [
+     "C2"
+    ]
+   },
+   {
+    "function": "add_business_days",
+    "args": [
+     "2024-01-06",
+     0,
+     [
+      "2024-01-08"
+     ]
+    ],
+    "expected": "2024-01-09",
+    "reference": "2024-01-09",
+    "lib": "2024-01-08",
+    "kind": "valid",
+    "exposes": [
+     "B1"
+    ]
+   },
+   {
+    "function": "business_days_between",
+    "args": [
+     "2024-01-05",
+     "2024-01-08",
+     []
+    ],
+    "expected": 1,
+    "reference": 1,
+    "lib": 0,
+    "kind": "valid",
+    "exposes": [
+     "B2"
+    ]
+   },
+   {
+    "function": "split_args",
+    "args": [
+     "''"
+    ],
+    "expected": [
+     ""
+    ],
+    "reference": [
+     ""
+    ],
+    "lib": [],
+    "kind": "valid",
+    "exposes": [
+     "S3"
+    ]
+   },
+   {
+    "function": "allocate",
+    "args": [
+     -1,
+     [
+      1,
+      1
+     ]
+    ],
+    "expected": [
+     -1,
+     0
+    ],
+    "reference": [
+     -1,
+     0
+    ],
+    "lib": [
+     1,
+     0
+    ],
+    "kind": "valid",
+    "exposes": [
+     "A3"
+    ]
+   },
+   {
+    "function": "rank",
+    "args": [
+     [
+      10,
+      10
+     ],
+     "ordinal"
+    ],
+    "expected": [
+     1,
+     2
+    ],
+    "reference": [
+     1,
+     2
+    ],
+    "lib": [
+     2,
+     1
+    ],
+    "kind": "valid",
+    "exposes": [
+     "K1"
+    ]
+   },
+   {
+    "function": "rank",
+    "args": [
+     [
+      10,
+      10
+     ],
+     "modified"
+    ],
+    "expected": [
+     2,
+     2
+    ],
+    "reference": [
+     2,
+     2
+    ],
+    "lib": [
+     1,
+     1
+    ],
+    "kind": "valid",
+    "exposes": [
+     "K3"
+    ]
+   },
+   {
+    "function": "normalize_path",
+    "args": [
+     "/../b"
+    ],
+    "expected": "/b",
+    "reference": "/b",
+    "lib": "/../b",
+    "kind": "valid",
+    "exposes": [
+     "P3"
+    ]
+   }
+  ]
+ },
+ "finished": "2026-12-07 08:48:17"
+}

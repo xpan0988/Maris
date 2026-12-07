@@ -1,0 +1,242 @@
+{
+ "spec": {
+  "id": "au3-luna-indep-3",
+  "task": "audit",
+  "unit": 3,
+  "cond": "indep",
+  "model": "gpt-5.6-luna"
+ },
+ "workdir": "/Users/xiyuanpan/research-playgrounds/2026-12-06-collab-advantage/ws/au3-luna-indep-3",
+ "agent": {
+  "provider": "codex",
+  "model": "gpt-5.6-luna",
+  "thread": "01a24d54-c1eb-7561-8a08-dabed2725298",
+  "exit": 0,
+  "stderr": "",
+  "failed": null,
+  "wall_s": 175.2,
+  "usage": {
+   "input": 97052,
+   "cached": 78848,
+   "output": 2786,
+   "reasoning": 1162
+  },
+  "commands": 5,
+  "final": "Added 9 verified defect claims to `claims.jsonl`; `lib.py` and `SPEC.md` were not modified."
+ },
+ "score": {
+  "seed": 3,
+  "truth": [
+   "C5",
+   "C8",
+   "B1",
+   "B3",
+   "S4",
+   "S5",
+   "A2",
+   "A4",
+   "K1",
+   "K3",
+   "P1",
+   "P3"
+  ],
+  "exposed": [
+   "A2",
+   "A4",
+   "B1",
+   "B3",
+   "C5",
+   "K1",
+   "P3",
+   "S4",
+   "S5"
+  ],
+  "recall": 9,
+  "of": 12,
+  "claims": 9,
+  "invalid": 0,
+  "bad_lines": 0,
+  "rows": [
+   {
+    "function": "cron_next",
+    "args": [
+     "* * * * *",
+     "2024-01-01 00:00"
+    ],
+    "expected": "2024-01-01 00:01",
+    "reference": "2024-01-01 00:01",
+    "lib": "2024-01-01 00:00",
+    "kind": "valid",
+    "exposes": [
+     "C5"
+    ]
+   },
+   {
+    "function": "add_business_days",
+    "args": [
+     "2024-01-03",
+     -1,
+     [
+      "2024-01-02"
+     ]
+    ],
+    "expected": "2024-01-01",
+    "reference": "2024-01-01",
+    "lib": "2024-01-02",
+    "kind": "valid",
+    "exposes": [
+     "B3"
+    ]
+   },
+   {
+    "function": "add_business_days",
+    "args": [
+     "2024-01-02",
+     0,
+     [
+      "2024-01-02"
+     ]
+    ],
+    "expected": "2024-01-03",
+    "reference": "2024-01-03",
+    "lib": "2024-01-02",
+    "kind": "valid",
+    "exposes": [
+     "B1"
+    ]
+   },
+   {
+    "function": "split_args",
+    "args": [
+     "abc\\"
+    ],
+    "expected": {
+     "raises": "ValueError"
+    },
+    "reference": {
+     "raises": "ValueError"
+    },
+    "lib": [
+     "abc"
+    ],
+    "kind": "valid",
+    "exposes": [
+     "S5"
+    ]
+   },
+   {
+    "function": "split_args",
+    "args": [
+     "\"\\$\""
+    ],
+    "expected": [
+     "$"
+    ],
+    "reference": [
+     "$"
+    ],
+    "lib": [
+     "\\$"
+    ],
+    "kind": "valid",
+    "exposes": [
+     "S4"
+    ]
+   },
+   {
+    "function": "allocate",
+    "args": [
+     1,
+     [
+      -1,
+      2
+     ]
+    ],
+    "expected": {
+     "raises": "ValueError"
+    },
+    "reference": {
+     "raises": "ValueError"
+    },
+    "lib": [
+     -1,
+     2
+    ],
+    "kind": "valid",
+    "exposes": [
+     "A4"
+    ]
+   },
+   {
+    "function": "allocate",
+    "args": [
+     100000000000000000000,
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "expected": [
+     33333333333333333334,
+     33333333333333333333,
+     33333333333333333333
+    ],
+    "reference": [
+     33333333333333333334,
+     33333333333333333333,
+     33333333333333333333
+    ],
+    "lib": [
+     33333333333333331969,
+     33333333333333331969,
+     33333333333333331969
+    ],
+    "kind": "valid",
+    "exposes": [
+     "A2"
+    ]
+   },
+   {
+    "function": "rank",
+    "args": [
+     [
+      2,
+      2
+     ],
+     "ordinal"
+    ],
+    "expected": [
+     1,
+     2
+    ],
+    "reference": [
+     1,
+     2
+    ],
+    "lib": [
+     2,
+     1
+    ],
+    "kind": "valid",
+    "exposes": [
+     "K1"
+    ]
+   },
+   {
+    "function": "normalize_path",
+    "args": [
+     "/../a"
+    ],
+    "expected": "/a",
+    "reference": "/a",
+    "lib": "/../a",
+    "kind": "valid",
+    "exposes": [
+     "P3"
+    ]
+   }
+  ]
+ },
+ "finished": "2026-12-07 08:51:45"
+}

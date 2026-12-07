@@ -1,0 +1,4836 @@
+[
+{
+"id": 0,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"*/15 * * * *",
+"2024-01-01 00:00"
+],
+"expect": "2024-01-01 00:15",
+"clause": "cron.basic"
+},
+{
+"id": 1,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 1 1 *",
+"2024-06-01 12:00"
+],
+"expect": "2025-01-01 00:00",
+"clause": "cron.basic"
+},
+{
+"id": 2,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"30 9 * * *",
+"2024-01-31 23:59"
+],
+"expect": "2024-02-01 09:30",
+"clause": "cron.basic"
+},
+{
+"id": 3,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"* * * * *",
+"2024-02-28 23:59"
+],
+"expect": "2024-02-29 00:00",
+"clause": "cron.strict"
+},
+{
+"id": 4,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"30 9 * * *",
+"2024-01-01 09:30"
+],
+"expect": "2024-01-02 09:30",
+"clause": "cron.strict"
+},
+{
+"id": 5,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"30 9 * * *",
+"2024-01-01 09:29"
+],
+"expect": "2024-01-01 09:30",
+"clause": "cron.strict"
+},
+{
+"id": 6,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 9-17/4 * * *",
+"2024-01-01 13:00"
+],
+"expect": "2024-01-01 17:00",
+"clause": "cron.range_step"
+},
+{
+"id": 7,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"5,10-12 * * * *",
+"2024-01-01 10:10"
+],
+"expect": "2024-01-01 10:11",
+"clause": "cron.range_step"
+},
+{
+"id": 8,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 1-31/10 * *",
+"2024-01-22 00:00"
+],
+"expect": "2024-01-31 00:00",
+"clause": "cron.range_step"
+},
+{
+"id": 9,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"10/20 * * * *",
+"2024-01-01 10:31"
+],
+"expect": "2024-01-01 10:50",
+"clause": "cron.n_step"
+},
+{
+"id": 10,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 20/3 * * *",
+"2024-01-01 20:00"
+],
+"expect": "2024-01-01 23:00",
+"clause": "cron.n_step"
+},
+{
+"id": 11,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 25/3 * *",
+"2024-02-26 00:00"
+],
+"expect": "2024-02-28 00:00",
+"clause": "cron.n_step"
+},
+{
+"id": 12,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 * * MON/2",
+"2024-01-03 00:00"
+],
+"expect": "2024-01-05 00:00",
+"clause": "cron.n_step"
+},
+{
+"id": 13,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 * * MON/2",
+"2024-01-05 00:00"
+],
+"expect": "2024-01-07 00:00",
+"clause": "cron.n_step"
+},
+{
+"id": 14,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"*/7 * * * *",
+"2024-01-01 00:56"
+],
+"expect": "2024-01-01 01:00",
+"clause": "cron.star_step"
+},
+{
+"id": 15,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 */10 * *",
+"2024-01-01 00:00"
+],
+"expect": "2024-01-11 00:00",
+"clause": "cron.star_step"
+},
+{
+"id": 16,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 */10 * *",
+"2024-01-21 00:00"
+],
+"expect": "2024-01-31 00:00",
+"clause": "cron.star_step"
+},
+{
+"id": 17,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 1 */5 *",
+"2024-01-01 00:00"
+],
+"expect": "2024-06-01 00:00",
+"clause": "cron.star_step"
+},
+{
+"id": 18,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 * jan,Jul *",
+"2024-02-10 00:00"
+],
+"expect": "2024-07-01 00:00",
+"clause": "cron.names"
+},
+{
+"id": 19,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 12 * * mon-fri",
+"2024-01-05 12:00"
+],
+"expect": "2024-01-08 12:00",
+"clause": "cron.names"
+},
+{
+"id": 20,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 * * Sun",
+"2024-01-01 00:00"
+],
+"expect": "2024-01-07 00:00",
+"clause": "cron.names"
+},
+{
+"id": 21,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 1 DEC-dec *",
+"2024-01-01 00:00"
+],
+"expect": "2024-12-01 00:00",
+"clause": "cron.names"
+},
+{
+"id": 22,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 * * 7",
+"2024-01-01 00:00"
+],
+"expect": "2024-01-07 00:00",
+"clause": "cron.dow7"
+},
+{
+"id": 23,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 * * 6-7",
+"2024-01-01 00:00"
+],
+"expect": "2024-01-06 00:00",
+"clause": "cron.dow7"
+},
+{
+"id": 24,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 * * 0,7",
+"2024-01-08 00:00"
+],
+"expect": "2024-01-14 00:00",
+"clause": "cron.dow7"
+},
+{
+"id": 25,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 13 * FRI",
+"2024-01-01 00:00"
+],
+"expect": "2024-01-05 00:00",
+"clause": "cron.or"
+},
+{
+"id": 26,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 13 * FRI",
+"2024-01-05 00:00"
+],
+"expect": "2024-01-12 00:00",
+"clause": "cron.or"
+},
+{
+"id": 27,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 1 * MON",
+"2024-01-23 00:00"
+],
+"expect": "2024-01-29 00:00",
+"clause": "cron.or"
+},
+{
+"id": 28,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 */1 * MON",
+"2024-01-02 00:00"
+],
+"expect": "2024-01-03 00:00",
+"clause": "cron.or"
+},
+{
+"id": 29,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 1,15 * 1-5",
+"2024-06-07 00:00"
+],
+"expect": "2024-06-10 00:00",
+"clause": "cron.or"
+},
+{
+"id": 30,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 29 2 MON",
+"2097-03-01 00:00"
+],
+"expect": "2098-02-03 00:00",
+"clause": "cron.or"
+},
+{
+"id": 31,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 * * MON",
+"2024-01-02 00:00"
+],
+"expect": "2024-01-08 00:00",
+"clause": "cron.and_star"
+},
+{
+"id": 32,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 15 * *",
+"2024-01-16 00:00"
+],
+"expect": "2024-02-15 00:00",
+"clause": "cron.and_star"
+},
+{
+"id": 33,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 13 2 *",
+"2024-02-14 00:00"
+],
+"expect": "2025-02-13 00:00",
+"clause": "cron.and_star"
+},
+{
+"id": 34,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 30 2 *",
+"2024-01-01 00:00"
+],
+"expect": null,
+"clause": "cron.horizon"
+},
+{
+"id": 35,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 31 4,6,9,11 *",
+"2024-01-01 00:00"
+],
+"expect": null,
+"clause": "cron.horizon"
+},
+{
+"id": 36,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 29 2 *",
+"2097-03-01 00:00"
+],
+"expect": "2104-02-29 00:00",
+"clause": "cron.horizon"
+},
+{
+"id": 37,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 29 2 *",
+"2024-02-29 00:00"
+],
+"expect": "2028-02-29 00:00",
+"clause": "cron.horizon"
+},
+{
+"id": 38,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 0 31 * *",
+"2024-04-15 00:00"
+],
+"expect": "2024-05-31 00:00",
+"clause": "cron.month_end"
+},
+{
+"id": 39,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"59 23 31 12 *",
+"2024-12-31 23:59"
+],
+"expect": "2025-12-31 23:59",
+"clause": "cron.month_end"
+},
+{
+"id": 40,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"  0   0  * * *  ",
+"2024-01-01 00:00"
+],
+"expect": "2024-01-02 00:00",
+"clause": "cron.spaces"
+},
+{
+"id": 41,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"* * * *",
+"2024-01-01 00:00"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "cron.invalid"
+},
+{
+"id": 42,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"* * * * * *",
+"2024-01-01 00:00"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "cron.invalid"
+},
+{
+"id": 43,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"60 * * * *",
+"2024-01-01 00:00"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "cron.invalid"
+},
+{
+"id": 44,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"* 24 * * *",
+"2024-01-01 00:00"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "cron.invalid"
+},
+{
+"id": 45,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"* * 0 * *",
+"2024-01-01 00:00"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "cron.invalid"
+},
+{
+"id": 46,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"* * * 13 *",
+"2024-01-01 00:00"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "cron.invalid"
+},
+{
+"id": 47,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"* * * * 8",
+"2024-01-01 00:00"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "cron.invalid"
+},
+{
+"id": 48,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"*/0 * * * *",
+"2024-01-01 00:00"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "cron.invalid"
+},
+{
+"id": 49,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"5-1 * * * *",
+"2024-01-01 00:00"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "cron.invalid"
+},
+{
+"id": 50,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+",5 * * * *",
+"2024-01-01 00:00"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "cron.invalid"
+},
+{
+"id": 51,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"* * * * FUN",
+"2024-01-01 00:00"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "cron.invalid"
+},
+{
+"id": 52,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"a * * * *",
+"2024-01-01 00:00"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "cron.invalid"
+},
+{
+"id": 53,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"1-2-3 * * * *",
+"2024-01-01 00:00"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "cron.invalid"
+},
+{
+"id": 54,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"5/ * * * *",
+"2024-01-01 00:00"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "cron.invalid"
+},
+{
+"id": 55,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"* * * JAN-FOO *",
+"2024-01-01 00:00"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "cron.invalid"
+},
+{
+"id": 56,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"* * * * SAT-SUN",
+"2024-01-01 00:00"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "cron.invalid"
+},
+{
+"id": 57,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"1,,2 * * * *",
+"2024-01-01 00:00"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "cron.invalid"
+},
+{
+"id": 58,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-01-05",
+1,
+[]
+],
+"expect": "2024-01-08",
+"clause": "busday.add_pos"
+},
+{
+"id": 59,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-01-12",
+1,
+[
+"2024-01-15",
+"2024-01-01",
+"2024-01-15",
+"2024-01-13"
+]
+],
+"expect": "2024-01-16",
+"clause": "busday.add_pos"
+},
+{
+"id": 60,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-01-02",
+10,
+[
+"2024-01-15",
+"2024-01-01",
+"2024-01-15",
+"2024-01-13"
+]
+],
+"expect": "2024-01-17",
+"clause": "busday.add_pos"
+},
+{
+"id": 61,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-01-03",
+1,
+[]
+],
+"expect": "2024-01-04",
+"clause": "busday.add_pos"
+},
+{
+"id": 62,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-01-06",
+1,
+[]
+],
+"expect": "2024-01-08",
+"clause": "busday.add_from_nonbusiness"
+},
+{
+"id": 63,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-01-15",
+1,
+[
+"2024-01-15",
+"2024-01-01",
+"2024-01-15",
+"2024-01-13"
+]
+],
+"expect": "2024-01-16",
+"clause": "busday.add_from_nonbusiness"
+},
+{
+"id": 64,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-01-07",
+-1,
+[]
+],
+"expect": "2024-01-05",
+"clause": "busday.add_from_nonbusiness"
+},
+{
+"id": 65,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-01-08",
+-1,
+[]
+],
+"expect": "2024-01-05",
+"clause": "busday.add_neg"
+},
+{
+"id": 66,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-01-16",
+-1,
+[
+"2024-01-15",
+"2024-01-01",
+"2024-01-15",
+"2024-01-13"
+]
+],
+"expect": "2024-01-12",
+"clause": "busday.add_neg"
+},
+{
+"id": 67,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-01-02",
+-1,
+[
+"2024-01-15",
+"2024-01-01",
+"2024-01-15",
+"2024-01-13"
+]
+],
+"expect": "2023-12-29",
+"clause": "busday.add_neg"
+},
+{
+"id": 68,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-01-31",
+-15,
+[
+"2024-01-15",
+"2024-01-01",
+"2024-01-15",
+"2024-01-13"
+]
+],
+"expect": "2024-01-09",
+"clause": "busday.add_neg"
+},
+{
+"id": 69,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-01-03",
+0,
+[]
+],
+"expect": "2024-01-03",
+"clause": "busday.add_zero"
+},
+{
+"id": 70,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-01-06",
+0,
+[]
+],
+"expect": "2024-01-08",
+"clause": "busday.add_zero"
+},
+{
+"id": 71,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-01-13",
+0,
+[
+"2024-01-15",
+"2024-01-01",
+"2024-01-15",
+"2024-01-13"
+]
+],
+"expect": "2024-01-16",
+"clause": "busday.add_zero"
+},
+{
+"id": 72,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-01-01",
+0,
+[
+"2024-01-15",
+"2024-01-01",
+"2024-01-15",
+"2024-01-13"
+]
+],
+"expect": "2024-01-02",
+"clause": "busday.add_zero"
+},
+{
+"id": 73,
+"item": "busday",
+"fn": "business_days_between",
+"args": [
+"2024-01-05",
+"2024-01-08",
+[]
+],
+"expect": 1,
+"clause": "busday.between_pos"
+},
+{
+"id": 74,
+"item": "busday",
+"fn": "business_days_between",
+"args": [
+"2024-01-03",
+"2024-01-03",
+[]
+],
+"expect": 0,
+"clause": "busday.between_pos"
+},
+{
+"id": 75,
+"item": "busday",
+"fn": "business_days_between",
+"args": [
+"2024-01-01",
+"2024-01-31",
+[
+"2024-01-15",
+"2024-01-01",
+"2024-01-15",
+"2024-01-13"
+]
+],
+"expect": 21,
+"clause": "busday.between_pos"
+},
+{
+"id": 76,
+"item": "busday",
+"fn": "business_days_between",
+"args": [
+"2024-01-06",
+"2024-01-07",
+[]
+],
+"expect": 0,
+"clause": "busday.between_pos"
+},
+{
+"id": 77,
+"item": "busday",
+"fn": "business_days_between",
+"args": [
+"2024-01-08",
+"2024-01-05",
+[]
+],
+"expect": -1,
+"clause": "busday.between_neg"
+},
+{
+"id": 78,
+"item": "busday",
+"fn": "business_days_between",
+"args": [
+"2024-01-07",
+"2024-01-05",
+[]
+],
+"expect": 0,
+"clause": "busday.between_neg"
+},
+{
+"id": 79,
+"item": "busday",
+"fn": "business_days_between",
+"args": [
+"2024-01-31",
+"2024-01-01",
+[
+"2024-01-15",
+"2024-01-01",
+"2024-01-15",
+"2024-01-13"
+]
+],
+"expect": -21,
+"clause": "busday.between_neg"
+},
+{
+"id": 80,
+"item": "busday",
+"fn": "business_days_between",
+"args": [
+"2024-01-16",
+"2024-01-12",
+[
+"2024-01-15",
+"2024-01-01",
+"2024-01-15",
+"2024-01-13"
+]
+],
+"expect": -1,
+"clause": "busday.between_neg"
+},
+{
+"id": 81,
+"item": "busday",
+"fn": "business_days_between",
+"args": [
+"2023-12-29",
+"2024-01-16",
+[
+"2024-01-15",
+"2024-01-01",
+"2024-01-15",
+"2024-01-13",
+"2024-01-14"
+]
+],
+"expect": 10,
+"clause": "busday.holiday_forms"
+},
+{
+"id": 82,
+"item": "split",
+"fn": "split_args",
+"args": [
+"a b  c"
+],
+"expect": [
+"a",
+"b",
+"c"
+],
+"clause": "split.basic"
+},
+{
+"id": 83,
+"item": "split",
+"fn": "split_args",
+"args": [
+"  a\tb\nc  "
+],
+"expect": [
+"a",
+"b",
+"c"
+],
+"clause": "split.basic"
+},
+{
+"id": 84,
+"item": "split",
+"fn": "split_args",
+"args": [
+""
+],
+"expect": [],
+"clause": "split.basic"
+},
+{
+"id": 85,
+"item": "split",
+"fn": "split_args",
+"args": [
+" \t\n "
+],
+"expect": [],
+"clause": "split.basic"
+},
+{
+"id": 86,
+"item": "split",
+"fn": "split_args",
+"args": [
+"a\\ b"
+],
+"expect": [
+"a b"
+],
+"clause": "split.bs_outside"
+},
+{
+"id": 87,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\\'x"
+],
+"expect": [
+"'x"
+],
+"clause": "split.bs_outside"
+},
+{
+"id": 88,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\\\\"
+],
+"expect": [
+"\\"
+],
+"clause": "split.bs_outside"
+},
+{
+"id": 89,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\\#x"
+],
+"expect": [
+"#x"
+],
+"clause": "split.bs_outside"
+},
+{
+"id": 90,
+"item": "split",
+"fn": "split_args",
+"args": [
+"a\\\"b"
+],
+"expect": [
+"a\"b"
+],
+"clause": "split.bs_outside"
+},
+{
+"id": 91,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\\n"
+],
+"expect": [
+"n"
+],
+"clause": "split.bs_outside"
+},
+{
+"id": 92,
+"item": "split",
+"fn": "split_args",
+"args": [
+"a\\\nb"
+],
+"expect": [
+"ab"
+],
+"clause": "split.continuation"
+},
+{
+"id": 93,
+"item": "split",
+"fn": "split_args",
+"args": [
+"a \\\n b"
+],
+"expect": [
+"a",
+"b"
+],
+"clause": "split.continuation"
+},
+{
+"id": 94,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\\\n"
+],
+"expect": [],
+"clause": "split.continuation"
+},
+{
+"id": 95,
+"item": "split",
+"fn": "split_args",
+"args": [
+"abc\\"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "split.trailing_bs"
+},
+{
+"id": 96,
+"item": "split",
+"fn": "split_args",
+"args": [
+"a b\\"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "split.trailing_bs"
+},
+{
+"id": 97,
+"item": "split",
+"fn": "split_args",
+"args": [
+"'a b'"
+],
+"expect": [
+"a b"
+],
+"clause": "split.single"
+},
+{
+"id": 98,
+"item": "split",
+"fn": "split_args",
+"args": [
+"'a\\'"
+],
+"expect": [
+"a\\"
+],
+"clause": "split.single"
+},
+{
+"id": 99,
+"item": "split",
+"fn": "split_args",
+"args": [
+"'a\"b'"
+],
+"expect": [
+"a\"b"
+],
+"clause": "split.single"
+},
+{
+"id": 100,
+"item": "split",
+"fn": "split_args",
+"args": [
+"'$x \\n'"
+],
+"expect": [
+"$x \\n"
+],
+"clause": "split.single"
+},
+{
+"id": 101,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\"a\\\"b\""
+],
+"expect": [
+"a\"b"
+],
+"clause": "split.double_esc"
+},
+{
+"id": 102,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\"\\$x\""
+],
+"expect": [
+"$x"
+],
+"clause": "split.double_esc"
+},
+{
+"id": 103,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\"\\n\""
+],
+"expect": [
+"\\n"
+],
+"clause": "split.double_esc"
+},
+{
+"id": 104,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\"a\\\\b\""
+],
+"expect": [
+"a\\b"
+],
+"clause": "split.double_esc"
+},
+{
+"id": 105,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\"\\`\""
+],
+"expect": [
+"`"
+],
+"clause": "split.double_esc"
+},
+{
+"id": 106,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\"a\\'b\""
+],
+"expect": [
+"a\\'b"
+],
+"clause": "split.double_esc"
+},
+{
+"id": 107,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\"a b\tc\""
+],
+"expect": [
+"a b\tc"
+],
+"clause": "split.double_esc"
+},
+{
+"id": 108,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\"a\\\nb\""
+],
+"expect": [
+"ab"
+],
+"clause": "split.double_continuation"
+},
+{
+"id": 109,
+"item": "split",
+"fn": "split_args",
+"args": [
+"x\"\\\n\"y"
+],
+"expect": [
+"xy"
+],
+"clause": "split.double_continuation"
+},
+{
+"id": 110,
+"item": "split",
+"fn": "split_args",
+"args": [
+"'abc"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "split.unterminated"
+},
+{
+"id": 111,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\"abc"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "split.unterminated"
+},
+{
+"id": 112,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\"abc\\\""
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "split.unterminated"
+},
+{
+"id": 113,
+"item": "split",
+"fn": "split_args",
+"args": [
+"a'b"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "split.unterminated"
+},
+{
+"id": 114,
+"item": "split",
+"fn": "split_args",
+"args": [
+"a\"b c\"'d'"
+],
+"expect": [
+"ab cd"
+],
+"clause": "split.concat"
+},
+{
+"id": 115,
+"item": "split",
+"fn": "split_args",
+"args": [
+"'a'\"b\"c"
+],
+"expect": [
+"abc"
+],
+"clause": "split.concat"
+},
+{
+"id": 116,
+"item": "split",
+"fn": "split_args",
+"args": [
+"x'' y"
+],
+"expect": [
+"x",
+"y"
+],
+"clause": "split.concat"
+},
+{
+"id": 117,
+"item": "split",
+"fn": "split_args",
+"args": [
+"''"
+],
+"expect": [
+""
+],
+"clause": "split.empty"
+},
+{
+"id": 118,
+"item": "split",
+"fn": "split_args",
+"args": [
+"a '' b"
+],
+"expect": [
+"a",
+"",
+"b"
+],
+"clause": "split.empty"
+},
+{
+"id": 119,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\"\"\"\""
+],
+"expect": [
+""
+],
+"clause": "split.empty"
+},
+{
+"id": 120,
+"item": "split",
+"fn": "split_args",
+"args": [
+"a \"\""
+],
+"expect": [
+"a",
+""
+],
+"clause": "split.empty"
+},
+{
+"id": 121,
+"item": "split",
+"fn": "split_args",
+"args": [
+"'' \"\""
+],
+"expect": [
+"",
+""
+],
+"clause": "split.empty"
+},
+{
+"id": 122,
+"item": "split",
+"fn": "split_args",
+"args": [
+"a #c d\ne"
+],
+"expect": [
+"a",
+"e"
+],
+"clause": "split.comment"
+},
+{
+"id": 123,
+"item": "split",
+"fn": "split_args",
+"args": [
+"a#b"
+],
+"expect": [
+"a#b"
+],
+"clause": "split.comment"
+},
+{
+"id": 124,
+"item": "split",
+"fn": "split_args",
+"args": [
+"#x"
+],
+"expect": [],
+"clause": "split.comment"
+},
+{
+"id": 125,
+"item": "split",
+"fn": "split_args",
+"args": [
+"'#'"
+],
+"expect": [
+"#"
+],
+"clause": "split.comment"
+},
+{
+"id": 126,
+"item": "split",
+"fn": "split_args",
+"args": [
+"a \\#b"
+],
+"expect": [
+"a",
+"#b"
+],
+"clause": "split.comment"
+},
+{
+"id": 127,
+"item": "split",
+"fn": "split_args",
+"args": [
+"a\n#c\nb"
+],
+"expect": [
+"a",
+"b"
+],
+"clause": "split.comment"
+},
+{
+"id": 128,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\"\"#x"
+],
+"expect": [
+"#x"
+],
+"clause": "split.comment"
+},
+{
+"id": 129,
+"item": "split",
+"fn": "split_args",
+"args": [
+"a #'unclosed\nb"
+],
+"expect": [
+"a",
+"b"
+],
+"clause": "split.comment"
+},
+{
+"id": 130,
+"item": "split",
+"fn": "split_args",
+"args": [
+"a\t#c"
+],
+"expect": [
+"a"
+],
+"clause": "split.comment"
+},
+{
+"id": 131,
+"item": "split",
+"fn": "split_args",
+"args": [
+"x #"
+],
+"expect": [
+"x"
+],
+"clause": "split.comment"
+},
+{
+"id": 132,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+10,
+[
+1,
+1,
+1
+]
+],
+"expect": [
+4,
+3,
+3
+],
+"clause": "alloc.basic"
+},
+{
+"id": 133,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+100,
+[
+1,
+2,
+3
+]
+],
+"expect": [
+17,
+33,
+50
+],
+"clause": "alloc.basic"
+},
+{
+"id": 134,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+7,
+[
+5
+]
+],
+"expect": [
+7
+],
+"clause": "alloc.basic"
+},
+{
+"id": 135,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+2,
+[
+1,
+3
+]
+],
+"expect": [
+0,
+2
+],
+"clause": "alloc.tie_weight"
+},
+{
+"id": 136,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+2,
+[
+3,
+1
+]
+],
+"expect": [
+2,
+0
+],
+"clause": "alloc.tie_weight"
+},
+{
+"id": 137,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+6,
+[
+1,
+3,
+1,
+3
+]
+],
+"expect": [
+1,
+2,
+1,
+2
+],
+"clause": "alloc.tie_weight"
+},
+{
+"id": 138,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+5,
+[
+2,
+6,
+6,
+2
+]
+],
+"expect": [
+1,
+2,
+2,
+0
+],
+"clause": "alloc.tie_weight"
+},
+{
+"id": 139,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+1,
+[
+1,
+1,
+1
+]
+],
+"expect": [
+1,
+0,
+0
+],
+"clause": "alloc.tie_index"
+},
+{
+"id": 140,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+2,
+[
+1,
+1,
+1
+]
+],
+"expect": [
+1,
+1,
+0
+],
+"clause": "alloc.tie_index"
+},
+{
+"id": 141,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+5,
+[
+2,
+2,
+2,
+2
+]
+],
+"expect": [
+2,
+1,
+1,
+1
+],
+"clause": "alloc.tie_index"
+},
+{
+"id": 142,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+-10,
+[
+1,
+1,
+1
+]
+],
+"expect": [
+-4,
+-3,
+-3
+],
+"clause": "alloc.negative"
+},
+{
+"id": 143,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+-2,
+[
+1,
+3
+]
+],
+"expect": [
+0,
+-2
+],
+"clause": "alloc.negative"
+},
+{
+"id": 144,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+-1,
+[
+1,
+1
+]
+],
+"expect": [
+-1,
+0
+],
+"clause": "alloc.negative"
+},
+{
+"id": 145,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+5,
+[
+0,
+1,
+0,
+1
+]
+],
+"expect": [
+0,
+3,
+0,
+2
+],
+"clause": "alloc.zero"
+},
+{
+"id": 146,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+0,
+[
+3,
+4
+]
+],
+"expect": [
+0,
+0
+],
+"clause": "alloc.zero"
+},
+{
+"id": 147,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+3,
+[
+0,
+0,
+7
+]
+],
+"expect": [
+0,
+0,
+3
+],
+"clause": "alloc.zero"
+},
+{
+"id": 148,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+5,
+[]
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "alloc.invalid"
+},
+{
+"id": 149,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+5,
+[
+0,
+0
+]
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "alloc.invalid"
+},
+{
+"id": 150,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+5,
+[
+1,
+-1,
+3
+]
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "alloc.invalid"
+},
+{
+"id": 151,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+100000000000000000001,
+[
+1,
+10000000000000000000,
+3
+]
+],
+"expect": [
+10,
+99999999999999999961,
+30
+],
+"clause": "alloc.exact"
+},
+{
+"id": 152,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+1000000000000000000,
+[
+1,
+1,
+1
+]
+],
+"expect": [
+333333333333333334,
+333333333333333333,
+333333333333333333
+],
+"clause": "alloc.exact"
+},
+{
+"id": 153,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+2305843009213693955,
+[
+1099511627776,
+7,
+1099511627776
+]
+],
+"expect": [
+1152921504603176962,
+7340032,
+1152921504603176961
+],
+"clause": "alloc.exact"
+},
+{
+"id": 154,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+10,
+20,
+20,
+5
+],
+"standard"
+],
+"expect": [
+3,
+1,
+1,
+4
+],
+"clause": "rank.standard"
+},
+{
+"id": 155,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+3,
+3,
+3
+],
+"standard"
+],
+"expect": [
+1,
+1,
+1
+],
+"clause": "rank.standard"
+},
+{
+"id": 156,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+null,
+5,
+null,
+5,
+7
+],
+"standard"
+],
+"expect": [
+null,
+2,
+null,
+2,
+1
+],
+"clause": "rank.none"
+},
+{
+"id": 157,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+-1,
+0,
+2.5,
+-1
+],
+"standard"
+],
+"expect": [
+3,
+2,
+1,
+3
+],
+"clause": "rank.desc"
+},
+{
+"id": 158,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+10,
+20,
+20,
+5
+],
+"modified"
+],
+"expect": [
+3,
+2,
+2,
+4
+],
+"clause": "rank.modified"
+},
+{
+"id": 159,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+3,
+3,
+3
+],
+"modified"
+],
+"expect": [
+3,
+3,
+3
+],
+"clause": "rank.modified"
+},
+{
+"id": 160,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+null,
+5,
+null,
+5,
+7
+],
+"modified"
+],
+"expect": [
+null,
+3,
+null,
+3,
+1
+],
+"clause": "rank.none"
+},
+{
+"id": 161,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+-1,
+0,
+2.5,
+-1
+],
+"modified"
+],
+"expect": [
+4,
+2,
+1,
+4
+],
+"clause": "rank.desc"
+},
+{
+"id": 162,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+10,
+20,
+20,
+5
+],
+"dense"
+],
+"expect": [
+2,
+1,
+1,
+3
+],
+"clause": "rank.dense"
+},
+{
+"id": 163,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+3,
+3,
+3
+],
+"dense"
+],
+"expect": [
+1,
+1,
+1
+],
+"clause": "rank.dense"
+},
+{
+"id": 164,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+null,
+5,
+null,
+5,
+7
+],
+"dense"
+],
+"expect": [
+null,
+2,
+null,
+2,
+1
+],
+"clause": "rank.none"
+},
+{
+"id": 165,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+-1,
+0,
+2.5,
+-1
+],
+"dense"
+],
+"expect": [
+3,
+2,
+1,
+3
+],
+"clause": "rank.desc"
+},
+{
+"id": 166,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+10,
+20,
+20,
+5
+],
+"ordinal"
+],
+"expect": [
+3,
+1,
+2,
+4
+],
+"clause": "rank.ordinal"
+},
+{
+"id": 167,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+3,
+3,
+3
+],
+"ordinal"
+],
+"expect": [
+1,
+2,
+3
+],
+"clause": "rank.ordinal"
+},
+{
+"id": 168,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+null,
+5,
+null,
+5,
+7
+],
+"ordinal"
+],
+"expect": [
+null,
+2,
+null,
+3,
+1
+],
+"clause": "rank.none"
+},
+{
+"id": 169,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+-1,
+0,
+2.5,
+-1
+],
+"ordinal"
+],
+"expect": [
+3,
+2,
+1,
+4
+],
+"clause": "rank.desc"
+},
+{
+"id": 170,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+10,
+20,
+20,
+5
+],
+"fractional"
+],
+"expect": [
+3.0,
+1.5,
+1.5,
+4.0
+],
+"clause": "rank.fractional"
+},
+{
+"id": 171,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+3,
+3,
+3
+],
+"fractional"
+],
+"expect": [
+2.0,
+2.0,
+2.0
+],
+"clause": "rank.fractional"
+},
+{
+"id": 172,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+null,
+5,
+null,
+5,
+7
+],
+"fractional"
+],
+"expect": [
+null,
+2.5,
+null,
+2.5,
+1.0
+],
+"clause": "rank.none"
+},
+{
+"id": 173,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+-1,
+0,
+2.5,
+-1
+],
+"fractional"
+],
+"expect": [
+3.5,
+2.0,
+1.0,
+3.5
+],
+"clause": "rank.desc"
+},
+{
+"id": 174,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+10,
+20,
+30
+],
+"standard"
+],
+"expect": [
+3,
+2,
+1
+],
+"clause": "rank.desc"
+},
+{
+"id": 175,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+1,
+1.0,
+2,
+0
+],
+"dense"
+],
+"expect": [
+2,
+2,
+1,
+3
+],
+"clause": "rank.mixed"
+},
+{
+"id": 176,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+0.0,
+-0.0,
+1
+],
+"modified"
+],
+"expect": [
+3,
+3,
+1
+],
+"clause": "rank.mixed"
+},
+{
+"id": 177,
+"item": "rank",
+"fn": "rank",
+"args": [
+[],
+"dense"
+],
+"expect": [],
+"clause": "rank.empty"
+},
+{
+"id": 178,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+null,
+null
+],
+"ordinal"
+],
+"expect": [
+null,
+null
+],
+"clause": "rank.empty"
+},
+{
+"id": 179,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+1,
+2
+],
+"average"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "rank.invalid"
+},
+{
+"id": 180,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+1,
+2
+],
+"Standard"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "rank.invalid"
+},
+{
+"id": 181,
+"item": "rank",
+"fn": "rank",
+"args": [
+[],
+"min"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "rank.invalid"
+},
+{
+"id": 182,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+""
+],
+"expect": ".",
+"clause": "path.empty"
+},
+{
+"id": 183,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"//a/b"
+],
+"expect": "//a/b",
+"clause": "path.prefix"
+},
+{
+"id": 184,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"///a"
+],
+"expect": "/a",
+"clause": "path.prefix"
+},
+{
+"id": 185,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"//"
+],
+"expect": "//",
+"clause": "path.prefix"
+},
+{
+"id": 186,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"/"
+],
+"expect": "/",
+"clause": "path.prefix"
+},
+{
+"id": 187,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"////"
+],
+"expect": "/",
+"clause": "path.prefix"
+},
+{
+"id": 188,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"//.."
+],
+"expect": "//",
+"clause": "path.prefix"
+},
+{
+"id": 189,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"a//b/./c/"
+],
+"expect": "a/b/c",
+"clause": "path.components"
+},
+{
+"id": 190,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"./."
+],
+"expect": ".",
+"clause": "path.components"
+},
+{
+"id": 191,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"a/./"
+],
+"expect": "a",
+"clause": "path.components"
+},
+{
+"id": 192,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"a/../b"
+],
+"expect": "b",
+"clause": "path.dotdot"
+},
+{
+"id": 193,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"a/../.."
+],
+"expect": "..",
+"clause": "path.dotdot"
+},
+{
+"id": 194,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"../a"
+],
+"expect": "../a",
+"clause": "path.dotdot_rel"
+},
+{
+"id": 195,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"a/../../b"
+],
+"expect": "../b",
+"clause": "path.dotdot_rel"
+},
+{
+"id": 196,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"../../a/.."
+],
+"expect": "../..",
+"clause": "path.dotdot_rel"
+},
+{
+"id": 197,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"../.."
+],
+"expect": "../..",
+"clause": "path.dotdot_rel"
+},
+{
+"id": 198,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"/../a"
+],
+"expect": "/a",
+"clause": "path.dotdot_abs"
+},
+{
+"id": 199,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"/a/../../b"
+],
+"expect": "/b",
+"clause": "path.dotdot_abs"
+},
+{
+"id": 200,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"/.."
+],
+"expect": "/",
+"clause": "path.dotdot_abs"
+},
+{
+"id": 201,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"..."
+],
+"expect": "...",
+"clause": "path.names"
+},
+{
+"id": 202,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"a/.../b"
+],
+"expect": "a/.../b",
+"clause": "path.names"
+},
+{
+"id": 203,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+".a/..b/b.."
+],
+"expect": ".a/..b/b..",
+"clause": "path.names"
+},
+{
+"id": 204,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"a/b/.."
+],
+"expect": "a",
+"clause": "path.dotdot"
+},
+{
+"id": 205,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"a/.."
+],
+"expect": ".",
+"clause": "path.dotdot"
+},
+{
+"id": 206,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"10-20/5 * 29 jan,jul 2/2",
+"2063-09-26 11:24"
+],
+"expect": "2064-01-01 00:10",
+"clause": "random"
+},
+{
+"id": 207,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"7/13 0 * */3 2/2",
+"2062-01-15 15:41"
+],
+"expect": "2062-01-17 00:07",
+"clause": "random"
+},
+{
+"id": 208,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"*/5 3/7 28-31 2 2/2",
+"2074-12-26 16:53"
+],
+"expect": "2075-02-02 03:00",
+"clause": "random"
+},
+{
+"id": 209,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"7/13 3/7 15 */3 0",
+"2049-03-03 22:17"
+],
+"expect": "2049-04-04 03:07",
+"clause": "random"
+},
+{
+"id": 210,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 */6 28-31 12 7",
+"2090-01-16 00:46"
+],
+"expect": "2090-12-03 00:00",
+"clause": "random"
+},
+{
+"id": 211,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"7/13 0 1 FEB-apr 7",
+"2088-09-17 17:12"
+],
+"expect": "2089-02-01 00:07",
+"clause": "random"
+},
+{
+"id": 212,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"59 9-17 28-31 12 2/2",
+"2090-11-03 06:30"
+],
+"expect": "2090-12-02 09:59",
+"clause": "random"
+},
+{
+"id": 213,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"* 23 29 * 2/2",
+"2038-07-04 09:30"
+],
+"expect": "2038-07-06 23:00",
+"clause": "random"
+},
+{
+"id": 214,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"15,45 */6 31 12 0",
+"2025-01-05 18:01"
+],
+"expect": "2025-12-07 00:15",
+"clause": "random"
+},
+{
+"id": 215,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"* 9-17 1 * mon-fri",
+"2064-08-04 11:07"
+],
+"expect": "2064-08-04 11:08",
+"clause": "random"
+},
+{
+"id": 216,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"7/13 * 29 2 2/2",
+"2029-02-20 04:00"
+],
+"expect": "2029-02-20 04:07",
+"clause": "random"
+},
+{
+"id": 217,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"15,45 */6 28-31 2 0",
+"2075-04-27 12:48"
+],
+"expect": "2076-02-02 00:15",
+"clause": "random"
+},
+{
+"id": 218,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"10-20/5 9-17 31 * 0",
+"2086-04-12 17:12"
+],
+"expect": "2086-04-14 09:10",
+"clause": "random"
+},
+{
+"id": 219,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"* 0 31 */3 SAT,sun",
+"2077-09-14 07:39"
+],
+"expect": "2077-10-02 00:00",
+"clause": "random"
+},
+{
+"id": 220,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"10-20/5 23 28-31 2 *",
+"2030-10-07 12:34"
+],
+"expect": "2031-02-28 23:10",
+"clause": "random"
+},
+{
+"id": 221,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"7/13 * * 12 2/2",
+"2074-01-17 14:37"
+],
+"expect": "2074-12-01 00:07",
+"clause": "random"
+},
+{
+"id": 222,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"10-20/5 */6 31 jan,jul *",
+"2063-06-11 09:35"
+],
+"expect": "2063-07-31 00:10",
+"clause": "random"
+},
+{
+"id": 223,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"10-20/5 23 15 FEB-apr SAT,sun",
+"2068-08-15 19:30"
+],
+"expect": "2069-02-02 23:10",
+"clause": "random"
+},
+{
+"id": 224,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"* 23 29 12 5",
+"2097-03-14 01:33"
+],
+"expect": "2097-12-06 23:00",
+"clause": "random"
+},
+{
+"id": 225,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"10-20/5 3/7 */10 */3 5",
+"2076-04-04 19:05"
+],
+"expect": "2076-04-10 03:10",
+"clause": "random"
+},
+{
+"id": 226,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"* 9-17 * FEB-apr *",
+"2060-04-05 05:17"
+],
+"expect": "2060-04-05 09:00",
+"clause": "random"
+},
+{
+"id": 227,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 23 */10 2 7",
+"2030-03-04 18:52"
+],
+"expect": "2031-02-01 23:00",
+"clause": "random"
+},
+{
+"id": 228,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"*/5 */6 29 2 mon-fri",
+"2081-10-04 09:32"
+],
+"expect": "2082-02-02 00:00",
+"clause": "random"
+},
+{
+"id": 229,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"0 */6 * * 0",
+"2086-10-02 05:52"
+],
+"expect": "2086-10-06 00:00",
+"clause": "random"
+},
+{
+"id": 230,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"7/13 9-17 15 jan,jul 2/2",
+"2042-12-20 20:37"
+],
+"expect": "2043-01-01 09:07",
+"clause": "random"
+},
+{
+"id": 231,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"59 3/7 28-31 FEB-apr *",
+"2057-11-22 10:22"
+],
+"expect": "2058-02-28 03:59",
+"clause": "random"
+},
+{
+"id": 232,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"59 * * jan,jul 2/2",
+"2097-02-25 03:45"
+],
+"expect": "2097-07-02 00:59",
+"clause": "random"
+},
+{
+"id": 233,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"7/13 3/7 * jan,jul 0",
+"2088-04-03 10:57"
+],
+"expect": "2088-07-04 03:07",
+"clause": "random"
+},
+{
+"id": 234,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"7/13 9-17 */10 jan,jul mon-fri",
+"2027-02-11 22:09"
+],
+"expect": "2027-07-01 09:07",
+"clause": "random"
+},
+{
+"id": 235,
+"item": "cron",
+"fn": "cron_next",
+"args": [
+"7/13 * * * 2/2",
+"2058-09-07 19:33"
+],
+"expect": "2058-09-07 19:46",
+"clause": "random"
+},
+{
+"id": 236,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-02-01",
+-13,
+[
+"2024-02-06",
+"2024-02-15",
+"2024-03-24"
+]
+],
+"expect": "2024-01-15",
+"clause": "random"
+},
+{
+"id": 237,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-03-12",
+21,
+[
+"2024-01-07",
+"2024-01-27",
+"2024-02-14",
+"2024-03-13",
+"2024-03-25"
+]
+],
+"expect": "2024-04-12",
+"clause": "random"
+},
+{
+"id": 238,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-03-06",
+-11,
+[
+"2024-01-06",
+"2024-01-08",
+"2024-03-08",
+"2024-03-12",
+"2024-03-17",
+"2024-03-26",
+"2024-03-30"
+]
+],
+"expect": "2024-02-20",
+"clause": "random"
+},
+{
+"id": 239,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-01-24",
+13,
+[
+"2024-03-21"
+]
+],
+"expect": "2024-02-12",
+"clause": "random"
+},
+{
+"id": 240,
+"item": "busday",
+"fn": "business_days_between",
+"args": [
+"2024-01-17",
+"2024-01-10",
+[
+"2024-01-14",
+"2024-01-27",
+"2024-03-02",
+"2024-03-05",
+"2024-03-07",
+"2024-03-08"
+]
+],
+"expect": -5,
+"clause": "random"
+},
+{
+"id": 241,
+"item": "busday",
+"fn": "business_days_between",
+"args": [
+"2024-01-28",
+"2024-03-13",
+[
+"2024-01-21",
+"2024-02-01",
+"2024-02-02",
+"2024-02-07",
+"2024-02-08",
+"2024-03-24"
+]
+],
+"expect": 29,
+"clause": "random"
+},
+{
+"id": 242,
+"item": "busday",
+"fn": "business_days_between",
+"args": [
+"2024-01-15",
+"2024-01-22",
+[
+"2024-02-02",
+"2024-03-08"
+]
+],
+"expect": 5,
+"clause": "random"
+},
+{
+"id": 243,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-01-19",
+-6,
+[
+"2024-01-08",
+"2024-01-26",
+"2024-02-01",
+"2024-03-02",
+"2024-03-22"
+]
+],
+"expect": "2024-01-11",
+"clause": "random"
+},
+{
+"id": 244,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-02-14",
+17,
+[
+"2024-01-05",
+"2024-01-08",
+"2024-02-04",
+"2024-02-13",
+"2024-03-02",
+"2024-03-06"
+]
+],
+"expect": "2024-03-11",
+"clause": "random"
+},
+{
+"id": 245,
+"item": "busday",
+"fn": "business_days_between",
+"args": [
+"2024-02-19",
+"2024-03-16",
+[
+"2024-01-05",
+"2024-01-10",
+"2024-01-11",
+"2024-01-12",
+"2024-01-14",
+"2024-01-29",
+"2024-03-27"
+]
+],
+"expect": 19,
+"clause": "random"
+},
+{
+"id": 246,
+"item": "busday",
+"fn": "business_days_between",
+"args": [
+"2024-01-10",
+"2024-02-14",
+[]
+],
+"expect": 25,
+"clause": "random"
+},
+{
+"id": 247,
+"item": "busday",
+"fn": "business_days_between",
+"args": [
+"2024-01-30",
+"2024-02-29",
+[
+"2024-01-15",
+"2024-02-03",
+"2024-02-23"
+]
+],
+"expect": 21,
+"clause": "random"
+},
+{
+"id": 248,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-01-15",
+-22,
+[
+"2024-01-12",
+"2024-01-16",
+"2024-02-18",
+"2024-03-19"
+]
+],
+"expect": "2023-12-13",
+"clause": "random"
+},
+{
+"id": 249,
+"item": "busday",
+"fn": "business_days_between",
+"args": [
+"2024-02-13",
+"2024-02-14",
+[
+"2024-01-01",
+"2024-01-11",
+"2024-02-03",
+"2024-03-16",
+"2024-03-20"
+]
+],
+"expect": 1,
+"clause": "random"
+},
+{
+"id": 250,
+"item": "busday",
+"fn": "business_days_between",
+"args": [
+"2024-01-21",
+"2024-01-13",
+[
+"2024-01-15"
+]
+],
+"expect": -4,
+"clause": "random"
+},
+{
+"id": 251,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-01-13",
+13,
+[
+"2024-01-03",
+"2024-01-26",
+"2024-02-01",
+"2024-02-12",
+"2024-03-16",
+"2024-03-30"
+]
+],
+"expect": "2024-02-02",
+"clause": "random"
+},
+{
+"id": 252,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-01-24",
+9,
+[]
+],
+"expect": "2024-02-06",
+"clause": "random"
+},
+{
+"id": 253,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-03-18",
+-2,
+[
+"2024-01-19",
+"2024-02-16",
+"2024-03-21"
+]
+],
+"expect": "2024-03-14",
+"clause": "random"
+},
+{
+"id": 254,
+"item": "busday",
+"fn": "business_days_between",
+"args": [
+"2024-02-08",
+"2024-01-18",
+[
+"2024-03-15"
+]
+],
+"expect": -15,
+"clause": "random"
+},
+{
+"id": 255,
+"item": "busday",
+"fn": "add_business_days",
+"args": [
+"2024-02-03",
+22,
+[
+"2024-01-13",
+"2024-02-29",
+"2024-03-04",
+"2024-03-12",
+"2024-03-23",
+"2024-03-24",
+"2024-03-25",
+"2024-03-30"
+]
+],
+"expect": "2024-03-07",
+"clause": "random"
+},
+{
+"id": 256,
+"item": "split",
+"fn": "split_args",
+"args": [
+" "
+],
+"expect": [],
+"clause": "random"
+},
+{
+"id": 257,
+"item": "split",
+"fn": "split_args",
+"args": [
+" \" \"$  \"  a' "
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "random"
+},
+{
+"id": 258,
+"item": "split",
+"fn": "split_args",
+"args": [
+"x\"\t $\\\t'x"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "random"
+},
+{
+"id": 259,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\ta$\\\"$\""
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "random"
+},
+{
+"id": 260,
+"item": "split",
+"fn": "split_args",
+"args": [
+" \"'\\\"x'"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "random"
+},
+{
+"id": 261,
+"item": "split",
+"fn": "split_args",
+"args": [
+"$$\"\t'\"'   x\t\t"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "random"
+},
+{
+"id": 262,
+"item": "split",
+"fn": "split_args",
+"args": [
+" \n$'' b"
+],
+"expect": [
+"$",
+"b"
+],
+"clause": "random"
+},
+{
+"id": 263,
+"item": "split",
+"fn": "split_args",
+"args": [
+"'$\"$\t$# \t\""
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "random"
+},
+{
+"id": 264,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\t$xa\"\"\\\ta$\"  "
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "random"
+},
+{
+"id": 265,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\\\nax"
+],
+"expect": [
+"ax"
+],
+"clause": "random"
+},
+{
+"id": 266,
+"item": "split",
+"fn": "split_args",
+"args": [
+" #  "
+],
+"expect": [],
+"clause": "random"
+},
+{
+"id": 267,
+"item": "split",
+"fn": "split_args",
+"args": [
+"b\t\"b\"'$aax \t"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "random"
+},
+{
+"id": 268,
+"item": "split",
+"fn": "split_args",
+"args": [
+"xa$\n'\t$\""
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "random"
+},
+{
+"id": 269,
+"item": "split",
+"fn": "split_args",
+"args": [
+"$b# #'"
+],
+"expect": [
+"$b#"
+],
+"clause": "random"
+},
+{
+"id": 270,
+"item": "split",
+"fn": "split_args",
+"args": [
+"'a xbb#"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "random"
+},
+{
+"id": 271,
+"item": "split",
+"fn": "split_args",
+"args": [
+" '\"x '#\" \t#$"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "random"
+},
+{
+"id": 272,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\na\"\t #\n \t\n'\t' "
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "random"
+},
+{
+"id": 273,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\"a\n'\t' a'$x"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "random"
+},
+{
+"id": 274,
+"item": "split",
+"fn": "split_args",
+"args": [
+"#\"\"#\\#$aaa"
+],
+"expect": [],
+"clause": "random"
+},
+{
+"id": 275,
+"item": "split",
+"fn": "split_args",
+"args": [
+" #\txa \n"
+],
+"expect": [],
+"clause": "random"
+},
+{
+"id": 276,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\\"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "random"
+},
+{
+"id": 277,
+"item": "split",
+"fn": "split_args",
+"args": [
+"bxa\t$\t  \n"
+],
+"expect": [
+"bxa",
+"$"
+],
+"clause": "random"
+},
+{
+"id": 278,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\tb'"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "random"
+},
+{
+"id": 279,
+"item": "split",
+"fn": "split_args",
+"args": [
+"a\t\\x\t'a\n$"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "random"
+},
+{
+"id": 280,
+"item": "split",
+"fn": "split_args",
+"args": [
+"$ a$a\\\"  #$"
+],
+"expect": [
+"$",
+"a$a\""
+],
+"clause": "random"
+},
+{
+"id": 281,
+"item": "split",
+"fn": "split_args",
+"args": [
+"a$a\nb\n\n\"\\a"
+],
+"expect": {
+"raises": "ValueError"
+},
+"clause": "random"
+},
+{
+"id": 282,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\\ \nb"
+],
+"expect": [
+" ",
+"b"
+],
+"clause": "random"
+},
+{
+"id": 283,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\n# x x"
+],
+"expect": [],
+"clause": "random"
+},
+{
+"id": 284,
+"item": "split",
+"fn": "split_args",
+"args": [
+"\tax"
+],
+"expect": [
+"ax"
+],
+"clause": "random"
+},
+{
+"id": 285,
+"item": "split",
+"fn": "split_args",
+"args": [
+"#\"bbb $#x"
+],
+"expect": [],
+"clause": "random"
+},
+{
+"id": 286,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+-7471191,
+[
+1
+]
+],
+"expect": [
+-7471191
+],
+"clause": "random"
+},
+{
+"id": 287,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+222081760041,
+[
+1,
+5
+]
+],
+"expect": [
+37013626673,
+185068133368
+],
+"clause": "random"
+},
+{
+"id": 288,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+-173828210288,
+[
+7,
+1,
+3,
+0,
+5,
+3
+]
+],
+"expect": [
+-64041972212,
+-9148853173,
+-27446559519,
+0,
+-45744265865,
+-27446559519
+],
+"clause": "random"
+},
+{
+"id": 289,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+-231390,
+[
+2,
+1000000000000,
+0,
+7,
+5,
+1
+]
+],
+"expect": [
+0,
+-231390,
+0,
+0,
+0,
+0
+],
+"clause": "random"
+},
+{
+"id": 290,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+-75723522990494,
+[
+0,
+1000000000000,
+5,
+0
+]
+],
+"expect": [
+0,
+-75723522990115,
+-379,
+0
+],
+"clause": "random"
+},
+{
+"id": 291,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+8721972419,
+[
+3,
+0,
+7
+]
+],
+"expect": [
+2616591726,
+0,
+6105380693
+],
+"clause": "random"
+},
+{
+"id": 292,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+1913258550,
+[
+1,
+1,
+0,
+3,
+1000000000000
+]
+],
+"expect": [
+0,
+0,
+0,
+0,
+1913258550
+],
+"clause": "random"
+},
+{
+"id": 293,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+256018287080108806,
+[
+0,
+7,
+5,
+1000000000000,
+1000000000000
+]
+],
+"expect": [
+0,
+896064,
+640046,
+128009143539286348,
+128009143539286348
+],
+"clause": "random"
+},
+{
+"id": 294,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+772548839085026578411,
+[
+5,
+0
+]
+],
+"expect": [
+772548839085026578411,
+0
+],
+"clause": "random"
+},
+{
+"id": 295,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+-560,
+[
+1
+]
+],
+"expect": [
+-560
+],
+"clause": "random"
+},
+{
+"id": 296,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+1236560,
+[
+5,
+0,
+2
+]
+],
+"expect": [
+883257,
+0,
+353303
+],
+"clause": "random"
+},
+{
+"id": 297,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+-984345810114918,
+[
+0,
+5,
+3
+]
+],
+"expect": [
+0,
+-615216131321824,
+-369129678793094
+],
+"clause": "random"
+},
+{
+"id": 298,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+-5298052440474,
+[
+0,
+1000000000000,
+0,
+5,
+0
+]
+],
+"expect": [
+0,
+-5298052440448,
+0,
+-26,
+0
+],
+"clause": "random"
+},
+{
+"id": 299,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+-9620208497716954854,
+[
+1,
+5
+]
+],
+"expect": [
+-1603368082952825809,
+-8016840414764129045
+],
+"clause": "random"
+},
+{
+"id": 300,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+889959126829683,
+[
+2
+]
+],
+"expect": [
+889959126829683
+],
+"clause": "random"
+},
+{
+"id": 301,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+-72737691272672796104,
+[
+1000000000000,
+5,
+1
+]
+],
+"expect": [
+-72737691272236369957,
+-363688456,
+-72737691
+],
+"clause": "random"
+},
+{
+"id": 302,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+-930,
+[
+0,
+7,
+2,
+3
+]
+],
+"expect": [
+0,
+-543,
+-155,
+-232
+],
+"clause": "random"
+},
+{
+"id": 303,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+90106,
+[
+2,
+7,
+7
+]
+],
+"expect": [
+11263,
+39422,
+39421
+],
+"clause": "random"
+},
+{
+"id": 304,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+-89368347460409179,
+[
+7
+]
+],
+"expect": [
+-89368347460409179
+],
+"clause": "random"
+},
+{
+"id": 305,
+"item": "alloc",
+"fn": "allocate",
+"args": [
+-63234846143583,
+[
+1000000000000,
+1,
+0,
+2,
+2
+]
+],
+"expect": [
+-63234846143267,
+-63,
+0,
+-127,
+-126
+],
+"clause": "random"
+},
+{
+"id": 306,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+0,
+3.0,
+null,
+3.0,
+1,
+2
+],
+"dense"
+],
+"expect": [
+4,
+1,
+null,
+1,
+3,
+2
+],
+"clause": "random"
+},
+{
+"id": 307,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+2,
+2
+],
+"dense"
+],
+"expect": [
+1,
+1
+],
+"clause": "random"
+},
+{
+"id": 308,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+2,
+0,
+3.0
+],
+"standard"
+],
+"expect": [
+2,
+3,
+1
+],
+"clause": "random"
+},
+{
+"id": 309,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+null,
+0,
+0,
+2
+],
+"fractional"
+],
+"expect": [
+null,
+2.5,
+2.5,
+1.0
+],
+"clause": "random"
+},
+{
+"id": 310,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+3,
+3,
+3.0,
+-1,
+0,
+null
+],
+"dense"
+],
+"expect": [
+1,
+1,
+1,
+3,
+2,
+null
+],
+"clause": "random"
+},
+{
+"id": 311,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+1,
+2,
+2,
+2,
+-1,
+2,
+0,
+null
+],
+"standard"
+],
+"expect": [
+5,
+1,
+1,
+1,
+7,
+1,
+6,
+null
+],
+"clause": "random"
+},
+{
+"id": 312,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+3.0,
+3,
+3
+],
+"modified"
+],
+"expect": [
+3,
+3,
+3
+],
+"clause": "random"
+},
+{
+"id": 313,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+2,
+-1,
+1,
+-1,
+2,
+3.0
+],
+"ordinal"
+],
+"expect": [
+2,
+5,
+4,
+6,
+3,
+1
+],
+"clause": "random"
+},
+{
+"id": 314,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+null,
+2,
+-1,
+1,
+-1,
+null,
+3,
+-1
+],
+"ordinal"
+],
+"expect": [
+null,
+2,
+4,
+3,
+5,
+null,
+1,
+6
+],
+"clause": "random"
+},
+{
+"id": 315,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+0,
+0,
+3.0,
+2,
+3
+],
+"modified"
+],
+"expect": [
+5,
+5,
+2,
+3,
+2
+],
+"clause": "random"
+},
+{
+"id": 316,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+2,
+1,
+3.0
+],
+"ordinal"
+],
+"expect": [
+2,
+3,
+1
+],
+"clause": "random"
+},
+{
+"id": 317,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+3.0,
+0,
+2,
+0,
+3,
+0,
+-1
+],
+"fractional"
+],
+"expect": [
+1.5,
+5.0,
+3.0,
+5.0,
+1.5,
+5.0,
+7.0
+],
+"clause": "random"
+},
+{
+"id": 318,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+2,
+3.0,
+null,
+0,
+1,
+1,
+2,
+3.0
+],
+"dense"
+],
+"expect": [
+2,
+1,
+null,
+4,
+3,
+3,
+2,
+1
+],
+"clause": "random"
+},
+{
+"id": 319,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+3,
+2,
+2,
+null,
+3,
+0,
+2
+],
+"ordinal"
+],
+"expect": [
+1,
+3,
+4,
+null,
+2,
+6,
+5
+],
+"clause": "random"
+},
+{
+"id": 320,
+"item": "rank",
+"fn": "rank",
+"args": [
+[
+3.0,
+null,
+3.0,
+3
+],
+"fractional"
+],
+"expect": [
+2.0,
+null,
+2.0,
+2.0
+],
+"clause": "random"
+},
+{
+"id": 321,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"/a/a/b/a/.x/.."
+],
+"expect": "/a/a/b/a",
+"clause": "random"
+},
+{
+"id": 322,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+""
+],
+"expect": ".",
+"clause": "random"
+},
+{
+"id": 323,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"a/.../...//a"
+],
+"expect": "a/.../.../a",
+"clause": "random"
+},
+{
+"id": 324,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"///..././a/b/../.x"
+],
+"expect": "/.../a/.x",
+"clause": "random"
+},
+{
+"id": 325,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"//..."
+],
+"expect": "//...",
+"clause": "random"
+},
+{
+"id": 326,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"///./b"
+],
+"expect": "/b",
+"clause": "random"
+},
+{
+"id": 327,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"///a"
+],
+"expect": "/a",
+"clause": "random"
+},
+{
+"id": 328,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"..//.../../../."
+],
+"expect": "../..",
+"clause": "random"
+},
+{
+"id": 329,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+""
+],
+"expect": ".",
+"clause": "random"
+},
+{
+"id": 330,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"/./../.x/a"
+],
+"expect": "/.x/a",
+"clause": "random"
+},
+{
+"id": 331,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"//"
+],
+"expect": "//",
+"clause": "random"
+},
+{
+"id": 332,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"///./../.../b/"
+],
+"expect": "/.../b",
+"clause": "random"
+},
+{
+"id": 333,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"//../a/./../../b"
+],
+"expect": "//b",
+"clause": "random"
+},
+{
+"id": 334,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"///"
+],
+"expect": "/",
+"clause": "random"
+},
+{
+"id": 335,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"."
+],
+"expect": ".",
+"clause": "random"
+},
+{
+"id": 336,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"/a/../.x"
+],
+"expect": "/.x",
+"clause": "random"
+},
+{
+"id": 337,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"//."
+],
+"expect": "//",
+"clause": "random"
+},
+{
+"id": 338,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"//.../a/"
+],
+"expect": "//.../a",
+"clause": "random"
+},
+{
+"id": 339,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"///b/./a/.x/..."
+],
+"expect": "/b/a/.x/...",
+"clause": "random"
+},
+{
+"id": 340,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"///a/a/.x/"
+],
+"expect": "/a/a/.x",
+"clause": "random"
+},
+{
+"id": 341,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"./.x/../."
+],
+"expect": ".",
+"clause": "random"
+},
+{
+"id": 342,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"///"
+],
+"expect": "/",
+"clause": "random"
+},
+{
+"id": 343,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"///../.."
+],
+"expect": "/",
+"clause": "random"
+},
+{
+"id": 344,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"/a/.x/."
+],
+"expect": "/a/.x",
+"clause": "random"
+},
+{
+"id": 345,
+"item": "path",
+"fn": "normalize_path",
+"args": [
+"/.././..."
+],
+"expect": "/...",
+"clause": "random"
+}
+]

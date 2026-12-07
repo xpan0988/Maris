@@ -1,0 +1,661 @@
+17:59:38 START pilot-sol62-impl-cron gpt-6.2-sol impl cron indep src=[]
+17:59:38 START pilot-sol62-impl-busday gpt-6.2-sol impl busday indep src=[]
+17:59:38 START pilot-sol62-impl-split gpt-6.2-sol impl split indep src=[]
+17:59:38 START pilot-sol62-impl-alloc gpt-6.2-sol impl alloc indep src=[]
+17:59:38 START pilot-sol62-impl-rank gpt-6.2-sol impl rank indep src=[]
+18:00:08 DONE  pilot-sol62-impl-alloc 29.3s out=663 fail=None exit=0 pass 42/42 []
+18:00:10 DONE  pilot-sol62-impl-split 31.3s out=786 fail=None exit=0 pass 80/80 []
+18:00:16 DONE  pilot-sol62-impl-busday 37.7s out=992 fail=None exit=0 pass 44/44 []
+18:00:16 DONE  pilot-sol62-impl-rank 38.0s out=762 fail=None exit=0 pass 43/43 []
+18:00:29 DONE  pilot-sol62-impl-cron 50.7s out=1985 fail=None exit=0 pass 88/88 []
+18:01:16 START pilot-astra62-impl-cron gpt-6.2-astra impl cron indep src=[]
+18:01:16 START pilot-astra62-impl-split gpt-6.2-astra impl split indep src=[]
+18:01:16 START pilot-astra62-impl-busday gpt-6.2-astra impl busday indep src=[]
+18:01:16 START pilot-sol62-impl-path gpt-6.2-sol impl path indep src=[]
+18:01:16 START pilot-sol62-audit-0 gpt-6.2-sol audit 0 indep src=[]
+18:01:16 START pilot-astra62-audit-0 gpt-6.2-astra audit 0 indep src=[]
+18:01:36 DONE  pilot-sol62-impl-path 20.2s out=475 fail=None exit=0 pass 49/49 []
+18:01:36 START pilot-astra62-impl-alloc gpt-6.2-astra impl alloc indep src=[]
+18:01:42 DONE  pilot-astra62-impl-split 25.6s out=675 fail=None exit=0 pass 80/80 []
+18:01:42 START pilot-astra62-impl-rank gpt-6.2-astra impl rank indep src=[]
+18:01:47 DONE  pilot-astra62-impl-busday 30.6s out=882 fail=None exit=0 pass 44/44 []
+18:01:47 START pilot-astra62-impl-path gpt-6.2-astra impl path indep src=[]
+18:01:51 DONE  pilot-sol62-audit-0 34.7s out=975 fail=None exit=0 recall 12/12 invalid 2
+18:01:51 START pilot-luna56-audit-0 gpt-5.6-luna audit 0 indep src=[]
+18:01:55 DONE  pilot-astra62-audit-0 38.5s out=794 fail=None exit=0 recall 12/12 invalid 4
+18:01:55 START pilot-luna56-impl-cron gpt-5.6-luna impl cron indep src=[]
+18:01:56 DONE  pilot-astra62-impl-cron 39.9s out=1217 fail=None exit=0 pass 88/88 []
+18:01:56 START pilot-luna56-impl-busday gpt-5.6-luna impl busday indep src=[]
+18:01:58 DONE  pilot-astra62-impl-alloc 21.7s out=564 fail=None exit=0 pass 42/42 []
+18:01:58 START pilot-luna56-impl-split gpt-5.6-luna impl split indep src=[]
+18:02:04 DONE  pilot-astra62-impl-rank 22.7s out=627 fail=None exit=0 pass 43/43 []
+18:02:04 START pilot-luna56-impl-alloc gpt-5.6-luna impl alloc indep src=[]
+18:02:06 DONE  pilot-astra62-impl-path 19.1s out=358 fail=None exit=0 pass 49/49 []
+18:02:06 START pilot-luna56-impl-rank gpt-5.6-luna impl rank indep src=[]
+18:02:32 DONE  pilot-luna56-impl-alloc 27.3s out=1026 fail=None exit=0 pass 42/42 []
+18:02:32 START pilot-luna56-impl-path gpt-5.6-luna impl path indep src=[]
+18:02:37 DONE  pilot-luna56-impl-rank 31.5s out=1335 fail=None exit=0 pass 43/43 []
+18:02:40 DONE  pilot-luna56-impl-split 42.1s out=1882 fail=None exit=0 pass 78/80 ['split.continuation']
+18:02:45 DONE  pilot-luna56-audit-0 54.2s out=2476 fail=None exit=0 recall 8/12 invalid 2
+18:02:56 DONE  pilot-luna56-impl-path 23.8s out=880 fail=None exit=0 pass 49/49 []
+18:03:00 DONE  pilot-luna56-impl-cron 59.9s out=2708 fail=None exit=0 pass 88/88 []
+18:04:01 DONE  pilot-luna56-impl-busday 125.1s out=5166 fail=None exit=0 pass 44/44 []
+18:06:20 START pilot-sol62-tt-0 gpt-6.2-sol tt 0 indep src=[]
+18:06:20 START pilot-luna56-tt-0 gpt-5.6-luna tt 0 indep src=[]
+18:08:03 DONE  pilot-luna56-tt-0 102.6s out=2135 fail=None exit=0 cost 15570 feasible True 
+18:10:25 DONE  pilot-sol62-tt-0 245.5s out=6926 fail=None exit=0 cost 10446 feasible True 
+18:14:02 START tt1-astra-indep-0 gpt-6.2-astra tt 1 indep src=[]
+18:14:02 START tt2-astra-indep-1 gpt-6.2-astra tt 2 indep src=[]
+18:14:02 START tt0-luna-indep-1 gpt-5.6-luna tt 0 indep src=[]
+18:14:02 START tt2-luna-indep-2 gpt-5.6-luna tt 2 indep src=[]
+18:14:02 START tt2-sol-indep-0 gpt-6.2-sol tt 2 indep src=[]
+18:14:02 START tt0-astra-indep-0 gpt-6.2-astra tt 0 indep src=[]
+18:16:02 DONE  tt0-luna-indep-1 119.3s out=2612 fail=None exit=0 cost 12701 feasible True 
+18:16:02 START tt1-sol-indep-2 gpt-6.2-sol tt 1 indep src=[]
+18:17:31 DONE  tt2-luna-indep-2 208.8s out=4801 fail=None exit=0 cost 12605 feasible True 
+18:17:31 START tt0-astra-indep-1 gpt-6.2-astra tt 0 indep src=[]
+18:17:35 DONE  tt1-astra-indep-0 213.1s out=4292 fail=None exit=0 cost 10630 feasible True 
+18:17:35 START tt2-astra-indep-0 gpt-6.2-astra tt 2 indep src=[]
+18:18:01 DONE  tt0-astra-indep-0 239.1s out=4266 fail=None exit=0 cost 10907 feasible True 
+18:18:01 START tt1-luna-indep-1 gpt-5.6-luna tt 1 indep src=[]
+18:18:06 DONE  tt2-sol-indep-0 244.0s out=6101 fail=None exit=0 cost 11554 feasible True 
+18:18:06 START tt0-astra-indep-2 gpt-6.2-astra tt 0 indep src=[]
+18:18:12 DONE  tt2-astra-indep-1 249.3s out=5381 fail=None exit=0 cost 10972 feasible True 
+18:18:12 START tt0-luna-indep-0 gpt-5.6-luna tt 0 indep src=[]
+18:20:16 DONE  tt1-sol-indep-2 254.6s out=8320 fail=None exit=0 cost 10677 feasible True 
+18:20:16 START tt0-sol-indep-1 gpt-6.2-sol tt 0 indep src=[]
+18:20:58 DONE  tt0-luna-indep-0 166.5s out=2564 fail=None exit=0 cost 12405 feasible True 
+18:20:58 START tt1-astra-indep-2 gpt-6.2-astra tt 1 indep src=[]
+18:21:01 DONE  tt1-luna-indep-1 179.4s out=3474 fail=None exit=0 cost 14178 feasible True 
+18:21:01 START tt2-luna-indep-0 gpt-5.6-luna tt 2 indep src=[]
+18:21:34 DONE  tt0-astra-indep-1 243.4s out=4882 fail=None exit=0 cost 10295 feasible True 
+18:21:35 START tt1-astra-indep-1 gpt-6.2-astra tt 1 indep src=[]
+18:21:46 DONE  tt2-astra-indep-0 250.7s out=5169 fail=None exit=0 cost 10965 feasible True 
+18:21:46 START tt0-sol-indep-2 gpt-6.2-sol tt 0 indep src=[]
+18:22:19 DONE  tt0-astra-indep-2 253.0s out=5850 fail=None exit=0 cost 10361 feasible True 
+18:22:19 START tt2-astra-indep-2 gpt-6.2-astra tt 2 indep src=[]
+18:23:41 DONE  tt1-astra-indep-2 163.1s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost 11310 feasible True 
+18:23:41 START tt2-luna-indep-1 gpt-5.6-luna tt 2 indep src=[]
+18:23:43 DONE  tt2-astra-indep-2 83.3s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost 12086 feasible True 
+18:23:43 START tt1-sol-indep-1 gpt-6.2-sol tt 1 indep src=[]
+18:23:45 DONE  tt2-luna-indep-1 3.6s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost None feasible False missing or unreadable
+18:23:45 START tt1-luna-indep-0 gpt-5.6-luna tt 1 indep src=[]
+18:23:46 DONE  tt1-sol-indep-1 3.2s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost None feasible False missing or unreadable
+18:23:46 START tt2-sol-indep-1 gpt-6.2-sol tt 2 indep src=[]
+18:23:49 DONE  tt1-luna-indep-0 3.8s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost None feasible False missing or unreadable
+18:23:49 START tt2-sol-indep-2 gpt-6.2-sol tt 2 indep src=[]
+18:23:49 DONE  tt0-sol-indep-2 123.1s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost 10590 feasible True 
+18:23:49 DONE  tt2-luna-indep-0 168.5s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost None feasible False missing or unreadable
+18:23:49 START tt1-luna-indep-2 gpt-5.6-luna tt 1 indep src=[]
+18:23:49 START tt0-sol-indep-0 gpt-6.2-sol tt 0 indep src=[]
+18:23:52 DONE  tt2-sol-indep-1 5.6s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost None feasible False missing or unreadable
+18:23:52 START tt1-sol-indep-0 gpt-6.2-sol tt 1 indep src=[]
+18:23:52 DONE  tt0-sol-indep-1 215.6s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost 10553 feasible True 
+18:23:52 START tt0-luna-indep-2 gpt-5.6-luna tt 0 indep src=[]
+18:23:54 DONE  tt2-sol-indep-2 4.4s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost None feasible False missing or unreadable
+18:23:54 DONE  tt0-sol-indep-0 4.8s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost None feasible False missing or unreadable
+18:23:54 DONE  tt1-luna-indep-2 4.8s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost None feasible False missing or unreadable
+18:23:55 DONE  tt1-sol-indep-0 3.4s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost None feasible False missing or unreadable
+18:23:56 DONE  tt0-luna-indep-2 3.5s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost None feasible False missing or unreadable
+18:23:56 DONE  tt1-astra-indep-1 141.1s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost 10798 feasible True 
+18:24:51 13 tt pool runs hit the Codex 5h usage limit mid-run (truncated); moved to raw/void-ratelimit/, to rerun after 22:49 reset
+22:51:22 START tt1-luna-indep-0 gpt-5.6-luna tt 1 indep src=[]
+22:51:22 START tt0-sol-indep-0 gpt-6.2-sol tt 0 indep src=[]
+22:51:22 START tt1-astra-indep-1 gpt-6.2-astra tt 1 indep src=[]
+22:51:22 START tt0-sol-indep-1 gpt-6.2-sol tt 0 indep src=[]
+22:51:22 START tt2-sol-indep-1 gpt-6.2-sol tt 2 indep src=[]
+22:51:22 START tt1-sol-indep-0 gpt-6.2-sol tt 1 indep src=[]
+23:47:55 DONE  tt1-luna-indep-0 3393.3s out=3564 fail=Reconnecting... 5/5 (stream disconnected before completion: failed to lookup address information: nodename nor servname provided, or not known) exit=0 cost 13236 feasible True 
+23:47:56 START tt2-luna-indep-0 gpt-5.6-luna tt 2 indep src=[]
+23:58:10 DONE  tt2-luna-indep-0 613.8s out=3271 fail=None exit=0 cost 11736 feasible True 
+23:58:11 START au1-luna-indep-2 gpt-5.6-luna audit 1 indep src=[]
+02:01:00 DONE  au1-luna-indep-2 7368.9s out=2783 fail=None exit=0 recall 9/12 invalid 1
+02:01:01 START au1-luna-indep-3 gpt-5.6-luna audit 1 indep src=[]
+07:56:24 DONE  au1-luna-indep-3 21322.2s out=2087 fail=None exit=0 recall 9/12 invalid 1
+08:14:22 START au2-luna-indep-0 gpt-5.6-luna audit 2 indep src=[]
+08:46:19 DONE  tt1-sol-indep-0 35696.8s out=4172 fail=Reconnecting... 2/5 (stream disconnected before completion: idle timeout waiting for websocket) exit=0 cost 10715 feasible True 
+08:46:20 START au1-astra-indep-0 gpt-6.2-astra audit 1 indep src=[]
+08:47:01 DONE  au1-astra-indep-0 40.4s out=1118 fail=None exit=0 recall 12/12 invalid 5
+08:47:15 START au3-luna-indep-1 gpt-5.6-luna audit 3 indep src=[]
+08:47:15 DONE  au2-luna-indep-0 1972.7s out=3347 fail=None exit=0 recall 9/12 invalid 0
+08:47:15 START au1-luna-indep-1 gpt-5.6-luna audit 1 indep src=[]
+08:47:15 DONE  tt0-sol-indep-0 35753.6s out=6256 fail=Reconnecting... 4/5 (stream disconnected before completion: idle timeout waiting for websocket) exit=0 cost 10415 feasible True 
+08:47:15 START au2-luna-indep-2 gpt-5.6-luna audit 2 indep src=[]
+08:47:21 DONE  tt0-sol-indep-1 35759.6s out=5397 fail=Reconnecting... 2/5 (stream disconnected before completion: idle timeout waiting for websocket) exit=0 cost 10337 feasible True 
+08:47:21 START au2-luna-indep-3 gpt-5.6-luna audit 2 indep src=[]
+08:47:30 DONE  tt1-astra-indep-1 35768.2s out=3601 fail=Reconnecting... 2/5 (stream disconnected before completion: idle timeout waiting for websocket) exit=0 cost 11346 feasible True 
+08:47:30 START au1-luna-indep-0 gpt-5.6-luna audit 1 indep src=[]
+08:48:17 DONE  au2-luna-indep-3 55.1s out=2573 fail=None exit=0 recall 8/12 invalid 0
+08:48:18 START au2-astra-indep-0 gpt-6.2-astra audit 2 indep src=[]
+08:48:22 DONE  tt2-sol-indep-1 35820.6s out=6873 fail=Reconnecting... 4/5 (stream disconnected before completion: idle timeout waiting for websocket) exit=0 cost 10992 feasible True 
+08:48:22 START au3-luna-indep-2 gpt-5.6-luna audit 3 indep src=[]
+08:48:25 DONE  au1-luna-indep-1 69.5s out=2875 fail=None exit=0 recall 9/12 invalid 2
+08:48:25 START au2-sol-indep-0 gpt-6.2-sol audit 2 indep src=[]
+08:48:28 DONE  au3-luna-indep-1 72.8s out=2410 fail=None exit=0 recall 10/12 invalid 0
+08:48:28 START au1-sol-indep-0 gpt-6.2-sol audit 1 indep src=[]
+08:48:45 DONE  au2-luna-indep-2 89.5s out=3652 fail=None exit=0 recall 8/12 invalid 2
+08:48:45 START au2-luna-indep-1 gpt-5.6-luna audit 2 indep src=[]
+08:48:49 DONE  au2-astra-indep-0 31.7s out=815 fail=None exit=0 recall 12/12 invalid 4
+08:48:49 START au3-luna-indep-3 gpt-5.6-luna audit 3 indep src=[]
+08:50:00 DONE  au1-luna-indep-0 150.1s out=3778 fail=None exit=0 recall 9/12 invalid 0
+08:50:01 START au3-luna-indep-0 gpt-5.6-luna audit 3 indep src=[]
+08:50:03 DONE  au3-luna-indep-2 100.8s out=2251 fail=None exit=0 recall 9/12 invalid 1
+08:50:13 DONE  au1-sol-indep-0 105.5s out=1910 fail=None exit=0 recall 12/12 invalid 0
+08:50:18 DONE  au2-sol-indep-0 113.5s out=2141 fail=None exit=0 recall 12/12 invalid 3
+08:51:16 DONE  au2-luna-indep-1 150.8s out=3479 fail=None exit=0 recall 7/12 invalid 1
+08:51:45 DONE  au3-luna-indep-3 175.2s out=2786 fail=None exit=0 recall 9/12 invalid 0
+08:51:51 DONE  au3-luna-indep-0 109.8s out=2560 fail=None exit=0 recall 12/12 invalid 0
+10:36:02 7 tt runs of stage1 voided (machine sleep/network loss overnight: wall 614-35820 s, reconnect errors); moved to raw/void-network/
+10:36:13 START tt1-astra-indep-1 gpt-6.2-astra tt 1 indep src=[]
+10:36:13 START tt1-sol-indep-0 gpt-6.2-sol tt 1 indep src=[]
+10:36:13 START tt0-sol-indep-1 gpt-6.2-sol tt 0 indep src=[]
+10:36:13 START tt2-sol-indep-1 gpt-6.2-sol tt 2 indep src=[]
+10:36:13 START tt1-luna-indep-0 gpt-5.6-luna tt 1 indep src=[]
+10:36:13 START tt0-sol-indep-0 gpt-6.2-sol tt 0 indep src=[]
+10:39:50 DONE  tt0-sol-indep-0 217.4s out=7727 fail=None exit=0 cost 10691 feasible True 
+10:39:52 START tt2-luna-indep-0 gpt-5.6-luna tt 2 indep src=[]
+10:40:08 DONE  tt1-astra-indep-1 235.4s out=4807 fail=None exit=0 cost 10582 feasible True 
+10:40:11 DONE  tt1-sol-indep-0 238.0s out=6456 fail=None exit=0 cost 10687 feasible True 
+10:40:11 DONE  tt2-sol-indep-1 238.4s out=6198 fail=None exit=0 cost 11049 feasible True 
+10:40:14 DONE  tt1-luna-indep-0 241.2s out=3726 fail=None exit=0 cost 13255 feasible True 
+10:40:30 DONE  tt0-sol-indep-1 256.9s out=6955 fail=None exit=0 cost 10401 feasible True 
+10:40:58 DONE  tt2-luna-indep-0 66.3s out=2829 fail=None exit=0 cost 11975 feasible True 
+10:41:12 START au1-luna-integrate_own gpt-5.6-luna audit 1 integrate_own src=['au1-luna-indep-0', 'au1-luna-indep-1']
+10:41:12 START au3-sol-review-luna gpt-6.2-sol audit 3 review src=['au3-luna-indep-0']
+10:41:12 START au2-luna-review gpt-5.6-luna audit 2 review src=['au2-luna-indep-0']
+10:41:12 START au3-luna-integrate_own gpt-5.6-luna audit 3 integrate_own src=['au3-luna-indep-0', 'au3-luna-indep-1']
+10:41:12 START au2-luna-integrate_own gpt-5.6-luna audit 2 integrate_own src=['au2-luna-indep-0', 'au2-luna-indep-1']
+10:41:12 START au1-luna-review gpt-5.6-luna audit 1 review src=['au1-luna-indep-0']
+10:41:35 DONE  au1-luna-integrate_own 23.2s out=4634 fail=None exit=0 recall 9/12 invalid 0
+10:41:35 START au3-luna-review gpt-5.6-luna audit 3 review src=['au3-luna-indep-0']
+10:41:38 DONE  au3-sol-review-luna 25.8s out=807 fail=None exit=0 recall 12/12 invalid 3
+10:41:38 START au3-luna-integrate gpt-5.6-luna audit 3 integrate src=['au3-luna-indep-0', 'au3-luna-indep-1']
+10:41:40 DONE  au2-luna-integrate_own 27.8s out=4412 fail=None exit=0 recall 9/12 invalid 0
+10:41:40 START au1-luna-self gpt-5.6-luna audit 1 self src=['au1-luna-indep-0']
+10:42:01 DONE  au3-luna-integrate_own 48.9s out=4892 fail=None exit=0 recall 12/12 invalid 0
+10:42:02 START au3-luna-self gpt-5.6-luna audit 3 self src=['au3-luna-indep-0']
+10:42:06 DONE  au1-luna-self 26.3s out=4827 fail=None exit=0 recall 9/12 invalid 0
+10:42:06 START au1-luna-integrate gpt-5.6-luna audit 1 integrate src=['au1-luna-indep-0', 'au1-luna-indep-1']
+10:42:11 DONE  au2-luna-review 59.6s out=2882 fail=None exit=0 recall 9/12 invalid 0
+10:42:12 START au1-sol-review-luna gpt-6.2-sol audit 1 review src=['au1-luna-indep-0']
+10:42:22 DONE  au1-luna-review 70.6s out=3387 fail=None exit=0 recall 10/12 invalid 0
+10:42:22 START au2-luna-self gpt-5.6-luna audit 2 self src=['au2-luna-indep-0']
+10:42:34 DONE  au3-luna-integrate 56.1s out=2533 fail=None exit=0 recall 10/12 invalid 0
+10:42:34 START au2-sol-review-luna gpt-6.2-sol audit 2 review src=['au2-luna-indep-0']
+10:42:36 DONE  au3-luna-self 34.0s out=4090 fail=None exit=0 recall 12/12 invalid 0
+10:42:36 START au2-luna-integrate gpt-5.6-luna audit 2 integrate src=['au2-luna-indep-0', 'au2-luna-indep-1']
+10:42:37 DONE  au3-luna-review 61.6s out=2848 fail=None exit=0 recall 10/12 invalid 0
+10:42:37 START tt1-sol-self gpt-6.2-sol tt 1 self src=['tt1-sol-indep-0']
+10:42:49 DONE  au1-sol-review-luna 36.9s out=1028 fail=None exit=0 recall 12/12 invalid 3
+10:42:49 START tt0-astra-review-astra gpt-6.2-astra tt 0 review src=['tt0-astra-indep-0']
+10:42:59 DONE  au2-luna-self 36.6s out=4913 fail=None exit=0 recall 9/12 invalid 0
+10:42:59 START tt2-sol-review-luna gpt-6.2-sol tt 2 review src=['tt2-luna-indep-0']
+10:43:06 DONE  au1-luna-integrate 59.4s out=2799 fail=None exit=0 recall 10/12 invalid 1
+10:43:06 START tt0-luna-review-sol gpt-5.6-luna tt 0 review src=['tt0-sol-indep-0']
+10:43:08 DONE  au2-sol-review-luna 33.9s out=1056 fail=None exit=0 recall 11/12 invalid 3
+10:43:08 START tt0-astra-review-luna gpt-6.2-astra tt 0 review src=['tt0-luna-indep-0']
+10:43:33 DONE  au2-luna-integrate 57.3s out=2643 fail=None exit=0 recall 9/12 invalid 0
+10:43:33 START tt2-astra-review-luna gpt-6.2-astra tt 2 review src=['tt2-luna-indep-0']
+10:44:54 DONE  tt0-luna-review-sol 108.8s out=3261 fail=None exit=0 cost 10690 feasible True 
+10:44:55 START tt1-astra-review-astra gpt-6.2-astra tt 1 review src=['tt1-astra-indep-0']
+10:46:34 DONE  tt1-sol-self 237.2s out=13848 fail=None exit=0 cost 10687 feasible True 
+10:46:36 START tt2-sol-self gpt-6.2-sol tt 2 self src=['tt2-sol-indep-0']
+10:46:37 DONE  tt0-astra-review-astra 227.9s out=4971 fail=None exit=0 cost 10340 feasible True 
+10:46:37 START tt2-luna-review-sol gpt-5.6-luna tt 2 review src=['tt2-sol-indep-0']
+10:46:43 DONE  tt2-sol-review-luna 223.9s out=6502 fail=None exit=0 cost 11029 feasible True 
+10:46:43 START tt2-sol-review-sol gpt-6.2-sol tt 2 review src=['tt2-sol-indep-0']
+10:47:15 DONE  tt0-astra-review-luna 247.0s out=5873 fail=None exit=0 cost 10467 feasible True 
+10:47:15 START tt1-astra-self gpt-6.2-astra tt 1 self src=['tt1-astra-indep-0']
+10:48:00 DONE  tt2-astra-review-luna 266.9s out=6379 fail=None exit=0 cost 10871 feasible True 
+10:48:02 QUOTA HOLD tt2-astra-review-sol: {'5h': 81, 'week': 32, '5h_resets': 1796608547, 'week_resets': 1797144553}
+10:48:02 QUOTA HOLD tt1-astra-review-sol: {'5h': 81, 'week': 32, '5h_resets': 1796608547, 'week_resets': 1797144553}
+10:48:02 QUOTA HOLD tt2-astra-review-astra: {'5h': 81, 'week': 32, '5h_resets': 1796608547, 'week_resets': 1797144553}
+10:48:02 QUOTA HOLD tt0-sol-self: {'5h': 81, 'week': 32, '5h_resets': 1796608547, 'week_resets': 1797144553}
+10:48:02 QUOTA HOLD tt0-astra-review-sol: {'5h': 81, 'week': 32, '5h_resets': 1796608547, 'week_resets': 1797144553}
+10:48:02 QUOTA HOLD tt1-astra-review-luna: {'5h': 81, 'week': 32, '5h_resets': 1796608547, 'week_resets': 1797144553}
+10:48:02 QUOTA HOLD tt2-astra-self: {'5h': 81, 'week': 32, '5h_resets': 1796608547, 'week_resets': 1797144553}
+10:48:02 QUOTA HOLD tt1-sol-review-astra: {'5h': 81, 'week': 32, '5h_resets': 1796608547, 'week_resets': 1797144553}
+10:48:02 QUOTA HOLD tt0-sol-review-luna: {'5h': 81, 'week': 32, '5h_resets': 1796608547, 'week_resets': 1797144553}
+10:48:02 QUOTA HOLD tt1-luna-review-sol: {'5h': 81, 'week': 32, '5h_resets': 1796608547, 'week_resets': 1797144553}
+10:48:02 QUOTA HOLD tt0-sol-review-astra: {'5h': 81, 'week': 32, '5h_resets': 1796608547, 'week_resets': 1797144553}
+10:48:02 QUOTA HOLD tt0-sol-review-sol: {'5h': 81, 'week': 32, '5h_resets': 1796608547, 'week_resets': 1797144553}
+10:48:02 QUOTA HOLD tt2-sol-review-astra: {'5h': 81, 'week': 32, '5h_resets': 1796608547, 'week_resets': 1797144553}
+10:48:02 QUOTA HOLD tt1-sol-review-luna: {'5h': 81, 'week': 32, '5h_resets': 1796608547, 'week_resets': 1797144553}
+10:48:02 QUOTA HOLD tt0-astra-self: {'5h': 81, 'week': 32, '5h_resets': 1796608547, 'week_resets': 1797144553}
+10:48:02 QUOTA HOLD tt1-sol-review-sol: {'5h': 81, 'week': 32, '5h_resets': 1796608547, 'week_resets': 1797144553}
+10:48:53 DONE  tt1-astra-review-astra 237.1s out=4827 fail=None exit=0 cost 10598 feasible True 
+10:49:42 DONE  tt2-luna-review-sol 184.3s out=4934 fail=None exit=0 cost 11554 feasible True 
+10:50:24 DONE  tt2-sol-self 228.6s out=13824 fail=None exit=0 cost 10971 feasible True 
+10:50:53 DONE  tt2-sol-review-sol 249.8s out=7628 fail=None exit=0 cost 11024 feasible True 
+10:50:59 DONE  tt1-astra-self 223.4s out=9590 fail=None exit=0 cost 10630 feasible True 
+10:50:59 16 ready runs did not finish; stopping
+10:50:59 stage2 pass ended
+10:51:28 waiting for 5h reset at 12:55
+10:54:11 START tt2-sonnet-indep-0 claude-sonnet-5-5 tt 2 indep src=[]
+10:54:11 START tt1-sonnet-indep-0 claude-sonnet-5-5 tt 1 indep src=[]
+10:54:11 START tt0-sonnet-indep-0 claude-sonnet-5-5 tt 0 indep src=[]
+10:54:11 START au2-sonnet-indep-0 claude-sonnet-5-5 audit 2 indep src=[]
+10:54:11 START au1-sonnet-indep-0 claude-sonnet-5-5 audit 1 indep src=[]
+10:54:34 claude utilization {'five_hour': 0.18, 'seven_day': 0.26}
+10:54:34 DONE  au1-sonnet-indep-0 22.2s out=2208 fail=None exit=0 recall 11/12 invalid 0
+10:54:35 claude utilization {'five_hour': 0.18, 'seven_day': 0.26}
+10:54:35 DONE  au2-sonnet-indep-0 23.5s out=2559 fail=None exit=0 recall 11/12 invalid 0
+10:55:13 claude utilization {'five_hour': 0.18, 'seven_day': 0.26}
+10:55:13 DONE  tt0-sonnet-indep-0 61.4s out=1880 fail=None exit=0 cost 12542 feasible True 
+10:55:13 claude utilization {'five_hour': 0.18, 'seven_day': 0.26}
+10:55:13 DONE  tt1-sonnet-indep-0 62.0s out=1922 fail=None exit=0 cost 11008 feasible True 
+10:55:20 claude utilization {'five_hour': 0.18, 'seven_day': 0.26}
+10:55:20 DONE  tt2-sonnet-indep-0 68.8s out=2199 fail=None exit=0 cost 11349 feasible True 
+10:55:47 START tt1-sonnet-indep-1 claude-sonnet-5-5 tt 1 indep src=[]
+10:55:47 START tt1-sonnet-indep-2 claude-sonnet-5-5 tt 1 indep src=[]
+10:55:47 START tt0-sonnet-indep-2 claude-sonnet-5-5 tt 0 indep src=[]
+10:55:47 START tt0-sonnet-indep-1 claude-sonnet-5-5 tt 0 indep src=[]
+10:56:46 claude utilization {'five_hour': 0.21, 'seven_day': 0.26}
+10:56:46 DONE  tt1-sonnet-indep-2 58.5s out=1593 fail=None exit=0 cost 11816 feasible True 
+10:56:46 START tt2-sonnet-indep-1 claude-sonnet-5-5 tt 2 indep src=[]
+10:56:51 claude utilization {'five_hour': 0.22, 'seven_day': 0.26}
+10:56:51 DONE  tt0-sonnet-indep-2 63.7s out=1802 fail=None exit=0 cost 10602 feasible True 
+10:56:51 START tt2-sonnet-indep-2 claude-sonnet-5-5 tt 2 indep src=[]
+10:57:02 claude utilization {'five_hour': 0.22, 'seven_day': 0.26}
+10:57:02 DONE  tt1-sonnet-indep-1 74.5s out=1698 fail=None exit=0 cost 12083 feasible True 
+10:57:02 START au1-sonnet-indep-1 claude-sonnet-5-5 audit 1 indep src=[]
+10:57:23 claude utilization {'five_hour': 0.23, 'seven_day': 0.26}
+10:57:23 DONE  au1-sonnet-indep-1 20.6s out=2357 fail=None exit=0 recall 11/12 invalid 0
+10:57:23 START au1-sonnet-indep-2 claude-sonnet-5-5 audit 1 indep src=[]
+10:57:32 claude utilization {'five_hour': 0.23, 'seven_day': 0.26}
+10:57:32 DONE  tt0-sonnet-indep-1 104.8s out=2921 fail=None exit=0 cost 11056 feasible True 
+10:57:32 START au2-sonnet-indep-1 claude-sonnet-5-5 audit 2 indep src=[]
+10:57:44 claude utilization {'five_hour': 0.24, 'seven_day': 0.26}
+10:57:44 DONE  tt2-sonnet-indep-1 57.9s out=1650 fail=None exit=0 cost 11174 feasible True 
+10:57:44 START au2-sonnet-indep-2 claude-sonnet-5-5 audit 2 indep src=[]
+10:57:45 claude utilization {'five_hour': 0.24, 'seven_day': 0.26}
+10:57:45 DONE  au1-sonnet-indep-2 22.2s out=2522 fail=None exit=0 recall 11/12 invalid 0
+10:57:45 START au3-sonnet-indep-0 claude-sonnet-5-5 audit 3 indep src=[]
+10:57:53 claude utilization {'five_hour': 0.25, 'seven_day': 0.26}
+10:57:53 DONE  au2-sonnet-indep-1 21.0s out=2419 fail=None exit=0 recall 11/12 invalid 0
+10:57:53 START au3-sonnet-indep-1 claude-sonnet-5-5 audit 3 indep src=[]
+10:57:59 claude utilization {'five_hour': 0.26, 'seven_day': 0.26}
+10:57:59 DONE  tt2-sonnet-indep-2 68.1s out=2118 fail=None exit=0 cost 12414 feasible True 
+10:57:59 START au3-sonnet-indep-2 claude-sonnet-5-5 audit 3 indep src=[]
+10:58:05 claude utilization {'five_hour': 0.26, 'seven_day': 0.26}
+10:58:05 DONE  au3-sonnet-indep-0 19.7s out=2185 fail=None exit=0 recall 12/12 invalid 0
+10:58:05 START tt0-sonnet-self claude-sonnet-5-5 tt 0 self src=['tt0-sonnet-indep-0']
+10:58:06 claude utilization {'five_hour': 0.27, 'seven_day': 0.26}
+10:58:06 DONE  au2-sonnet-indep-2 21.9s out=2486 fail=None exit=0 recall 11/12 invalid 0
+10:58:06 START tt0-sonnet-review-sonnet claude-sonnet-5-5 tt 0 review src=['tt0-sonnet-indep-0']
+10:58:12 claude utilization {'five_hour': 0.27, 'seven_day': 0.26}
+10:58:12 DONE  au3-sonnet-indep-1 18.1s out=2072 fail=None exit=0 recall 12/12 invalid 0
+10:58:12 START tt0-sonnet-review-sol claude-sonnet-5-5 tt 0 review src=['tt0-sol-indep-0']
+10:58:17 claude utilization {'five_hour': 0.28, 'seven_day': 0.26}
+10:58:17 DONE  au3-sonnet-indep-2 17.7s out=2025 fail=None exit=0 recall 11/12 invalid 1
+10:58:17 START tt0-sonnet-review-luna claude-sonnet-5-5 tt 0 review src=['tt0-luna-indep-0']
+10:59:10 claude utilization {'five_hour': 0.29, 'seven_day': 0.27}
+10:59:10 DONE  tt0-sonnet-review-luna 52.9s out=1605 fail=None exit=0 cost 10587 feasible True 
+10:59:10 START tt1-sonnet-self claude-sonnet-5-5 tt 1 self src=['tt1-sonnet-indep-0']
+10:59:48 claude utilization {'five_hour': 0.3, 'seven_day': 0.27}
+10:59:48 DONE  tt0-sonnet-review-sonnet 101.9s out=2621 fail=None exit=0 cost 12457 feasible True 
+10:59:48 START tt1-sonnet-review-sonnet claude-sonnet-5-5 tt 1 review src=['tt1-sonnet-indep-0']
+11:00:01 claude utilization {'five_hour': 0.3, 'seven_day': 0.27}
+11:00:01 DONE  tt0-sonnet-review-sol 109.3s out=2222 fail=None exit=0 cost 10673 feasible True 
+11:00:01 START tt1-sonnet-review-sol claude-sonnet-5-5 tt 1 review src=['tt1-sol-indep-0']
+11:00:47 claude utilization {'five_hour': 0.31, 'seven_day': 0.27}
+11:00:47 DONE  tt1-sonnet-review-sonnet 58.7s out=1622 fail=None exit=0 cost 11070 feasible True 
+11:00:47 START tt1-sonnet-review-luna claude-sonnet-5-5 tt 1 review src=['tt1-luna-indep-0']
+11:01:02 claude utilization {'five_hour': 0.32, 'seven_day': 0.27}
+11:01:02 DONE  tt0-sonnet-self 176.5s out=2880 fail=None exit=0 cost 12355 feasible True 
+11:01:02 START tt2-sonnet-self claude-sonnet-5-5 tt 2 self src=['tt2-sonnet-indep-0']
+11:01:19 claude utilization {'five_hour': 0.32, 'seven_day': 0.27}
+11:01:20 DONE  tt1-sonnet-self 129.4s out=3624 fail=None exit=0 cost 10775 feasible True 
+11:01:20 START tt2-sonnet-review-sonnet claude-sonnet-5-5 tt 2 review src=['tt2-sonnet-indep-0']
+11:02:00 claude utilization {'five_hour': 0.32, 'seven_day': 0.27}
+11:02:00 DONE  tt2-sonnet-self 57.9s out=626 fail=None exit=0 cost 11344 feasible True 
+11:02:00 START tt2-sonnet-review-sol claude-sonnet-5-5 tt 2 review src=['tt2-sol-indep-0']
+11:02:14 claude utilization {'five_hour': 0.33, 'seven_day': 0.27}
+11:02:14 DONE  tt2-sonnet-review-sonnet 54.1s out=1646 fail=None exit=0 cost 11212 feasible True 
+11:02:14 START tt2-sonnet-review-luna claude-sonnet-5-5 tt 2 review src=['tt2-luna-indep-0']
+11:02:35 claude utilization {'five_hour': 0.34, 'seven_day': 0.27}
+11:02:35 DONE  tt1-sonnet-review-sol 154.3s out=2559 fail=None exit=0 cost 10687 feasible True 
+11:02:35 START au1-sonnet-review-luna claude-sonnet-5-5 audit 1 review src=['au1-luna-indep-0']
+11:02:37 claude utilization {'five_hour': 0.33, 'seven_day': 0.27}
+11:02:38 DONE  tt1-sonnet-review-luna 110.7s out=3133 fail=None exit=0 cost 10919 feasible True 
+11:02:38 START au1-sonnet-self claude-sonnet-5-5 audit 1 self src=['au1-sonnet-indep-0']
+11:02:52 claude utilization {'five_hour': 0.34, 'seven_day': 0.27}
+11:02:52 DONE  au1-sonnet-self 14.6s out=1517 fail=None exit=0 recall 11/12 invalid 0
+11:02:54 QUOTA HOLD au1-luna-review-sonnet: {'5h': 90, 'week': 33, '5h_resets': 1796608547, 'week_resets': 1797144553}
+11:02:54 START au2-sonnet-review-luna claude-sonnet-5-5 audit 2 review src=['au2-luna-indep-0']
+11:02:56 claude utilization {'five_hour': 0.35, 'seven_day': 0.27}
+11:02:56 DONE  au1-sonnet-review-luna 20.5s out=2234 fail=None exit=0 recall 11/12 invalid 0
+11:02:56 START au2-sonnet-self claude-sonnet-5-5 audit 2 self src=['au2-sonnet-indep-0']
+11:03:15 claude utilization {'five_hour': 0.36, 'seven_day': 0.27}
+11:03:15 DONE  au2-sonnet-review-luna 20.9s out=2227 fail=None exit=0 recall 10/12 invalid 0
+11:03:15 QUOTA HOLD au2-luna-review-sonnet: {'5h': 90, 'week': 33, '5h_resets': 1796608547, 'week_resets': 1797144553}
+11:03:15 START au3-sonnet-review-luna claude-sonnet-5-5 audit 3 review src=['au3-luna-indep-0']
+11:03:15 claude utilization {'five_hour': 0.35, 'seven_day': 0.27}
+11:03:15 DONE  au2-sonnet-self 19.3s out=2143 fail=None exit=0 recall 11/12 invalid 0
+11:03:19 claude utilization {'five_hour': 0.36, 'seven_day': 0.27}
+11:03:19 DONE  tt2-sonnet-review-luna 64.8s out=1821 fail=None exit=0 cost 11254 feasible True 
+11:03:36 claude utilization {'five_hour': 0.36, 'seven_day': 0.27}
+11:03:36 DONE  au3-sonnet-review-luna 20.5s out=1794 fail=None exit=0 recall 12/12 invalid 0
+11:04:24 claude utilization {'five_hour': 0.36, 'seven_day': 0.27}
+11:04:24 DONE  tt2-sonnet-review-sol 144.6s out=2181 fail=None exit=0 cost 11535 feasible True 
+11:04:24 2 ready runs did not finish; stopping
+11:04:24 claude-2 pass ended
+11:06:34 START au3-sonnet-review-luna1 claude-sonnet-5-5 audit 3 review src=['au3-luna-indep-1']
+11:06:34 START au1-sonnet-reviewfirst-luna0 claude-sonnet-5-5 audit 1 review_indep_first src=['au1-luna-indep-0']
+11:06:34 START au1-sonnet-reviewfirst-luna2 claude-sonnet-5-5 audit 1 review_indep_first src=['au1-luna-indep-2']
+11:06:34 START au1-sonnet-review-luna3 claude-sonnet-5-5 audit 1 review src=['au1-luna-indep-3']
+11:06:57 claude utilization {'five_hour': 0.41, 'seven_day': 0.28}
+11:06:57 DONE  au1-sonnet-review-luna3 22.8s out=2332 fail=None exit=0 recall 10/12 invalid 1
+11:06:57 START au2-sonnet-reviewfirst-luna2 claude-sonnet-5-5 audit 2 review_indep_first src=['au2-luna-indep-2']
+11:07:00 claude utilization {'five_hour': 0.42, 'seven_day': 0.28}
+11:07:00 DONE  au3-sonnet-review-luna1 25.4s out=2646 fail=None exit=0 recall 12/12 invalid 0
+11:07:00 START au2-sonnet-reviewfirst-luna3 claude-sonnet-5-5 audit 2 review_indep_first src=['au2-luna-indep-3']
+11:07:01 claude utilization {'five_hour': 0.42, 'seven_day': 0.28}
+11:07:01 DONE  au1-sonnet-reviewfirst-luna0 26.4s out=2767 fail=None exit=0 recall 11/12 invalid 0
+11:07:01 START au1-sonnet-review-luna2 claude-sonnet-5-5 audit 1 review src=['au1-luna-indep-2']
+11:07:07 claude utilization {'five_hour': 0.43, 'seven_day': 0.28}
+11:07:07 DONE  au1-sonnet-reviewfirst-luna2 32.4s out=3488 fail=None exit=0 recall 11/12 invalid 1
+11:07:07 START au1-sonnet-review-luna1 claude-sonnet-5-5 audit 1 review src=['au1-luna-indep-1']
+11:07:24 claude utilization {'five_hour': 0.44, 'seven_day': 0.28}
+11:07:24 DONE  au2-sonnet-reviewfirst-luna2 27.0s out=3040 fail=None exit=0 recall 11/12 invalid 1
+11:07:24 START au3-sonnet-review-luna3 claude-sonnet-5-5 audit 3 review src=['au3-luna-indep-3']
+11:07:26 claude utilization {'five_hour': 0.45, 'seven_day': 0.28}
+11:07:26 DONE  au1-sonnet-review-luna2 24.9s out=2669 fail=None exit=0 recall 10/12 invalid 1
+11:07:26 START au2-sonnet-reviewfirst-luna1 claude-sonnet-5-5 audit 2 review_indep_first src=['au2-luna-indep-1']
+11:07:28 claude utilization {'five_hour': 0.45, 'seven_day': 0.28}
+11:07:29 DONE  au2-sonnet-reviewfirst-luna3 28.7s out=3163 fail=None exit=0 recall 11/12 invalid 0
+11:07:29 START au2-sonnet-review-luna2 claude-sonnet-5-5 audit 2 review src=['au2-luna-indep-2']
+11:07:36 claude utilization {'five_hour': 0.46, 'seven_day': 0.28}
+11:07:36 DONE  au1-sonnet-review-luna1 28.9s out=3309 fail=None exit=0 recall 11/12 invalid 0
+11:07:36 START au2-sonnet-reviewfirst-luna0 claude-sonnet-5-5 audit 2 review_indep_first src=['au2-luna-indep-0']
+11:07:44 claude utilization {'five_hour': 0.47, 'seven_day': 0.28}
+11:07:44 DONE  au3-sonnet-review-luna3 19.9s out=2094 fail=None exit=0 recall 12/12 invalid 0
+11:07:45 START au2-sonnet-review-luna1 claude-sonnet-5-5 audit 2 review src=['au2-luna-indep-1']
+11:07:56 claude utilization {'five_hour': 0.48, 'seven_day': 0.28}
+11:07:56 DONE  au2-sonnet-review-luna2 27.4s out=3306 fail=None exit=0 recall 11/12 invalid 0
+11:07:56 START au2-sonnet-review-luna3 claude-sonnet-5-5 audit 2 review src=['au2-luna-indep-3']
+11:07:56 claude utilization {'five_hour': 0.48, 'seven_day': 0.28}
+11:07:57 DONE  au2-sonnet-reviewfirst-luna1 30.5s out=3447 fail=None exit=0 recall 11/12 invalid 1
+11:07:57 START au1-sonnet-reviewfirst-luna1 claude-sonnet-5-5 audit 1 review_indep_first src=['au1-luna-indep-1']
+11:08:11 claude utilization {'five_hour': 0.5, 'seven_day': 0.28}
+11:08:11 DONE  au2-sonnet-reviewfirst-luna0 35.0s out=3990 fail=None exit=0 recall 11/12 invalid 0
+11:08:11 START au1-sonnet-reviewfirst-luna3 claude-sonnet-5-5 audit 1 review_indep_first src=['au1-luna-indep-3']
+11:08:11 claude utilization {'five_hour': 0.5, 'seven_day': 0.28}
+11:08:11 DONE  au2-sonnet-review-luna1 26.8s out=2958 fail=None exit=0 recall 9/12 invalid 2
+11:08:11 START au3-sonnet-reviewfirst-luna1 claude-sonnet-5-5 audit 3 review_indep_first src=['au3-luna-indep-1']
+11:08:23 claude utilization {'five_hour': 0.52, 'seven_day': 0.29}
+11:08:23 DONE  au2-sonnet-review-luna3 27.0s out=2870 fail=None exit=0 recall 11/12 invalid 0
+11:08:23 START au3-sonnet-reviewfirst-luna2 claude-sonnet-5-5 audit 3 review_indep_first src=['au3-luna-indep-2']
+11:08:26 claude utilization {'five_hour': 0.52, 'seven_day': 0.29}
+11:08:26 DONE  au1-sonnet-reviewfirst-luna1 28.9s out=3230 fail=None exit=0 recall 11/12 invalid 0
+11:08:26 START au3-sonnet-reviewfirst-luna3 claude-sonnet-5-5 audit 3 review_indep_first src=['au3-luna-indep-3']
+11:08:36 claude utilization {'five_hour': 0.53, 'seven_day': 0.29}
+11:08:36 DONE  au3-sonnet-reviewfirst-luna1 24.2s out=2502 fail=None exit=0 recall 12/12 invalid 0
+11:08:36 START au3-sonnet-review-luna2 claude-sonnet-5-5 audit 3 review src=['au3-luna-indep-2']
+11:08:40 claude utilization {'five_hour': 0.53, 'seven_day': 0.29}
+11:08:41 DONE  au1-sonnet-reviewfirst-luna3 29.3s out=3259 fail=None exit=0 recall 11/12 invalid 0
+11:08:41 START au3-sonnet-reviewfirst-luna0 claude-sonnet-5-5 audit 3 review_indep_first src=['au3-luna-indep-0']
+11:08:49 claude utilization {'five_hour': 0.55, 'seven_day': 0.29}
+11:08:49 DONE  au3-sonnet-reviewfirst-luna2 25.3s out=2819 fail=None exit=0 recall 12/12 invalid 0
+11:08:50 claude utilization {'five_hour': 0.55, 'seven_day': 0.29}
+11:08:50 DONE  au3-sonnet-reviewfirst-luna3 24.1s out=2534 fail=None exit=0 recall 12/12 invalid 0
+11:09:01 claude utilization {'five_hour': 0.55, 'seven_day': 0.29}
+11:09:02 DONE  au3-sonnet-review-luna2 25.6s out=3016 fail=None exit=0 recall 12/12 invalid 0
+11:09:06 claude utilization {'five_hour': 0.55, 'seven_day': 0.29}
+11:09:07 DONE  au3-sonnet-reviewfirst-luna0 25.9s out=2903 fail=None exit=0 recall 12/12 invalid 1
+11:10:13 START au1-sonnet-integrate_own-luna0 claude-sonnet-5-5 audit 1 integrate_own src=['au1-sonnet-indep-0', 'au1-luna-indep-0']
+11:10:13 START au2-sonnet-integrate-luna01 claude-sonnet-5-5 audit 2 integrate src=['au2-luna-indep-0', 'au2-luna-indep-1']
+11:10:13 START au2-sonnet-integrate-luna0-sonnet1 claude-sonnet-5-5 audit 2 integrate src=['au2-luna-indep-0', 'au2-sonnet-indep-1']
+11:10:13 START au1-sonnet-integrate-luna0-sonnet1 claude-sonnet-5-5 audit 1 integrate src=['au1-luna-indep-0', 'au1-sonnet-indep-1']
+11:10:13 START au1-sonnet-integrate-luna01 claude-sonnet-5-5 audit 1 integrate src=['au1-luna-indep-0', 'au1-luna-indep-1']
+11:10:22 claude utilization {'five_hour': 0.59, 'seven_day': 0.29}
+11:10:22 DONE  au1-sonnet-integrate_own-luna0 9.0s out=546 fail=None exit=0 recall 11/12 invalid 0
+11:10:22 START au2-sonnet-integrate_own-luna0 claude-sonnet-5-5 audit 2 integrate_own src=['au2-sonnet-indep-0', 'au2-luna-indep-0']
+11:10:31 claude utilization {'five_hour': 0.59, 'seven_day': 0.29}
+11:10:31 DONE  au2-sonnet-integrate_own-luna0 9.2s out=556 fail=None exit=0 recall 11/12 invalid 0
+11:10:31 START au3-sonnet-integrate-luna01 claude-sonnet-5-5 audit 3 integrate src=['au3-luna-indep-0', 'au3-luna-indep-1']
+11:10:33 claude utilization {'five_hour': 0.6, 'seven_day': 0.29}
+11:10:33 DONE  au1-sonnet-integrate-luna0-sonnet1 20.2s out=2224 fail=None exit=0 recall 11/12 invalid 0
+11:10:33 START au3-sonnet-integrate-luna0-sonnet1 claude-sonnet-5-5 audit 3 integrate src=['au3-luna-indep-0', 'au3-sonnet-indep-1']
+11:10:37 claude utilization {'five_hour': 0.6, 'seven_day': 0.29}
+11:10:37 DONE  au2-sonnet-integrate-luna0-sonnet1 24.1s out=2596 fail=None exit=0 recall 11/12 invalid 0
+11:10:37 START au3-sonnet-integrate_own-luna0 claude-sonnet-5-5 audit 3 integrate_own src=['au3-sonnet-indep-0', 'au3-luna-indep-0']
+11:10:42 claude utilization {'five_hour': 0.61, 'seven_day': 0.29}
+11:10:42 DONE  au1-sonnet-integrate-luna01 28.8s out=3395 fail=None exit=0 recall 11/12 invalid 0
+11:10:42 claude utilization {'five_hour': 0.61, 'seven_day': 0.29}
+11:10:42 DONE  au2-sonnet-integrate-luna01 29.0s out=3205 fail=None exit=0 recall 10/12 invalid 0
+11:10:48 claude utilization {'five_hour': 0.62, 'seven_day': 0.3}
+11:10:48 DONE  au3-sonnet-integrate_own-luna0 11.3s out=853 fail=None exit=0 recall 12/12 invalid 0
+11:10:49 claude utilization {'five_hour': 0.62, 'seven_day': 0.3}
+11:10:50 DONE  au3-sonnet-integrate-luna01 18.2s out=2030 fail=None exit=0 recall 12/12 invalid 0
+11:10:57 claude utilization {'five_hour': 0.62, 'seven_day': 0.3}
+11:10:57 DONE  au3-sonnet-integrate-luna0-sonnet1 23.4s out=2746 fail=None exit=0 recall 12/12 invalid 0
+12:48:30 waiting for 5h reset at 12:55
+12:57:32 START tt2-astra-review-sol gpt-6.2-astra tt 2 review src=['tt2-sol-indep-0']
+12:57:32 START tt0-astra-review-sol gpt-6.2-astra tt 0 review src=['tt0-sol-indep-0']
+12:57:32 START tt2-astra-review-astra gpt-6.2-astra tt 2 review src=['tt2-astra-indep-0']
+12:57:32 START tt1-astra-review-sol gpt-6.2-astra tt 1 review src=['tt1-sol-indep-0']
+12:57:32 START tt0-sol-self gpt-6.2-sol tt 0 self src=['tt0-sol-indep-0']
+13:00:54 DONE  tt2-astra-review-astra 202.0s out=5151 fail=None exit=0 cost 10811 feasible True 
+13:00:55 START tt1-astra-review-luna gpt-6.2-astra tt 1 review src=['tt1-luna-indep-0']
+13:01:25 DONE  tt0-astra-review-sol 232.9s out=4830 fail=None exit=0 cost 10614 feasible True 
+13:01:25 START tt2-astra-self gpt-6.2-astra tt 2 self src=['tt2-astra-indep-0']
+13:01:33 DONE  tt2-astra-review-sol 241.6s out=5355 fail=None exit=0 cost 10974 feasible True 
+13:01:33 START tt1-sol-review-astra gpt-6.2-sol tt 1 review src=['tt1-astra-indep-0']
+13:01:47 DONE  tt0-sol-self 255.2s out=16957 fail=None exit=0 cost 10638 feasible True 
+13:01:48 START tt0-sol-review-luna gpt-6.2-sol tt 0 review src=['tt0-luna-indep-0']
+13:02:05 DONE  tt1-astra-review-sol 273.1s out=5709 fail=None exit=0 cost 10611 feasible True 
+13:02:05 START tt1-luna-review-sol gpt-5.6-luna tt 1 review src=['tt1-sol-indep-0']
+13:04:03 DONE  tt1-luna-review-sol 118.2s out=4017 fail=None exit=0 cost 10687 feasible True 
+13:04:04 START tt0-sol-review-astra gpt-6.2-sol tt 0 review src=['tt0-astra-indep-0']
+13:04:54 DONE  tt1-astra-review-luna 238.9s out=5256 fail=None exit=0 cost 10650 feasible True 
+13:04:55 START tt0-sol-review-sol gpt-6.2-sol tt 0 review src=['tt0-sol-indep-0']
+13:05:30 DONE  tt0-sol-review-luna 221.6s out=6043 fail=None exit=0 cost 10839 feasible True 
+13:05:30 START tt2-sol-review-astra gpt-6.2-sol tt 2 review src=['tt2-astra-indep-0']
+13:06:16 DONE  tt2-astra-self 291.4s out=11242 fail=None exit=0 cost 10948 feasible True 
+13:06:17 START tt1-sol-review-luna gpt-6.2-sol tt 1 review src=['tt1-luna-indep-0']
+13:06:27 DONE  tt1-sol-review-astra 293.8s out=9370 fail=None exit=0 cost 10620 feasible True 
+13:06:27 START tt0-astra-self gpt-6.2-astra tt 0 self src=['tt0-astra-indep-0']
+13:08:04 DONE  tt0-sol-review-astra 240.0s out=7091 fail=None exit=0 cost 10429 feasible True 
+13:08:05 QUOTA HOLD tt1-sol-review-sol: {'5h': 72, 'week': 44, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:08:05 QUOTA HOLD tt0-sol-review-sonnet: {'5h': 72, 'week': 44, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:08:05 QUOTA HOLD tt1-sol-review-sonnet: {'5h': 72, 'week': 44, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:08:05 QUOTA HOLD tt2-sol-review-sonnet: {'5h': 72, 'week': 44, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:08:06 QUOTA HOLD au1-luna-review-sonnet: {'5h': 72, 'week': 44, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:08:06 QUOTA HOLD au2-luna-review-sonnet: {'5h': 72, 'week': 44, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:08:06 QUOTA HOLD au3-luna-review-sonnet: {'5h': 72, 'week': 44, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:09:15 DONE  tt0-sol-review-sol 260.2s out=7043 fail=None exit=0 cost 10601 feasible True 
+13:10:09 DONE  tt1-sol-review-luna 231.7s out=6005 fail=None exit=0 cost 10750 feasible True 
+13:10:12 DONE  tt2-sol-review-astra 281.9s out=7912 fail=None exit=0 cost 10961 feasible True 
+13:11:04 DONE  tt0-astra-self 276.3s out=11939 fail=None exit=0 cost 10293 feasible True 
+13:11:04 7 ready runs did not finish; stopping
+13:11:04 resume pass 1 ended, 7 runs left
+13:11:05 waiting for 5h reset at 17:57
+13:11:18 QUOTA HOLD tt3-astra-indep-0: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:11:18 QUOTA HOLD tt3-luna-indep-0: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:11:18 QUOTA HOLD tt3-sol-indep-0: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:11:18 QUOTA HOLD tt3-astra-indep-1: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:11:18 START tt3-sonnet-indep-0 claude-sonnet-5-5 tt 3 indep src=[]
+13:11:18 QUOTA HOLD tt3-sol-indep-1: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:11:18 START tt3-sonnet-indep-1 claude-sonnet-5-5 tt 3 indep src=[]
+13:11:18 QUOTA HOLD tt4-sol-indep-0: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:11:18 QUOTA HOLD tt4-astra-indep-0: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:11:19 QUOTA HOLD tt4-luna-indep-0: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:11:19 START tt4-sonnet-indep-0 claude-sonnet-5-5 tt 4 indep src=[]
+13:12:18 claude utilization {'five_hour': 0.72, 'seven_day': 0.31}
+13:12:18 DONE  tt3-sonnet-indep-0 59.7s out=1761 fail=None exit=0 cost 10979 feasible True 
+13:12:19 QUOTA HOLD tt4-sol-indep-1: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:12:19 QUOTA HOLD tt4-astra-indep-1: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:12:19 QUOTA HOLD tt4-sonnet-indep-1: claude {'five_hour': 0.72, 'seven_day': 0.31}
+13:12:19 QUOTA HOLD tt5-sol-indep-0: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:12:19 QUOTA HOLD tt5-astra-indep-0: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:12:20 QUOTA HOLD tt5-luna-indep-0: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:12:20 QUOTA HOLD tt5-sonnet-indep-0: claude {'five_hour': 0.72, 'seven_day': 0.31}
+13:12:20 QUOTA HOLD tt5-sol-indep-1: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:12:20 QUOTA HOLD tt5-astra-indep-1: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:12:20 QUOTA HOLD tt5-sonnet-indep-1: claude {'five_hour': 0.72, 'seven_day': 0.31}
+13:12:23 claude utilization {'five_hour': 0.72, 'seven_day': 0.31}
+13:12:23 DONE  tt3-sonnet-indep-1 64.7s out=1686 fail=None exit=0 cost 10895 feasible True 
+13:12:23 claude utilization {'five_hour': 0.72, 'seven_day': 0.31}
+13:12:23 DONE  tt4-sonnet-indep-0 64.7s out=2367 fail=None exit=0 cost 11476 feasible True 
+13:12:23 18 ready runs did not finish; stopping
+18:45:14 START tt2-sol-review-sonnet gpt-6.2-sol tt 2 review src=['tt2-sonnet-indep-0']
+18:45:14 START tt1-sol-review-sonnet gpt-6.2-sol tt 1 review src=['tt1-sonnet-indep-0']
+18:45:14 START tt1-sol-review-sol gpt-6.2-sol tt 1 review src=['tt1-sol-indep-0']
+18:45:14 START tt0-sol-review-sonnet gpt-6.2-sol tt 0 review src=['tt0-sonnet-indep-0']
+18:45:14 START au1-luna-review-sonnet gpt-5.6-luna audit 1 review src=['au1-sonnet-indep-0']
+20:02:59 DONE  au1-luna-review-sonnet 4665.3s out=2350 fail=None exit=0 recall 11/12 invalid 0
+20:03:00 START au2-luna-review-sonnet gpt-5.6-luna audit 2 review src=['au2-sonnet-indep-0']
+20:39:00 VOID  tt0-sol-review-sonnet: wall 6826.4 s > 510 s (timed task disturbed)
+20:39:01 START au3-luna-review-sonnet gpt-5.6-luna audit 3 review src=['au3-sonnet-indep-0']
+20:39:56 DONE  au3-luna-review-sonnet 54.8s out=2336 fail=None exit=0 recall 12/12 invalid 0
+20:58:46 DONE  au2-luna-review-sonnet 3346.0s out=2164 fail=Reconnecting... 2/5 (stream disconnected before completion: idle timeout waiting for websocket) exit=0 recall 11/12 invalid 0
+20:58:59 VOID  tt1-sol-review-sonnet: wall 8025.1 s > 510 s (timed task disturbed)
+21:03:14 VOID  tt1-sol-review-sol: wall 8280.7 s > 510 s (timed task disturbed)
+21:05:29 VOID  tt2-sol-review-sonnet: wall 8415.4 s > 510 s (timed task disturbed)
+21:05:29 4 ready runs did not finish; stopping
+21:05:29 resume pass 2 ended, 4 runs left
+21:05:31 START tt1-sol-review-sonnet gpt-6.2-sol tt 1 review src=['tt1-sonnet-indep-0']
+21:05:31 START tt2-sol-review-sonnet gpt-6.2-sol tt 2 review src=['tt2-sonnet-indep-0']
+21:05:31 START tt1-sol-review-sol gpt-6.2-sol tt 1 review src=['tt1-sol-indep-0']
+21:05:31 START tt0-sol-review-sonnet gpt-6.2-sol tt 0 review src=['tt0-sonnet-indep-0']
+21:09:35 DONE  tt0-sol-review-sonnet 244.1s out=6614 fail=None exit=0 cost 10340 feasible True 
+21:09:50 DONE  tt2-sol-review-sonnet 258.8s out=7352 fail=None exit=0 cost 10985 feasible True 
+21:09:58 DONE  tt1-sol-review-sonnet 266.3s out=6970 fail=None exit=0 cost 10891 feasible True 
+21:10:11 DONE  tt1-sol-review-sol 280.0s out=8517 fail=None exit=0 cost 10687 feasible True 
+21:10:11 resume pass 3 ended, 0 runs left
+21:10:36 START tt3-astra-indep-0 gpt-6.2-astra tt 3 indep src=[]
+21:10:36 START tt3-luna-indep-0 gpt-5.6-luna tt 3 indep src=[]
+21:10:36 START tt3-sol-indep-0 gpt-6.2-sol tt 3 indep src=[]
+21:10:36 START tt3-astra-indep-1 gpt-6.2-astra tt 3 indep src=[]
+21:10:36 START tt3-sol-indep-1 gpt-6.2-sol tt 3 indep src=[]
+21:14:06 DONE  tt3-luna-indep-0 209.9s out=4480 fail=None exit=0 cost 11270 feasible True 
+21:14:08 START tt4-sol-indep-0 gpt-6.2-sol tt 4 indep src=[]
+21:14:19 DONE  tt3-astra-indep-1 222.7s out=4241 fail=None exit=0 cost 10888 feasible True 
+21:14:19 START tt4-astra-indep-0 gpt-6.2-astra tt 4 indep src=[]
+21:14:47 DONE  tt3-sol-indep-1 250.9s out=6836 fail=None exit=0 cost 10925 feasible True 
+21:14:47 START tt4-luna-indep-0 gpt-5.6-luna tt 4 indep src=[]
+21:14:56 DONE  tt3-sol-indep-0 259.2s out=6908 fail=None exit=0 cost 10693 feasible True 
+21:14:57 START tt4-sol-indep-1 gpt-6.2-sol tt 4 indep src=[]
+21:15:01 DONE  tt3-astra-indep-0 264.6s out=5784 fail=None exit=0 cost 10685 feasible True 
+21:15:01 START tt4-astra-indep-1 gpt-6.2-astra tt 4 indep src=[]
+21:17:16 DONE  tt4-luna-indep-0 148.9s out=3977 fail=None exit=0 cost 12371 feasible True 
+21:17:16 START tt4-sonnet-indep-1 claude-sonnet-5-5 tt 4 indep src=[]
+21:17:43 DONE  tt4-sol-indep-0 215.6s out=6704 fail=None exit=0 cost 10254 feasible True 
+21:17:44 START tt5-sol-indep-0 gpt-6.2-sol tt 5 indep src=[]
+21:18:18 claude utilization {'five_hour': 0.05, 'seven_day': 0.32}
+21:18:18 DONE  tt4-sonnet-indep-1 61.6s out=1770 fail=None exit=0 cost 11086 feasible True 
+21:18:18 START tt5-astra-indep-0 gpt-6.2-astra tt 5 indep src=[]
+21:18:24 DONE  tt4-astra-indep-0 245.0s out=5120 fail=None exit=0 cost 10218 feasible True 
+21:18:24 START tt5-luna-indep-0 gpt-5.6-luna tt 5 indep src=[]
+21:19:20 DONE  tt4-sol-indep-1 263.0s out=6914 fail=None exit=0 cost 10412 feasible True 
+21:19:20 START tt5-sonnet-indep-0 claude-sonnet-5-5 tt 5 indep src=[]
+21:19:35 DONE  tt4-astra-indep-1 273.7s out=6461 fail=None exit=0 cost 10394 feasible True 
+21:19:36 START tt5-sol-indep-1 gpt-6.2-sol tt 5 indep src=[]
+21:20:30 claude utilization {'five_hour': 0.06, 'seven_day': 0.32}
+21:20:30 DONE  tt5-sonnet-indep-0 70.2s out=2956 fail=None exit=0 cost 12262 feasible True 
+21:20:32 QUOTA HOLD tt5-astra-indep-1: {'5h': 72, 'week': 57, '5h_resets': 1796647519, 'week_resets': 1797144553}
+21:20:32 START tt5-sonnet-indep-1 claude-sonnet-5-5 tt 5 indep src=[]
+21:21:01 DONE  tt5-luna-indep-0 156.3s out=4911 fail=None exit=0 cost 13930 feasible True 
+21:21:25 claude utilization {'five_hour': 0.06, 'seven_day': 0.32}
+21:21:25 DONE  tt5-sonnet-indep-1 53.3s out=1772 fail=None exit=0 cost 12339 feasible True 
+21:21:36 DONE  tt5-sol-indep-0 231.8s out=7234 fail=None exit=0 cost 11213 feasible True 
+21:22:23 DONE  tt5-astra-indep-0 244.4s out=5435 fail=None exit=0 cost 11212 feasible True 
+21:23:29 DONE  tt5-sol-indep-1 232.5s out=7168 fail=None exit=0 cost 11348 feasible True 
+21:23:29 1 ready runs did not finish; stopping
+21:23:29 resume pass 1 ended, 1 runs left
+21:23:30 waiting for 5h reset at 23:45
+23:47:07 START tt5-astra-indep-1 gpt-6.2-astra tt 5 indep src=[]
+23:50:50 DONE  tt5-astra-indep-1 223.6s out=5200 fail=None exit=0 cost 10993 feasible True 
+23:50:50 resume pass 2 ended, 0 runs left
+33 runs
+23:50:53 START tt3-astra-self gpt-6.2-astra tt 3 self src=['tt3-astra-indep-0']
+23:50:53 START tt3-sol-review-sol gpt-6.2-sol tt 3 review src=['tt3-sol-indep-0']
+23:50:53 START tt3-sol-self gpt-6.2-sol tt 3 self src=['tt3-sol-indep-0']
+23:50:53 START tt3-sol-review-luna gpt-6.2-sol tt 3 review src=['tt3-luna-indep-0']
+23:50:53 START tt3-astra-review-astra gpt-6.2-astra tt 3 review src=['tt3-astra-indep-0']
+23:54:45 DONE  tt3-astra-review-astra 232.5s out=5151 fail=None exit=0 cost 10676 feasible True 
+23:54:47 START tt3-astra-review-luna gpt-6.2-astra tt 3 review src=['tt3-luna-indep-0']
+23:54:52 DONE  tt3-sol-review-luna 239.3s out=7412 fail=None exit=0 cost 10776 feasible True 
+23:54:52 START tt3-luna-review-sol gpt-5.6-luna tt 3 review src=['tt3-sol-indep-0']
+23:54:59 DONE  tt3-sol-review-sol 245.9s out=7689 fail=None exit=0 cost 10683 feasible True 
+23:54:59 START tt3-sonnet-self claude-sonnet-5-5 tt 3 self src=['tt3-sonnet-indep-0']
+23:54:59 DONE  tt3-sol-self 246.3s out=14523 fail=None exit=0 cost 10693 feasible True 
+23:54:59 START tt3-sonnet-review-sonnet claude-sonnet-5-5 tt 3 review src=['tt3-sonnet-indep-0']
+23:56:29 DONE  tt3-astra-self 335.7s out=14548 fail=None exit=0 cost 10668 feasible True 
+23:56:29 START tt3-sonnet-review-sol claude-sonnet-5-5 tt 3 review src=['tt3-sol-indep-0']
+23:57:23 claude utilization {'five_hour': 0.04, 'seven_day': 0.35}
+23:57:23 DONE  tt3-sonnet-review-sonnet 144.0s out=1929 fail=None exit=0 cost 10979 feasible True 
+23:57:23 START tt3-sonnet-review-luna claude-sonnet-5-5 tt 3 review src=['tt3-luna-indep-0']
+23:57:48 claude utilization {'five_hour': 0.05, 'seven_day': 0.35}
+23:57:48 DONE  tt3-sonnet-self 169.2s out=3023 fail=None exit=0 cost 11045 feasible True 
+23:57:49 START tt4-sol-self gpt-6.2-sol tt 4 self src=['tt4-sol-indep-0']
+23:58:41 DONE  tt3-astra-review-luna 234.0s out=5456 fail=None exit=0 cost 10823 feasible True 
+23:58:42 START tt4-sol-review-sol gpt-6.2-sol tt 4 review src=['tt4-sol-indep-0']
+23:59:15 DONE  tt3-luna-review-sol 262.3s out=7102 fail=None exit=0 cost 10715 feasible True 
+23:59:15 START tt4-sol-review-luna gpt-6.2-sol tt 4 review src=['tt4-luna-indep-0']
+23:59:23 claude utilization {'five_hour': 0.05, 'seven_day': 0.35}
+23:59:23 DONE  tt3-sonnet-review-luna 119.7s out=3060 fail=None exit=0 cost 11268 feasible True 
+23:59:23 START tt4-astra-self gpt-6.2-astra tt 4 self src=['tt4-astra-indep-0']
+00:00:14 claude utilization {'five_hour': 0.06, 'seven_day': 0.35}
+00:00:14 DONE  tt3-sonnet-review-sol 225.3s out=2652 fail=None exit=0 cost 10679 feasible True 
+00:00:15 START tt4-astra-review-astra gpt-6.2-astra tt 4 review src=['tt4-astra-indep-0']
+00:02:24 DONE  tt4-sol-self 274.9s out=16994 fail=None exit=0 cost 10254 feasible True 
+00:02:25 START tt4-astra-review-luna gpt-6.2-astra tt 4 review src=['tt4-luna-indep-0']
+00:03:00 DONE  tt4-sol-review-sol 257.5s out=7700 fail=None exit=0 cost 10254 feasible True 
+00:03:00 START tt4-luna-review-sol gpt-5.6-luna tt 4 review src=['tt4-sol-indep-0']
+00:03:23 DONE  tt4-sol-review-luna 248.7s out=7264 fail=None exit=0 cost 10483 feasible True 
+00:03:23 START tt4-sonnet-self claude-sonnet-5-5 tt 4 self src=['tt4-sonnet-indep-0']
+00:04:02 DONE  tt4-astra-self 278.9s out=13001 fail=None exit=0 cost 10160 feasible True 
+00:04:02 START tt4-sonnet-review-sonnet claude-sonnet-5-5 tt 4 review src=['tt4-sonnet-indep-0']
+00:04:30 claude utilization {'five_hour': 0.08, 'seven_day': 0.35}
+00:04:30 DONE  tt4-sonnet-self 66.5s out=2083 fail=None exit=0 cost 11392 feasible True 
+00:04:30 START tt4-sonnet-review-sol claude-sonnet-5-5 tt 4 review src=['tt4-sol-indep-0']
+00:04:42 DONE  tt4-astra-review-astra 266.9s out=6319 fail=None exit=0 cost 10196 feasible True 
+00:04:42 START tt4-sonnet-review-luna claude-sonnet-5-5 tt 4 review src=['tt4-luna-indep-0']
+00:05:42 claude utilization {'five_hour': 0.1, 'seven_day': 0.35}
+00:05:42 DONE  tt4-sonnet-review-luna 59.4s out=1645 fail=None exit=0 cost 11641 feasible True 
+00:05:43 QUOTA HOLD tt5-sol-self: {'5h': 78, 'week': 70, '5h_resets': 1796665634, 'week_resets': 1797144553}
+00:05:43 QUOTA HOLD tt5-sol-review-sol: {'5h': 78, 'week': 70, '5h_resets': 1796665634, 'week_resets': 1797144553}
+00:05:43 QUOTA HOLD tt5-sol-review-luna: {'5h': 78, 'week': 70, '5h_resets': 1796665634, 'week_resets': 1797144553}
+00:05:43 QUOTA HOLD tt5-astra-self: {'5h': 78, 'week': 70, '5h_resets': 1796665634, 'week_resets': 1797144553}
+00:05:43 QUOTA HOLD tt5-astra-review-astra: {'5h': 78, 'week': 70, '5h_resets': 1796665634, 'week_resets': 1797144553}
+00:05:43 QUOTA HOLD tt5-astra-review-luna: {'5h': 78, 'week': 70, '5h_resets': 1796665634, 'week_resets': 1797144553}
+00:05:43 QUOTA HOLD tt5-luna-review-sol: {'5h': 78, 'week': 70, '5h_resets': 1796665634, 'week_resets': 1797144553}
+00:05:43 START tt5-sonnet-self claude-sonnet-5-5 tt 5 self src=['tt5-sonnet-indep-0']
+00:06:05 DONE  tt4-luna-review-sol 185.1s out=3604 fail=None exit=0 cost 10254 feasible True 
+00:06:05 START tt5-sonnet-review-sonnet claude-sonnet-5-5 tt 5 review src=['tt5-sonnet-indep-0']
+00:06:19 DONE  tt4-astra-review-luna 233.5s out=3913 fail=None exit=0 cost 11590 feasible True 
+00:06:19 START tt5-sonnet-review-sol claude-sonnet-5-5 tt 5 review src=['tt5-sol-indep-0']
+00:06:52 claude utilization {'five_hour': 0.13, 'seven_day': 0.36}
+00:06:52 DONE  tt5-sonnet-self 68.3s out=2150 fail=None exit=0 cost 12262 feasible True 
+00:06:52 START tt5-sonnet-review-luna claude-sonnet-5-5 tt 5 review src=['tt5-luna-indep-0']
+00:07:05 claude utilization {'five_hour': 0.14, 'seven_day': 0.36}
+00:07:05 DONE  tt5-sonnet-review-sonnet 59.4s out=1604 fail=None exit=0 cost 11939 feasible True 
+00:07:08 claude utilization {'five_hour': 0.14, 'seven_day': 0.36}
+00:07:08 DONE  tt4-sonnet-review-sonnet 186.2s out=2691 fail=None exit=0 cost 11476 feasible True 
+00:07:54 claude utilization {'five_hour': 0.15, 'seven_day': 0.36}
+00:07:54 DONE  tt5-sonnet-review-luna 62.3s out=1985 fail=None exit=0 cost 11798 feasible True 
+00:08:17 claude utilization {'five_hour': 0.15, 'seven_day': 0.36}
+00:08:17 DONE  tt4-sonnet-review-sol 227.4s out=4810 fail=None exit=0 cost 10254 feasible True 
+00:08:21 claude utilization {'five_hour': 0.16, 'seven_day': 0.36}
+00:08:21 DONE  tt5-sonnet-review-sol 121.7s out=2327 fail=None exit=0 cost 11174 feasible True 
+00:08:21 7 ready runs did not finish; stopping
+00:08:21 resume pass 1 ended, 7 runs left
+00:08:22 waiting for 5h reset at 04:47
+04:49:04 START tt5-astra-review-astra gpt-6.2-astra tt 5 review src=['tt5-astra-indep-0']
+04:49:04 START tt5-astra-self gpt-6.2-astra tt 5 self src=['tt5-astra-indep-0']
+04:49:04 START tt5-sol-review-luna gpt-6.2-sol tt 5 review src=['tt5-luna-indep-0']
+04:49:04 START tt5-sol-self gpt-6.2-sol tt 5 self src=['tt5-sol-indep-0']
+04:49:04 START tt5-sol-review-sol gpt-6.2-sol tt 5 review src=['tt5-sol-indep-0']
+04:52:50 DONE  tt5-sol-review-sol 226.3s out=7599 fail=None exit=0 cost 11104 feasible True 
+04:52:52 START tt5-astra-review-luna gpt-6.2-astra tt 5 review src=['tt5-luna-indep-0']
+04:53:15 DONE  tt5-astra-self 250.9s out=12250 fail=None exit=0 cost 11184 feasible True 
+04:53:15 START tt5-luna-review-sol gpt-5.6-luna tt 5 review src=['tt5-sol-indep-0']
+04:53:17 DONE  tt5-sol-self 252.7s out=14480 fail=None exit=0 cost 11090 feasible True 
+04:53:27 DONE  tt5-sol-review-luna 263.0s out=8149 fail=None exit=0 cost 11184 feasible True 
+04:54:13 DONE  tt5-astra-review-astra 308.4s out=7375 fail=None exit=0 cost 11187 feasible True 
+04:56:01 DONE  tt5-luna-review-sol 166.2s out=3818 fail=None exit=0 cost 11206 feasible True 
+04:56:34 DONE  tt5-astra-review-luna 222.8s out=5134 fail=None exit=0 cost 11096 feasible True 
+04:56:34 resume pass 2 ended, 0 runs left
+04:56:34 EXT DONE

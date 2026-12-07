@@ -1,0 +1,488 @@
+[
+{
+"id": "au3-luna-integrate_own",
+"task": "audit",
+"unit": 3,
+"cond": "integrate_own",
+"model": "gpt-5.6-luna",
+"src": [
+"au3-luna-indep-0",
+"au3-luna-indep-1"
+]
+},
+{
+"id": "au3-sol-review-luna",
+"task": "audit",
+"unit": 3,
+"cond": "review",
+"model": "gpt-6.2-sol",
+"src": [
+"au3-luna-indep-0"
+]
+},
+{
+"id": "au1-luna-review",
+"task": "audit",
+"unit": 1,
+"cond": "review",
+"model": "gpt-5.6-luna",
+"src": [
+"au1-luna-indep-0"
+]
+},
+{
+"id": "au2-luna-integrate_own",
+"task": "audit",
+"unit": 2,
+"cond": "integrate_own",
+"model": "gpt-5.6-luna",
+"src": [
+"au2-luna-indep-0",
+"au2-luna-indep-1"
+]
+},
+{
+"id": "au2-luna-review",
+"task": "audit",
+"unit": 2,
+"cond": "review",
+"model": "gpt-5.6-luna",
+"src": [
+"au2-luna-indep-0"
+]
+},
+{
+"id": "au1-luna-integrate_own",
+"task": "audit",
+"unit": 1,
+"cond": "integrate_own",
+"model": "gpt-5.6-luna",
+"src": [
+"au1-luna-indep-0",
+"au1-luna-indep-1"
+]
+},
+{
+"id": "au3-luna-review",
+"task": "audit",
+"unit": 3,
+"cond": "review",
+"model": "gpt-5.6-luna",
+"src": [
+"au3-luna-indep-0"
+]
+},
+{
+"id": "au3-luna-integrate",
+"task": "audit",
+"unit": 3,
+"cond": "integrate",
+"model": "gpt-5.6-luna",
+"src": [
+"au3-luna-indep-0",
+"au3-luna-indep-1"
+]
+},
+{
+"id": "au1-luna-self",
+"task": "audit",
+"unit": 1,
+"cond": "self",
+"model": "gpt-5.6-luna",
+"src": [
+"au1-luna-indep-0"
+]
+},
+{
+"id": "au3-luna-self",
+"task": "audit",
+"unit": 3,
+"cond": "self",
+"model": "gpt-5.6-luna",
+"src": [
+"au3-luna-indep-0"
+]
+},
+{
+"id": "au1-luna-integrate",
+"task": "audit",
+"unit": 1,
+"cond": "integrate",
+"model": "gpt-5.6-luna",
+"src": [
+"au1-luna-indep-0",
+"au1-luna-indep-1"
+]
+},
+{
+"id": "au1-sol-review-luna",
+"task": "audit",
+"unit": 1,
+"cond": "review",
+"model": "gpt-6.2-sol",
+"src": [
+"au1-luna-indep-0"
+]
+},
+{
+"id": "au2-luna-self",
+"task": "audit",
+"unit": 2,
+"cond": "self",
+"model": "gpt-5.6-luna",
+"src": [
+"au2-luna-indep-0"
+]
+},
+{
+"id": "au2-sol-review-luna",
+"task": "audit",
+"unit": 2,
+"cond": "review",
+"model": "gpt-6.2-sol",
+"src": [
+"au2-luna-indep-0"
+]
+},
+{
+"id": "au2-luna-integrate",
+"task": "audit",
+"unit": 2,
+"cond": "integrate",
+"model": "gpt-5.6-luna",
+"src": [
+"au2-luna-indep-0",
+"au2-luna-indep-1"
+]
+},
+{
+"id": "tt1-sol-self",
+"task": "tt",
+"unit": 1,
+"cond": "self",
+"model": "gpt-6.2-sol",
+"src": [
+"tt1-sol-indep-0"
+]
+},
+{
+"id": "tt0-astra-review-astra",
+"task": "tt",
+"unit": 0,
+"cond": "review",
+"model": "gpt-6.2-astra",
+"src": [
+"tt0-astra-indep-0"
+]
+},
+{
+"id": "tt2-sol-review-luna",
+"task": "tt",
+"unit": 2,
+"cond": "review",
+"model": "gpt-6.2-sol",
+"src": [
+"tt2-luna-indep-0"
+]
+},
+{
+"id": "tt0-luna-review-sol",
+"task": "tt",
+"unit": 0,
+"cond": "review",
+"model": "gpt-5.6-luna",
+"src": [
+"tt0-sol-indep-0"
+]
+},
+{
+"id": "tt0-astra-review-luna",
+"task": "tt",
+"unit": 0,
+"cond": "review",
+"model": "gpt-6.2-astra",
+"src": [
+"tt0-luna-indep-0"
+]
+},
+{
+"id": "tt2-astra-review-luna",
+"task": "tt",
+"unit": 2,
+"cond": "review",
+"model": "gpt-6.2-astra",
+"src": [
+"tt2-luna-indep-0"
+]
+},
+{
+"id": "tt1-astra-review-astra",
+"task": "tt",
+"unit": 1,
+"cond": "review",
+"model": "gpt-6.2-astra",
+"src": [
+"tt1-astra-indep-0"
+]
+},
+{
+"id": "tt2-sol-self",
+"task": "tt",
+"unit": 2,
+"cond": "self",
+"model": "gpt-6.2-sol",
+"src": [
+"tt2-sol-indep-0"
+]
+},
+{
+"id": "tt2-luna-review-sol",
+"task": "tt",
+"unit": 2,
+"cond": "review",
+"model": "gpt-5.6-luna",
+"src": [
+"tt2-sol-indep-0"
+]
+},
+{
+"id": "tt2-sol-review-sol",
+"task": "tt",
+"unit": 2,
+"cond": "review",
+"model": "gpt-6.2-sol",
+"src": [
+"tt2-sol-indep-0"
+]
+},
+{
+"id": "tt1-astra-self",
+"task": "tt",
+"unit": 1,
+"cond": "self",
+"model": "gpt-6.2-astra",
+"src": [
+"tt1-astra-indep-0"
+]
+},
+{
+"id": "tt2-astra-review-sol",
+"task": "tt",
+"unit": 2,
+"cond": "review",
+"model": "gpt-6.2-astra",
+"src": [
+"tt2-sol-indep-0"
+]
+},
+{
+"id": "tt1-astra-review-sol",
+"task": "tt",
+"unit": 1,
+"cond": "review",
+"model": "gpt-6.2-astra",
+"src": [
+"tt1-sol-indep-0"
+]
+},
+{
+"id": "tt2-astra-review-astra",
+"task": "tt",
+"unit": 2,
+"cond": "review",
+"model": "gpt-6.2-astra",
+"src": [
+"tt2-astra-indep-0"
+]
+},
+{
+"id": "tt0-sol-self",
+"task": "tt",
+"unit": 0,
+"cond": "self",
+"model": "gpt-6.2-sol",
+"src": [
+"tt0-sol-indep-0"
+]
+},
+{
+"id": "tt0-astra-review-sol",
+"task": "tt",
+"unit": 0,
+"cond": "review",
+"model": "gpt-6.2-astra",
+"src": [
+"tt0-sol-indep-0"
+]
+},
+{
+"id": "tt1-astra-review-luna",
+"task": "tt",
+"unit": 1,
+"cond": "review",
+"model": "gpt-6.2-astra",
+"src": [
+"tt1-luna-indep-0"
+]
+},
+{
+"id": "tt2-astra-self",
+"task": "tt",
+"unit": 2,
+"cond": "self",
+"model": "gpt-6.2-astra",
+"src": [
+"tt2-astra-indep-0"
+]
+},
+{
+"id": "tt1-sol-review-astra",
+"task": "tt",
+"unit": 1,
+"cond": "review",
+"model": "gpt-6.2-sol",
+"src": [
+"tt1-astra-indep-0"
+]
+},
+{
+"id": "tt0-sol-review-luna",
+"task": "tt",
+"unit": 0,
+"cond": "review",
+"model": "gpt-6.2-sol",
+"src": [
+"tt0-luna-indep-0"
+]
+},
+{
+"id": "tt1-luna-review-sol",
+"task": "tt",
+"unit": 1,
+"cond": "review",
+"model": "gpt-5.6-luna",
+"src": [
+"tt1-sol-indep-0"
+]
+},
+{
+"id": "tt0-sol-review-astra",
+"task": "tt",
+"unit": 0,
+"cond": "review",
+"model": "gpt-6.2-sol",
+"src": [
+"tt0-astra-indep-0"
+]
+},
+{
+"id": "tt0-sol-review-sol",
+"task": "tt",
+"unit": 0,
+"cond": "review",
+"model": "gpt-6.2-sol",
+"src": [
+"tt0-sol-indep-0"
+]
+},
+{
+"id": "tt2-sol-review-astra",
+"task": "tt",
+"unit": 2,
+"cond": "review",
+"model": "gpt-6.2-sol",
+"src": [
+"tt2-astra-indep-0"
+]
+},
+{
+"id": "tt1-sol-review-luna",
+"task": "tt",
+"unit": 1,
+"cond": "review",
+"model": "gpt-6.2-sol",
+"src": [
+"tt1-luna-indep-0"
+]
+},
+{
+"id": "tt0-astra-self",
+"task": "tt",
+"unit": 0,
+"cond": "self",
+"model": "gpt-6.2-astra",
+"src": [
+"tt0-astra-indep-0"
+]
+},
+{
+"id": "tt1-sol-review-sol",
+"task": "tt",
+"unit": 1,
+"cond": "review",
+"model": "gpt-6.2-sol",
+"src": [
+"tt1-sol-indep-0"
+]
+},
+{
+"id": "tt0-sol-review-sonnet",
+"task": "tt",
+"unit": 0,
+"cond": "review",
+"model": "gpt-6.2-sol",
+"src": [
+"tt0-sonnet-indep-0"
+]
+},
+{
+"id": "tt1-sol-review-sonnet",
+"task": "tt",
+"unit": 1,
+"cond": "review",
+"model": "gpt-6.2-sol",
+"src": [
+"tt1-sonnet-indep-0"
+]
+},
+{
+"id": "tt2-sol-review-sonnet",
+"task": "tt",
+"unit": 2,
+"cond": "review",
+"model": "gpt-6.2-sol",
+"src": [
+"tt2-sonnet-indep-0"
+]
+},
+{
+"id": "au1-luna-review-sonnet",
+"task": "audit",
+"unit": 1,
+"cond": "review",
+"model": "gpt-5.6-luna",
+"src": [
+"au1-sonnet-indep-0"
+]
+},
+{
+"id": "au2-luna-review-sonnet",
+"task": "audit",
+"unit": 2,
+"cond": "review",
+"model": "gpt-5.6-luna",
+"src": [
+"au2-sonnet-indep-0"
+]
+},
+{
+"id": "au3-luna-review-sonnet",
+"task": "audit",
+"unit": 3,
+"cond": "review",
+"model": "gpt-5.6-luna",
+"src": [
+"au3-sonnet-indep-0"
+]
+}
+]

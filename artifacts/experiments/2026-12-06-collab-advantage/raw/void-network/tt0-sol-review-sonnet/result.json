@@ -1,0 +1,29 @@
+{
+ "spec": {
+  "id": "tt0-sol-review-sonnet",
+  "task": "tt",
+  "unit": 0,
+  "cond": "review",
+  "model": "gpt-6.2-sol",
+  "src": [
+   "tt0-sonnet-indep-0"
+  ]
+ },
+ "agent": {
+  "provider": "codex",
+  "model": "gpt-6.2-sol",
+  "thread": "01a24f76-c827-71f0-99b6-0535315a43c9",
+  "exit": 0,
+  "stderr": "",
+  "failed": null,
+  "wall_s": 6826.4,
+  "usage": {
+   "input": 432811,
+   "cached": 337152,
+   "output": 6386,
+   "reasoning": 1223
+  },
+  "commands": 13,
+  "final": "11,978"
+ }
+}

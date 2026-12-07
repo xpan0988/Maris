@@ -1,0 +1,149 @@
+[
+{
+"id": "pilot-sol62-audit-0",
+"task": "audit",
+"unit": 0,
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "pilot-sol62-impl-cron",
+"task": "impl",
+"unit": "cron",
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "pilot-sol62-impl-busday",
+"task": "impl",
+"unit": "busday",
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "pilot-sol62-impl-split",
+"task": "impl",
+"unit": "split",
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "pilot-sol62-impl-alloc",
+"task": "impl",
+"unit": "alloc",
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "pilot-sol62-impl-rank",
+"task": "impl",
+"unit": "rank",
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "pilot-sol62-impl-path",
+"task": "impl",
+"unit": "path",
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "pilot-astra62-audit-0",
+"task": "audit",
+"unit": 0,
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "pilot-astra62-impl-cron",
+"task": "impl",
+"unit": "cron",
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "pilot-astra62-impl-busday",
+"task": "impl",
+"unit": "busday",
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "pilot-astra62-impl-split",
+"task": "impl",
+"unit": "split",
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "pilot-astra62-impl-alloc",
+"task": "impl",
+"unit": "alloc",
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "pilot-astra62-impl-rank",
+"task": "impl",
+"unit": "rank",
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "pilot-astra62-impl-path",
+"task": "impl",
+"unit": "path",
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "pilot-luna56-audit-0",
+"task": "audit",
+"unit": 0,
+"cond": "indep",
+"model": "gpt-5.6-luna"
+},
+{
+"id": "pilot-luna56-impl-cron",
+"task": "impl",
+"unit": "cron",
+"cond": "indep",
+"model": "gpt-5.6-luna"
+},
+{
+"id": "pilot-luna56-impl-busday",
+"task": "impl",
+"unit": "busday",
+"cond": "indep",
+"model": "gpt-5.6-luna"
+},
+{
+"id": "pilot-luna56-impl-split",
+"task": "impl",
+"unit": "split",
+"cond": "indep",
+"model": "gpt-5.6-luna"
+},
+{
+"id": "pilot-luna56-impl-alloc",
+"task": "impl",
+"unit": "alloc",
+"cond": "indep",
+"model": "gpt-5.6-luna"
+},
+{
+"id": "pilot-luna56-impl-rank",
+"task": "impl",
+"unit": "rank",
+"cond": "indep",
+"model": "gpt-5.6-luna"
+},
+{
+"id": "pilot-luna56-impl-path",
+"task": "impl",
+"unit": "path",
+"cond": "indep",
+"model": "gpt-5.6-luna"
+}
+]

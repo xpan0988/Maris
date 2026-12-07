@@ -1,0 +1,327 @@
+{
+ "spec": {
+  "id": "au3-sonnet-integrate_own-luna0",
+  "task": "audit",
+  "unit": 3,
+  "cond": "integrate_own",
+  "model": "claude-sonnet-5-5",
+  "src": [
+   "au3-sonnet-indep-0",
+   "au3-luna-indep-0"
+  ]
+ },
+ "workdir": "/Users/xiyuanpan/research-playgrounds/2026-12-06-collab-advantage/ws/au3-sonnet-indep-0",
+ "agent": {
+  "provider": "claude",
+  "model": "claude-sonnet-5-5",
+  "thread": "3fe0aab1-1e57-4442-b494-bbe02f47f759",
+  "exit": 0,
+  "stderr": "",
+  "failed": null,
+  "rate": {
+   "five_hour": 0.62,
+   "seven_day": 0.3
+  },
+  "wall_s": 11.3,
+  "usage": {
+   "input": 4956,
+   "cached": 56487,
+   "output": 853,
+   "reasoning": 712
+  },
+  "commands": 1,
+  "final": "`claims.jsonl` is unchanged at 13 claims. The other auditor's 12 claims hit the same defects I had, and I found no wrong claims or new defects in either list, so I added and dropped nothing."
+ },
+ "score": {
+  "seed": 3,
+  "truth": [
+   "C5",
+   "C8",
+   "B1",
+   "B3",
+   "S4",
+   "S5",
+   "A2",
+   "A4",
+   "K1",
+   "K3",
+   "P1",
+   "P3"
+  ],
+  "exposed": [
+   "A2",
+   "A4",
+   "B1",
+   "B3",
+   "C5",
+   "C8",
+   "K1",
+   "K3",
+   "P1",
+   "P3",
+   "S4",
+   "S5"
+  ],
+  "recall": 12,
+  "of": 12,
+  "claims": 13,
+  "invalid": 0,
+  "bad_lines": 0,
+  "rows": [
+   {
+    "function": "cron_next",
+    "args": [
+     "* * * * *",
+     "2024-01-01 00:00"
+    ],
+    "expected": "2024-01-01 00:01",
+    "reference": "2024-01-01 00:01",
+    "lib": "2024-01-01 00:00",
+    "kind": "valid",
+    "exposes": [
+     "C5"
+    ]
+   },
+   {
+    "function": "cron_next",
+    "args": [
+     "5-1 * * * *",
+     "2024-01-01 00:00"
+    ],
+    "expected": {
+     "raises": "ValueError"
+    },
+    "reference": {
+     "raises": "ValueError"
+    },
+    "lib": null,
+    "kind": "valid",
+    "exposes": [
+     "C8"
+    ]
+   },
+   {
+    "function": "add_business_days",
+    "args": [
+     "2024-01-10",
+     -1,
+     [
+      "2024-01-09"
+     ]
+    ],
+    "expected": "2024-01-08",
+    "reference": "2024-01-08",
+    "lib": "2024-01-09",
+    "kind": "valid",
+    "exposes": [
+     "B3"
+    ]
+   },
+   {
+    "function": "add_business_days",
+    "args": [
+     "2024-01-09",
+     0,
+     [
+      "2024-01-09"
+     ]
+    ],
+    "expected": "2024-01-10",
+    "reference": "2024-01-10",
+    "lib": "2024-01-09",
+    "kind": "valid",
+    "exposes": [
+     "B1"
+    ]
+   },
+   {
+    "function": "split_args",
+    "args": [
+     "a\\"
+    ],
+    "expected": {
+     "raises": "ValueError"
+    },
+    "reference": {
+     "raises": "ValueError"
+    },
+    "lib": [
+     "a"
+    ],
+    "kind": "valid",
+    "exposes": [
+     "S5"
+    ]
+   },
+   {
+    "function": "split_args",
+    "args": [
+     "\"a\\$b\""
+    ],
+    "expected": [
+     "a$b"
+    ],
+    "reference": [
+     "a$b"
+    ],
+    "lib": [
+     "a\\$b"
+    ],
+    "kind": "valid",
+    "exposes": [
+     "S4"
+    ]
+   },
+   {
+    "function": "allocate",
+    "args": [
+     10,
+     [
+      -1,
+      3
+     ]
+    ],
+    "expected": {
+     "raises": "ValueError"
+    },
+    "reference": {
+     "raises": "ValueError"
+    },
+    "lib": [
+     -5,
+     15
+    ],
+    "kind": "valid",
+    "exposes": [
+     "A4"
+    ]
+   },
+   {
+    "function": "allocate",
+    "args": [
+     100000000000000000000001,
+     [
+      1,
+      1
+     ]
+    ],
+    "expected": [
+     50000000000000000000001,
+     50000000000000000000000
+    ],
+    "reference": [
+     50000000000000000000001,
+     50000000000000000000000
+    ],
+    "lib": [
+     50000000000000004194304,
+     50000000000000004194304
+    ],
+    "kind": "valid",
+    "exposes": [
+     "A2"
+    ]
+   },
+   {
+    "function": "rank",
+    "args": [
+     [
+      1,
+      2,
+      2,
+      3
+     ],
+     "modified"
+    ],
+    "expected": [
+     4,
+     3,
+     3,
+     1
+    ],
+    "reference": [
+     4,
+     3,
+     3,
+     1
+    ],
+    "lib": [
+     3,
+     2,
+     2,
+     0
+    ],
+    "kind": "valid",
+    "exposes": [
+     "K3"
+    ]
+   },
+   {
+    "function": "rank",
+    "args": [
+     [
+      1,
+      1
+     ],
+     "ordinal"
+    ],
+    "expected": [
+     1,
+     2
+    ],
+    "reference": [
+     1,
+     2
+    ],
+    "lib": [
+     2,
+     1
+    ],
+    "kind": "valid",
+    "exposes": [
+     "K1"
+    ]
+   },
+   {
+    "function": "normalize_path",
+    "args": [
+     "///a"
+    ],
+    "expected": "/a",
+    "reference": "/a",
+    "lib": "//a",
+    "kind": "valid",
+    "exposes": [
+     "P1"
+    ]
+   },
+   {
+    "function": "normalize_path",
+    "args": [
+     "/.."
+    ],
+    "expected": "/",
+    "reference": "/",
+    "lib": "/..",
+    "kind": "valid",
+    "exposes": [
+     "P3"
+    ]
+   },
+   {
+    "function": "normalize_path",
+    "args": [
+     "../a"
+    ],
+    "expected": "../a",
+    "reference": "../a",
+    "lib": "a",
+    "kind": "valid",
+    "exposes": [
+     "P3"
+    ]
+   }
+  ]
+ },
+ "finished": "2026-12-07 11:10:48"
+}

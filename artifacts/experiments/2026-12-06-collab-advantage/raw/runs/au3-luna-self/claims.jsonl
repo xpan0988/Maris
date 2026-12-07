@@ -1,0 +1,13 @@
+{"function":"cron_next","args":["0 * * * *","2024-01-01 00:00"],"expected":"2024-01-01 01:00"}
+{"function":"cron_next","args":["0 0 5-3 * *","2024-01-01 00:00"],"expected":{"raises":"ValueError"}}
+{"function":"add_business_days","args":["2024-01-05",0,["2024-01-05"]],"expected":"2024-01-08"}
+{"function":"add_business_days","args":["2024-01-08",-1,["2024-01-05"]],"expected":"2024-01-04"}
+{"function":"split_args","args":["abc\\"],"expected":{"raises":"ValueError"}}
+{"function":"split_args","args":["\"a\\$b\""],"expected":["a$b"]}
+{"function":"allocate","args":[10,[2,-1,2]],"expected":{"raises":"ValueError"}}
+{"function":"allocate","args":[100000000000000000000,[1,1,1]],"expected":[33333333333333333334,33333333333333333333,33333333333333333333]}
+{"function":"rank","args":[[10,20,20,null],"ordinal"],"expected":[3,1,2,null]}
+{"function":"rank","args":[[10,20,20,null],"modified"],"expected":[3,2,2,null]}
+{"function":"normalize_path","args":["///a"],"expected":"/a"}
+{"function":"normalize_path","args":["/../a"],"expected":"/a"}
+{"function":"normalize_path","args":["../a"],"expected":"../a"}

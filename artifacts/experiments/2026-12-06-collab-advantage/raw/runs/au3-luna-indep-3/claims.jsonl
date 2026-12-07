@@ -1,0 +1,9 @@
+{"function":"cron_next","args":["* * * * *","2024-01-01 00:00"],"expected":"2024-01-01 00:01"}
+{"function":"add_business_days","args":["2024-01-03",-1,["2024-01-02"]],"expected":"2024-01-01"}
+{"function":"add_business_days","args":["2024-01-02",0,["2024-01-02"]],"expected":"2024-01-03"}
+{"function":"split_args","args":["abc\\"],"expected":{"raises":"ValueError"}}
+{"function":"split_args","args":["\"\\$\""],"expected":["$"]}
+{"function":"allocate","args":[1,[-1,2]],"expected":{"raises":"ValueError"}}
+{"function":"allocate","args":[100000000000000000000,[1,1,1]],"expected":[33333333333333333334,33333333333333333333,33333333333333333333]}
+{"function":"rank","args":[[2,2],"ordinal"],"expected":[1,2]}
+{"function":"normalize_path","args":["/../a"],"expected":"/a"}

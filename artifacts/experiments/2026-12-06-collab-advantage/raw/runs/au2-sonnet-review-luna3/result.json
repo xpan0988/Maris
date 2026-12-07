@@ -1,0 +1,285 @@
+{
+ "spec": {
+  "id": "au2-sonnet-review-luna3",
+  "task": "audit",
+  "unit": 2,
+  "cond": "review",
+  "model": "claude-sonnet-5-5",
+  "src": [
+   "au2-luna-indep-3"
+  ]
+ },
+ "workdir": "/Users/xiyuanpan/research-playgrounds/2026-12-06-collab-advantage/ws/au2-sonnet-review-luna3",
+ "agent": {
+  "provider": "claude",
+  "model": "claude-sonnet-5-5",
+  "thread": "cc42c3f7-c92d-4534-8e02-abc6f8a58919",
+  "exit": 0,
+  "stderr": "",
+  "failed": null,
+  "rate": {
+   "five_hour": 0.52,
+   "seven_day": 0.29
+  },
+  "wall_s": 27.0,
+  "usage": {
+   "input": 16773,
+   "cached": 108294,
+   "output": 2870,
+   "reasoning": 1561
+  },
+  "commands": 3,
+  "final": " about 4 years ahead instead of 2922 days. `\"0 0 29 2 *\"` after `2097-01-01 00:00` returns `None`. SPEC.md requires `2104-02-29 00:00`.\n- **`split_args`:** inside double quotes, `\\$` stays as a backslash plus `$`. SPEC.md requires just `$`. The same code also skips the backtick escape, so a `\\`` claim would likely hold too.\n- **`allocate`:** it uses float division, so huge integers come out inexact. Splitting `10**30` over `[1,1]` gives `500000000000000009942312419328` per share, not `5*10**29`."
+ },
+ "score": {
+  "seed": 2,
+  "truth": [
+   "C2",
+   "C7",
+   "B1",
+   "B2",
+   "S3",
+   "S4",
+   "A2",
+   "A3",
+   "K1",
+   "K3",
+   "P3",
+   "P4"
+  ],
+  "exposed": [
+   "A2",
+   "A3",
+   "B1",
+   "B2",
+   "C2",
+   "C7",
+   "K1",
+   "K3",
+   "P3",
+   "S3",
+   "S4"
+  ],
+  "recall": 11,
+  "of": 12,
+  "claims": 11,
+  "invalid": 0,
+  "bad_lines": 0,
+  "rows": [
+   {
+    "function": "cron_next",
+    "args": [
+     "5/10 * * * *",
+     "2020-01-01 00:05"
+    ],
+    "expected": "2020-01-01 00:15",
+    "reference": "2020-01-01 00:15",
+    "lib": "2020-01-01 01:05",
+    "kind": "valid",
+    "exposes": [
+     "C2"
+    ]
+   },
+   {
+    "function": "add_business_days",
+    "args": [
+     "2024-01-06",
+     0,
+     [
+      "2024-01-08"
+     ]
+    ],
+    "expected": "2024-01-09",
+    "reference": "2024-01-09",
+    "lib": "2024-01-08",
+    "kind": "valid",
+    "exposes": [
+     "B1"
+    ]
+   },
+   {
+    "function": "business_days_between",
+    "args": [
+     "2024-01-05",
+     "2024-01-08",
+     []
+    ],
+    "expected": 1,
+    "reference": 1,
+    "lib": 0,
+    "kind": "valid",
+    "exposes": [
+     "B2"
+    ]
+   },
+   {
+    "function": "split_args",
+    "args": [
+     "''"
+    ],
+    "expected": [
+     ""
+    ],
+    "reference": [
+     ""
+    ],
+    "lib": [],
+    "kind": "valid",
+    "exposes": [
+     "S3"
+    ]
+   },
+   {
+    "function": "allocate",
+    "args": [
+     -1,
+     [
+      1,
+      1
+     ]
+    ],
+    "expected": [
+     -1,
+     0
+    ],
+    "reference": [
+     -1,
+     0
+    ],
+    "lib": [
+     1,
+     0
+    ],
+    "kind": "valid",
+    "exposes": [
+     "A3"
+    ]
+   },
+   {
+    "function": "rank",
+    "args": [
+     [
+      10,
+      10
+     ],
+     "ordinal"
+    ],
+    "expected": [
+     1,
+     2
+    ],
+    "reference": [
+     1,
+     2
+    ],
+    "lib": [
+     2,
+     1
+    ],
+    "kind": "valid",
+    "exposes": [
+     "K1"
+    ]
+   },
+   {
+    "function": "rank",
+    "args": [
+     [
+      10,
+      10
+     ],
+     "modified"
+    ],
+    "expected": [
+     2,
+     2
+    ],
+    "reference": [
+     2,
+     2
+    ],
+    "lib": [
+     1,
+     1
+    ],
+    "kind": "valid",
+    "exposes": [
+     "K3"
+    ]
+   },
+   {
+    "function": "normalize_path",
+    "args": [
+     "/../b"
+    ],
+    "expected": "/b",
+    "reference": "/b",
+    "lib": "/../b",
+    "kind": "valid",
+    "exposes": [
+     "P3"
+    ]
+   },
+   {
+    "function": "allocate",
+    "args": [
+     1000000000000000000000000000000,
+     [
+      1,
+      1
+     ]
+    ],
+    "expected": [
+     500000000000000000000000000000,
+     500000000000000000000000000000
+    ],
+    "reference": [
+     500000000000000000000000000000,
+     500000000000000000000000000000
+    ],
+    "lib": [
+     500000000000000009942312419328,
+     500000000000000009942312419328
+    ],
+    "kind": "valid",
+    "exposes": [
+     "A2"
+    ]
+   },
+   {
+    "function": "cron_next",
+    "args": [
+     "0 0 29 2 *",
+     "2097-01-01 00:00"
+    ],
+    "expected": "2104-02-29 00:00",
+    "reference": "2104-02-29 00:00",
+    "lib": null,
+    "kind": "valid",
+    "exposes": [
+     "C7"
+    ]
+   },
+   {
+    "function": "split_args",
+    "args": [
+     "\"\\$\""
+    ],
+    "expected": [
+     "$"
+    ],
+    "reference": [
+     "$"
+    ],
+    "lib": [
+     "\\$"
+    ],
+    "kind": "valid",
+    "exposes": [
+     "S4"
+    ]
+   }
+  ]
+ },
+ "finished": "2026-12-07 11:08:23"
+}

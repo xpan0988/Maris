@@ -1,0 +1,35 @@
+{
+ "spec": {
+  "id": "tt0-luna-indep-2",
+  "task": "tt",
+  "unit": 0,
+  "cond": "indep",
+  "model": "gpt-5.6-luna"
+ },
+ "workdir": "/Users/xiyuanpan/research-playgrounds/2026-12-06-collab-advantage/ws/tt0-luna-indep-2",
+ "agent": {
+  "provider": "codex",
+  "model": "gpt-5.6-luna",
+  "thread": "01a24a3c-de19-7c03-abfe-e00f48b02e7e",
+  "exit": 1,
+  "stderr": "Reading additional input from stdin...\n",
+  "failed": {
+   "message": "You\u2019ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM."
+  },
+  "wall_s": 3.5,
+  "usage": {
+   "input": 0,
+   "cached": 0,
+   "output": 0,
+   "reasoning": 0
+  },
+  "commands": 0,
+  "final": ""
+ },
+ "score": {
+  "seed": 0,
+  "feasible": false,
+  "reason": "missing or unreadable"
+ },
+ "finished": "2026-12-06 18:23:56"
+}

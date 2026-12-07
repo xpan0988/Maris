@@ -1,0 +1,4 @@
+18:06:20 START pilot-sol62-tt-0 gpt-6.2-sol tt 0 indep src=[]
+18:06:20 START pilot-luna56-tt-0 gpt-5.6-luna tt 0 indep src=[]
+18:08:03 DONE  pilot-luna56-tt-0 102.6s out=2135 fail=None exit=0 cost 15570 feasible True 
+18:10:25 DONE  pilot-sol62-tt-0 245.5s out=6926 fail=None exit=0 cost 10446 feasible True 

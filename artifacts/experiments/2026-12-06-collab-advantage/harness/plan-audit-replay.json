@@ -1,0 +1,158 @@
+[
+{
+"id": "au3-luna-integrate_own",
+"task": "audit",
+"unit": 3,
+"cond": "integrate_own",
+"model": "gpt-5.6-luna",
+"src": [
+"au3-luna-indep-0",
+"au3-luna-indep-1"
+]
+},
+{
+"id": "au3-sol-review-luna",
+"task": "audit",
+"unit": 3,
+"cond": "review",
+"model": "gpt-6.2-sol",
+"src": [
+"au3-luna-indep-0"
+]
+},
+{
+"id": "au1-luna-review",
+"task": "audit",
+"unit": 1,
+"cond": "review",
+"model": "gpt-5.6-luna",
+"src": [
+"au1-luna-indep-0"
+]
+},
+{
+"id": "au2-luna-integrate_own",
+"task": "audit",
+"unit": 2,
+"cond": "integrate_own",
+"model": "gpt-5.6-luna",
+"src": [
+"au2-luna-indep-0",
+"au2-luna-indep-1"
+]
+},
+{
+"id": "au2-luna-review",
+"task": "audit",
+"unit": 2,
+"cond": "review",
+"model": "gpt-5.6-luna",
+"src": [
+"au2-luna-indep-0"
+]
+},
+{
+"id": "au1-luna-integrate_own",
+"task": "audit",
+"unit": 1,
+"cond": "integrate_own",
+"model": "gpt-5.6-luna",
+"src": [
+"au1-luna-indep-0",
+"au1-luna-indep-1"
+]
+},
+{
+"id": "au3-luna-review",
+"task": "audit",
+"unit": 3,
+"cond": "review",
+"model": "gpt-5.6-luna",
+"src": [
+"au3-luna-indep-0"
+]
+},
+{
+"id": "au3-luna-integrate",
+"task": "audit",
+"unit": 3,
+"cond": "integrate",
+"model": "gpt-5.6-luna",
+"src": [
+"au3-luna-indep-0",
+"au3-luna-indep-1"
+]
+},
+{
+"id": "au1-luna-self",
+"task": "audit",
+"unit": 1,
+"cond": "self",
+"model": "gpt-5.6-luna",
+"src": [
+"au1-luna-indep-0"
+]
+},
+{
+"id": "au3-luna-self",
+"task": "audit",
+"unit": 3,
+"cond": "self",
+"model": "gpt-5.6-luna",
+"src": [
+"au3-luna-indep-0"
+]
+},
+{
+"id": "au1-luna-integrate",
+"task": "audit",
+"unit": 1,
+"cond": "integrate",
+"model": "gpt-5.6-luna",
+"src": [
+"au1-luna-indep-0",
+"au1-luna-indep-1"
+]
+},
+{
+"id": "au1-sol-review-luna",
+"task": "audit",
+"unit": 1,
+"cond": "review",
+"model": "gpt-6.2-sol",
+"src": [
+"au1-luna-indep-0"
+]
+},
+{
+"id": "au2-luna-self",
+"task": "audit",
+"unit": 2,
+"cond": "self",
+"model": "gpt-5.6-luna",
+"src": [
+"au2-luna-indep-0"
+]
+},
+{
+"id": "au2-sol-review-luna",
+"task": "audit",
+"unit": 2,
+"cond": "review",
+"model": "gpt-6.2-sol",
+"src": [
+"au2-luna-indep-0"
+]
+},
+{
+"id": "au2-luna-integrate",
+"task": "audit",
+"unit": 2,
+"cond": "integrate",
+"model": "gpt-5.6-luna",
+"src": [
+"au2-luna-indep-0",
+"au2-luna-indep-1"
+]
+}
+]

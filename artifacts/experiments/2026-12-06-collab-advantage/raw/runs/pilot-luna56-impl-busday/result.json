@@ -1,0 +1,37 @@
+{
+ "spec": {
+  "id": "pilot-luna56-impl-busday",
+  "task": "impl",
+  "unit": "busday",
+  "cond": "indep",
+  "model": "gpt-5.6-luna"
+ },
+ "workdir": "/Users/xiyuanpan/research-playgrounds/2026-12-06-collab-advantage/ws/pilot-luna56-impl-busday",
+ "agent": {
+  "provider": "codex",
+  "model": "gpt-5.6-luna",
+  "thread": "01a24a28-c8bd-7a83-8eca-64a28f5ec1c8",
+  "exit": 0,
+  "stderr": "",
+  "failed": null,
+  "wall_s": 125.1,
+  "usage": {
+   "input": 160197,
+   "cached": 143232,
+   "output": 5166,
+   "reasoning": 1379
+  },
+  "commands": 6,
+  "final": "Implemented `solution.py` with business-day addition and interval counting, including validation and edge cases."
+ },
+ "score": {
+  "item": "busday",
+  "passed": 44,
+  "of": 44,
+  "load_error": null,
+  "failed_ids": [],
+  "failed_clauses": [],
+  "random_failed": 0
+ },
+ "finished": "2026-12-06 18:04:01"
+}

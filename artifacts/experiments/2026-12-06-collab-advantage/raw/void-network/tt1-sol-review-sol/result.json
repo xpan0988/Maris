@@ -1,0 +1,29 @@
+{
+ "spec": {
+  "id": "tt1-sol-review-sol",
+  "task": "tt",
+  "unit": 1,
+  "cond": "review",
+  "model": "gpt-6.2-sol",
+  "src": [
+   "tt1-sol-indep-0"
+  ]
+ },
+ "agent": {
+  "provider": "codex",
+  "model": "gpt-6.2-sol",
+  "thread": "01a24f76-c827-7400-abaf-df302ccb3828",
+  "exit": 0,
+  "stderr": "",
+  "failed": "Reconnecting... 2/5 (stream disconnected before completion: idle timeout waiting for websocket)",
+  "wall_s": 8280.7,
+  "usage": {
+   "input": 501958,
+   "cached": 458496,
+   "output": 7029,
+   "reasoning": 1110
+  },
+  "commands": 21,
+  "final": "Cost: 10,687"
+ }
+}

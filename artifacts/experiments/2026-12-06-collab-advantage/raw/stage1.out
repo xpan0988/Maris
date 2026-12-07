@@ -1,0 +1,46 @@
+22:51:22 START tt1-luna-indep-0 gpt-5.6-luna tt 1 indep src=[]
+22:51:22 START tt0-sol-indep-0 gpt-6.2-sol tt 0 indep src=[]
+22:51:22 START tt1-astra-indep-1 gpt-6.2-astra tt 1 indep src=[]
+22:51:22 START tt2-sol-indep-1 gpt-6.2-sol tt 2 indep src=[]
+22:51:22 START tt0-sol-indep-1 gpt-6.2-sol tt 0 indep src=[]
+22:51:22 START tt1-sol-indep-0 gpt-6.2-sol tt 1 indep src=[]
+23:47:55 DONE  tt1-luna-indep-0 3393.3s out=3564 fail=Reconnecting... 5/5 (stream disconnected before completion: failed to lookup address information: nodename nor servname provided, or not known) exit=0 cost 13236 feasible True 
+23:47:56 START tt2-luna-indep-0 gpt-5.6-luna tt 2 indep src=[]
+23:58:10 DONE  tt2-luna-indep-0 613.8s out=3271 fail=None exit=0 cost 11736 feasible True 
+23:58:11 START au1-luna-indep-2 gpt-5.6-luna audit 1 indep src=[]
+02:01:00 DONE  au1-luna-indep-2 7368.9s out=2783 fail=None exit=0 recall 9/12 invalid 1
+02:01:01 START au1-luna-indep-3 gpt-5.6-luna audit 1 indep src=[]
+07:56:24 DONE  au1-luna-indep-3 21322.2s out=2087 fail=None exit=0 recall 9/12 invalid 1
+08:14:22 START au2-luna-indep-0 gpt-5.6-luna audit 2 indep src=[]
+08:46:19 DONE  tt1-sol-indep-0 35696.8s out=4172 fail=Reconnecting... 2/5 (stream disconnected before completion: idle timeout waiting for websocket) exit=0 cost 10715 feasible True 
+08:46:20 START au1-astra-indep-0 gpt-6.2-astra audit 1 indep src=[]
+08:47:01 DONE  au1-astra-indep-0 40.4s out=1118 fail=None exit=0 recall 12/12 invalid 5
+08:47:15 START au3-luna-indep-1 gpt-5.6-luna audit 3 indep src=[]
+08:47:15 DONE  au2-luna-indep-0 1972.7s out=3347 fail=None exit=0 recall 9/12 invalid 0
+08:47:15 START au1-luna-indep-1 gpt-5.6-luna audit 1 indep src=[]
+08:47:15 DONE  tt0-sol-indep-0 35753.6s out=6256 fail=Reconnecting... 4/5 (stream disconnected before completion: idle timeout waiting for websocket) exit=0 cost 10415 feasible True 
+08:47:15 START au2-luna-indep-2 gpt-5.6-luna audit 2 indep src=[]
+08:47:21 DONE  tt0-sol-indep-1 35759.6s out=5397 fail=Reconnecting... 2/5 (stream disconnected before completion: idle timeout waiting for websocket) exit=0 cost 10337 feasible True 
+08:47:21 START au2-luna-indep-3 gpt-5.6-luna audit 2 indep src=[]
+08:47:30 DONE  tt1-astra-indep-1 35768.2s out=3601 fail=Reconnecting... 2/5 (stream disconnected before completion: idle timeout waiting for websocket) exit=0 cost 11346 feasible True 
+08:47:30 START au1-luna-indep-0 gpt-5.6-luna audit 1 indep src=[]
+08:48:17 DONE  au2-luna-indep-3 55.1s out=2573 fail=None exit=0 recall 8/12 invalid 0
+08:48:18 START au2-astra-indep-0 gpt-6.2-astra audit 2 indep src=[]
+08:48:22 DONE  tt2-sol-indep-1 35820.6s out=6873 fail=Reconnecting... 4/5 (stream disconnected before completion: idle timeout waiting for websocket) exit=0 cost 10992 feasible True 
+08:48:22 START au3-luna-indep-2 gpt-5.6-luna audit 3 indep src=[]
+08:48:25 DONE  au1-luna-indep-1 69.5s out=2875 fail=None exit=0 recall 9/12 invalid 2
+08:48:25 START au2-sol-indep-0 gpt-6.2-sol audit 2 indep src=[]
+08:48:28 DONE  au3-luna-indep-1 72.8s out=2410 fail=None exit=0 recall 10/12 invalid 0
+08:48:28 START au1-sol-indep-0 gpt-6.2-sol audit 1 indep src=[]
+08:48:45 DONE  au2-luna-indep-2 89.5s out=3652 fail=None exit=0 recall 8/12 invalid 2
+08:48:45 START au2-luna-indep-1 gpt-5.6-luna audit 2 indep src=[]
+08:48:49 DONE  au2-astra-indep-0 31.7s out=815 fail=None exit=0 recall 12/12 invalid 4
+08:48:49 START au3-luna-indep-3 gpt-5.6-luna audit 3 indep src=[]
+08:50:00 DONE  au1-luna-indep-0 150.1s out=3778 fail=None exit=0 recall 9/12 invalid 0
+08:50:01 START au3-luna-indep-0 gpt-5.6-luna audit 3 indep src=[]
+08:50:03 DONE  au3-luna-indep-2 100.8s out=2251 fail=None exit=0 recall 9/12 invalid 1
+08:50:13 DONE  au1-sol-indep-0 105.5s out=1910 fail=None exit=0 recall 12/12 invalid 0
+08:50:18 DONE  au2-sol-indep-0 113.5s out=2141 fail=None exit=0 recall 12/12 invalid 3
+08:51:16 DONE  au2-luna-indep-1 150.8s out=3479 fail=None exit=0 recall 7/12 invalid 1
+08:51:45 DONE  au3-luna-indep-3 175.2s out=2786 fail=None exit=0 recall 9/12 invalid 0
+08:51:51 DONE  au3-luna-indep-0 109.8s out=2560 fail=None exit=0 recall 12/12 invalid 0

@@ -1,0 +1,29 @@
+{
+ "spec": {
+  "id": "tt1-sol-review-sonnet",
+  "task": "tt",
+  "unit": 1,
+  "cond": "review",
+  "model": "gpt-6.2-sol",
+  "src": [
+   "tt1-sonnet-indep-0"
+  ]
+ },
+ "agent": {
+  "provider": "codex",
+  "model": "gpt-6.2-sol",
+  "thread": "01a24f76-c827-7481-bb78-0f3cdad0099a",
+  "exit": 0,
+  "stderr": "",
+  "failed": null,
+  "wall_s": 8025.1,
+  "usage": {
+   "input": 204960,
+   "cached": 170240,
+   "output": 4498,
+   "reasoning": 881
+  },
+  "commands": 7,
+  "final": "Cost: 10,827"
+ }
+}

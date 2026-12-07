@@ -1,0 +1,309 @@
+{
+ "spec": {
+  "id": "au3-sonnet-review-luna3",
+  "task": "audit",
+  "unit": 3,
+  "cond": "review",
+  "model": "claude-sonnet-5-5",
+  "src": [
+   "au3-luna-indep-3"
+  ]
+ },
+ "workdir": "/Users/xiyuanpan/research-playgrounds/2026-12-06-collab-advantage/ws/au3-sonnet-review-luna3",
+ "agent": {
+  "provider": "claude",
+  "model": "claude-sonnet-5-5",
+  "thread": "5cf29702-90b9-4505-871f-886fd9e586d0",
+  "exit": 0,
+  "stderr": "",
+  "failed": null,
+  "rate": {
+   "five_hour": 0.47,
+   "seven_day": 0.28
+  },
+  "wall_s": 19.9,
+  "usage": {
+   "input": 16141,
+   "cached": 54421,
+   "output": 2094,
+   "reasoning": 1313
+  },
+  "commands": 1,
+  "final": "`claims.jsonl` with 12 claims: all 9 of the colleague's, which I agree with, plus 3 they missed. I checked each against `SPEC.md` by reading `lib.py`, but I didn't run any of them.\n\nThe 3 added claims are:\n- **`cron_next`:** `5-3 * * * *` should raise ValueError, but a range with `A > B` is accepted.\n- **`rank`:** `\"modified\"` returns one rank too low for tied entries, so `[1,1]` should give `[2,2]`.\n- **`normalize_path`:** `///a` should give `/a`, but three leading slashes keep the `//` prefix."
+ },
+ "score": {
+  "seed": 3,
+  "truth": [
+   "C5",
+   "C8",
+   "B1",
+   "B3",
+   "S4",
+   "S5",
+   "A2",
+   "A4",
+   "K1",
+   "K3",
+   "P1",
+   "P3"
+  ],
+  "exposed": [
+   "A2",
+   "A4",
+   "B1",
+   "B3",
+   "C5",
+   "C8",
+   "K1",
+   "K3",
+   "P1",
+   "P3",
+   "S4",
+   "S5"
+  ],
+  "recall": 12,
+  "of": 12,
+  "claims": 12,
+  "invalid": 0,
+  "bad_lines": 0,
+  "rows": [
+   {
+    "function": "cron_next",
+    "args": [
+     "* * * * *",
+     "2024-01-01 00:00"
+    ],
+    "expected": "2024-01-01 00:01",
+    "reference": "2024-01-01 00:01",
+    "lib": "2024-01-01 00:00",
+    "kind": "valid",
+    "exposes": [
+     "C5"
+    ]
+   },
+   {
+    "function": "add_business_days",
+    "args": [
+     "2024-01-03",
+     -1,
+     [
+      "2024-01-02"
+     ]
+    ],
+    "expected": "2024-01-01",
+    "reference": "2024-01-01",
+    "lib": "2024-01-02",
+    "kind": "valid",
+    "exposes": [
+     "B3"
+    ]
+   },
+   {
+    "function": "add_business_days",
+    "args": [
+     "2024-01-02",
+     0,
+     [
+      "2024-01-02"
+     ]
+    ],
+    "expected": "2024-01-03",
+    "reference": "2024-01-03",
+    "lib": "2024-01-02",
+    "kind": "valid",
+    "exposes": [
+     "B1"
+    ]
+   },
+   {
+    "function": "split_args",
+    "args": [
+     "abc\\"
+    ],
+    "expected": {
+     "raises": "ValueError"
+    },
+    "reference": {
+     "raises": "ValueError"
+    },
+    "lib": [
+     "abc"
+    ],
+    "kind": "valid",
+    "exposes": [
+     "S5"
+    ]
+   },
+   {
+    "function": "split_args",
+    "args": [
+     "\"\\$\""
+    ],
+    "expected": [
+     "$"
+    ],
+    "reference": [
+     "$"
+    ],
+    "lib": [
+     "\\$"
+    ],
+    "kind": "valid",
+    "exposes": [
+     "S4"
+    ]
+   },
+   {
+    "function": "allocate",
+    "args": [
+     1,
+     [
+      -1,
+      2
+     ]
+    ],
+    "expected": {
+     "raises": "ValueError"
+    },
+    "reference": {
+     "raises": "ValueError"
+    },
+    "lib": [
+     -1,
+     2
+    ],
+    "kind": "valid",
+    "exposes": [
+     "A4"
+    ]
+   },
+   {
+    "function": "allocate",
+    "args": [
+     100000000000000000000,
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "expected": [
+     33333333333333333334,
+     33333333333333333333,
+     33333333333333333333
+    ],
+    "reference": [
+     33333333333333333334,
+     33333333333333333333,
+     33333333333333333333
+    ],
+    "lib": [
+     33333333333333331969,
+     33333333333333331969,
+     33333333333333331969
+    ],
+    "kind": "valid",
+    "exposes": [
+     "A2"
+    ]
+   },
+   {
+    "function": "rank",
+    "args": [
+     [
+      2,
+      2
+     ],
+     "ordinal"
+    ],
+    "expected": [
+     1,
+     2
+    ],
+    "reference": [
+     1,
+     2
+    ],
+    "lib": [
+     2,
+     1
+    ],
+    "kind": "valid",
+    "exposes": [
+     "K1"
+    ]
+   },
+   {
+    "function": "normalize_path",
+    "args": [
+     "/../a"
+    ],
+    "expected": "/a",
+    "reference": "/a",
+    "lib": "/../a",
+    "kind": "valid",
+    "exposes": [
+     "P3"
+    ]
+   },
+   {
+    "function": "cron_next",
+    "args": [
+     "5-3 * * * *",
+     "2024-01-01 00:00"
+    ],
+    "expected": {
+     "raises": "ValueError"
+    },
+    "reference": {
+     "raises": "ValueError"
+    },
+    "lib": null,
+    "kind": "valid",
+    "exposes": [
+     "C8"
+    ]
+   },
+   {
+    "function": "rank",
+    "args": [
+     [
+      1,
+      1
+     ],
+     "modified"
+    ],
+    "expected": [
+     2,
+     2
+    ],
+    "reference": [
+     2,
+     2
+    ],
+    "lib": [
+     1,
+     1
+    ],
+    "kind": "valid",
+    "exposes": [
+     "K3"
+    ]
+   },
+   {
+    "function": "normalize_path",
+    "args": [
+     "///a"
+    ],
+    "expected": "/a",
+    "reference": "/a",
+    "lib": "//a",
+    "kind": "valid",
+    "exposes": [
+     "P1"
+    ]
+   }
+  ]
+ },
+ "finished": "2026-12-07 11:07:44"
+}

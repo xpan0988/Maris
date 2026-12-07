@@ -1,0 +1,101 @@
+[
+{
+"id": "au1-sonnet-integrate-luna01",
+"task": "audit",
+"unit": 1,
+"cond": "integrate",
+"model": "claude-sonnet-5-5",
+"src": [
+"au1-luna-indep-0",
+"au1-luna-indep-1"
+]
+},
+{
+"id": "au1-sonnet-integrate-luna0-sonnet1",
+"task": "audit",
+"unit": 1,
+"cond": "integrate",
+"model": "claude-sonnet-5-5",
+"src": [
+"au1-luna-indep-0",
+"au1-sonnet-indep-1"
+]
+},
+{
+"id": "au1-sonnet-integrate_own-luna0",
+"task": "audit",
+"unit": 1,
+"cond": "integrate_own",
+"model": "claude-sonnet-5-5",
+"src": [
+"au1-sonnet-indep-0",
+"au1-luna-indep-0"
+]
+},
+{
+"id": "au2-sonnet-integrate-luna01",
+"task": "audit",
+"unit": 2,
+"cond": "integrate",
+"model": "claude-sonnet-5-5",
+"src": [
+"au2-luna-indep-0",
+"au2-luna-indep-1"
+]
+},
+{
+"id": "au2-sonnet-integrate-luna0-sonnet1",
+"task": "audit",
+"unit": 2,
+"cond": "integrate",
+"model": "claude-sonnet-5-5",
+"src": [
+"au2-luna-indep-0",
+"au2-sonnet-indep-1"
+]
+},
+{
+"id": "au2-sonnet-integrate_own-luna0",
+"task": "audit",
+"unit": 2,
+"cond": "integrate_own",
+"model": "claude-sonnet-5-5",
+"src": [
+"au2-sonnet-indep-0",
+"au2-luna-indep-0"
+]
+},
+{
+"id": "au3-sonnet-integrate-luna01",
+"task": "audit",
+"unit": 3,
+"cond": "integrate",
+"model": "claude-sonnet-5-5",
+"src": [
+"au3-luna-indep-0",
+"au3-luna-indep-1"
+]
+},
+{
+"id": "au3-sonnet-integrate-luna0-sonnet1",
+"task": "audit",
+"unit": 3,
+"cond": "integrate",
+"model": "claude-sonnet-5-5",
+"src": [
+"au3-luna-indep-0",
+"au3-sonnet-indep-1"
+]
+},
+{
+"id": "au3-sonnet-integrate_own-luna0",
+"task": "audit",
+"unit": 3,
+"cond": "integrate_own",
+"model": "claude-sonnet-5-5",
+"src": [
+"au3-sonnet-indep-0",
+"au3-luna-indep-0"
+]
+}
+]

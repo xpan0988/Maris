@@ -1,0 +1,93 @@
+10:55:47 START tt1-sonnet-indep-1 claude-sonnet-5-5 tt 1 indep src=[]
+10:55:47 START tt1-sonnet-indep-2 claude-sonnet-5-5 tt 1 indep src=[]
+10:55:47 START tt0-sonnet-indep-2 claude-sonnet-5-5 tt 0 indep src=[]
+10:55:47 START tt0-sonnet-indep-1 claude-sonnet-5-5 tt 0 indep src=[]
+10:56:46 claude utilization {'five_hour': 0.21, 'seven_day': 0.26}
+10:56:46 DONE  tt1-sonnet-indep-2 58.5s out=1593 fail=None exit=0 cost 11816 feasible True 
+10:56:46 START tt2-sonnet-indep-1 claude-sonnet-5-5 tt 2 indep src=[]
+10:56:51 claude utilization {'five_hour': 0.22, 'seven_day': 0.26}
+10:56:51 DONE  tt0-sonnet-indep-2 63.7s out=1802 fail=None exit=0 cost 10602 feasible True 
+10:56:51 START tt2-sonnet-indep-2 claude-sonnet-5-5 tt 2 indep src=[]
+10:57:02 claude utilization {'five_hour': 0.22, 'seven_day': 0.26}
+10:57:02 DONE  tt1-sonnet-indep-1 74.5s out=1698 fail=None exit=0 cost 12083 feasible True 
+10:57:02 START au1-sonnet-indep-1 claude-sonnet-5-5 audit 1 indep src=[]
+10:57:23 claude utilization {'five_hour': 0.23, 'seven_day': 0.26}
+10:57:23 DONE  au1-sonnet-indep-1 20.6s out=2357 fail=None exit=0 recall 11/12 invalid 0
+10:57:23 START au1-sonnet-indep-2 claude-sonnet-5-5 audit 1 indep src=[]
+10:57:32 claude utilization {'five_hour': 0.23, 'seven_day': 0.26}
+10:57:32 DONE  tt0-sonnet-indep-1 104.8s out=2921 fail=None exit=0 cost 11056 feasible True 
+10:57:32 START au2-sonnet-indep-1 claude-sonnet-5-5 audit 2 indep src=[]
+10:57:44 claude utilization {'five_hour': 0.24, 'seven_day': 0.26}
+10:57:44 DONE  tt2-sonnet-indep-1 57.9s out=1650 fail=None exit=0 cost 11174 feasible True 
+10:57:44 START au2-sonnet-indep-2 claude-sonnet-5-5 audit 2 indep src=[]
+10:57:45 claude utilization {'five_hour': 0.24, 'seven_day': 0.26}
+10:57:45 DONE  au1-sonnet-indep-2 22.2s out=2522 fail=None exit=0 recall 11/12 invalid 0
+10:57:45 START au3-sonnet-indep-0 claude-sonnet-5-5 audit 3 indep src=[]
+10:57:53 claude utilization {'five_hour': 0.25, 'seven_day': 0.26}
+10:57:53 DONE  au2-sonnet-indep-1 21.0s out=2419 fail=None exit=0 recall 11/12 invalid 0
+10:57:53 START au3-sonnet-indep-1 claude-sonnet-5-5 audit 3 indep src=[]
+10:57:59 claude utilization {'five_hour': 0.26, 'seven_day': 0.26}
+10:57:59 DONE  tt2-sonnet-indep-2 68.1s out=2118 fail=None exit=0 cost 12414 feasible True 
+10:57:59 START au3-sonnet-indep-2 claude-sonnet-5-5 audit 3 indep src=[]
+10:58:05 claude utilization {'five_hour': 0.26, 'seven_day': 0.26}
+10:58:05 DONE  au3-sonnet-indep-0 19.7s out=2185 fail=None exit=0 recall 12/12 invalid 0
+10:58:05 START tt0-sonnet-self claude-sonnet-5-5 tt 0 self src=['tt0-sonnet-indep-0']
+10:58:06 claude utilization {'five_hour': 0.27, 'seven_day': 0.26}
+10:58:06 DONE  au2-sonnet-indep-2 21.9s out=2486 fail=None exit=0 recall 11/12 invalid 0
+10:58:06 START tt0-sonnet-review-sonnet claude-sonnet-5-5 tt 0 review src=['tt0-sonnet-indep-0']
+10:58:12 claude utilization {'five_hour': 0.27, 'seven_day': 0.26}
+10:58:12 DONE  au3-sonnet-indep-1 18.1s out=2072 fail=None exit=0 recall 12/12 invalid 0
+10:58:12 START tt0-sonnet-review-sol claude-sonnet-5-5 tt 0 review src=['tt0-sol-indep-0']
+10:58:17 claude utilization {'five_hour': 0.28, 'seven_day': 0.26}
+10:58:17 DONE  au3-sonnet-indep-2 17.7s out=2025 fail=None exit=0 recall 11/12 invalid 1
+10:58:17 START tt0-sonnet-review-luna claude-sonnet-5-5 tt 0 review src=['tt0-luna-indep-0']
+10:59:10 claude utilization {'five_hour': 0.29, 'seven_day': 0.27}
+10:59:10 DONE  tt0-sonnet-review-luna 52.9s out=1605 fail=None exit=0 cost 10587 feasible True 
+10:59:10 START tt1-sonnet-self claude-sonnet-5-5 tt 1 self src=['tt1-sonnet-indep-0']
+10:59:48 claude utilization {'five_hour': 0.3, 'seven_day': 0.27}
+10:59:48 DONE  tt0-sonnet-review-sonnet 101.9s out=2621 fail=None exit=0 cost 12457 feasible True 
+10:59:48 START tt1-sonnet-review-sonnet claude-sonnet-5-5 tt 1 review src=['tt1-sonnet-indep-0']
+11:00:01 claude utilization {'five_hour': 0.3, 'seven_day': 0.27}
+11:00:01 DONE  tt0-sonnet-review-sol 109.3s out=2222 fail=None exit=0 cost 10673 feasible True 
+11:00:01 START tt1-sonnet-review-sol claude-sonnet-5-5 tt 1 review src=['tt1-sol-indep-0']
+11:00:47 claude utilization {'five_hour': 0.31, 'seven_day': 0.27}
+11:00:47 DONE  tt1-sonnet-review-sonnet 58.7s out=1622 fail=None exit=0 cost 11070 feasible True 
+11:00:47 START tt1-sonnet-review-luna claude-sonnet-5-5 tt 1 review src=['tt1-luna-indep-0']
+11:01:02 claude utilization {'five_hour': 0.32, 'seven_day': 0.27}
+11:01:02 DONE  tt0-sonnet-self 176.5s out=2880 fail=None exit=0 cost 12355 feasible True 
+11:01:02 START tt2-sonnet-self claude-sonnet-5-5 tt 2 self src=['tt2-sonnet-indep-0']
+11:01:19 claude utilization {'five_hour': 0.32, 'seven_day': 0.27}
+11:01:20 DONE  tt1-sonnet-self 129.4s out=3624 fail=None exit=0 cost 10775 feasible True 
+11:01:20 START tt2-sonnet-review-sonnet claude-sonnet-5-5 tt 2 review src=['tt2-sonnet-indep-0']
+11:02:00 claude utilization {'five_hour': 0.32, 'seven_day': 0.27}
+11:02:00 DONE  tt2-sonnet-self 57.9s out=626 fail=None exit=0 cost 11344 feasible True 
+11:02:00 START tt2-sonnet-review-sol claude-sonnet-5-5 tt 2 review src=['tt2-sol-indep-0']
+11:02:14 claude utilization {'five_hour': 0.33, 'seven_day': 0.27}
+11:02:14 DONE  tt2-sonnet-review-sonnet 54.1s out=1646 fail=None exit=0 cost 11212 feasible True 
+11:02:14 START tt2-sonnet-review-luna claude-sonnet-5-5 tt 2 review src=['tt2-luna-indep-0']
+11:02:35 claude utilization {'five_hour': 0.34, 'seven_day': 0.27}
+11:02:35 DONE  tt1-sonnet-review-sol 154.3s out=2559 fail=None exit=0 cost 10687 feasible True 
+11:02:35 START au1-sonnet-review-luna claude-sonnet-5-5 audit 1 review src=['au1-luna-indep-0']
+11:02:37 claude utilization {'five_hour': 0.33, 'seven_day': 0.27}
+11:02:38 DONE  tt1-sonnet-review-luna 110.7s out=3133 fail=None exit=0 cost 10919 feasible True 
+11:02:38 START au1-sonnet-self claude-sonnet-5-5 audit 1 self src=['au1-sonnet-indep-0']
+11:02:52 claude utilization {'five_hour': 0.34, 'seven_day': 0.27}
+11:02:52 DONE  au1-sonnet-self 14.6s out=1517 fail=None exit=0 recall 11/12 invalid 0
+11:02:54 QUOTA HOLD au1-luna-review-sonnet: {'5h': 90, 'week': 33, '5h_resets': 1796608547, 'week_resets': 1797144553}
+11:02:54 START au2-sonnet-review-luna claude-sonnet-5-5 audit 2 review src=['au2-luna-indep-0']
+11:02:56 claude utilization {'five_hour': 0.35, 'seven_day': 0.27}
+11:02:56 DONE  au1-sonnet-review-luna 20.5s out=2234 fail=None exit=0 recall 11/12 invalid 0
+11:02:56 START au2-sonnet-self claude-sonnet-5-5 audit 2 self src=['au2-sonnet-indep-0']
+11:03:15 claude utilization {'five_hour': 0.36, 'seven_day': 0.27}
+11:03:15 DONE  au2-sonnet-review-luna 20.9s out=2227 fail=None exit=0 recall 10/12 invalid 0
+11:03:15 QUOTA HOLD au2-luna-review-sonnet: {'5h': 90, 'week': 33, '5h_resets': 1796608547, 'week_resets': 1797144553}
+11:03:15 START au3-sonnet-review-luna claude-sonnet-5-5 audit 3 review src=['au3-luna-indep-0']
+11:03:15 claude utilization {'five_hour': 0.35, 'seven_day': 0.27}
+11:03:15 DONE  au2-sonnet-self 19.3s out=2143 fail=None exit=0 recall 11/12 invalid 0
+11:03:19 claude utilization {'five_hour': 0.36, 'seven_day': 0.27}
+11:03:19 DONE  tt2-sonnet-review-luna 64.8s out=1821 fail=None exit=0 cost 11254 feasible True 
+11:03:36 claude utilization {'five_hour': 0.36, 'seven_day': 0.27}
+11:03:36 DONE  au3-sonnet-review-luna 20.5s out=1794 fail=None exit=0 recall 12/12 invalid 0
+11:04:24 claude utilization {'five_hour': 0.36, 'seven_day': 0.27}
+11:04:24 DONE  tt2-sonnet-review-sol 144.6s out=2181 fail=None exit=0 cost 11535 feasible True 
+11:04:24 2 ready runs did not finish; stopping

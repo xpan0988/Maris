@@ -1,0 +1,37 @@
+{
+ "spec": {
+  "id": "pilot-sol62-impl-busday",
+  "task": "impl",
+  "unit": "busday",
+  "cond": "indep",
+  "model": "gpt-6.2-sol"
+ },
+ "workdir": "/Users/xiyuanpan/research-playgrounds/2026-12-06-collab-advantage/ws/pilot-sol62-impl-busday",
+ "agent": {
+  "provider": "codex",
+  "model": "gpt-6.2-sol",
+  "thread": "01a24a26-afb2-7902-91c1-3327723c6fcd",
+  "exit": 0,
+  "stderr": "",
+  "failed": null,
+  "wall_s": 37.7,
+  "usage": {
+   "input": 40341,
+   "cached": 25856,
+   "output": 992,
+   "reasoning": 71
+  },
+  "commands": 2,
+  "final": "Implemented `add_business_days` and `business_days_between` in `solution.py` and verified both with 1,000 randomized cases and date-boundary checks."
+ },
+ "score": {
+  "item": "busday",
+  "passed": 44,
+  "of": 44,
+  "load_error": null,
+  "failed_ids": [],
+  "failed_clauses": [],
+  "random_failed": 0
+ },
+ "finished": "2026-12-06 18:00:16"
+}

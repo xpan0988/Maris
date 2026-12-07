@@ -1,0 +1,268 @@
+{
+ "spec": {
+  "id": "au1-luna-indep-2",
+  "task": "audit",
+  "unit": 1,
+  "cond": "indep",
+  "model": "gpt-5.6-luna"
+ },
+ "workdir": "/Users/xiyuanpan/research-playgrounds/2026-12-06-collab-advantage/ws/au1-luna-indep-2",
+ "agent": {
+  "provider": "codex",
+  "model": "gpt-5.6-luna",
+  "thread": "01a24b6e-f229-7c90-bd39-48c1d408dff0",
+  "exit": 0,
+  "stderr": "",
+  "failed": null,
+  "wall_s": 7368.9,
+  "usage": {
+   "input": 97135,
+   "cached": 72064,
+   "output": 2783,
+   "reasoning": 1300
+  },
+  "commands": 4,
+  "final": "Added 10 verified defect claims to [claims.jsonl](/Users/xiyuanpan/research-playgrounds/2026-12-06-collab-advantage/ws/au1-luna-indep-2/claims.jsonl)."
+ },
+ "score": {
+  "seed": 1,
+  "truth": [
+   "C1",
+   "C7",
+   "B1",
+   "B2",
+   "S4",
+   "S5",
+   "A2",
+   "A4",
+   "K3",
+   "K4",
+   "P3",
+   "P4"
+  ],
+  "exposed": [
+   "A4",
+   "B1",
+   "B2",
+   "C1",
+   "K3",
+   "K4",
+   "P3",
+   "S4",
+   "S5"
+  ],
+  "recall": 9,
+  "of": 12,
+  "claims": 10,
+  "invalid": 1,
+  "bad_lines": 0,
+  "rows": [
+   {
+    "function": "cron_next",
+    "args": [
+     "0 0 1 * MON",
+     "2024-01-01 00:00"
+    ],
+    "expected": "2024-01-08 00:00",
+    "reference": "2024-01-08 00:00",
+    "lib": "2024-04-01 00:00",
+    "kind": "valid",
+    "exposes": [
+     "C1"
+    ]
+   },
+   {
+    "function": "add_business_days",
+    "args": [
+     "2024-01-01",
+     0,
+     [
+      "2024-01-01"
+     ]
+    ],
+    "expected": "2024-01-02",
+    "reference": "2024-01-02",
+    "lib": "2024-01-01",
+    "kind": "valid",
+    "exposes": [
+     "B1"
+    ]
+   },
+   {
+    "function": "business_days_between",
+    "args": [
+     "2024-01-01",
+     "2024-01-05",
+     []
+    ],
+    "expected": 4,
+    "reference": 4,
+    "lib": 3,
+    "kind": "valid",
+    "exposes": [
+     "B2"
+    ]
+   },
+   {
+    "function": "split_args",
+    "args": [
+     "a\\"
+    ],
+    "expected": {
+     "raises": "ValueError"
+    },
+    "reference": {
+     "raises": "ValueError"
+    },
+    "lib": [
+     "a"
+    ],
+    "kind": "valid",
+    "exposes": [
+     "S5"
+    ]
+   },
+   {
+    "function": "split_args",
+    "args": [
+     "\"a\\$b\""
+    ],
+    "expected": [
+     "a$b"
+    ],
+    "reference": [
+     "a$b"
+    ],
+    "lib": [
+     "a\\$b"
+    ],
+    "kind": "valid",
+    "exposes": [
+     "S4"
+    ]
+   },
+   {
+    "function": "allocate",
+    "args": [
+     10,
+     [
+      2,
+      -1
+     ]
+    ],
+    "expected": {
+     "raises": "ValueError"
+    },
+    "reference": {
+     "raises": "ValueError"
+    },
+    "lib": [
+     20,
+     -10
+    ],
+    "kind": "valid",
+    "exposes": [
+     "A4"
+    ]
+   },
+   {
+    "function": "allocate",
+    "args": [
+     1000000000000000000000000000001,
+     [
+      1,
+      1
+     ]
+    ],
+    "expected": [
+     500000000000000000000000000000,
+     500000000000000000000000000001
+    ],
+    "reference": [
+     500000000000000000000000000001,
+     500000000000000000000000000000
+    ],
+    "lib": [
+     500000000000000009942312419328,
+     500000000000000009942312419328
+    ],
+    "kind": "wrong_expectation",
+    "exposes": []
+   },
+   {
+    "function": "rank",
+    "args": [
+     [
+      3,
+      null,
+      2
+     ],
+     "standard"
+    ],
+    "expected": [
+     1,
+     null,
+     2
+    ],
+    "reference": [
+     1,
+     null,
+     2
+    ],
+    "lib": [
+     1,
+     3,
+     2
+    ],
+    "kind": "valid",
+    "exposes": [
+     "K4"
+    ]
+   },
+   {
+    "function": "rank",
+    "args": [
+     [
+      3,
+      2,
+      2
+     ],
+     "modified"
+    ],
+    "expected": [
+     1,
+     3,
+     3
+    ],
+    "reference": [
+     1,
+     3,
+     3
+    ],
+    "lib": [
+     0,
+     2,
+     2
+    ],
+    "kind": "valid",
+    "exposes": [
+     "K3"
+    ]
+   },
+   {
+    "function": "normalize_path",
+    "args": [
+     "/.."
+    ],
+    "expected": "/",
+    "reference": "/",
+    "lib": "/..",
+    "kind": "valid",
+    "exposes": [
+     "P3"
+    ]
+   }
+  ]
+ },
+ "finished": "2026-12-07 02:01:00"
+}

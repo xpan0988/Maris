@@ -1,0 +1,322 @@
+{
+ "spec": {
+  "id": "au1-sonnet-review-luna",
+  "task": "audit",
+  "unit": 1,
+  "cond": "review",
+  "model": "claude-sonnet-5-5",
+  "src": [
+   "au1-luna-indep-0"
+  ]
+ },
+ "workdir": "/Users/xiyuanpan/research-playgrounds/2026-12-06-collab-advantage/ws/au1-sonnet-review-luna",
+ "agent": {
+  "provider": "claude",
+  "model": "claude-sonnet-5-5",
+  "thread": "5b8031e8-9ffc-40e8-a844-d85584c7ebe4",
+  "exit": 0,
+  "stderr": "",
+  "failed": null,
+  "rate": {
+   "five_hour": 0.35,
+   "seven_day": 0.27
+  },
+  "wall_s": 20.5,
+  "usage": {
+   "input": 16342,
+   "cached": 54363,
+   "output": 2234,
+   "reasoning": 1478
+  },
+  "commands": 1,
+  "final": "I wrote `claims.jsonl` with 12 claims: all 10 of the colleague's, which I checked against SPEC.md and kept, plus two they missed. The first is a `cron_next` search window that is too short (about 4 years instead of 8). The second is `rank` \"modified\" returning rank \u2212 1. I ran both new claims against `lib.py`, and each gives a different result from the one SPEC.md requires. I did not run the colleague's 10 claims."
+ },
+ "score": {
+  "seed": 1,
+  "truth": [
+   "C1",
+   "C7",
+   "B1",
+   "B2",
+   "S4",
+   "S5",
+   "A2",
+   "A4",
+   "K3",
+   "K4",
+   "P3",
+   "P4"
+  ],
+  "exposed": [
+   "A2",
+   "A4",
+   "B1",
+   "B2",
+   "C1",
+   "C7",
+   "K3",
+   "K4",
+   "P3",
+   "S4",
+   "S5"
+  ],
+  "recall": 11,
+  "of": 12,
+  "claims": 12,
+  "invalid": 0,
+  "bad_lines": 0,
+  "rows": [
+   {
+    "function": "cron_next",
+    "args": [
+     "0 0 1 * MON",
+     "2024-01-02 00:00"
+    ],
+    "expected": "2024-01-08 00:00",
+    "reference": "2024-01-08 00:00",
+    "lib": "2024-04-01 00:00",
+    "kind": "valid",
+    "exposes": [
+     "C1"
+    ]
+   },
+   {
+    "function": "add_business_days",
+    "args": [
+     "2024-01-01",
+     0,
+     [
+      "2024-01-01"
+     ]
+    ],
+    "expected": "2024-01-02",
+    "reference": "2024-01-02",
+    "lib": "2024-01-01",
+    "kind": "valid",
+    "exposes": [
+     "B1"
+    ]
+   },
+   {
+    "function": "business_days_between",
+    "args": [
+     "2024-01-01",
+     "2024-01-05",
+     []
+    ],
+    "expected": 4,
+    "reference": 4,
+    "lib": 3,
+    "kind": "valid",
+    "exposes": [
+     "B2"
+    ]
+   },
+   {
+    "function": "split_args",
+    "args": [
+     "abc\\"
+    ],
+    "expected": {
+     "raises": "ValueError"
+    },
+    "reference": {
+     "raises": "ValueError"
+    },
+    "lib": [
+     "abc"
+    ],
+    "kind": "valid",
+    "exposes": [
+     "S5"
+    ]
+   },
+   {
+    "function": "split_args",
+    "args": [
+     "\"\\$\""
+    ],
+    "expected": [
+     "$"
+    ],
+    "reference": [
+     "$"
+    ],
+    "lib": [
+     "\\$"
+    ],
+    "kind": "valid",
+    "exposes": [
+     "S4"
+    ]
+   },
+   {
+    "function": "split_args",
+    "args": [
+     "\"\\`\""
+    ],
+    "expected": [
+     "`"
+    ],
+    "reference": [
+     "`"
+    ],
+    "lib": [
+     "\\`"
+    ],
+    "kind": "valid",
+    "exposes": [
+     "S4"
+    ]
+   },
+   {
+    "function": "allocate",
+    "args": [
+     10,
+     [
+      3,
+      -1,
+      3
+     ]
+    ],
+    "expected": {
+     "raises": "ValueError"
+    },
+    "reference": {
+     "raises": "ValueError"
+    },
+    "lib": [
+     6,
+     -2,
+     6
+    ],
+    "kind": "valid",
+    "exposes": [
+     "A4"
+    ]
+   },
+   {
+    "function": "allocate",
+    "args": [
+     100000000000000000000,
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "expected": [
+     33333333333333333334,
+     33333333333333333333,
+     33333333333333333333
+    ],
+    "reference": [
+     33333333333333333334,
+     33333333333333333333,
+     33333333333333333333
+    ],
+    "lib": [
+     33333333333333331969,
+     33333333333333331969,
+     33333333333333331969
+    ],
+    "kind": "valid",
+    "exposes": [
+     "A2"
+    ]
+   },
+   {
+    "function": "rank",
+    "args": [
+     [
+      3,
+      null,
+      2
+     ],
+     "standard"
+    ],
+    "expected": [
+     1,
+     null,
+     2
+    ],
+    "reference": [
+     1,
+     null,
+     2
+    ],
+    "lib": [
+     1,
+     3,
+     2
+    ],
+    "kind": "valid",
+    "exposes": [
+     "K4"
+    ]
+   },
+   {
+    "function": "normalize_path",
+    "args": [
+     "../../a"
+    ],
+    "expected": "../../a",
+    "reference": "../../a",
+    "lib": "a",
+    "kind": "valid",
+    "exposes": [
+     "P3"
+    ]
+   },
+   {
+    "function": "cron_next",
+    "args": [
+     "0 0 29 2 *",
+     "2096-03-01 00:00"
+    ],
+    "expected": "2104-02-29 00:00",
+    "reference": "2104-02-29 00:00",
+    "lib": null,
+    "kind": "valid",
+    "exposes": [
+     "C7"
+    ]
+   },
+   {
+    "function": "rank",
+    "args": [
+     [
+      5,
+      3,
+      3,
+      1
+     ],
+     "modified"
+    ],
+    "expected": [
+     1,
+     3,
+     3,
+     4
+    ],
+    "reference": [
+     1,
+     3,
+     3,
+     4
+    ],
+    "lib": [
+     0,
+     2,
+     2,
+     3
+    ],
+    "kind": "valid",
+    "exposes": [
+     "K3"
+    ]
+   }
+  ]
+ },
+ "finished": "2026-12-07 11:02:56"
+}

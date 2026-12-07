@@ -1,0 +1,15 @@
+10:54:11 START tt2-sonnet-indep-0 claude-sonnet-5-5 tt 2 indep src=[]
+10:54:11 START tt1-sonnet-indep-0 claude-sonnet-5-5 tt 1 indep src=[]
+10:54:11 START tt0-sonnet-indep-0 claude-sonnet-5-5 tt 0 indep src=[]
+10:54:11 START au2-sonnet-indep-0 claude-sonnet-5-5 audit 2 indep src=[]
+10:54:11 START au1-sonnet-indep-0 claude-sonnet-5-5 audit 1 indep src=[]
+10:54:34 claude utilization {'five_hour': 0.18, 'seven_day': 0.26}
+10:54:34 DONE  au1-sonnet-indep-0 22.2s out=2208 fail=None exit=0 recall 11/12 invalid 0
+10:54:35 claude utilization {'five_hour': 0.18, 'seven_day': 0.26}
+10:54:35 DONE  au2-sonnet-indep-0 23.5s out=2559 fail=None exit=0 recall 11/12 invalid 0
+10:55:13 claude utilization {'five_hour': 0.18, 'seven_day': 0.26}
+10:55:13 DONE  tt0-sonnet-indep-0 61.4s out=1880 fail=None exit=0 cost 12542 feasible True 
+10:55:13 claude utilization {'five_hour': 0.18, 'seven_day': 0.26}
+10:55:13 DONE  tt1-sonnet-indep-0 62.0s out=1922 fail=None exit=0 cost 11008 feasible True 
+10:55:20 claude utilization {'five_hour': 0.18, 'seven_day': 0.26}
+10:55:20 DONE  tt2-sonnet-indep-0 68.8s out=2199 fail=None exit=0 cost 11349 feasible True 

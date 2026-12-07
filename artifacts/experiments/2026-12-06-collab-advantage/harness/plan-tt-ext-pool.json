@@ -1,0 +1,149 @@
+[
+{
+"id": "tt3-sol-indep-0",
+"task": "tt",
+"unit": 3,
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "tt3-astra-indep-0",
+"task": "tt",
+"unit": 3,
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "tt3-luna-indep-0",
+"task": "tt",
+"unit": 3,
+"cond": "indep",
+"model": "gpt-5.6-luna"
+},
+{
+"id": "tt3-sonnet-indep-0",
+"task": "tt",
+"unit": 3,
+"cond": "indep",
+"model": "claude-sonnet-5-5"
+},
+{
+"id": "tt3-sol-indep-1",
+"task": "tt",
+"unit": 3,
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "tt3-astra-indep-1",
+"task": "tt",
+"unit": 3,
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "tt3-sonnet-indep-1",
+"task": "tt",
+"unit": 3,
+"cond": "indep",
+"model": "claude-sonnet-5-5"
+},
+{
+"id": "tt4-sol-indep-0",
+"task": "tt",
+"unit": 4,
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "tt4-astra-indep-0",
+"task": "tt",
+"unit": 4,
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "tt4-luna-indep-0",
+"task": "tt",
+"unit": 4,
+"cond": "indep",
+"model": "gpt-5.6-luna"
+},
+{
+"id": "tt4-sonnet-indep-0",
+"task": "tt",
+"unit": 4,
+"cond": "indep",
+"model": "claude-sonnet-5-5"
+},
+{
+"id": "tt4-sol-indep-1",
+"task": "tt",
+"unit": 4,
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "tt4-astra-indep-1",
+"task": "tt",
+"unit": 4,
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "tt4-sonnet-indep-1",
+"task": "tt",
+"unit": 4,
+"cond": "indep",
+"model": "claude-sonnet-5-5"
+},
+{
+"id": "tt5-sol-indep-0",
+"task": "tt",
+"unit": 5,
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "tt5-astra-indep-0",
+"task": "tt",
+"unit": 5,
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "tt5-luna-indep-0",
+"task": "tt",
+"unit": 5,
+"cond": "indep",
+"model": "gpt-5.6-luna"
+},
+{
+"id": "tt5-sonnet-indep-0",
+"task": "tt",
+"unit": 5,
+"cond": "indep",
+"model": "claude-sonnet-5-5"
+},
+{
+"id": "tt5-sol-indep-1",
+"task": "tt",
+"unit": 5,
+"cond": "indep",
+"model": "gpt-6.2-sol"
+},
+{
+"id": "tt5-astra-indep-1",
+"task": "tt",
+"unit": 5,
+"cond": "indep",
+"model": "gpt-6.2-astra"
+},
+{
+"id": "tt5-sonnet-indep-1",
+"task": "tt",
+"unit": 5,
+"cond": "indep",
+"model": "claude-sonnet-5-5"
+}
+]

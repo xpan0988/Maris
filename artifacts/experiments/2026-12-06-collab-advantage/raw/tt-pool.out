@@ -1,0 +1,54 @@
+18:14:02 START tt1-astra-indep-0 gpt-6.2-astra tt 1 indep src=[]
+18:14:02 START tt2-astra-indep-1 gpt-6.2-astra tt 2 indep src=[]
+18:14:02 START tt0-luna-indep-1 gpt-5.6-luna tt 0 indep src=[]
+18:14:02 START tt2-luna-indep-2 gpt-5.6-luna tt 2 indep src=[]
+18:14:02 START tt2-sol-indep-0 gpt-6.2-sol tt 2 indep src=[]
+18:14:02 START tt0-astra-indep-0 gpt-6.2-astra tt 0 indep src=[]
+18:16:02 DONE  tt0-luna-indep-1 119.3s out=2612 fail=None exit=0 cost 12701 feasible True 
+18:16:02 START tt1-sol-indep-2 gpt-6.2-sol tt 1 indep src=[]
+18:17:31 DONE  tt2-luna-indep-2 208.8s out=4801 fail=None exit=0 cost 12605 feasible True 
+18:17:31 START tt0-astra-indep-1 gpt-6.2-astra tt 0 indep src=[]
+18:17:35 DONE  tt1-astra-indep-0 213.1s out=4292 fail=None exit=0 cost 10630 feasible True 
+18:17:35 START tt2-astra-indep-0 gpt-6.2-astra tt 2 indep src=[]
+18:18:01 DONE  tt0-astra-indep-0 239.1s out=4266 fail=None exit=0 cost 10907 feasible True 
+18:18:01 START tt1-luna-indep-1 gpt-5.6-luna tt 1 indep src=[]
+18:18:06 DONE  tt2-sol-indep-0 244.0s out=6101 fail=None exit=0 cost 11554 feasible True 
+18:18:06 START tt0-astra-indep-2 gpt-6.2-astra tt 0 indep src=[]
+18:18:12 DONE  tt2-astra-indep-1 249.3s out=5381 fail=None exit=0 cost 10972 feasible True 
+18:18:12 START tt0-luna-indep-0 gpt-5.6-luna tt 0 indep src=[]
+18:20:16 DONE  tt1-sol-indep-2 254.6s out=8320 fail=None exit=0 cost 10677 feasible True 
+18:20:16 START tt0-sol-indep-1 gpt-6.2-sol tt 0 indep src=[]
+18:20:58 DONE  tt0-luna-indep-0 166.5s out=2564 fail=None exit=0 cost 12405 feasible True 
+18:20:58 START tt1-astra-indep-2 gpt-6.2-astra tt 1 indep src=[]
+18:21:01 DONE  tt1-luna-indep-1 179.4s out=3474 fail=None exit=0 cost 14178 feasible True 
+18:21:01 START tt2-luna-indep-0 gpt-5.6-luna tt 2 indep src=[]
+18:21:34 DONE  tt0-astra-indep-1 243.4s out=4882 fail=None exit=0 cost 10295 feasible True 
+18:21:35 START tt1-astra-indep-1 gpt-6.2-astra tt 1 indep src=[]
+18:21:46 DONE  tt2-astra-indep-0 250.7s out=5169 fail=None exit=0 cost 10965 feasible True 
+18:21:46 START tt0-sol-indep-2 gpt-6.2-sol tt 0 indep src=[]
+18:22:19 DONE  tt0-astra-indep-2 253.0s out=5850 fail=None exit=0 cost 10361 feasible True 
+18:22:19 START tt2-astra-indep-2 gpt-6.2-astra tt 2 indep src=[]
+18:23:41 DONE  tt1-astra-indep-2 163.1s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost 11310 feasible True 
+18:23:41 START tt2-luna-indep-1 gpt-5.6-luna tt 2 indep src=[]
+18:23:43 DONE  tt2-astra-indep-2 83.3s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost 12086 feasible True 
+18:23:43 START tt1-sol-indep-1 gpt-6.2-sol tt 1 indep src=[]
+18:23:45 DONE  tt2-luna-indep-1 3.6s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost None feasible False missing or unreadable
+18:23:45 START tt1-luna-indep-0 gpt-5.6-luna tt 1 indep src=[]
+18:23:46 DONE  tt1-sol-indep-1 3.2s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost None feasible False missing or unreadable
+18:23:46 START tt2-sol-indep-1 gpt-6.2-sol tt 2 indep src=[]
+18:23:49 DONE  tt1-luna-indep-0 3.8s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost None feasible False missing or unreadable
+18:23:49 START tt2-sol-indep-2 gpt-6.2-sol tt 2 indep src=[]
+18:23:49 DONE  tt0-sol-indep-2 123.1s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost 10590 feasible True 
+18:23:49 DONE  tt2-luna-indep-0 168.5s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost None feasible False missing or unreadable
+18:23:49 START tt1-luna-indep-2 gpt-5.6-luna tt 1 indep src=[]
+18:23:49 START tt0-sol-indep-0 gpt-6.2-sol tt 0 indep src=[]
+18:23:52 DONE  tt2-sol-indep-1 5.6s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost None feasible False missing or unreadable
+18:23:52 START tt1-sol-indep-0 gpt-6.2-sol tt 1 indep src=[]
+18:23:52 DONE  tt0-sol-indep-1 215.6s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost 10553 feasible True 
+18:23:52 START tt0-luna-indep-2 gpt-5.6-luna tt 0 indep src=[]
+18:23:54 DONE  tt2-sol-indep-2 4.4s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost None feasible False missing or unreadable
+18:23:54 DONE  tt0-sol-indep-0 4.8s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost None feasible False missing or unreadable
+18:23:54 DONE  tt1-luna-indep-2 4.8s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost None feasible False missing or unreadable
+18:23:55 DONE  tt1-sol-indep-0 3.4s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost None feasible False missing or unreadable
+18:23:56 DONE  tt0-luna-indep-2 3.5s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost None feasible False missing or unreadable
+18:23:56 DONE  tt1-astra-indep-1 141.1s out=0 fail={'message': 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM.'} exit=1 cost 10798 feasible True 

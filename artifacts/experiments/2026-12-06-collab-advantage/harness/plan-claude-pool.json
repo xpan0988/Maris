@@ -1,0 +1,37 @@
+[
+{
+"id": "tt0-sonnet-indep-0",
+"task": "tt",
+"unit": 0,
+"cond": "indep",
+"model": "claude-sonnet-5-5"
+},
+{
+"id": "tt1-sonnet-indep-0",
+"task": "tt",
+"unit": 1,
+"cond": "indep",
+"model": "claude-sonnet-5-5"
+},
+{
+"id": "tt2-sonnet-indep-0",
+"task": "tt",
+"unit": 2,
+"cond": "indep",
+"model": "claude-sonnet-5-5"
+},
+{
+"id": "au1-sonnet-indep-0",
+"task": "audit",
+"unit": 1,
+"cond": "indep",
+"model": "claude-sonnet-5-5"
+},
+{
+"id": "au2-sonnet-indep-0",
+"task": "audit",
+"unit": 2,
+"cond": "indep",
+"model": "claude-sonnet-5-5"
+}
+]

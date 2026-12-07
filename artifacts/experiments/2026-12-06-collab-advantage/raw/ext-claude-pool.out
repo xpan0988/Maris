@@ -1,0 +1,28 @@
+13:11:18 QUOTA HOLD tt3-sol-indep-0: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:11:18 QUOTA HOLD tt3-luna-indep-0: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:11:18 QUOTA HOLD tt3-astra-indep-0: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:11:18 QUOTA HOLD tt3-astra-indep-1: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:11:18 QUOTA HOLD tt3-sol-indep-1: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:11:18 START tt3-sonnet-indep-0 claude-sonnet-5-5 tt 3 indep src=[]
+13:11:18 START tt3-sonnet-indep-1 claude-sonnet-5-5 tt 3 indep src=[]
+13:11:18 QUOTA HOLD tt4-sol-indep-0: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:11:18 QUOTA HOLD tt4-astra-indep-0: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:11:19 QUOTA HOLD tt4-luna-indep-0: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:11:19 START tt4-sonnet-indep-0 claude-sonnet-5-5 tt 4 indep src=[]
+13:12:18 claude utilization {'five_hour': 0.72, 'seven_day': 0.31}
+13:12:18 DONE  tt3-sonnet-indep-0 59.7s out=1761 fail=None exit=0 cost 10979 feasible True 
+13:12:19 QUOTA HOLD tt4-sol-indep-1: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:12:19 QUOTA HOLD tt4-astra-indep-1: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:12:19 QUOTA HOLD tt4-sonnet-indep-1: claude {'five_hour': 0.72, 'seven_day': 0.31}
+13:12:19 QUOTA HOLD tt5-sol-indep-0: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:12:19 QUOTA HOLD tt5-astra-indep-0: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:12:20 QUOTA HOLD tt5-luna-indep-0: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:12:20 QUOTA HOLD tt5-sonnet-indep-0: claude {'five_hour': 0.72, 'seven_day': 0.31}
+13:12:20 QUOTA HOLD tt5-sol-indep-1: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:12:20 QUOTA HOLD tt5-astra-indep-1: {'5h': 81, 'week': 46, '5h_resets': 1796626659, 'week_resets': 1797144553}
+13:12:20 QUOTA HOLD tt5-sonnet-indep-1: claude {'five_hour': 0.72, 'seven_day': 0.31}
+13:12:23 claude utilization {'five_hour': 0.72, 'seven_day': 0.31}
+13:12:23 DONE  tt3-sonnet-indep-1 64.7s out=1686 fail=None exit=0 cost 10895 feasible True 
+13:12:23 claude utilization {'five_hour': 0.72, 'seven_day': 0.31}
+13:12:23 DONE  tt4-sonnet-indep-0 64.7s out=2367 fail=None exit=0 cost 11476 feasible True 
+13:12:23 18 ready runs did not finish; stopping

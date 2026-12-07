@@ -1,0 +1,212 @@
+[
+{
+"id": "au1-sonnet-reviewfirst-luna2",
+"task": "audit",
+"unit": 1,
+"cond": "review_indep_first",
+"model": "claude-sonnet-5-5",
+"src": [
+"au1-luna-indep-2"
+]
+},
+{
+"id": "au3-sonnet-review-luna1",
+"task": "audit",
+"unit": 3,
+"cond": "review",
+"model": "claude-sonnet-5-5",
+"src": [
+"au3-luna-indep-1"
+]
+},
+{
+"id": "au1-sonnet-review-luna3",
+"task": "audit",
+"unit": 1,
+"cond": "review",
+"model": "claude-sonnet-5-5",
+"src": [
+"au1-luna-indep-3"
+]
+},
+{
+"id": "au1-sonnet-reviewfirst-luna0",
+"task": "audit",
+"unit": 1,
+"cond": "review_indep_first",
+"model": "claude-sonnet-5-5",
+"src": [
+"au1-luna-indep-0"
+]
+},
+{
+"id": "au2-sonnet-reviewfirst-luna2",
+"task": "audit",
+"unit": 2,
+"cond": "review_indep_first",
+"model": "claude-sonnet-5-5",
+"src": [
+"au2-luna-indep-2"
+]
+},
+{
+"id": "au2-sonnet-reviewfirst-luna3",
+"task": "audit",
+"unit": 2,
+"cond": "review_indep_first",
+"model": "claude-sonnet-5-5",
+"src": [
+"au2-luna-indep-3"
+]
+},
+{
+"id": "au1-sonnet-review-luna2",
+"task": "audit",
+"unit": 1,
+"cond": "review",
+"model": "claude-sonnet-5-5",
+"src": [
+"au1-luna-indep-2"
+]
+},
+{
+"id": "au1-sonnet-review-luna1",
+"task": "audit",
+"unit": 1,
+"cond": "review",
+"model": "claude-sonnet-5-5",
+"src": [
+"au1-luna-indep-1"
+]
+},
+{
+"id": "au3-sonnet-review-luna3",
+"task": "audit",
+"unit": 3,
+"cond": "review",
+"model": "claude-sonnet-5-5",
+"src": [
+"au3-luna-indep-3"
+]
+},
+{
+"id": "au2-sonnet-reviewfirst-luna1",
+"task": "audit",
+"unit": 2,
+"cond": "review_indep_first",
+"model": "claude-sonnet-5-5",
+"src": [
+"au2-luna-indep-1"
+]
+},
+{
+"id": "au2-sonnet-review-luna2",
+"task": "audit",
+"unit": 2,
+"cond": "review",
+"model": "claude-sonnet-5-5",
+"src": [
+"au2-luna-indep-2"
+]
+},
+{
+"id": "au2-sonnet-reviewfirst-luna0",
+"task": "audit",
+"unit": 2,
+"cond": "review_indep_first",
+"model": "claude-sonnet-5-5",
+"src": [
+"au2-luna-indep-0"
+]
+},
+{
+"id": "au2-sonnet-review-luna1",
+"task": "audit",
+"unit": 2,
+"cond": "review",
+"model": "claude-sonnet-5-5",
+"src": [
+"au2-luna-indep-1"
+]
+},
+{
+"id": "au2-sonnet-review-luna3",
+"task": "audit",
+"unit": 2,
+"cond": "review",
+"model": "claude-sonnet-5-5",
+"src": [
+"au2-luna-indep-3"
+]
+},
+{
+"id": "au1-sonnet-reviewfirst-luna1",
+"task": "audit",
+"unit": 1,
+"cond": "review_indep_first",
+"model": "claude-sonnet-5-5",
+"src": [
+"au1-luna-indep-1"
+]
+},
+{
+"id": "au1-sonnet-reviewfirst-luna3",
+"task": "audit",
+"unit": 1,
+"cond": "review_indep_first",
+"model": "claude-sonnet-5-5",
+"src": [
+"au1-luna-indep-3"
+]
+},
+{
+"id": "au3-sonnet-reviewfirst-luna1",
+"task": "audit",
+"unit": 3,
+"cond": "review_indep_first",
+"model": "claude-sonnet-5-5",
+"src": [
+"au3-luna-indep-1"
+]
+},
+{
+"id": "au3-sonnet-reviewfirst-luna2",
+"task": "audit",
+"unit": 3,
+"cond": "review_indep_first",
+"model": "claude-sonnet-5-5",
+"src": [
+"au3-luna-indep-2"
+]
+},
+{
+"id": "au3-sonnet-reviewfirst-luna3",
+"task": "audit",
+"unit": 3,
+"cond": "review_indep_first",
+"model": "claude-sonnet-5-5",
+"src": [
+"au3-luna-indep-3"
+]
+},
+{
+"id": "au3-sonnet-review-luna2",
+"task": "audit",
+"unit": 3,
+"cond": "review",
+"model": "claude-sonnet-5-5",
+"src": [
+"au3-luna-indep-2"
+]
+},
+{
+"id": "au3-sonnet-reviewfirst-luna0",
+"task": "audit",
+"unit": 3,
+"cond": "review_indep_first",
+"model": "claude-sonnet-5-5",
+"src": [
+"au3-luna-indep-0"
+]
+}
+]

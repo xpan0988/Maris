@@ -1,0 +1,63 @@
+11:06:34 START au3-sonnet-review-luna1 claude-sonnet-5-5 audit 3 review src=['au3-luna-indep-1']
+11:06:34 START au1-sonnet-reviewfirst-luna0 claude-sonnet-5-5 audit 1 review_indep_first src=['au1-luna-indep-0']
+11:06:34 START au1-sonnet-reviewfirst-luna2 claude-sonnet-5-5 audit 1 review_indep_first src=['au1-luna-indep-2']
+11:06:34 START au1-sonnet-review-luna3 claude-sonnet-5-5 audit 1 review src=['au1-luna-indep-3']
+11:06:57 claude utilization {'five_hour': 0.41, 'seven_day': 0.28}
+11:06:57 DONE  au1-sonnet-review-luna3 22.8s out=2332 fail=None exit=0 recall 10/12 invalid 1
+11:06:57 START au2-sonnet-reviewfirst-luna2 claude-sonnet-5-5 audit 2 review_indep_first src=['au2-luna-indep-2']
+11:07:00 claude utilization {'five_hour': 0.42, 'seven_day': 0.28}
+11:07:00 DONE  au3-sonnet-review-luna1 25.4s out=2646 fail=None exit=0 recall 12/12 invalid 0
+11:07:00 START au2-sonnet-reviewfirst-luna3 claude-sonnet-5-5 audit 2 review_indep_first src=['au2-luna-indep-3']
+11:07:01 claude utilization {'five_hour': 0.42, 'seven_day': 0.28}
+11:07:01 DONE  au1-sonnet-reviewfirst-luna0 26.4s out=2767 fail=None exit=0 recall 11/12 invalid 0
+11:07:01 START au1-sonnet-review-luna2 claude-sonnet-5-5 audit 1 review src=['au1-luna-indep-2']
+11:07:07 claude utilization {'five_hour': 0.43, 'seven_day': 0.28}
+11:07:07 DONE  au1-sonnet-reviewfirst-luna2 32.4s out=3488 fail=None exit=0 recall 11/12 invalid 1
+11:07:07 START au1-sonnet-review-luna1 claude-sonnet-5-5 audit 1 review src=['au1-luna-indep-1']
+11:07:24 claude utilization {'five_hour': 0.44, 'seven_day': 0.28}
+11:07:24 DONE  au2-sonnet-reviewfirst-luna2 27.0s out=3040 fail=None exit=0 recall 11/12 invalid 1
+11:07:24 START au3-sonnet-review-luna3 claude-sonnet-5-5 audit 3 review src=['au3-luna-indep-3']
+11:07:26 claude utilization {'five_hour': 0.45, 'seven_day': 0.28}
+11:07:26 DONE  au1-sonnet-review-luna2 24.9s out=2669 fail=None exit=0 recall 10/12 invalid 1
+11:07:26 START au2-sonnet-reviewfirst-luna1 claude-sonnet-5-5 audit 2 review_indep_first src=['au2-luna-indep-1']
+11:07:28 claude utilization {'five_hour': 0.45, 'seven_day': 0.28}
+11:07:29 DONE  au2-sonnet-reviewfirst-luna3 28.7s out=3163 fail=None exit=0 recall 11/12 invalid 0
+11:07:29 START au2-sonnet-review-luna2 claude-sonnet-5-5 audit 2 review src=['au2-luna-indep-2']
+11:07:36 claude utilization {'five_hour': 0.46, 'seven_day': 0.28}
+11:07:36 DONE  au1-sonnet-review-luna1 28.9s out=3309 fail=None exit=0 recall 11/12 invalid 0
+11:07:36 START au2-sonnet-reviewfirst-luna0 claude-sonnet-5-5 audit 2 review_indep_first src=['au2-luna-indep-0']
+11:07:44 claude utilization {'five_hour': 0.47, 'seven_day': 0.28}
+11:07:44 DONE  au3-sonnet-review-luna3 19.9s out=2094 fail=None exit=0 recall 12/12 invalid 0
+11:07:45 START au2-sonnet-review-luna1 claude-sonnet-5-5 audit 2 review src=['au2-luna-indep-1']
+11:07:56 claude utilization {'five_hour': 0.48, 'seven_day': 0.28}
+11:07:56 DONE  au2-sonnet-review-luna2 27.4s out=3306 fail=None exit=0 recall 11/12 invalid 0
+11:07:56 START au2-sonnet-review-luna3 claude-sonnet-5-5 audit 2 review src=['au2-luna-indep-3']
+11:07:56 claude utilization {'five_hour': 0.48, 'seven_day': 0.28}
+11:07:57 DONE  au2-sonnet-reviewfirst-luna1 30.5s out=3447 fail=None exit=0 recall 11/12 invalid 1
+11:07:57 START au1-sonnet-reviewfirst-luna1 claude-sonnet-5-5 audit 1 review_indep_first src=['au1-luna-indep-1']
+11:08:11 claude utilization {'five_hour': 0.5, 'seven_day': 0.28}
+11:08:11 DONE  au2-sonnet-reviewfirst-luna0 35.0s out=3990 fail=None exit=0 recall 11/12 invalid 0
+11:08:11 START au1-sonnet-reviewfirst-luna3 claude-sonnet-5-5 audit 1 review_indep_first src=['au1-luna-indep-3']
+11:08:11 claude utilization {'five_hour': 0.5, 'seven_day': 0.28}
+11:08:11 DONE  au2-sonnet-review-luna1 26.8s out=2958 fail=None exit=0 recall 9/12 invalid 2
+11:08:11 START au3-sonnet-reviewfirst-luna1 claude-sonnet-5-5 audit 3 review_indep_first src=['au3-luna-indep-1']
+11:08:23 claude utilization {'five_hour': 0.52, 'seven_day': 0.29}
+11:08:23 DONE  au2-sonnet-review-luna3 27.0s out=2870 fail=None exit=0 recall 11/12 invalid 0
+11:08:23 START au3-sonnet-reviewfirst-luna2 claude-sonnet-5-5 audit 3 review_indep_first src=['au3-luna-indep-2']
+11:08:26 claude utilization {'five_hour': 0.52, 'seven_day': 0.29}
+11:08:26 DONE  au1-sonnet-reviewfirst-luna1 28.9s out=3230 fail=None exit=0 recall 11/12 invalid 0
+11:08:26 START au3-sonnet-reviewfirst-luna3 claude-sonnet-5-5 audit 3 review_indep_first src=['au3-luna-indep-3']
+11:08:36 claude utilization {'five_hour': 0.53, 'seven_day': 0.29}
+11:08:36 DONE  au3-sonnet-reviewfirst-luna1 24.2s out=2502 fail=None exit=0 recall 12/12 invalid 0
+11:08:36 START au3-sonnet-review-luna2 claude-sonnet-5-5 audit 3 review src=['au3-luna-indep-2']
+11:08:40 claude utilization {'five_hour': 0.53, 'seven_day': 0.29}
+11:08:41 DONE  au1-sonnet-reviewfirst-luna3 29.3s out=3259 fail=None exit=0 recall 11/12 invalid 0
+11:08:41 START au3-sonnet-reviewfirst-luna0 claude-sonnet-5-5 audit 3 review_indep_first src=['au3-luna-indep-0']
+11:08:49 claude utilization {'five_hour': 0.55, 'seven_day': 0.29}
+11:08:49 DONE  au3-sonnet-reviewfirst-luna2 25.3s out=2819 fail=None exit=0 recall 12/12 invalid 0
+11:08:50 claude utilization {'five_hour': 0.55, 'seven_day': 0.29}
+11:08:50 DONE  au3-sonnet-reviewfirst-luna3 24.1s out=2534 fail=None exit=0 recall 12/12 invalid 0
+11:09:01 claude utilization {'five_hour': 0.55, 'seven_day': 0.29}
+11:09:02 DONE  au3-sonnet-review-luna2 25.6s out=3016 fail=None exit=0 recall 12/12 invalid 0
+11:09:06 claude utilization {'five_hour': 0.55, 'seven_day': 0.29}
+11:09:07 DONE  au3-sonnet-reviewfirst-luna0 25.9s out=2903 fail=None exit=0 recall 12/12 invalid 1

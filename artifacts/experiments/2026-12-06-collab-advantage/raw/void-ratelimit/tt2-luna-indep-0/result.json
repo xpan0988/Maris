@@ -1,0 +1,35 @@
+{
+ "spec": {
+  "id": "tt2-luna-indep-0",
+  "task": "tt",
+  "unit": 2,
+  "cond": "indep",
+  "model": "gpt-5.6-luna"
+ },
+ "workdir": "/Users/xiyuanpan/research-playgrounds/2026-12-06-collab-advantage/ws/tt2-luna-indep-0",
+ "agent": {
+  "provider": "codex",
+  "model": "gpt-5.6-luna",
+  "thread": "01a24a3a-4190-7f20-8bbc-ba734b748038",
+  "exit": 1,
+  "stderr": "Reading additional input from stdin...\n2026-12-06T07:23:49.073441Z ERROR codex_core::session: failed to record rollout items: thread 01a24a3a-4190-7f20-8bbc-ba734b748038 not found\n",
+  "failed": {
+   "message": "You\u2019ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 10:49 PM."
+  },
+  "wall_s": 168.5,
+  "usage": {
+   "input": 0,
+   "cached": 0,
+   "output": 0,
+   "reasoning": 0
+  },
+  "commands": 2,
+  "final": "The instance is a weighted exam-conflict placement problem with tight per-slot capacity. I\u2019m building a local-search solver that maintains exact incremental costs, then I\u2019ll independently recompute feasibility and score from the final JSON."
+ },
+ "score": {
+  "seed": 2,
+  "feasible": false,
+  "reason": "missing or unreadable"
+ },
+ "finished": "2026-12-06 18:23:49"
+}

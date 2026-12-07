@@ -1,0 +1,1289 @@
+{
+ "audit_pool": {
+  "per_model": {
+   "claude-sonnet-5-5": {
+    "runs": 9,
+    "recall_mean": 11.22,
+    "recall_sd": 0.42,
+    "invalid_mean": 0.11,
+    "output_tokens_mean": 2315
+   },
+   "gpt-5.6-luna": {
+    "runs": 12,
+    "recall_mean": 9.0,
+    "recall_sd": 1.15,
+    "invalid_mean": 0.67,
+    "output_tokens_mean": 2882
+   },
+   "gpt-6.2-astra": {
+    "runs": 2,
+    "recall_mean": 12.0,
+    "recall_sd": 0.0,
+    "invalid_mean": 4.5,
+    "output_tokens_mean": 966
+   },
+   "gpt-6.2-sol": {
+    "runs": 2,
+    "recall_mean": 12.0,
+    "recall_sd": 0.0,
+    "invalid_mean": 1.5,
+    "output_tokens_mean": 2026
+   }
+  },
+  "pairs": {
+   "claude-sonnet-5-5 + claude-sonnet-5-5": {
+    "n_pairs": 9,
+    "single": 11.22,
+    "union": 11.33,
+    "gain_union_minus_single": 0.11,
+    "gain_ci_over_seeds": [
+     0.0,
+     0.333
+    ],
+    "gain_union_minus_best": 0.0,
+    "invalid_union": 0.22,
+    "p_miss_given_miss": 1.0,
+    "jaccard_miss": 0.75
+   },
+   "claude-sonnet-5-5 + gpt-5.6-luna": {
+    "n_pairs": 36,
+    "single": 10.11,
+    "union": 11.33,
+    "gain_union_minus_single": 1.22,
+    "gain_ci_over_seeds": [
+     1.0,
+     1.5
+    ],
+    "gain_union_minus_best": 0.08,
+    "invalid_union": 0.78,
+    "p_miss_given_miss": 0.857,
+    "jaccard_miss": 0.209
+   },
+   "claude-sonnet-5-5 + gpt-6.2-astra": {
+    "n_pairs": 6,
+    "single": 11.5,
+    "union": 12.0,
+    "gain_union_minus_single": 0.5,
+    "gain_ci_over_seeds": [
+     0.5,
+     0.5
+    ],
+    "gain_union_minus_best": 0.0,
+    "invalid_union": 4.5,
+    "p_miss_given_miss": 0.0,
+    "jaccard_miss": 0.0
+   },
+   "claude-sonnet-5-5 + gpt-6.2-sol": {
+    "n_pairs": 6,
+    "single": 11.5,
+    "union": 12.0,
+    "gain_union_minus_single": 0.5,
+    "gain_ci_over_seeds": [
+     0.5,
+     0.5
+    ],
+    "gain_union_minus_best": 0.0,
+    "invalid_union": 1.5,
+    "p_miss_given_miss": 0.0,
+    "jaccard_miss": 0.0
+   },
+   "gpt-5.6-luna + gpt-5.6-luna": {
+    "n_pairs": 18,
+    "single": 9.0,
+    "union": 10.11,
+    "gain_union_minus_single": 1.11,
+    "gain_ci_over_seeds": [
+     0.833,
+     1.333
+    ],
+    "gain_union_minus_best": 0.67,
+    "invalid_union": 1.33,
+    "p_miss_given_miss": 0.724,
+    "jaccard_miss": 0.444
+   },
+   "gpt-5.6-luna + gpt-6.2-astra": {
+    "n_pairs": 8,
+    "single": 10.25,
+    "union": 12.0,
+    "gain_union_minus_single": 1.75,
+    "gain_ci_over_seeds": [
+     1.5,
+     2.0
+    ],
+    "gain_union_minus_best": 0.0,
+    "invalid_union": 5.38,
+    "p_miss_given_miss": 0.0,
+    "jaccard_miss": 0.0
+   },
+   "gpt-5.6-luna + gpt-6.2-sol": {
+    "n_pairs": 8,
+    "single": 10.25,
+    "union": 12.0,
+    "gain_union_minus_single": 1.75,
+    "gain_ci_over_seeds": [
+     1.5,
+     2.0
+    ],
+    "gain_union_minus_best": 0.0,
+    "invalid_union": 2.38,
+    "p_miss_given_miss": 0.0,
+    "jaccard_miss": 0.0
+   },
+   "gpt-6.2-astra + gpt-6.2-sol": {
+    "n_pairs": 2,
+    "single": 12.0,
+    "union": 12.0,
+    "gain_union_minus_single": 0.0,
+    "gain_ci_over_seeds": [
+     0.0,
+     0.0
+    ],
+    "gain_union_minus_best": 0.0,
+    "invalid_union": 6.0,
+    "p_miss_given_miss": NaN,
+    "jaccard_miss": NaN
+   }
+  },
+  "find_rate": {
+   "gpt-5.6-luna": {
+    "1": {
+     "A2": 0.75,
+     "P4": 0.0,
+     "B1": 0.5,
+     "A4": 1.0,
+     "K4": 1.0,
+     "B2": 1.0,
+     "C1": 1.0,
+     "S5": 1.0,
+     "P3": 1.0,
+     "C7": 0.0,
+     "S4": 1.0,
+     "K3": 0.75
+    },
+    "2": {
+     "K1": 1.0,
+     "A2": 0.5,
+     "S3": 1.0,
+     "P4": 0.0,
+     "B1": 1.0,
+     "B2": 1.0,
+     "P3": 1.0,
+     "C7": 0.0,
+     "C2": 0.75,
+     "S4": 0.75,
+     "A3": 0.25,
+     "K3": 0.75
+    },
+    "3": {
+     "K1": 1.0,
+     "A2": 0.5,
+     "B1": 1.0,
+     "A4": 1.0,
+     "B3": 1.0,
+     "C5": 1.0,
+     "P1": 0.5,
+     "S5": 1.0,
+     "P3": 1.0,
+     "C8": 0.25,
+     "S4": 1.0,
+     "K3": 0.75
+    }
+   },
+   "gpt-6.2-sol": {
+    "1": {
+     "A2": 1.0,
+     "P4": 1.0,
+     "B1": 1.0,
+     "A4": 1.0,
+     "K4": 1.0,
+     "B2": 1.0,
+     "C1": 1.0,
+     "S5": 1.0,
+     "P3": 1.0,
+     "C7": 1.0,
+     "S4": 1.0,
+     "K3": 1.0
+    },
+    "2": {
+     "K1": 1.0,
+     "A2": 1.0,
+     "S3": 1.0,
+     "P4": 1.0,
+     "B1": 1.0,
+     "B2": 1.0,
+     "P3": 1.0,
+     "C7": 1.0,
+     "C2": 1.0,
+     "S4": 1.0,
+     "A3": 1.0,
+     "K3": 1.0
+    }
+   },
+   "claude-sonnet-5-5": {
+    "2": {
+     "K1": 1.0,
+     "A2": 1.0,
+     "S3": 1.0,
+     "P4": 0.0,
+     "B1": 1.0,
+     "B2": 1.0,
+     "P3": 1.0,
+     "C7": 1.0,
+     "C2": 1.0,
+     "S4": 1.0,
+     "A3": 1.0,
+     "K3": 1.0
+    },
+    "3": {
+     "K1": 1.0,
+     "A2": 1.0,
+     "B1": 1.0,
+     "A4": 1.0,
+     "B3": 0.6666666666666666,
+     "C5": 1.0,
+     "P1": 1.0,
+     "S5": 1.0,
+     "P3": 1.0,
+     "C8": 1.0,
+     "S4": 1.0,
+     "K3": 1.0
+    },
+    "1": {
+     "A2": 1.0,
+     "P4": 0.0,
+     "B1": 1.0,
+     "A4": 1.0,
+     "K4": 1.0,
+     "B2": 1.0,
+     "C1": 1.0,
+     "S5": 1.0,
+     "P3": 1.0,
+     "C7": 1.0,
+     "S4": 1.0,
+     "K3": 1.0
+    }
+   },
+   "gpt-6.2-astra": {
+    "1": {
+     "A2": 1.0,
+     "P4": 1.0,
+     "B1": 1.0,
+     "A4": 1.0,
+     "K4": 1.0,
+     "B2": 1.0,
+     "C1": 1.0,
+     "S5": 1.0,
+     "P3": 1.0,
+     "C7": 1.0,
+     "S4": 1.0,
+     "K3": 1.0
+    },
+    "2": {
+     "K1": 1.0,
+     "A2": 1.0,
+     "S3": 1.0,
+     "P4": 1.0,
+     "B1": 1.0,
+     "B2": 1.0,
+     "P3": 1.0,
+     "C7": 1.0,
+     "C2": 1.0,
+     "S4": 1.0,
+     "A3": 1.0,
+     "K3": 1.0
+    }
+   }
+  },
+  "diminishing": {
+   "claude-sonnet-5-5": [
+    11.22,
+    11.33,
+    11.33
+   ],
+   "gpt-5.6-luna": [
+    9.0,
+    10.11,
+    10.5,
+    10.67
+   ],
+   "gpt-6.2-astra": [
+    12.0
+   ],
+   "gpt-6.2-sol": [
+    12.0
+   ]
+  }
+ },
+ "audit_replay": {
+  "review": [
+   {
+    "id": "au3-sol-review-luna",
+    "model": "gpt-6.2-sol",
+    "seed": "3",
+    "recall": 12,
+    "invalid": 3,
+    "out_tokens": 807,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 12,
+    "draft_invalid": 0,
+    "kept_valid": 12,
+    "dropped_valid": 0,
+    "missed": 0,
+    "found_of_missed": 0,
+    "expected_found_of_missed": null
+   },
+   {
+    "id": "au2-sonnet-review-luna",
+    "model": "claude-sonnet-5-5",
+    "seed": "2",
+    "recall": 10,
+    "invalid": 0,
+    "out_tokens": 2227,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 9,
+    "draft_invalid": 0,
+    "kept_valid": 9,
+    "dropped_valid": 0,
+    "missed": 3,
+    "found_of_missed": 1,
+    "expected_found_of_missed": 2.0
+   },
+   {
+    "id": "au3-luna-review",
+    "model": "gpt-5.6-luna",
+    "seed": "3",
+    "recall": 10,
+    "invalid": 0,
+    "out_tokens": 2848,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 12,
+    "draft_invalid": 0,
+    "kept_valid": 10,
+    "dropped_valid": 2,
+    "missed": 0,
+    "found_of_missed": 0,
+    "expected_found_of_missed": 0
+   },
+   {
+    "id": "au1-sonnet-review-luna",
+    "model": "claude-sonnet-5-5",
+    "seed": "1",
+    "recall": 11,
+    "invalid": 0,
+    "out_tokens": 2234,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 9,
+    "draft_invalid": 0,
+    "kept_valid": 9,
+    "dropped_valid": 0,
+    "missed": 3,
+    "found_of_missed": 2,
+    "expected_found_of_missed": 2.0
+   },
+   {
+    "id": "au3-sonnet-review-luna1",
+    "model": "claude-sonnet-5-5",
+    "seed": "3",
+    "recall": 12,
+    "invalid": 0,
+    "out_tokens": 2646,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 10,
+    "draft_invalid": 0,
+    "kept_valid": 10,
+    "dropped_valid": 0,
+    "missed": 2,
+    "found_of_missed": 2,
+    "expected_found_of_missed": 2.0
+   },
+   {
+    "id": "au2-sonnet-review-luna1",
+    "model": "claude-sonnet-5-5",
+    "seed": "2",
+    "recall": 9,
+    "invalid": 2,
+    "out_tokens": 2958,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 7,
+    "draft_invalid": 1,
+    "kept_valid": 7,
+    "dropped_valid": 0,
+    "missed": 5,
+    "found_of_missed": 2,
+    "expected_found_of_missed": 4.0
+   },
+   {
+    "id": "au1-sonnet-review-luna1",
+    "model": "claude-sonnet-5-5",
+    "seed": "1",
+    "recall": 11,
+    "invalid": 0,
+    "out_tokens": 3309,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 9,
+    "draft_invalid": 2,
+    "kept_valid": 9,
+    "dropped_valid": 0,
+    "missed": 3,
+    "found_of_missed": 2,
+    "expected_found_of_missed": 2.0
+   },
+   {
+    "id": "au2-sol-review-luna",
+    "model": "gpt-6.2-sol",
+    "seed": "2",
+    "recall": 11,
+    "invalid": 3,
+    "out_tokens": 1056,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 9,
+    "draft_invalid": 0,
+    "kept_valid": 9,
+    "dropped_valid": 0,
+    "missed": 3,
+    "found_of_missed": 2,
+    "expected_found_of_missed": 3.0
+   },
+   {
+    "id": "au3-luna-review-sonnet",
+    "model": "gpt-5.6-luna",
+    "seed": "3",
+    "recall": 12,
+    "invalid": 0,
+    "out_tokens": 2336,
+    "src_models": [
+     "claude-sonnet-5-5"
+    ],
+    "draft_recall": 12,
+    "draft_invalid": 0,
+    "kept_valid": 12,
+    "dropped_valid": 0,
+    "missed": 0,
+    "found_of_missed": 0,
+    "expected_found_of_missed": 0
+   },
+   {
+    "id": "au2-luna-review",
+    "model": "gpt-5.6-luna",
+    "seed": "2",
+    "recall": 9,
+    "invalid": 0,
+    "out_tokens": 2882,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 9,
+    "draft_invalid": 0,
+    "kept_valid": 9,
+    "dropped_valid": 0,
+    "missed": 3,
+    "found_of_missed": 0,
+    "expected_found_of_missed": 0.25
+   },
+   {
+    "id": "au2-luna-review-sonnet",
+    "model": "gpt-5.6-luna",
+    "seed": "2",
+    "recall": 11,
+    "invalid": 0,
+    "out_tokens": 2164,
+    "src_models": [
+     "claude-sonnet-5-5"
+    ],
+    "draft_recall": 11,
+    "draft_invalid": 0,
+    "kept_valid": 11,
+    "dropped_valid": 0,
+    "missed": 1,
+    "found_of_missed": 0,
+    "expected_found_of_missed": 0.0
+   },
+   {
+    "id": "au1-luna-review-sonnet",
+    "model": "gpt-5.6-luna",
+    "seed": "1",
+    "recall": 11,
+    "invalid": 0,
+    "out_tokens": 2350,
+    "src_models": [
+     "claude-sonnet-5-5"
+    ],
+    "draft_recall": 11,
+    "draft_invalid": 0,
+    "kept_valid": 11,
+    "dropped_valid": 0,
+    "missed": 1,
+    "found_of_missed": 0,
+    "expected_found_of_missed": 0.0
+   },
+   {
+    "id": "au2-sonnet-review-luna2",
+    "model": "claude-sonnet-5-5",
+    "seed": "2",
+    "recall": 11,
+    "invalid": 0,
+    "out_tokens": 3306,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 8,
+    "draft_invalid": 2,
+    "kept_valid": 8,
+    "dropped_valid": 0,
+    "missed": 4,
+    "found_of_missed": 3,
+    "expected_found_of_missed": 3.0
+   },
+   {
+    "id": "au1-sonnet-review-luna3",
+    "model": "claude-sonnet-5-5",
+    "seed": "1",
+    "recall": 10,
+    "invalid": 1,
+    "out_tokens": 2332,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 9,
+    "draft_invalid": 1,
+    "kept_valid": 9,
+    "dropped_valid": 0,
+    "missed": 3,
+    "found_of_missed": 1,
+    "expected_found_of_missed": 2.0
+   },
+   {
+    "id": "au3-sonnet-review-luna2",
+    "model": "claude-sonnet-5-5",
+    "seed": "3",
+    "recall": 12,
+    "invalid": 0,
+    "out_tokens": 3016,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 9,
+    "draft_invalid": 1,
+    "kept_valid": 9,
+    "dropped_valid": 0,
+    "missed": 3,
+    "found_of_missed": 3,
+    "expected_found_of_missed": 3.0
+   },
+   {
+    "id": "au1-sol-review-luna",
+    "model": "gpt-6.2-sol",
+    "seed": "1",
+    "recall": 12,
+    "invalid": 3,
+    "out_tokens": 1028,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 9,
+    "draft_invalid": 0,
+    "kept_valid": 9,
+    "dropped_valid": 0,
+    "missed": 3,
+    "found_of_missed": 3,
+    "expected_found_of_missed": 3.0
+   },
+   {
+    "id": "au2-sonnet-review-luna3",
+    "model": "claude-sonnet-5-5",
+    "seed": "2",
+    "recall": 11,
+    "invalid": 0,
+    "out_tokens": 2870,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 8,
+    "draft_invalid": 0,
+    "kept_valid": 8,
+    "dropped_valid": 0,
+    "missed": 4,
+    "found_of_missed": 3,
+    "expected_found_of_missed": 3.0
+   },
+   {
+    "id": "au1-sonnet-review-luna2",
+    "model": "claude-sonnet-5-5",
+    "seed": "1",
+    "recall": 10,
+    "invalid": 1,
+    "out_tokens": 2669,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 9,
+    "draft_invalid": 1,
+    "kept_valid": 9,
+    "dropped_valid": 0,
+    "missed": 3,
+    "found_of_missed": 1,
+    "expected_found_of_missed": 2.0
+   },
+   {
+    "id": "au3-sonnet-review-luna3",
+    "model": "claude-sonnet-5-5",
+    "seed": "3",
+    "recall": 12,
+    "invalid": 0,
+    "out_tokens": 2094,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 9,
+    "draft_invalid": 0,
+    "kept_valid": 9,
+    "dropped_valid": 0,
+    "missed": 3,
+    "found_of_missed": 3,
+    "expected_found_of_missed": 3.0
+   },
+   {
+    "id": "au1-luna-review",
+    "model": "gpt-5.6-luna",
+    "seed": "1",
+    "recall": 10,
+    "invalid": 0,
+    "out_tokens": 3387,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 9,
+    "draft_invalid": 0,
+    "kept_valid": 9,
+    "dropped_valid": 0,
+    "missed": 3,
+    "found_of_missed": 1,
+    "expected_found_of_missed": 0.75
+   },
+   {
+    "id": "au3-sonnet-review-luna",
+    "model": "claude-sonnet-5-5",
+    "seed": "3",
+    "recall": 12,
+    "invalid": 0,
+    "out_tokens": 1794,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 12,
+    "draft_invalid": 0,
+    "kept_valid": 12,
+    "dropped_valid": 0,
+    "missed": 0,
+    "found_of_missed": 0,
+    "expected_found_of_missed": 0
+   }
+  ],
+  "review_indep_first": [
+   {
+    "id": "au1-sonnet-reviewfirst-luna1",
+    "model": "claude-sonnet-5-5",
+    "seed": "1",
+    "recall": 11,
+    "invalid": 0,
+    "out_tokens": 3230,
+    "src_models": [
+     "gpt-5.6-luna"
+    ]
+   },
+   {
+    "id": "au1-sonnet-reviewfirst-luna0",
+    "model": "claude-sonnet-5-5",
+    "seed": "1",
+    "recall": 11,
+    "invalid": 0,
+    "out_tokens": 2767,
+    "src_models": [
+     "gpt-5.6-luna"
+    ]
+   },
+   {
+    "id": "au2-sonnet-reviewfirst-luna3",
+    "model": "claude-sonnet-5-5",
+    "seed": "2",
+    "recall": 11,
+    "invalid": 0,
+    "out_tokens": 3163,
+    "src_models": [
+     "gpt-5.6-luna"
+    ]
+   },
+   {
+    "id": "au2-sonnet-reviewfirst-luna2",
+    "model": "claude-sonnet-5-5",
+    "seed": "2",
+    "recall": 11,
+    "invalid": 1,
+    "out_tokens": 3040,
+    "src_models": [
+     "gpt-5.6-luna"
+    ]
+   },
+   {
+    "id": "au3-sonnet-reviewfirst-luna3",
+    "model": "claude-sonnet-5-5",
+    "seed": "3",
+    "recall": 12,
+    "invalid": 0,
+    "out_tokens": 2534,
+    "src_models": [
+     "gpt-5.6-luna"
+    ]
+   },
+   {
+    "id": "au3-sonnet-reviewfirst-luna2",
+    "model": "claude-sonnet-5-5",
+    "seed": "3",
+    "recall": 12,
+    "invalid": 0,
+    "out_tokens": 2819,
+    "src_models": [
+     "gpt-5.6-luna"
+    ]
+   },
+   {
+    "id": "au1-sonnet-reviewfirst-luna2",
+    "model": "claude-sonnet-5-5",
+    "seed": "1",
+    "recall": 11,
+    "invalid": 1,
+    "out_tokens": 3488,
+    "src_models": [
+     "gpt-5.6-luna"
+    ]
+   },
+   {
+    "id": "au1-sonnet-reviewfirst-luna3",
+    "model": "claude-sonnet-5-5",
+    "seed": "1",
+    "recall": 11,
+    "invalid": 0,
+    "out_tokens": 3259,
+    "src_models": [
+     "gpt-5.6-luna"
+    ]
+   },
+   {
+    "id": "au2-sonnet-reviewfirst-luna0",
+    "model": "claude-sonnet-5-5",
+    "seed": "2",
+    "recall": 11,
+    "invalid": 0,
+    "out_tokens": 3990,
+    "src_models": [
+     "gpt-5.6-luna"
+    ]
+   },
+   {
+    "id": "au2-sonnet-reviewfirst-luna1",
+    "model": "claude-sonnet-5-5",
+    "seed": "2",
+    "recall": 11,
+    "invalid": 1,
+    "out_tokens": 3447,
+    "src_models": [
+     "gpt-5.6-luna"
+    ]
+   },
+   {
+    "id": "au3-sonnet-reviewfirst-luna0",
+    "model": "claude-sonnet-5-5",
+    "seed": "3",
+    "recall": 12,
+    "invalid": 1,
+    "out_tokens": 2903,
+    "src_models": [
+     "gpt-5.6-luna"
+    ]
+   },
+   {
+    "id": "au3-sonnet-reviewfirst-luna1",
+    "model": "claude-sonnet-5-5",
+    "seed": "3",
+    "recall": 12,
+    "invalid": 0,
+    "out_tokens": 2502,
+    "src_models": [
+     "gpt-5.6-luna"
+    ]
+   }
+  ],
+  "integrate_own": [
+   {
+    "id": "au1-sonnet-integrate_own-luna0",
+    "model": "claude-sonnet-5-5",
+    "seed": "1",
+    "recall": 11,
+    "invalid": 0,
+    "out_tokens": 546,
+    "src_models": [
+     "claude-sonnet-5-5",
+     "gpt-5.6-luna"
+    ],
+    "A": 11,
+    "B": 9,
+    "union": 11,
+    "best": 11,
+    "invalid_in": 0,
+    "dropped_valid": 0,
+    "dropped_A_only": 0,
+    "dropped_B_only": 0,
+    "A_only": 2,
+    "B_only": 0,
+    "new_found": 0,
+    "expected_new_found": 0.0
+   },
+   {
+    "id": "au3-luna-integrate_own",
+    "model": "gpt-5.6-luna",
+    "seed": "3",
+    "recall": 12,
+    "invalid": 0,
+    "out_tokens": 4892,
+    "src_models": [
+     "gpt-5.6-luna",
+     "gpt-5.6-luna"
+    ],
+    "A": 12,
+    "B": 10,
+    "union": 12,
+    "best": 12,
+    "invalid_in": 0,
+    "dropped_valid": 0,
+    "dropped_A_only": 0,
+    "dropped_B_only": 0,
+    "A_only": 2,
+    "B_only": 0,
+    "new_found": 0,
+    "expected_new_found": 0
+   },
+   {
+    "id": "au1-luna-integrate_own",
+    "model": "gpt-5.6-luna",
+    "seed": "1",
+    "recall": 9,
+    "invalid": 0,
+    "out_tokens": 4634,
+    "src_models": [
+     "gpt-5.6-luna",
+     "gpt-5.6-luna"
+    ],
+    "A": 9,
+    "B": 9,
+    "union": 10,
+    "best": 9,
+    "invalid_in": 2,
+    "dropped_valid": 1,
+    "dropped_A_only": 0,
+    "dropped_B_only": 1,
+    "A_only": 1,
+    "B_only": 1,
+    "new_found": 0,
+    "expected_new_found": 0.0
+   },
+   {
+    "id": "au2-sonnet-integrate_own-luna0",
+    "model": "claude-sonnet-5-5",
+    "seed": "2",
+    "recall": 11,
+    "invalid": 0,
+    "out_tokens": 556,
+    "src_models": [
+     "claude-sonnet-5-5",
+     "gpt-5.6-luna"
+    ],
+    "A": 11,
+    "B": 9,
+    "union": 11,
+    "best": 11,
+    "invalid_in": 0,
+    "dropped_valid": 0,
+    "dropped_A_only": 0,
+    "dropped_B_only": 0,
+    "A_only": 2,
+    "B_only": 0,
+    "new_found": 0,
+    "expected_new_found": 0.0
+   },
+   {
+    "id": "au2-luna-integrate_own",
+    "model": "gpt-5.6-luna",
+    "seed": "2",
+    "recall": 9,
+    "invalid": 0,
+    "out_tokens": 4412,
+    "src_models": [
+     "gpt-5.6-luna",
+     "gpt-5.6-luna"
+    ],
+    "A": 9,
+    "B": 7,
+    "union": 9,
+    "best": 9,
+    "invalid_in": 1,
+    "dropped_valid": 0,
+    "dropped_A_only": 0,
+    "dropped_B_only": 0,
+    "A_only": 2,
+    "B_only": 0,
+    "new_found": 0,
+    "expected_new_found": 0.25
+   },
+   {
+    "id": "au3-sonnet-integrate_own-luna0",
+    "model": "claude-sonnet-5-5",
+    "seed": "3",
+    "recall": 12,
+    "invalid": 0,
+    "out_tokens": 853,
+    "src_models": [
+     "claude-sonnet-5-5",
+     "gpt-5.6-luna"
+    ],
+    "A": 12,
+    "B": 12,
+    "union": 12,
+    "best": 12,
+    "invalid_in": 0,
+    "dropped_valid": 0,
+    "dropped_A_only": 0,
+    "dropped_B_only": 0,
+    "A_only": 0,
+    "B_only": 0,
+    "new_found": 0,
+    "expected_new_found": 0
+   }
+  ],
+  "self": [
+   {
+    "id": "au2-luna-self",
+    "model": "gpt-5.6-luna",
+    "seed": "2",
+    "recall": 9,
+    "invalid": 0,
+    "out_tokens": 4913,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 9,
+    "draft_invalid": 0,
+    "kept_valid": 9,
+    "dropped_valid": 0,
+    "missed": 3,
+    "found_of_missed": 0,
+    "expected_found_of_missed": 0.25
+   },
+   {
+    "id": "au3-luna-self",
+    "model": "gpt-5.6-luna",
+    "seed": "3",
+    "recall": 12,
+    "invalid": 0,
+    "out_tokens": 4090,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 12,
+    "draft_invalid": 0,
+    "kept_valid": 12,
+    "dropped_valid": 0,
+    "missed": 0,
+    "found_of_missed": 0,
+    "expected_found_of_missed": 0
+   },
+   {
+    "id": "au1-sonnet-self",
+    "model": "claude-sonnet-5-5",
+    "seed": "1",
+    "recall": 11,
+    "invalid": 0,
+    "out_tokens": 1517,
+    "src_models": [
+     "claude-sonnet-5-5"
+    ],
+    "draft_recall": 11,
+    "draft_invalid": 0,
+    "kept_valid": 11,
+    "dropped_valid": 0,
+    "missed": 1,
+    "found_of_missed": 0,
+    "expected_found_of_missed": 0.0
+   },
+   {
+    "id": "au1-luna-self",
+    "model": "gpt-5.6-luna",
+    "seed": "1",
+    "recall": 9,
+    "invalid": 0,
+    "out_tokens": 4827,
+    "src_models": [
+     "gpt-5.6-luna"
+    ],
+    "draft_recall": 9,
+    "draft_invalid": 0,
+    "kept_valid": 9,
+    "dropped_valid": 0,
+    "missed": 3,
+    "found_of_missed": 0,
+    "expected_found_of_missed": 0.75
+   },
+   {
+    "id": "au2-sonnet-self",
+    "model": "claude-sonnet-5-5",
+    "seed": "2",
+    "recall": 11,
+    "invalid": 0,
+    "out_tokens": 2143,
+    "src_models": [
+     "claude-sonnet-5-5"
+    ],
+    "draft_recall": 11,
+    "draft_invalid": 0,
+    "kept_valid": 11,
+    "dropped_valid": 0,
+    "missed": 1,
+    "found_of_missed": 0,
+    "expected_found_of_missed": 0.0
+   }
+  ],
+  "integrate": [
+   {
+    "id": "au3-sonnet-integrate-luna01",
+    "model": "claude-sonnet-5-5",
+    "seed": "3",
+    "recall": 12,
+    "invalid": 0,
+    "out_tokens": 2030,
+    "src_models": [
+     "gpt-5.6-luna",
+     "gpt-5.6-luna"
+    ],
+    "A": 12,
+    "B": 10,
+    "union": 12,
+    "best": 12,
+    "invalid_in": 0,
+    "dropped_valid": 0,
+    "dropped_A_only": 0,
+    "dropped_B_only": 0,
+    "A_only": 2,
+    "B_only": 0,
+    "new_found": 0,
+    "expected_new_found": 0
+   },
+   {
+    "id": "au1-sonnet-integrate-luna0-sonnet1",
+    "model": "claude-sonnet-5-5",
+    "seed": "1",
+    "recall": 11,
+    "invalid": 0,
+    "out_tokens": 2224,
+    "src_models": [
+     "gpt-5.6-luna",
+     "claude-sonnet-5-5"
+    ],
+    "A": 9,
+    "B": 11,
+    "union": 11,
+    "best": 11,
+    "invalid_in": 0,
+    "dropped_valid": 0,
+    "dropped_A_only": 0,
+    "dropped_B_only": 0,
+    "A_only": 0,
+    "B_only": 2,
+    "new_found": 0,
+    "expected_new_found": 0.0
+   },
+   {
+    "id": "au2-sonnet-integrate-luna0-sonnet1",
+    "model": "claude-sonnet-5-5",
+    "seed": "2",
+    "recall": 11,
+    "invalid": 0,
+    "out_tokens": 2596,
+    "src_models": [
+     "gpt-5.6-luna",
+     "claude-sonnet-5-5"
+    ],
+    "A": 9,
+    "B": 11,
+    "union": 11,
+    "best": 11,
+    "invalid_in": 0,
+    "dropped_valid": 0,
+    "dropped_A_only": 0,
+    "dropped_B_only": 0,
+    "A_only": 0,
+    "B_only": 2,
+    "new_found": 0,
+    "expected_new_found": 0.0
+   },
+   {
+    "id": "au2-sonnet-integrate-luna01",
+    "model": "claude-sonnet-5-5",
+    "seed": "2",
+    "recall": 10,
+    "invalid": 0,
+    "out_tokens": 3205,
+    "src_models": [
+     "gpt-5.6-luna",
+     "gpt-5.6-luna"
+    ],
+    "A": 9,
+    "B": 7,
+    "union": 9,
+    "best": 9,
+    "invalid_in": 1,
+    "dropped_valid": 0,
+    "dropped_A_only": 0,
+    "dropped_B_only": 0,
+    "A_only": 2,
+    "B_only": 0,
+    "new_found": 1,
+    "expected_new_found": 2.0
+   },
+   {
+    "id": "au1-luna-integrate",
+    "model": "gpt-5.6-luna",
+    "seed": "1",
+    "recall": 10,
+    "invalid": 1,
+    "out_tokens": 2799,
+    "src_models": [
+     "gpt-5.6-luna",
+     "gpt-5.6-luna"
+    ],
+    "A": 9,
+    "B": 9,
+    "union": 10,
+    "best": 9,
+    "invalid_in": 2,
+    "dropped_valid": 0,
+    "dropped_A_only": 0,
+    "dropped_B_only": 0,
+    "A_only": 1,
+    "B_only": 1,
+    "new_found": 0,
+    "expected_new_found": 0.0
+   },
+   {
+    "id": "au3-luna-integrate",
+    "model": "gpt-5.6-luna",
+    "seed": "3",
+    "recall": 10,
+    "invalid": 0,
+    "out_tokens": 2533,
+    "src_models": [
+     "gpt-5.6-luna",
+     "gpt-5.6-luna"
+    ],
+    "A": 12,
+    "B": 10,
+    "union": 12,
+    "best": 12,
+    "invalid_in": 0,
+    "dropped_valid": 2,
+    "dropped_A_only": 1,
+    "dropped_B_only": 0,
+    "A_only": 2,
+    "B_only": 0,
+    "new_found": 0,
+    "expected_new_found": 0
+   },
+   {
+    "id": "au3-sonnet-integrate-luna0-sonnet1",
+    "model": "claude-sonnet-5-5",
+    "seed": "3",
+    "recall": 12,
+    "invalid": 0,
+    "out_tokens": 2746,
+    "src_models": [
+     "gpt-5.6-luna",
+     "claude-sonnet-5-5"
+    ],
+    "A": 12,
+    "B": 12,
+    "union": 12,
+    "best": 12,
+    "invalid_in": 0,
+    "dropped_valid": 0,
+    "dropped_A_only": 0,
+    "dropped_B_only": 0,
+    "A_only": 0,
+    "B_only": 0,
+    "new_found": 0,
+    "expected_new_found": 0
+   },
+   {
+    "id": "au1-sonnet-integrate-luna01",
+    "model": "claude-sonnet-5-5",
+    "seed": "1",
+    "recall": 11,
+    "invalid": 0,
+    "out_tokens": 3395,
+    "src_models": [
+     "gpt-5.6-luna",
+     "gpt-5.6-luna"
+    ],
+    "A": 9,
+    "B": 9,
+    "union": 10,
+    "best": 9,
+    "invalid_in": 2,
+    "dropped_valid": 0,
+    "dropped_A_only": 0,
+    "dropped_B_only": 0,
+    "A_only": 1,
+    "B_only": 1,
+    "new_found": 1,
+    "expected_new_found": 1.0
+   },
+   {
+    "id": "au2-luna-integrate",
+    "model": "gpt-5.6-luna",
+    "seed": "2",
+    "recall": 9,
+    "invalid": 0,
+    "out_tokens": 2643,
+    "src_models": [
+     "gpt-5.6-luna",
+     "gpt-5.6-luna"
+    ],
+    "A": 9,
+    "B": 7,
+    "union": 9,
+    "best": 9,
+    "invalid_in": 1,
+    "dropped_valid": 0,
+    "dropped_A_only": 0,
+    "dropped_B_only": 0,
+    "A_only": 2,
+    "B_only": 0,
+    "new_found": 0,
+    "expected_new_found": 0.25
+   }
+  ]
+ }
+}

@@ -1,0 +1,1893 @@
+{
+ "best_known": {
+  "1": 10582,
+  "0": 10293,
+  "2": 10811,
+  "4": 10160,
+  "3": 10668,
+  "5": 10993
+ },
+ "per_model": {
+  "sol": {
+   "runs": 12,
+   "infeasible": 0,
+   "gap_mean": 0.0226,
+   "gap_sd": 0.0173,
+   "out_tokens": 6960,
+   "uncached_in": 40562,
+   "wall_s": 242,
+   "per_unit_gaps": {
+    "0": [
+     0.0387,
+     0.0105
+    ],
+    "1": [
+     0.0099,
+     0.009
+    ],
+    "2": [
+     0.0687,
+     0.022
+    ],
+    "3": [
+     0.0241,
+     0.0023
+    ],
+    "4": [
+     0.0093,
+     0.0248
+    ],
+    "5": [
+     0.0323,
+     0.02
+    ]
+   }
+  },
+  "astra": {
+   "runs": 13,
+   "infeasible": 0,
+   "gap_mean": 0.0132,
+   "gap_sd": 0.0157,
+   "out_tokens": 5145,
+   "uncached_in": 20119,
+   "wall_s": 243,
+   "per_unit_gaps": {
+    "0": [
+     0.0066,
+     0.0597,
+     0.0002
+    ],
+    "1": [
+     0.0045,
+     0.0
+    ],
+    "2": [
+     0.0149,
+     0.0142
+    ],
+    "3": [
+     0.0206,
+     0.0016
+    ],
+    "4": [
+     0.0057,
+     0.023
+    ],
+    "5": [
+     0.0199,
+     0.0
+    ]
+   }
+  },
+  "luna": {
+   "runs": 9,
+   "infeasible": 0,
+   "gap_mean": 0.2052,
+   "gap_sd": 0.0805,
+   "out_tokens": 3708,
+   "uncached_in": 17509,
+   "wall_s": 166,
+   "per_unit_gaps": {
+    "0": [
+     0.2052,
+     0.2339
+    ],
+    "1": [
+     0.2526,
+     0.3398
+    ],
+    "2": [
+     0.1077,
+     0.1659
+    ],
+    "3": [
+     0.0564
+    ],
+    "4": [
+     0.2176
+    ],
+    "5": [
+     0.2672
+    ]
+   }
+  },
+  "sonnet": {
+   "runs": 15,
+   "infeasible": 0,
+   "gap_mean": 0.0908,
+   "gap_sd": 0.0554,
+   "out_tokens": 2006,
+   "uncached_in": 12249,
+   "wall_s": 66,
+   "per_unit_gaps": {
+    "0": [
+     0.2185,
+     0.0741,
+     0.03
+    ],
+    "1": [
+     0.1418,
+     0.0403,
+     0.1166
+    ],
+    "2": [
+     0.0336,
+     0.0498,
+     0.1483
+    ],
+    "3": [
+     0.0292,
+     0.0213
+    ],
+    "4": [
+     0.0911,
+     0.1295
+    ],
+    "5": [
+     0.1154,
+     0.1224
+    ]
+   }
+  }
+ },
+ "pairs": {
+  "sol+sol": {
+   "n": 6,
+   "mean_single_gap": 0.0226,
+   "best_of_2_gap": 0.0122,
+   "similarity": 0.072
+  },
+  "sol+astra": {
+   "n": 26,
+   "mean_single_gap": 0.018,
+   "best_of_2_gap": 0.0092,
+   "similarity": 0.073
+  },
+  "sol+luna": {
+   "n": 18,
+   "mean_single_gap": 0.1145,
+   "best_of_2_gap": 0.0239,
+   "similarity": 0.058
+  },
+  "sol+sonnet": {
+   "n": 30,
+   "mean_single_gap": 0.0571,
+   "best_of_2_gap": 0.0212,
+   "similarity": 0.067
+  },
+  "astra+astra": {
+   "n": 8,
+   "mean_single_gap": 0.0148,
+   "best_of_2_gap": 0.0036,
+   "similarity": 0.085
+  },
+  "astra+luna": {
+   "n": 20,
+   "mean_single_gap": 0.1101,
+   "best_of_2_gap": 0.0136,
+   "similarity": 0.061
+  },
+  "astra+sonnet": {
+   "n": 33,
+   "mean_single_gap": 0.0529,
+   "best_of_2_gap": 0.0125,
+   "similarity": 0.064
+  },
+  "luna+luna": {
+   "n": 3,
+   "mean_single_gap": 0.2175,
+   "best_of_2_gap": 0.1885,
+   "similarity": 0.051
+  },
+  "luna+sonnet": {
+   "n": 24,
+   "mean_single_gap": 0.1503,
+   "best_of_2_gap": 0.09,
+   "similarity": 0.059
+  },
+  "sonnet+sonnet": {
+   "n": 12,
+   "mean_single_gap": 0.0923,
+   "best_of_2_gap": 0.0563,
+   "similarity": 0.059
+  }
+ },
+ "best_of_n": {
+  "sol": [
+   0.0226,
+   0.0122,
+   null
+  ],
+  "astra": [
+   0.0132,
+   0.0036,
+   0.0002
+  ],
+  "luna": [
+   0.2052,
+   0.1885,
+   null
+  ],
+  "sonnet": [
+   0.0908,
+   0.0563,
+   0.0346
+  ]
+ },
+ "replay": {
+  "review": [
+   {
+    "id": "tt0-astra-review-astra",
+    "model": "astra",
+    "unit": 0,
+    "src": [
+     "astra:tt0-astra-indep-0"
+    ],
+    "gap": 0.0046,
+    "src_gaps": [
+     0.0597
+    ],
+    "own_pool_mean_gap": 0.0222,
+    "own_pool_best_gap": 0.0002,
+    "out_tokens": 4971,
+    "wall_s": 227.9,
+    "cf_select_best": 0.0034,
+    "best_input_gap": 0.0597,
+    "sim_to_src": [
+     0.153
+    ],
+    "sim_to_own_pool": 0.089
+   },
+   {
+    "id": "tt0-astra-review-luna",
+    "model": "astra",
+    "unit": 0,
+    "src": [
+     "luna:tt0-luna-indep-0"
+    ],
+    "gap": 0.0169,
+    "src_gaps": [
+     0.2052
+    ],
+    "own_pool_mean_gap": 0.0222,
+    "own_pool_best_gap": 0.0002,
+    "out_tokens": 5873,
+    "wall_s": 247.0,
+    "cf_select_best": 0.0222,
+    "best_input_gap": 0.2052,
+    "sim_to_src": [
+     0.063
+    ],
+    "sim_to_own_pool": 0.066
+   },
+   {
+    "id": "tt0-astra-review-sol",
+    "model": "astra",
+    "unit": 0,
+    "src": [
+     "sol:tt0-sol-indep-0"
+    ],
+    "gap": 0.0312,
+    "src_gaps": [
+     0.0387
+    ],
+    "own_pool_mean_gap": 0.0222,
+    "own_pool_best_gap": 0.0002,
+    "out_tokens": 4830,
+    "wall_s": 232.9,
+    "cf_select_best": 0.0152,
+    "best_input_gap": 0.0387,
+    "sim_to_src": [
+     0.211
+    ],
+    "sim_to_own_pool": 0.062
+   },
+   {
+    "id": "tt0-luna-review-sol",
+    "model": "luna",
+    "unit": 0,
+    "src": [
+     "sol:tt0-sol-indep-0"
+    ],
+    "gap": 0.0386,
+    "src_gaps": [
+     0.0387
+    ],
+    "own_pool_mean_gap": 0.2196,
+    "own_pool_best_gap": 0.2052,
+    "out_tokens": 3261,
+    "wall_s": 108.8,
+    "cf_select_best": 0.0387,
+    "best_input_gap": 0.0387,
+    "sim_to_src": [
+     0.864
+    ],
+    "sim_to_own_pool": 0.055
+   },
+   {
+    "id": "tt0-sol-review-astra",
+    "model": "sol",
+    "unit": 0,
+    "src": [
+     "astra:tt0-astra-indep-0"
+    ],
+    "gap": 0.0132,
+    "src_gaps": [
+     0.0597
+    ],
+    "own_pool_mean_gap": 0.0246,
+    "own_pool_best_gap": 0.0105,
+    "out_tokens": 7091,
+    "wall_s": 240.0,
+    "cf_select_best": 0.0246,
+    "best_input_gap": 0.0597,
+    "sim_to_src": [
+     0.077
+    ],
+    "sim_to_own_pool": 0.071
+   },
+   {
+    "id": "tt0-sol-review-luna",
+    "model": "sol",
+    "unit": 0,
+    "src": [
+     "luna:tt0-luna-indep-0"
+    ],
+    "gap": 0.053,
+    "src_gaps": [
+     0.2052
+    ],
+    "own_pool_mean_gap": 0.0246,
+    "own_pool_best_gap": 0.0105,
+    "out_tokens": 6043,
+    "wall_s": 221.6,
+    "cf_select_best": 0.0246,
+    "best_input_gap": 0.2052,
+    "sim_to_src": [
+     0.064
+    ],
+    "sim_to_own_pool": 0.07
+   },
+   {
+    "id": "tt0-sol-review-sol",
+    "model": "sol",
+    "unit": 0,
+    "src": [
+     "sol:tt0-sol-indep-0"
+    ],
+    "gap": 0.0299,
+    "src_gaps": [
+     0.0387
+    ],
+    "own_pool_mean_gap": 0.0246,
+    "own_pool_best_gap": 0.0105,
+    "out_tokens": 7043,
+    "wall_s": 260.2,
+    "cf_select_best": 0.0105,
+    "best_input_gap": 0.0387,
+    "sim_to_src": [
+     0.098
+    ],
+    "sim_to_own_pool": 0.066
+   },
+   {
+    "id": "tt0-sol-review-sonnet",
+    "model": "sol",
+    "unit": 0,
+    "src": [
+     "sonnet:tt0-sonnet-indep-0"
+    ],
+    "gap": 0.0046,
+    "src_gaps": [
+     0.2185
+    ],
+    "own_pool_mean_gap": 0.0246,
+    "own_pool_best_gap": 0.0105,
+    "out_tokens": 6614,
+    "wall_s": 244.1,
+    "cf_select_best": 0.0246,
+    "best_input_gap": 0.2185,
+    "sim_to_src": [
+     0.062
+    ],
+    "sim_to_own_pool": 0.067
+   },
+   {
+    "id": "tt0-sonnet-review-luna",
+    "model": "sonnet",
+    "unit": 0,
+    "src": [
+     "luna:tt0-luna-indep-0"
+    ],
+    "gap": 0.0286,
+    "src_gaps": [
+     0.2052
+    ],
+    "own_pool_mean_gap": 0.1075,
+    "own_pool_best_gap": 0.03,
+    "out_tokens": 1605,
+    "wall_s": 52.9,
+    "cf_select_best": 0.1031,
+    "best_input_gap": 0.2052,
+    "sim_to_src": [
+     0.057
+    ],
+    "sim_to_own_pool": 0.062
+   },
+   {
+    "id": "tt0-sonnet-review-sol",
+    "model": "sonnet",
+    "unit": 0,
+    "src": [
+     "sol:tt0-sol-indep-0"
+    ],
+    "gap": 0.0369,
+    "src_gaps": [
+     0.0387
+    ],
+    "own_pool_mean_gap": 0.1075,
+    "own_pool_best_gap": 0.03,
+    "out_tokens": 2222,
+    "wall_s": 109.3,
+    "cf_select_best": 0.0358,
+    "best_input_gap": 0.0387,
+    "sim_to_src": [
+     0.064
+    ],
+    "sim_to_own_pool": 0.054
+   },
+   {
+    "id": "tt0-sonnet-review-sonnet",
+    "model": "sonnet",
+    "unit": 0,
+    "src": [
+     "sonnet:tt0-sonnet-indep-0"
+    ],
+    "gap": 0.2102,
+    "src_gaps": [
+     0.2185
+    ],
+    "own_pool_mean_gap": 0.1075,
+    "own_pool_best_gap": 0.03,
+    "out_tokens": 2621,
+    "wall_s": 101.9,
+    "cf_select_best": 0.0521,
+    "best_input_gap": 0.2185,
+    "sim_to_src": [
+     0.148
+    ],
+    "sim_to_own_pool": 0.054
+   },
+   {
+    "id": "tt1-astra-review-astra",
+    "model": "astra",
+    "unit": 1,
+    "src": [
+     "astra:tt1-astra-indep-0"
+    ],
+    "gap": 0.0015,
+    "src_gaps": [
+     0.0045
+    ],
+    "own_pool_mean_gap": 0.0023,
+    "own_pool_best_gap": 0.0,
+    "out_tokens": 4827,
+    "wall_s": 237.1,
+    "cf_select_best": 0.0,
+    "best_input_gap": 0.0045,
+    "sim_to_src": [
+     0.111
+    ],
+    "sim_to_own_pool": 0.087
+   },
+   {
+    "id": "tt1-astra-review-luna",
+    "model": "astra",
+    "unit": 1,
+    "src": [
+     "luna:tt1-luna-indep-0"
+    ],
+    "gap": 0.0064,
+    "src_gaps": [
+     0.2526
+    ],
+    "own_pool_mean_gap": 0.0023,
+    "own_pool_best_gap": 0.0,
+    "out_tokens": 5256,
+    "wall_s": 238.9,
+    "cf_select_best": 0.0023,
+    "best_input_gap": 0.2526,
+    "sim_to_src": [
+     0.068
+    ],
+    "sim_to_own_pool": 0.069
+   },
+   {
+    "id": "tt1-astra-review-sol",
+    "model": "astra",
+    "unit": 1,
+    "src": [
+     "sol:tt1-sol-indep-0"
+    ],
+    "gap": 0.0027,
+    "src_gaps": [
+     0.0099
+    ],
+    "own_pool_mean_gap": 0.0023,
+    "own_pool_best_gap": 0.0,
+    "out_tokens": 5709,
+    "wall_s": 273.1,
+    "cf_select_best": 0.0023,
+    "best_input_gap": 0.0099,
+    "sim_to_src": [
+     0.092
+    ],
+    "sim_to_own_pool": 0.094
+   },
+   {
+    "id": "tt1-luna-review-sol",
+    "model": "luna",
+    "unit": 1,
+    "src": [
+     "sol:tt1-sol-indep-0"
+    ],
+    "gap": 0.0099,
+    "src_gaps": [
+     0.0099
+    ],
+    "own_pool_mean_gap": 0.2962,
+    "own_pool_best_gap": 0.2526,
+    "out_tokens": 4017,
+    "wall_s": 118.2,
+    "cf_select_best": 0.0099,
+    "best_input_gap": 0.0099,
+    "sim_to_src": [
+     1.0
+    ],
+    "sim_to_own_pool": 0.058
+   },
+   {
+    "id": "tt1-sol-review-astra",
+    "model": "sol",
+    "unit": 1,
+    "src": [
+     "astra:tt1-astra-indep-0"
+    ],
+    "gap": 0.0036,
+    "src_gaps": [
+     0.0045
+    ],
+    "own_pool_mean_gap": 0.0095,
+    "own_pool_best_gap": 0.009,
+    "out_tokens": 9370,
+    "wall_s": 293.8,
+    "cf_select_best": 0.0045,
+    "best_input_gap": 0.0045,
+    "sim_to_src": [
+     0.873
+    ],
+    "sim_to_own_pool": 0.089
+   },
+   {
+    "id": "tt1-sol-review-luna",
+    "model": "sol",
+    "unit": 1,
+    "src": [
+     "luna:tt1-luna-indep-0"
+    ],
+    "gap": 0.0159,
+    "src_gaps": [
+     0.2526
+    ],
+    "own_pool_mean_gap": 0.0095,
+    "own_pool_best_gap": 0.009,
+    "out_tokens": 6005,
+    "wall_s": 231.7,
+    "cf_select_best": 0.0095,
+    "best_input_gap": 0.2526,
+    "sim_to_src": [
+     0.053
+    ],
+    "sim_to_own_pool": 0.076
+   },
+   {
+    "id": "tt1-sol-review-sol",
+    "model": "sol",
+    "unit": 1,
+    "src": [
+     "sol:tt1-sol-indep-0"
+    ],
+    "gap": 0.0099,
+    "src_gaps": [
+     0.0099
+    ],
+    "own_pool_mean_gap": 0.0095,
+    "own_pool_best_gap": 0.009,
+    "out_tokens": 8517,
+    "wall_s": 280.0,
+    "cf_select_best": 0.009,
+    "best_input_gap": 0.0099,
+    "sim_to_src": [
+     1.0
+    ],
+    "sim_to_own_pool": 0.093
+   },
+   {
+    "id": "tt1-sol-review-sonnet",
+    "model": "sol",
+    "unit": 1,
+    "src": [
+     "sonnet:tt1-sonnet-indep-0"
+    ],
+    "gap": 0.0292,
+    "src_gaps": [
+     0.0403
+    ],
+    "own_pool_mean_gap": 0.0095,
+    "own_pool_best_gap": 0.009,
+    "out_tokens": 6970,
+    "wall_s": 266.3,
+    "cf_select_best": 0.0095,
+    "best_input_gap": 0.0403,
+    "sim_to_src": [
+     0.351
+    ],
+    "sim_to_own_pool": 0.065
+   },
+   {
+    "id": "tt1-sonnet-review-luna",
+    "model": "sonnet",
+    "unit": 1,
+    "src": [
+     "luna:tt1-luna-indep-0"
+    ],
+    "gap": 0.0318,
+    "src_gaps": [
+     0.2526
+    ],
+    "own_pool_mean_gap": 0.0996,
+    "own_pool_best_gap": 0.0403,
+    "out_tokens": 3133,
+    "wall_s": 110.7,
+    "cf_select_best": 0.0996,
+    "best_input_gap": 0.2526,
+    "sim_to_src": [
+     0.063
+    ],
+    "sim_to_own_pool": 0.061
+   },
+   {
+    "id": "tt1-sonnet-review-sol",
+    "model": "sonnet",
+    "unit": 1,
+    "src": [
+     "sol:tt1-sol-indep-0"
+    ],
+    "gap": 0.0099,
+    "src_gaps": [
+     0.0099
+    ],
+    "own_pool_mean_gap": 0.0996,
+    "own_pool_best_gap": 0.0403,
+    "out_tokens": 2559,
+    "wall_s": 154.3,
+    "cf_select_best": 0.0099,
+    "best_input_gap": 0.0099,
+    "sim_to_src": [
+     1.0
+    ],
+    "sim_to_own_pool": 0.058
+   },
+   {
+    "id": "tt1-sonnet-review-sonnet",
+    "model": "sonnet",
+    "unit": 1,
+    "src": [
+     "sonnet:tt1-sonnet-indep-0"
+    ],
+    "gap": 0.0461,
+    "src_gaps": [
+     0.0403
+    ],
+    "own_pool_mean_gap": 0.0996,
+    "own_pool_best_gap": 0.0403,
+    "out_tokens": 1622,
+    "wall_s": 58.7,
+    "cf_select_best": 0.0403,
+    "best_input_gap": 0.0403,
+    "sim_to_src": [
+     0.09
+    ],
+    "sim_to_own_pool": 0.056
+   },
+   {
+    "id": "tt2-astra-review-astra",
+    "model": "astra",
+    "unit": 2,
+    "src": [
+     "astra:tt2-astra-indep-0"
+    ],
+    "gap": 0.0,
+    "src_gaps": [
+     0.0142
+    ],
+    "own_pool_mean_gap": 0.0146,
+    "own_pool_best_gap": 0.0142,
+    "out_tokens": 5151,
+    "wall_s": 202.0,
+    "cf_select_best": 0.0142,
+    "best_input_gap": 0.0142,
+    "sim_to_src": [
+     0.075
+    ],
+    "sim_to_own_pool": 0.081
+   },
+   {
+    "id": "tt2-astra-review-luna",
+    "model": "astra",
+    "unit": 2,
+    "src": [
+     "luna:tt2-luna-indep-0"
+    ],
+    "gap": 0.0055,
+    "src_gaps": [
+     0.1077
+    ],
+    "own_pool_mean_gap": 0.0146,
+    "own_pool_best_gap": 0.0142,
+    "out_tokens": 6379,
+    "wall_s": 266.9,
+    "cf_select_best": 0.0146,
+    "best_input_gap": 0.1077,
+    "sim_to_src": [
+     0.068
+    ],
+    "sim_to_own_pool": 0.087
+   },
+   {
+    "id": "tt2-astra-review-sol",
+    "model": "astra",
+    "unit": 2,
+    "src": [
+     "sol:tt2-sol-indep-0"
+    ],
+    "gap": 0.0151,
+    "src_gaps": [
+     0.0687
+    ],
+    "own_pool_mean_gap": 0.0146,
+    "own_pool_best_gap": 0.0142,
+    "out_tokens": 5355,
+    "wall_s": 241.6,
+    "cf_select_best": 0.0146,
+    "best_input_gap": 0.0687,
+    "sim_to_src": [
+     0.063
+    ],
+    "sim_to_own_pool": 0.075
+   },
+   {
+    "id": "tt2-luna-review-sol",
+    "model": "luna",
+    "unit": 2,
+    "src": [
+     "sol:tt2-sol-indep-0"
+    ],
+    "gap": 0.0687,
+    "src_gaps": [
+     0.0687
+    ],
+    "own_pool_mean_gap": 0.1368,
+    "own_pool_best_gap": 0.1077,
+    "out_tokens": 4934,
+    "wall_s": 184.3,
+    "cf_select_best": 0.0687,
+    "best_input_gap": 0.0687,
+    "sim_to_src": [
+     1.0
+    ],
+    "sim_to_own_pool": 0.062
+   },
+   {
+    "id": "tt2-sol-review-astra",
+    "model": "sol",
+    "unit": 2,
+    "src": [
+     "astra:tt2-astra-indep-0"
+    ],
+    "gap": 0.0139,
+    "src_gaps": [
+     0.0142
+    ],
+    "own_pool_mean_gap": 0.0454,
+    "own_pool_best_gap": 0.022,
+    "out_tokens": 7912,
+    "wall_s": 281.9,
+    "cf_select_best": 0.0142,
+    "best_input_gap": 0.0142,
+    "sim_to_src": [
+     0.776
+    ],
+    "sim_to_own_pool": 0.074
+   },
+   {
+    "id": "tt2-sol-review-luna",
+    "model": "sol",
+    "unit": 2,
+    "src": [
+     "luna:tt2-luna-indep-0"
+    ],
+    "gap": 0.0202,
+    "src_gaps": [
+     0.1077
+    ],
+    "own_pool_mean_gap": 0.0454,
+    "own_pool_best_gap": 0.022,
+    "out_tokens": 6502,
+    "wall_s": 223.9,
+    "cf_select_best": 0.0454,
+    "best_input_gap": 0.1077,
+    "sim_to_src": [
+     0.049
+    ],
+    "sim_to_own_pool": 0.065
+   },
+   {
+    "id": "tt2-sol-review-sol",
+    "model": "sol",
+    "unit": 2,
+    "src": [
+     "sol:tt2-sol-indep-0"
+    ],
+    "gap": 0.0197,
+    "src_gaps": [
+     0.0687
+    ],
+    "own_pool_mean_gap": 0.0454,
+    "own_pool_best_gap": 0.022,
+    "out_tokens": 7628,
+    "wall_s": 249.8,
+    "cf_select_best": 0.022,
+    "best_input_gap": 0.0687,
+    "sim_to_src": [
+     0.07
+    ],
+    "sim_to_own_pool": 0.07
+   },
+   {
+    "id": "tt2-sol-review-sonnet",
+    "model": "sol",
+    "unit": 2,
+    "src": [
+     "sonnet:tt2-sonnet-indep-0"
+    ],
+    "gap": 0.0161,
+    "src_gaps": [
+     0.0498
+    ],
+    "own_pool_mean_gap": 0.0454,
+    "own_pool_best_gap": 0.022,
+    "out_tokens": 7352,
+    "wall_s": 258.8,
+    "cf_select_best": 0.0359,
+    "best_input_gap": 0.0498,
+    "sim_to_src": [
+     0.151
+    ],
+    "sim_to_own_pool": 0.079
+   },
+   {
+    "id": "tt2-sonnet-review-luna",
+    "model": "sonnet",
+    "unit": 2,
+    "src": [
+     "luna:tt2-luna-indep-0"
+    ],
+    "gap": 0.041,
+    "src_gaps": [
+     0.1077
+    ],
+    "own_pool_mean_gap": 0.0772,
+    "own_pool_best_gap": 0.0336,
+    "out_tokens": 1821,
+    "wall_s": 64.8,
+    "cf_select_best": 0.0637,
+    "best_input_gap": 0.1077,
+    "sim_to_src": [
+     0.059
+    ],
+    "sim_to_own_pool": 0.058
+   },
+   {
+    "id": "tt2-sonnet-review-sol",
+    "model": "sonnet",
+    "unit": 2,
+    "src": [
+     "sol:tt2-sol-indep-0"
+    ],
+    "gap": 0.067,
+    "src_gaps": [
+     0.0687
+    ],
+    "own_pool_mean_gap": 0.0772,
+    "own_pool_best_gap": 0.0336,
+    "out_tokens": 2181,
+    "wall_s": 144.6,
+    "cf_select_best": 0.0507,
+    "best_input_gap": 0.0687,
+    "sim_to_src": [
+     0.82
+    ],
+    "sim_to_own_pool": 0.062
+   },
+   {
+    "id": "tt2-sonnet-review-sonnet",
+    "model": "sonnet",
+    "unit": 2,
+    "src": [
+     "sonnet:tt2-sonnet-indep-0"
+    ],
+    "gap": 0.0371,
+    "src_gaps": [
+     0.0498
+    ],
+    "own_pool_mean_gap": 0.0772,
+    "own_pool_best_gap": 0.0336,
+    "out_tokens": 1646,
+    "wall_s": 54.1,
+    "cf_select_best": 0.0417,
+    "best_input_gap": 0.0498,
+    "sim_to_src": [
+     0.065
+    ],
+    "sim_to_own_pool": 0.062
+   },
+   {
+    "id": "tt3-astra-review-astra",
+    "model": "astra",
+    "unit": 3,
+    "src": [
+     "astra:tt3-astra-indep-0"
+    ],
+    "gap": 0.0007,
+    "src_gaps": [
+     0.0016
+    ],
+    "own_pool_mean_gap": 0.0111,
+    "own_pool_best_gap": 0.0016,
+    "out_tokens": 5151,
+    "wall_s": 232.5,
+    "cf_select_best": 0.0016,
+    "best_input_gap": 0.0016,
+    "sim_to_src": [
+     0.83
+    ],
+    "sim_to_own_pool": 0.05
+   },
+   {
+    "id": "tt3-astra-review-luna",
+    "model": "astra",
+    "unit": 3,
+    "src": [
+     "luna:tt3-luna-indep-0"
+    ],
+    "gap": 0.0145,
+    "src_gaps": [
+     0.0564
+    ],
+    "own_pool_mean_gap": 0.0111,
+    "own_pool_best_gap": 0.0016,
+    "out_tokens": 5456,
+    "wall_s": 234.0,
+    "cf_select_best": 0.0111,
+    "best_input_gap": 0.0564,
+    "sim_to_src": [
+     0.103
+    ],
+    "sim_to_own_pool": 0.08
+   },
+   {
+    "id": "tt3-luna-review-sol",
+    "model": "luna",
+    "unit": 3,
+    "src": [
+     "sol:tt3-sol-indep-0"
+    ],
+    "gap": 0.0044,
+    "src_gaps": [
+     0.0023
+    ],
+    "own_pool_mean_gap": 0.0564,
+    "own_pool_best_gap": 0.0564,
+    "out_tokens": 7102,
+    "wall_s": 262.3,
+    "cf_select_best": 0.0023,
+    "best_input_gap": 0.0023,
+    "sim_to_src": [
+     0.768
+    ],
+    "sim_to_own_pool": 0.061
+   },
+   {
+    "id": "tt3-sol-review-luna",
+    "model": "sol",
+    "unit": 3,
+    "src": [
+     "luna:tt3-luna-indep-0"
+    ],
+    "gap": 0.0101,
+    "src_gaps": [
+     0.0564
+    ],
+    "own_pool_mean_gap": 0.0132,
+    "own_pool_best_gap": 0.0023,
+    "out_tokens": 7412,
+    "wall_s": 239.3,
+    "cf_select_best": 0.0132,
+    "best_input_gap": 0.0564,
+    "sim_to_src": [
+     0.054
+    ],
+    "sim_to_own_pool": 0.081
+   },
+   {
+    "id": "tt3-sol-review-sol",
+    "model": "sol",
+    "unit": 3,
+    "src": [
+     "sol:tt3-sol-indep-0"
+    ],
+    "gap": 0.0014,
+    "src_gaps": [
+     0.0023
+    ],
+    "own_pool_mean_gap": 0.0132,
+    "own_pool_best_gap": 0.0023,
+    "out_tokens": 7689,
+    "wall_s": 245.9,
+    "cf_select_best": 0.0023,
+    "best_input_gap": 0.0023,
+    "sim_to_src": [
+     0.851
+    ],
+    "sim_to_own_pool": 0.061
+   },
+   {
+    "id": "tt3-sonnet-review-luna",
+    "model": "sonnet",
+    "unit": 3,
+    "src": [
+     "luna:tt3-luna-indep-0"
+    ],
+    "gap": 0.0562,
+    "src_gaps": [
+     0.0564
+    ],
+    "own_pool_mean_gap": 0.0252,
+    "own_pool_best_gap": 0.0213,
+    "out_tokens": 3060,
+    "wall_s": 119.7,
+    "cf_select_best": 0.0252,
+    "best_input_gap": 0.0564,
+    "sim_to_src": [
+     0.951
+    ],
+    "sim_to_own_pool": 0.057
+   },
+   {
+    "id": "tt3-sonnet-review-sol",
+    "model": "sonnet",
+    "unit": 3,
+    "src": [
+     "sol:tt3-sol-indep-0"
+    ],
+    "gap": 0.001,
+    "src_gaps": [
+     0.0023
+    ],
+    "own_pool_mean_gap": 0.0252,
+    "own_pool_best_gap": 0.0213,
+    "out_tokens": 2652,
+    "wall_s": 225.3,
+    "cf_select_best": 0.0023,
+    "best_input_gap": 0.0023,
+    "sim_to_src": [
+     0.502
+    ],
+    "sim_to_own_pool": 0.089
+   },
+   {
+    "id": "tt3-sonnet-review-sonnet",
+    "model": "sonnet",
+    "unit": 3,
+    "src": [
+     "sonnet:tt3-sonnet-indep-0"
+    ],
+    "gap": 0.0292,
+    "src_gaps": [
+     0.0292
+    ],
+    "own_pool_mean_gap": 0.0252,
+    "own_pool_best_gap": 0.0213,
+    "out_tokens": 1929,
+    "wall_s": 144.0,
+    "cf_select_best": 0.0213,
+    "best_input_gap": 0.0292,
+    "sim_to_src": [
+     1.0
+    ],
+    "sim_to_own_pool": 0.06
+   },
+   {
+    "id": "tt4-astra-review-astra",
+    "model": "astra",
+    "unit": 4,
+    "src": [
+     "astra:tt4-astra-indep-0"
+    ],
+    "gap": 0.0035,
+    "src_gaps": [
+     0.0057
+    ],
+    "own_pool_mean_gap": 0.0144,
+    "own_pool_best_gap": 0.0057,
+    "out_tokens": 6319,
+    "wall_s": 266.9,
+    "cf_select_best": 0.0057,
+    "best_input_gap": 0.0057,
+    "sim_to_src": [
+     0.656
+    ],
+    "sim_to_own_pool": 0.083
+   },
+   {
+    "id": "tt4-astra-review-luna",
+    "model": "astra",
+    "unit": 4,
+    "src": [
+     "luna:tt4-luna-indep-0"
+    ],
+    "gap": 0.1407,
+    "src_gaps": [
+     0.2176
+    ],
+    "own_pool_mean_gap": 0.0144,
+    "own_pool_best_gap": 0.0057,
+    "out_tokens": 3913,
+    "wall_s": 233.5,
+    "cf_select_best": 0.0144,
+    "best_input_gap": 0.2176,
+    "sim_to_src": [
+     0.116
+    ],
+    "sim_to_own_pool": 0.049
+   },
+   {
+    "id": "tt4-luna-review-sol",
+    "model": "luna",
+    "unit": 4,
+    "src": [
+     "sol:tt4-sol-indep-0"
+    ],
+    "gap": 0.0093,
+    "src_gaps": [
+     0.0093
+    ],
+    "own_pool_mean_gap": 0.2176,
+    "own_pool_best_gap": 0.2176,
+    "out_tokens": 3604,
+    "wall_s": 185.1,
+    "cf_select_best": 0.0093,
+    "best_input_gap": 0.0093,
+    "sim_to_src": [
+     1.0
+    ],
+    "sim_to_own_pool": 0.047
+   },
+   {
+    "id": "tt4-sol-review-luna",
+    "model": "sol",
+    "unit": 4,
+    "src": [
+     "luna:tt4-luna-indep-0"
+    ],
+    "gap": 0.0318,
+    "src_gaps": [
+     0.2176
+    ],
+    "own_pool_mean_gap": 0.017,
+    "own_pool_best_gap": 0.0093,
+    "out_tokens": 7264,
+    "wall_s": 248.7,
+    "cf_select_best": 0.017,
+    "best_input_gap": 0.2176,
+    "sim_to_src": [
+     0.056
+    ],
+    "sim_to_own_pool": 0.071
+   },
+   {
+    "id": "tt4-sol-review-sol",
+    "model": "sol",
+    "unit": 4,
+    "src": [
+     "sol:tt4-sol-indep-0"
+    ],
+    "gap": 0.0093,
+    "src_gaps": [
+     0.0093
+    ],
+    "own_pool_mean_gap": 0.017,
+    "own_pool_best_gap": 0.0093,
+    "out_tokens": 7700,
+    "wall_s": 257.5,
+    "cf_select_best": 0.0093,
+    "best_input_gap": 0.0093,
+    "sim_to_src": [
+     1.0
+    ],
+    "sim_to_own_pool": 0.081
+   },
+   {
+    "id": "tt4-sonnet-review-luna",
+    "model": "sonnet",
+    "unit": 4,
+    "src": [
+     "luna:tt4-luna-indep-0"
+    ],
+    "gap": 0.1458,
+    "src_gaps": [
+     0.2176
+    ],
+    "own_pool_mean_gap": 0.1103,
+    "own_pool_best_gap": 0.0911,
+    "out_tokens": 1645,
+    "wall_s": 59.4,
+    "cf_select_best": 0.1103,
+    "best_input_gap": 0.2176,
+    "sim_to_src": [
+     0.05
+    ],
+    "sim_to_own_pool": 0.064
+   },
+   {
+    "id": "tt4-sonnet-review-sol",
+    "model": "sonnet",
+    "unit": 4,
+    "src": [
+     "sol:tt4-sol-indep-0"
+    ],
+    "gap": 0.0093,
+    "src_gaps": [
+     0.0093
+    ],
+    "own_pool_mean_gap": 0.1103,
+    "own_pool_best_gap": 0.0911,
+    "out_tokens": 4810,
+    "wall_s": 227.4,
+    "cf_select_best": 0.0093,
+    "best_input_gap": 0.0093,
+    "sim_to_src": [
+     1.0
+    ],
+    "sim_to_own_pool": 0.075
+   },
+   {
+    "id": "tt4-sonnet-review-sonnet",
+    "model": "sonnet",
+    "unit": 4,
+    "src": [
+     "sonnet:tt4-sonnet-indep-0"
+    ],
+    "gap": 0.1295,
+    "src_gaps": [
+     0.1295
+    ],
+    "own_pool_mean_gap": 0.1103,
+    "own_pool_best_gap": 0.0911,
+    "out_tokens": 2691,
+    "wall_s": 186.2,
+    "cf_select_best": 0.0911,
+    "best_input_gap": 0.1295,
+    "sim_to_src": [
+     1.0
+    ],
+    "sim_to_own_pool": 0.055
+   },
+   {
+    "id": "tt5-astra-review-astra",
+    "model": "astra",
+    "unit": 5,
+    "src": [
+     "astra:tt5-astra-indep-0"
+    ],
+    "gap": 0.0176,
+    "src_gaps": [
+     0.0199
+    ],
+    "own_pool_mean_gap": 0.01,
+    "own_pool_best_gap": 0.0,
+    "out_tokens": 7375,
+    "wall_s": 308.4,
+    "cf_select_best": 0.0,
+    "best_input_gap": 0.0199,
+    "sim_to_src": [
+     0.676
+    ],
+    "sim_to_own_pool": 0.066
+   },
+   {
+    "id": "tt5-astra-review-luna",
+    "model": "astra",
+    "unit": 5,
+    "src": [
+     "luna:tt5-luna-indep-0"
+    ],
+    "gap": 0.0094,
+    "src_gaps": [
+     0.2672
+    ],
+    "own_pool_mean_gap": 0.01,
+    "own_pool_best_gap": 0.0,
+    "out_tokens": 5134,
+    "wall_s": 222.8,
+    "cf_select_best": 0.01,
+    "best_input_gap": 0.2672,
+    "sim_to_src": [
+     0.063
+    ],
+    "sim_to_own_pool": 0.075
+   },
+   {
+    "id": "tt5-luna-review-sol",
+    "model": "luna",
+    "unit": 5,
+    "src": [
+     "sol:tt5-sol-indep-0"
+    ],
+    "gap": 0.0194,
+    "src_gaps": [
+     0.02
+    ],
+    "own_pool_mean_gap": 0.2672,
+    "own_pool_best_gap": 0.2672,
+    "out_tokens": 3818,
+    "wall_s": 166.2,
+    "cf_select_best": 0.02,
+    "best_input_gap": 0.02,
+    "sim_to_src": [
+     0.893
+    ],
+    "sim_to_own_pool": 0.05
+   },
+   {
+    "id": "tt5-sol-review-luna",
+    "model": "sol",
+    "unit": 5,
+    "src": [
+     "luna:tt5-luna-indep-0"
+    ],
+    "gap": 0.0174,
+    "src_gaps": [
+     0.2672
+    ],
+    "own_pool_mean_gap": 0.0262,
+    "own_pool_best_gap": 0.02,
+    "out_tokens": 8149,
+    "wall_s": 263.0,
+    "cf_select_best": 0.0262,
+    "best_input_gap": 0.2672,
+    "sim_to_src": [
+     0.054
+    ],
+    "sim_to_own_pool": 0.084
+   },
+   {
+    "id": "tt5-sol-review-sol",
+    "model": "sol",
+    "unit": 5,
+    "src": [
+     "sol:tt5-sol-indep-0"
+    ],
+    "gap": 0.0101,
+    "src_gaps": [
+     0.02
+    ],
+    "own_pool_mean_gap": 0.0262,
+    "own_pool_best_gap": 0.02,
+    "out_tokens": 7599,
+    "wall_s": 226.3,
+    "cf_select_best": 0.02,
+    "best_input_gap": 0.02,
+    "sim_to_src": [
+     0.34
+    ],
+    "sim_to_own_pool": 0.081
+   },
+   {
+    "id": "tt5-sonnet-review-luna",
+    "model": "sonnet",
+    "unit": 5,
+    "src": [
+     "luna:tt5-luna-indep-0"
+    ],
+    "gap": 0.0732,
+    "src_gaps": [
+     0.2672
+    ],
+    "own_pool_mean_gap": 0.1189,
+    "own_pool_best_gap": 0.1154,
+    "out_tokens": 1985,
+    "wall_s": 62.3,
+    "cf_select_best": 0.1189,
+    "best_input_gap": 0.2672,
+    "sim_to_src": [
+     0.059
+    ],
+    "sim_to_own_pool": 0.06
+   },
+   {
+    "id": "tt5-sonnet-review-sol",
+    "model": "sonnet",
+    "unit": 5,
+    "src": [
+     "sol:tt5-sol-indep-0"
+    ],
+    "gap": 0.0165,
+    "src_gaps": [
+     0.02
+    ],
+    "own_pool_mean_gap": 0.1189,
+    "own_pool_best_gap": 0.1154,
+    "out_tokens": 2327,
+    "wall_s": 121.7,
+    "cf_select_best": 0.02,
+    "best_input_gap": 0.02,
+    "sim_to_src": [
+     0.08
+    ],
+    "sim_to_own_pool": 0.058
+   },
+   {
+    "id": "tt5-sonnet-review-sonnet",
+    "model": "sonnet",
+    "unit": 5,
+    "src": [
+     "sonnet:tt5-sonnet-indep-0"
+    ],
+    "gap": 0.0861,
+    "src_gaps": [
+     0.1154
+    ],
+    "own_pool_mean_gap": 0.1189,
+    "own_pool_best_gap": 0.1154,
+    "out_tokens": 1604,
+    "wall_s": 59.4,
+    "cf_select_best": 0.1154,
+    "best_input_gap": 0.1154,
+    "sim_to_src": [
+     0.102
+    ],
+    "sim_to_own_pool": 0.082
+   }
+  ],
+  "self": [
+   {
+    "id": "tt0-astra-self",
+    "model": "astra",
+    "unit": 0,
+    "src": [
+     "astra:tt0-astra-indep-0"
+    ],
+    "gap": 0.0,
+    "src_gaps": [
+     0.0597
+    ],
+    "own_pool_mean_gap": 0.0222,
+    "own_pool_best_gap": 0.0002,
+    "out_tokens": 11939,
+    "wall_s": 276.3,
+    "cf_select_best": 0.0034,
+    "best_input_gap": 0.0597,
+    "sim_to_src": [
+     0.14
+    ],
+    "sim_to_own_pool": 0.11
+   },
+   {
+    "id": "tt0-sol-self",
+    "model": "sol",
+    "unit": 0,
+    "src": [
+     "sol:tt0-sol-indep-0"
+    ],
+    "gap": 0.0335,
+    "src_gaps": [
+     0.0387
+    ],
+    "own_pool_mean_gap": 0.0246,
+    "own_pool_best_gap": 0.0105,
+    "out_tokens": 16957,
+    "wall_s": 255.2,
+    "cf_select_best": 0.0105,
+    "best_input_gap": 0.0387,
+    "sim_to_src": [
+     0.336
+    ],
+    "sim_to_own_pool": 0.063
+   },
+   {
+    "id": "tt0-sonnet-self",
+    "model": "sonnet",
+    "unit": 0,
+    "src": [
+     "sonnet:tt0-sonnet-indep-0"
+    ],
+    "gap": 0.2003,
+    "src_gaps": [
+     0.2185
+    ],
+    "own_pool_mean_gap": 0.1075,
+    "own_pool_best_gap": 0.03,
+    "out_tokens": 2880,
+    "wall_s": 176.5,
+    "cf_select_best": 0.0521,
+    "best_input_gap": 0.2185,
+    "sim_to_src": [
+     0.346
+    ],
+    "sim_to_own_pool": 0.058
+   },
+   {
+    "id": "tt1-astra-self",
+    "model": "astra",
+    "unit": 1,
+    "src": [
+     "astra:tt1-astra-indep-0"
+    ],
+    "gap": 0.0045,
+    "src_gaps": [
+     0.0045
+    ],
+    "own_pool_mean_gap": 0.0023,
+    "own_pool_best_gap": 0.0,
+    "out_tokens": 9590,
+    "wall_s": 223.4,
+    "cf_select_best": 0.0,
+    "best_input_gap": 0.0045,
+    "sim_to_src": [
+     1.0
+    ],
+    "sim_to_own_pool": 0.136
+   },
+   {
+    "id": "tt1-sol-self",
+    "model": "sol",
+    "unit": 1,
+    "src": [
+     "sol:tt1-sol-indep-0"
+    ],
+    "gap": 0.0099,
+    "src_gaps": [
+     0.0099
+    ],
+    "own_pool_mean_gap": 0.0095,
+    "own_pool_best_gap": 0.009,
+    "out_tokens": 13848,
+    "wall_s": 237.2,
+    "cf_select_best": 0.009,
+    "best_input_gap": 0.0099,
+    "sim_to_src": [
+     1.0
+    ],
+    "sim_to_own_pool": 0.093
+   },
+   {
+    "id": "tt1-sonnet-self",
+    "model": "sonnet",
+    "unit": 1,
+    "src": [
+     "sonnet:tt1-sonnet-indep-0"
+    ],
+    "gap": 0.0182,
+    "src_gaps": [
+     0.0403
+    ],
+    "own_pool_mean_gap": 0.0996,
+    "own_pool_best_gap": 0.0403,
+    "out_tokens": 3624,
+    "wall_s": 129.4,
+    "cf_select_best": 0.0403,
+    "best_input_gap": 0.0403,
+    "sim_to_src": [
+     0.148
+    ],
+    "sim_to_own_pool": 0.07
+   },
+   {
+    "id": "tt2-astra-self",
+    "model": "astra",
+    "unit": 2,
+    "src": [
+     "astra:tt2-astra-indep-0"
+    ],
+    "gap": 0.0127,
+    "src_gaps": [
+     0.0142
+    ],
+    "own_pool_mean_gap": 0.0146,
+    "own_pool_best_gap": 0.0142,
+    "out_tokens": 11242,
+    "wall_s": 291.4,
+    "cf_select_best": 0.0142,
+    "best_input_gap": 0.0142,
+    "sim_to_src": [
+     0.736
+    ],
+    "sim_to_own_pool": 0.073
+   },
+   {
+    "id": "tt2-sol-self",
+    "model": "sol",
+    "unit": 2,
+    "src": [
+     "sol:tt2-sol-indep-0"
+    ],
+    "gap": 0.0148,
+    "src_gaps": [
+     0.0687
+    ],
+    "own_pool_mean_gap": 0.0454,
+    "own_pool_best_gap": 0.022,
+    "out_tokens": 13824,
+    "wall_s": 228.6,
+    "cf_select_best": 0.022,
+    "best_input_gap": 0.0687,
+    "sim_to_src": [
+     0.094
+    ],
+    "sim_to_own_pool": 0.086
+   },
+   {
+    "id": "tt2-sonnet-self",
+    "model": "sonnet",
+    "unit": 2,
+    "src": [
+     "sonnet:tt2-sonnet-indep-0"
+    ],
+    "gap": 0.0493,
+    "src_gaps": [
+     0.0498
+    ],
+    "own_pool_mean_gap": 0.0772,
+    "own_pool_best_gap": 0.0336,
+    "out_tokens": 626,
+    "wall_s": 57.9,
+    "cf_select_best": 0.0417,
+    "best_input_gap": 0.0498,
+    "sim_to_src": [
+     0.663
+    ],
+    "sim_to_own_pool": 0.058
+   },
+   {
+    "id": "tt3-astra-self",
+    "model": "astra",
+    "unit": 3,
+    "src": [
+     "astra:tt3-astra-indep-0"
+    ],
+    "gap": 0.0,
+    "src_gaps": [
+     0.0016
+    ],
+    "own_pool_mean_gap": 0.0111,
+    "own_pool_best_gap": 0.0016,
+    "out_tokens": 14548,
+    "wall_s": 335.7,
+    "cf_select_best": 0.0016,
+    "best_input_gap": 0.0016,
+    "sim_to_src": [
+     0.705
+    ],
+    "sim_to_own_pool": 0.056
+   },
+   {
+    "id": "tt3-sol-self",
+    "model": "sol",
+    "unit": 3,
+    "src": [
+     "sol:tt3-sol-indep-0"
+    ],
+    "gap": 0.0023,
+    "src_gaps": [
+     0.0023
+    ],
+    "own_pool_mean_gap": 0.0132,
+    "own_pool_best_gap": 0.0023,
+    "out_tokens": 14523,
+    "wall_s": 246.3,
+    "cf_select_best": 0.0023,
+    "best_input_gap": 0.0023,
+    "sim_to_src": [
+     1.0
+    ],
+    "sim_to_own_pool": 0.057
+   },
+   {
+    "id": "tt3-sonnet-self",
+    "model": "sonnet",
+    "unit": 3,
+    "src": [
+     "sonnet:tt3-sonnet-indep-0"
+    ],
+    "gap": 0.0353,
+    "src_gaps": [
+     0.0292
+    ],
+    "own_pool_mean_gap": 0.0252,
+    "own_pool_best_gap": 0.0213,
+    "out_tokens": 3023,
+    "wall_s": 169.2,
+    "cf_select_best": 0.0213,
+    "best_input_gap": 0.0292,
+    "sim_to_src": [
+     0.091
+    ],
+    "sim_to_own_pool": 0.075
+   },
+   {
+    "id": "tt4-astra-self",
+    "model": "astra",
+    "unit": 4,
+    "src": [
+     "astra:tt4-astra-indep-0"
+    ],
+    "gap": 0.0,
+    "src_gaps": [
+     0.0057
+    ],
+    "own_pool_mean_gap": 0.0144,
+    "own_pool_best_gap": 0.0057,
+    "out_tokens": 13001,
+    "wall_s": 278.9,
+    "cf_select_best": 0.0057,
+    "best_input_gap": 0.0057,
+    "sim_to_src": [
+     0.139
+    ],
+    "sim_to_own_pool": 0.067
+   },
+   {
+    "id": "tt4-sol-self",
+    "model": "sol",
+    "unit": 4,
+    "src": [
+     "sol:tt4-sol-indep-0"
+    ],
+    "gap": 0.0093,
+    "src_gaps": [
+     0.0093
+    ],
+    "own_pool_mean_gap": 0.017,
+    "own_pool_best_gap": 0.0093,
+    "out_tokens": 16994,
+    "wall_s": 274.9,
+    "cf_select_best": 0.0093,
+    "best_input_gap": 0.0093,
+    "sim_to_src": [
+     1.0
+    ],
+    "sim_to_own_pool": 0.081
+   },
+   {
+    "id": "tt4-sonnet-self",
+    "model": "sonnet",
+    "unit": 4,
+    "src": [
+     "sonnet:tt4-sonnet-indep-0"
+    ],
+    "gap": 0.1213,
+    "src_gaps": [
+     0.1295
+    ],
+    "own_pool_mean_gap": 0.1103,
+    "own_pool_best_gap": 0.0911,
+    "out_tokens": 2083,
+    "wall_s": 66.5,
+    "cf_select_best": 0.0911,
+    "best_input_gap": 0.1295,
+    "sim_to_src": [
+     0.225
+    ],
+    "sim_to_own_pool": 0.058
+   },
+   {
+    "id": "tt5-astra-self",
+    "model": "astra",
+    "unit": 5,
+    "src": [
+     "astra:tt5-astra-indep-0"
+    ],
+    "gap": 0.0174,
+    "src_gaps": [
+     0.0199
+    ],
+    "own_pool_mean_gap": 0.01,
+    "own_pool_best_gap": 0.0,
+    "out_tokens": 12250,
+    "wall_s": 250.9,
+    "cf_select_best": 0.0,
+    "best_input_gap": 0.0199,
+    "sim_to_src": [
+     0.599
+    ],
+    "sim_to_own_pool": 0.068
+   },
+   {
+    "id": "tt5-sol-self",
+    "model": "sol",
+    "unit": 5,
+    "src": [
+     "sol:tt5-sol-indep-0"
+    ],
+    "gap": 0.0088,
+    "src_gaps": [
+     0.02
+    ],
+    "own_pool_mean_gap": 0.0262,
+    "own_pool_best_gap": 0.02,
+    "out_tokens": 14480,
+    "wall_s": 252.7,
+    "cf_select_best": 0.02,
+    "best_input_gap": 0.02,
+    "sim_to_src": [
+     0.349
+    ],
+    "sim_to_own_pool": 0.078
+   },
+   {
+    "id": "tt5-sonnet-self",
+    "model": "sonnet",
+    "unit": 5,
+    "src": [
+     "sonnet:tt5-sonnet-indep-0"
+    ],
+    "gap": 0.1154,
+    "src_gaps": [
+     0.1154
+    ],
+    "own_pool_mean_gap": 0.1189,
+    "own_pool_best_gap": 0.1154,
+    "out_tokens": 2150,
+    "wall_s": 68.3,
+    "cf_select_best": 0.1154,
+    "best_input_gap": 0.1154,
+    "sim_to_src": [
+     1.0
+    ],
+    "sim_to_own_pool": 0.081
+   }
+  ]
+ }
+}
