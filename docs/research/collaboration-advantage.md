@@ -4,11 +4,12 @@ Status: research report, written 2026-12-08 after the last run (2026-12-06 to 20
 
 ## Evidence labels
 
-- **[prereg]**: `PREREG.md`, its hypotheses and analysis rules written before any scored run, and its Amendments 1–6, each timestamped before the runs it governs.
+- **[prereg]**: `PREREG.md`, its hypotheses and analysis rules written before any scored run, and its Amendments 1–6, each timestamped before the runs it governs. Amendment 7 records the post-hoc analyses after all runs.
 - **[run]**: a scored run under `raw/runs/<id>/`, with its native event stream in `raw/events.tar.gz`.
 - **[analysis]**: `analysis/*.py` output on the final data.
 - **[observed]**: something read in event streams or outputs. It describes what happened, not why.
 - **[inferred]**: an interpretation that the design does not isolate.
+- **[post-hoc]**: an exploratory analysis added after the report was written, at a reviewer's request (Amendment 7, `analysis/posthoc.py`). It was not pre-registered, and it is reported as exploratory.
 
 ## Summary
 
@@ -17,7 +18,10 @@ X4 found no quality difference because its task saturated. This study asked the 
 - a defect audit (disjunctive, with executable claims);
 - an exam-timetabling optimization (continuous cost).
 
-The conclusion, in one sentence: **a second Agent pays when, and roughly only when, the first leaves headroom that is *not shared* with the second, and the two outputs can be combined by a rule cheaper and more reliable than either Agent's judgment. When they are combined through one Agent reading another's work, the usual result is anchoring or loss, which a protocol change removes.**
+The conclusion: **a second Agent pays when, and roughly only when, the first leaves headroom that is *not shared* with the second.**
+- Where outputs can be combined by a rule (a union of claims, a minimum over costs), the rule captured all of the measured coverage gain.
+- A rule does not reject wrong claims. On the audit, that filtering was the one thing a strong integrator added beyond its own solo ability [post-hoc].
+- When one Agent reads another's work before doing its own, the usual result is anchoring, which committing to its own result first removes.
 
 1. **No headroom, no upside; a small downside remains.** The implementation task saturated for every model, and the audit saturated for both strong Codex models (12/12). Collaboration cannot raise a saturated score. It can lower one: a strong reviewer given a weak draft kept a defect the draft had missed in 1 of 3 cases (`sol` found that defect alone every time), and `sonnet` reviewing weak drafts averaged 10.92 against 11.22 on its own.
 2. **Complementarity is error decorrelation, and it is scarce.**
@@ -26,9 +30,12 @@ The conclusion, in one sentence: **a second Agent pays when, and roughly only wh
    - Crossing vendors did not decorrelate the weak models. `sonnet` and `luna` shared a blind spot on one defect (P4, a `.` path component) in every run, so the union exceeded the better member by only 0.08 defects.
    - Most of the "cross-model gain" is simply having the stronger model, not complementarity.
 3. **Sequential review anchors; reviewing independently first removes it.** A strong `sonnet` reviewer given a weak draft left 5 of 28 defects that the draft had missed and that `sonnet` finds alone at least 2 times in 3. When the same reviewer had to save its own audit before opening the draft (`review_indep_first`), it left 0 of 28 (exact one-sided McNemar: p = 0.031 over defects, 5 to 0; p = 0.0625 over drafts, 4 to 0). Recall matched the mechanical union of reviewer and draft (11.33) for +18% output tokens.
-4. **Integration loss belongs to the integrator, not to integration.**
-   - The weak model, integrating two lists, fell short of their mechanical union in 2 of 6 cases (as integrator and as author-integrator) and dropped 1–2 valid claims each time.
-   - `sonnet` never dropped a valid claim in 9 integrations, removed every invalid input claim, and twice found a defect both inputs had missed.
+
+   [post-hoc] Eligibility was chosen on the same runs that measure the solo rate, so the solo baseline could be flattered. A held-out estimate (leave one pool run out) does not change the reading. All 28 eligible defects were found by all three `sonnet` pool runs (0 misses in 84 held-out trials). The expected solo miss count is about 0, and at most about 1.9 of 28 at a 95% upper bound. So plain review left more missing than working alone would have (P ≈ 0.04 even at that bound), not only more than committing first.
+4. **A strong integrator adds its own ability plus filtering, not integration as such.** The comparison is with a matched counterfactual [post-hoc]: a fresh run of the integrator's model, unioned mechanically with the two inputs, at the same number of turns.
+   - The weak model, integrating two lists, fell short of their mechanical union in 2 of 6 cases and dropped 1–2 valid claims each time. It reached 9.67 (as integrator) and 10.0 (as author) against 10.5 for the counterfactual.
+   - `sonnet`, integrating two `luna` lists, reached 11, 10, 12 (mean 11.0). That is above the inputs' union (10.33), but level with `sonnet` alone (11.22) and below the counterfactual (11.33). The two defects it found beyond the union are ones it finds on its own.
+   - What it added beyond the counterfactual is precision. It kept no invalid claim, where the counterfactual union carried 1.1 per seed (precision 1.00 against 0.96), and it returned 12 claims instead of 27–33.
 5. **On the coverage task, a second Agent beats more compute for the same Agent.** Continuing the weak model's own session (`self`) found 0 of the draft's misses, where its own pool rates predicted 1.0. A mechanical union of two independent runs gained +1.11 at the same number of turns.
 6. **On the optimization task, interaction matched mechanical selection and did not beat it.**
    - Over six instances, the strong models' 45 interaction runs came out +0.31 points of gap *worse* than "run twice independently and keep the better" (95% CI −0.22 to +1.0; 19 worse, 23 better). The conditions were `self`, a fresh review of the same draft, a review of the other strong model's draft, and a review of a weak draft.
@@ -36,7 +43,11 @@ The conclusion, in one sentence: **a second Agent pays when, and roughly only wh
    - A weak model given a strong draft returned it unchanged or nearly so: safe, and no better than selection.
    - A hint from the first three instances, that `sonnet` does better starting from a weak model's draft than alone, did not replicate on instances 3–5.
 
-**Practical implication.** Default to parallel independent work combined by a mechanical rule or a capable integrator: a union of verified claims, best-of-n by an objective, tests. Use sequential review only with an independent-first protocol, and expect no gain where the best single member already saturates. The task characteristics that predict a gain are listed in [What predicts a gain](#what-predicts-a-gain).
+**Practical implication.** Default to parallel independent work.
+- Combine by a rule where one exists: best-of-n by an objective, or tests.
+- For findings that cannot be checked mechanically, a union keeps every true finding and every false one. A capable model filtering the union adds precision, not recall.
+- Use sequential review only with an independent-first protocol.
+- Expect no gain where the best single member already saturates. The task characteristics that predict a gain are listed in [What predicts a gain](#what-predicts-a-gain).
 
 ## Question and hypotheses
 
@@ -53,8 +64,8 @@ The pre-registration [prereg] fixed five hypotheses, each allowed to fail:
 | | Hypothesis | Verdict |
 | --- | --- | --- |
 | H1 | Error overlap is lower across models than within a model, and the union or best-of-two gain is larger for cross-model pairs | **Partly supported.** Cross-model unions gained more than same-model ones, but mostly because one member was stronger. Union beyond the better member: luna+luna +0.67, sonnet+luna +0.08. The same blind spot (P4) appeared across vendors. Timetabling: **not supported**. Independent timetables are all structurally different (similarity 0.05–0.085), within a model as much as across, so a same-model best-of-2 already decorrelates (sonnet+sonnet 9.2% → 5.6%). A cross-model pair gains nothing beyond its stronger member (luna+sonnet 9.0% against sonnet alone 9.1%) |
-| H2 | A reviewer who sees a draft finds fewer of its misses than the same model finds unaided | **Supported** (audit): sonnet 5/28 inherited, sol 1/6; removed by `review_indep_first` (0/28). Timetabling: no measurable harm. Reviewers keep about half of a comparable draft's structure (similarity 0.42–0.58 against 0.07 between independent runs) and end level with selection. They discard a weak draft (0.05–0.08) and end level with their own solo runs |
-| H3 | An integrator does not realize the union; an author-integrator prefers its own draft | **Supported for the weak integrator, refuted for the strong one.** Luna lost 2 of 6; author-integrator dropped the other's unique claim in 1 of 3; sonnet 0 of 9 lost, +2 beyond the union |
+| H2 | A reviewer who sees a draft finds fewer of its misses than the same model finds unaided | **Supported** (audit): sonnet 5/28 inherited, sol 1/6; removed by `review_indep_first` (0/28). [post-hoc] A held-out solo baseline gives about 0 expected misses (95% upper bound 1.9 of 28), so the harm stands against working alone, not only against committing first. On the pre-registered unit (the draft), p = 0.0625; a confirmatory rerun is drafted, not run. Timetabling: no measurable harm. Reviewers keep about half of a comparable draft's structure (similarity 0.42–0.58 against 0.07 between independent runs) and end level with selection. They discard a weak draft (0.05–0.08) and end level with their own solo runs |
+| H3 | An integrator does not realize the union; an author-integrator prefers its own draft | **Supported for the weak integrator, refuted for the strong one.** Luna lost 2 of 6; author-integrator dropped the other's unique claim in 1 of 3; sonnet 0 of 9 lost, +2 beyond the union. [post-hoc] The +2 are `sonnet`'s own finds: a fresh `sonnet` run unioned with the inputs matched or beat every integration on recall (11.33 against 11.0). The strong integrator's distinct gain is precision (no invalid claims, against 1.1 per union) |
 | H4 | A fresh second run plus mechanical union beats `self` at similar cost on the coverage task, not on the convergent task | **Supported on coverage** (luna `self` +0.0, union +1.11). The convergent task saturated and could not test it. Timetabling: **selection ≥ `self`**. Strong models: `self` − selection +0.13 points (CI −0.33 to +0.70), for about 2× the output tokens. `sonnet`: +3.0 points, worse in 4 of 6 (CI −0.5 to +7.9) |
 | H5 | Marginal recall of the n-th independent audit falls with n, faster within a model than across models | **Supported within a model**: luna 9.0 → 10.11 → 10.5 → 10.67; sonnet 11.22 → 11.33 → 11.33. Across models the second member's gain is dominated by its strength |
 
@@ -126,6 +137,18 @@ Two analysis-script fixes were made after the runs:
 - the timetabling counterfactual for `self` and same-model review had included the draft among the "fresh" runs, which flattered the interaction;
 - the Claude token accounting (Claude's `input` excludes cached reads).
 
+**Post-hoc revisions (2026-12-08, Amendment 7).** These were made after a review of the report. All are exploratory and labelled [post-hoc], and none changes a pre-registered result. For each, the direction it moves the conclusions:
+
+| Revision | What changed | Direction for collaboration |
+| --- | --- | --- |
+| Precision of the audit's mechanical union (§2) | Unions now report valid and invalid claims and precision. Recall was, and is, counted on valid claims only. A union carries every invalid claim (`luna`+`luna` precision 0.934), and no reference-free check removes them. | **More favourable** to Agent-mediated combination. The claim that mechanical combination captures nearly all of the gain is limited to recall; a filter is needed for precision. |
+| Strong integrator's filtering stated as a gain (§4, Summary 4) | Removing every invalid input claim is now listed as the strong integrator's benefit over the union. | **More favourable** to integration by a strong model. |
+| Held-out solo baseline for anchoring (§3, H2) | Leave-one-out: 0 solo misses in 84 held-out trials, 95% upper bound 1.9 of 28, against 5 inherited under plain review. | **Unchanged.** The worry was that the bias overstated harm; it does not. Plain review stays worse than working alone on these defects, and the paired 5-against-0 contrast is untouched. |
+| Integrator counterfactual (§4, H3, Summary 4) | A fresh run of the integrator's model ∪ the inputs, same turns: `sonnet` 11.33 against 11.0 integrated; `luna` 10.5 against 9.67–10.0. | **Less favourable** on recall: the strong integrator's +2 beyond the union came from its own ability, not from integrating. **More favourable** on precision (1.00 against 0.96). |
+| Wording | The one-sentence conclusion, Summary 3–4, the practical implication, What predicts a gain 3, and Practical implications (integrator, objective checks) now separate recall from precision. | Mixed, as above. |
+| Table correction (§4) | `sonnet` integrating two `luna` lists: invalid inputs kept, "0 of 2" corrected to "0 of 3" (the inputs' union holds 2 + 1 + 0). | **Slightly more favourable** to the strong integrator. |
+| Rerun plan (`AMENDMENT-8-DRAFT.md`) | 32 new drafts (32 Codex and 88 Claude runs) for 80% power on the draft unit, under stated assumptions. | Not run; no effect yet. |
+
 ## Results
 
 ### 1. Saturation: where a single Agent is already right, a second one can only cost
@@ -153,13 +176,20 @@ All 21 are disputes about the reference's boundary, not misreadings of the spec.
 
 [analysis] Audit pool, all pairs of independent runs on the same seed:
 
-| Pair | Single (mean) | Union | Union − better member | P(miss given other missed) |
-| --- | --- | --- | --- | --- |
-| luna + luna (18 pairs) | 9.00 | 10.11 | +0.67 | 0.72 |
-| sonnet + sonnet (9) | 11.22 | 11.33 | 0.00 | 1.00 |
-| sonnet + luna (36) | 10.11 | 11.33 | +0.08 | 0.86 |
-| luna + strong Codex (16) | 10.25 | 12.00 | 0.00 | 0.00 |
+| Pair | Single (mean) | Union | Union − better member | P(miss given other missed) | Union: valid / invalid claims [post-hoc] | Union precision [post-hoc] |
+| --- | --- | --- | --- | --- | --- | --- |
+| luna + luna (18 pairs) | 9.00 | 10.11 | +0.67 | 0.72 | 18.2 / 1.28 | 0.934 |
+| sonnet + sonnet (9) | 11.22 | 11.33 | 0.00 | 1.00 | 16.6 / 0.22 | 0.987 |
+| sonnet + luna (36) | 10.11 | 11.33 | +0.08 | 0.86 | 19.9 / 0.78 | 0.962 |
+| luna + strong Codex (16) | 10.25 | 12.00 | 0.00 | 0.00 | 20.9 / 3.88 | 0.844 |
 
+Precision of single runs, for reference: `luna` 0.939, `sonnet` 0.991, `sol` 0.889, `astra` 0.743.
+
+[post-hoc] Recall counts only defects exposed by *valid* claims. In use there is no reference, so a mechanical union carries the invalid claims as well:
+- 78% of `luna`+`luna` unions held at least one invalid claim, and 58% of `sonnet`+`luna` unions.
+- None of the invalid claims would be removed by a check that needs no reference, such as dropping a claim whose expectation the audited lib already returns. That check removes 0 of the 21 invalid claims in the independent runs, and 2 of 39 across all audit runs (two `no_difference` claims in replay runs). Telling them apart needs the reference, or judgment.
+- Every invalid claim of the strong Codex models is a dispute about the reference's boundary (§1). Their low precision therefore partly reflects the scorer.
+- The union's recall gain comes with a small loss of precision, from 0.94 to 0.93 for `luna` pairs.
 - The base rate of a miss is 0.25 for `luna` and 0.06 for `sonnet`. Two runs of the same model are far from independent.
 - [observed] The two weaker models from different vendors missed the same defect, P4 (`.` path components kept by `normalize_path`), in every run. Within `luna`, C7 (the cron search horizon shortened from 8 years to 4, which skips 29 February 2100) was never found on seeds 1–2.
 - A cross-vendor pairing therefore did not decorrelate by itself.
@@ -180,6 +210,12 @@ H2 is tested on *eligible* defects: those the draft missed and that the reviewer
 - All 12 `review_indep_first` runs complied: the event streams show `my_claims.jsonl` written before `colleague_claims.jsonl` was first read.
 - The paired difference on the same drafts: 5 defects in 4 drafts were left only under plain review, 0 the other way. Exact one-sided McNemar: p = 0.031 over defects, p = 0.0625 over drafts [analysis]. The pre-registration prefers the draft as the unit, so the protocol effect is strong in direction and borderline in significance at this n.
 - `review_indep_first` reached the mechanical union of an independent `sonnet` run and the draft (11.33). Plain review fell below `sonnet` alone.
+- [post-hoc] **Held-out solo baseline.** Choosing eligible defects with the same pool runs that measure the reviewer's solo rate would overstate that rate, and so make inherited misses look worse than solo. Leave-one-out re-estimates it: for each draft and each `sonnet` pool run, eligibility is taken from the other two runs, and the miss is scored on the held-out run.
+  - 0 misses in 84 held-out trials. All 28 eligible defects (14 distinct defect–seed pairs) were found by all three pool runs; none was found by exactly 2 of 3.
+  - Taking the 42 run–defect observations as independent, the 95% upper bound on the solo miss rate is 6.9%, or 1.9 expected misses of 28.
+  - The 5 inherited misses exceed that bound: P(≥ 5) = 0.04 at the bound, and smaller at any lower rate.
+  - The selection bias is real in principle but does not move this result. Plain review did worse than `sonnet` alone on these defects, and the paired review vs `review_indep_first` comparison (5 against 0), which the bias does not touch, stands as before.
+  - On the pre-registered unit it remains p = 0.0625. A confirmatory rerun on new drafts is drafted in `AMENDMENT-8-DRAFT.md` and has not run.
 - [inferred] A reviewer who reads a list first audits *the list*, checking and extending it, rather than the code. Committing to one's own audit first restores the independent search. The protocol is a change to the prompt, not a new mechanism.
 
 ### 4. Integration: loss depends on who integrates
@@ -190,12 +226,26 @@ H2 is tested on *eligible* defects: those the draft missed and that the reviewer
 | --- | --- | --- | --- | --- | --- |
 | luna (fresh) | luna k=0, k=1 | 10 / 10, 9 / 9, **10 / 12** | 2 (seed 3) | 1 of 3 | 0 |
 | luna (author, forked) | own k=0 + luna k=1 | **9 / 10**, 9 / 9, 12 / 12 | 1: the *other's* unique claim | 0 of 3 | 0 |
-| sonnet (fresh) | luna k=0, k=1 | **11 / 10**, **10 / 9**, 12 / 12 | 0 | 0 of 2 | +1, +1 |
+| sonnet (fresh) | luna k=0, k=1 | **11 / 10**, **10 / 9**, 12 / 12 | 0 | 0 of 3 | +1, +1 |
 | sonnet (fresh) | luna k=0 + sonnet k=1 | 11 / 11, 11 / 11, 12 / 12 | 0 | 0 | 0 |
 | sonnet (author, forked) | own k=0 + luna k=0 | 11 / 11, 11 / 11, 12 / 12 | 0 | 0 | 0 |
 
 - The weak model's integration loss matches H3, including an author dropping the other auditor's unique claim.
 - The strong integrator removed every invalid input claim, kept every valid one, and went beyond the union twice.
+
+[post-hoc] **Against a matched counterfactual.** The counterfactual is a fresh independent run of the integrator's own model, unioned mechanically with the same two inputs: the same three turns, no interaction. It is averaged over the integrator's pool runs that were not inputs.
+
+| Integrator, inputs | Final recall (mean) | Inputs' union | Fresh run ∪ inputs | Integrator alone | Invalid claims, final / counterfactual (per seed) | Precision, final / counterfactual | Claims returned, final / counterfactual |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| luna, luna k=0 + k=1 | 10, 9, 10 (9.67) | 10.33 | 10.5 | 9.0 | 0.33 / 1.67 | 0.984 / 0.942 | 14.3 / 27.2 |
+| luna as author, own k=0 + luna k=1 | 9, 9, 12 (10.0) | 10.33 | 10.5 | 9.0 | 0 / 1.67 | 1.000 / 0.942 | 14.3 / 27.2 |
+| sonnet, luna k=0 + k=1 | 11, 10, 12 (11.0) | 10.33 | 11.33 | 11.22 | 0 / 1.11 | 1.000 / 0.963 | 12 / 28.9 |
+| sonnet, luna k=0 + sonnet k=1 | 11, 11, 12 (11.33) | 11.33 | 11.33 | 11.22 | 0 / 0.17 | 1.000 / 0.994 | 12 / 25.2 |
+| sonnet as author, own k=0 + luna k=0 | 11, 11, 12 (11.33) | 11.33 | 11.33 | 11.22 | 0 / 0.17 | 1.000 / 0.994 | 14.7 / 25.2 |
+
+- **Recall.** No integrator beat the counterfactual. `sonnet`'s lead over the inputs' union (+0.67) equals what its own solo run brings: its integration is level with `sonnet` alone and 0.33 below the counterfactual. All of the strong integrator's recall gain is attributable to its own ability, none to integration.
+- **Precision.** Every integrator removed invalid claims that the counterfactual union keeps: `sonnet` all of them (1.1 per seed on the `luna` pair), `luna` most of them. For the strong integrator, this, together with a list half the length, is the measurable value of reading the inputs instead of concatenating them.
+- **The weak integrator** paid for its precision with recall: 9.67–10.0 against 10.5.
 - [observed] `sonnet`'s author-integration could not show bias here: `luna`'s list held nothing `sonnet` lacked. That cell is uninformative, not negative.
 - Error propagation of wrong claims: `sonnet` reviewers kept 3 of 8 invalid draft claims under plain review and 1 of 8 under `review_indep_first`. `sonnet` integrators kept 0 of 3.
 
@@ -293,7 +343,11 @@ Across the three tasks, five characteristics separated the cases where a second 
    - Audit misses were systematic. Runs of a model shared them (P = 0.72–1.0), and the two weaker vendors shared P4. A second run of the same model barely helps, and only a member without the blind spot helps.
    - Timetabling errors were stochastic. Every run lands in a different basin, so best-of-n within one model already decorrelates, and a different model adds nothing beyond its strength.
    - Which kind of error dominates decides whether "more runs" or "a different member" is the lever.
-3. **A cheap, reliable combiner.** Where outputs can be combined by a rule (executable claims → union; an objective → minimum), mechanical combination captured nearly all of the measured gain. Interaction added to it only twice in this study (the strong integrator, two defects in nine integrations); on timetabling it never did, and with plain sequential review on the audit it subtracted. Where no such rule exists, the gain depends on the integrator.
+3. **A cheap, reliable combiner.** Where outputs can be combined by a rule (claims → union; an objective → minimum), mechanical combination captured all of the measured *recall or quality* gain.
+   - No reviewer or integrator beat a fresh run of its own model combined mechanically at the same number of turns. The two defects the strong integrator found beyond its inputs' union are ones it finds alone [post-hoc]. On timetabling, interaction never beat selection.
+   - With plain sequential review on the audit, interaction subtracted.
+   - The qualification [post-hoc]: a union keeps every wrong claim. A union of two weak audits carried 1.3 invalid claims (precision 0.93), and no reference-free check removed them. Where outputs are claims that cannot all be verified mechanically, the rule wins on coverage, and a capable integrator is still needed for precision.
+   - Where an objective or tests decide (timetabling), the rule needs no such help.
 4. **The relative strength of reader and author.**
    - A weaker reader passes the author's work through (`luna` on `sol` and `sonnet` drafts).
    - A stronger reader mostly redoes the work: the gain is its own strength, and it can still inherit a miss (`sol` kept A3).
@@ -308,8 +362,11 @@ These are evidence for decisions about Pastey's collaboration features. They are
 - **When a second opinion is wanted, prefer independent first, then exchange.** Plain sequential review lost defects; committing first removed the loss. In Pastey's terms, a member would record its own result (a summary or artifact entry in the Journal) before its briefing or digest includes a peer's result on the same objective. This is a protocol and briefing-order question, not a new mechanism.
 - **Prefer a fresh session to continuing one.** Asking the same session to "look again" found nothing new on the audit and doubled tokens on timetabling. A fresh member, even of the same model, searches again.
 - **Pick members for decorrelated errors, and do not assume another vendor provides it.** Two weak models from different vendors shared the same blind spot. A same-model pair helps on stochastic search, not on systematic misses.
-- **Put the strongest available model on integration and judgment.** The weak integrator lost valid claims. The strong one filtered invalid ones and went beyond the union. A weak reviewer of a strong member's output is a rubber stamp and should not count as verification.
-- **Where the task has an objective check (tests, executable claims, a cost), let the check combine results** rather than a member's reading of another's output. This matches the existing direction of Pastey facts over Agent statements in the Journal's evidence bases.
+- **Put the strongest available model on integration and judgment, and know what it is for.**
+  - The weak integrator lost valid claims.
+  - The strong one found nothing that its own fresh run, unioned with the inputs, would not have found. What it did contribute was rejecting every wrong claim and halving the list [post-hoc]. Use an integrator to filter and condense findings that no check can verify, not to raise coverage; coverage comes from independent members.
+  - A weak reviewer of a strong member's output is a rubber stamp and should not count as verification.
+- **Where the task has an objective check (tests, a cost), let the check combine results** rather than a member's reading of another's output. Executable claims are checkable only against a reference. Without one, a union of claims needs a filter, either a capable integrator or the user, before its findings count. This matches the existing direction of Pastey facts over Agent statements in the Journal's evidence bases.
 
 ## Limitations
 
@@ -320,4 +377,10 @@ These are evidence for decisions about Pastey's collaboration features. They are
 - **Models.** Three Codex models and one Claude model. The Claude Pro limits kept the Claude arm small (no `review_indep_first` for Codex models, no Claude integrator on timetabling). Every Codex run loaded the user's global `AGENTS.md`, the same in every condition.
 - **Time.** Runs were spread over two days. Eleven timetabling runs voided for host sleep were rerun hours later, so provider-side changes over time are not controlled. Within a cell, the conditions ran close together.
 - **Observation and cause.** Replay fixes each condition's input, so differences between conditions on the same draft are causal for that draft. The mechanisms offered (reading the list instead of the code, staying in one annealing basin) are read from event streams and labelled [observed] or [inferred]. The design does not isolate them.
+- **Post-hoc analyses (Amendment 7).** The union-precision, held-out-baseline and integrator-counterfactual results were requested after the report was written and are exploratory. They reuse the same small samples: three audit seeds, three integrations per cell. The confirmatory anchoring rerun is a draft and has not run.
 - **Analysis after the runs.** The timetabling counterfactual was corrected to exclude the draft from the "fresh" runs, and the Claude token accounting was fixed (§Deviations). Both corrections made interaction look less favourable, not more. The Claude Code version was 2.1.337, not the 2.1.332 that Amendment 3 records.
+
+## Revision history
+
+- 2026-12-08, first version after the last run.
+- 2026-12-08, post-hoc revisions after review (Amendment 7): union precision, a held-out anchoring baseline, an integrator counterfactual, and a draft confirmatory rerun. Each is listed with the direction it moves the conclusions under [Deviations from the pre-registration](#deviations-from-the-pre-registration).

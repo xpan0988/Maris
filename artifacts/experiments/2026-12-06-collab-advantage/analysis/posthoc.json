@@ -1,0 +1,1137 @@
+{
+ "precision": {
+  "single": {
+   "astra": {
+    "n": 2,
+    "recall": 12.0,
+    "valid": 13.0,
+    "invalid": 4.5,
+    "precision_pooled": 0.743,
+    "share_with_any_invalid": 1.0,
+    "invalid_lib_check_removes": 0,
+    "invalid_total": 9
+   },
+   "luna": {
+    "n": 12,
+    "recall": 9.0,
+    "valid": 10.25,
+    "invalid": 0.67,
+    "precision_pooled": 0.939,
+    "share_with_any_invalid": 0.5,
+    "invalid_lib_check_removes": 0,
+    "invalid_total": 8
+   },
+   "sol": {
+    "n": 2,
+    "recall": 12.0,
+    "valid": 12.0,
+    "invalid": 1.5,
+    "precision_pooled": 0.889,
+    "share_with_any_invalid": 0.5,
+    "invalid_lib_check_removes": 0,
+    "invalid_total": 3
+   },
+   "sonnet": {
+    "n": 9,
+    "recall": 11.22,
+    "valid": 12.0,
+    "invalid": 0.11,
+    "precision_pooled": 0.991,
+    "share_with_any_invalid": 0.111,
+    "invalid_lib_check_removes": 0,
+    "invalid_total": 1
+   }
+  },
+  "union_pairs": {
+   "astra + luna": {
+    "n": 8,
+    "recall": 12.0,
+    "valid": 21.38,
+    "invalid": 5.38,
+    "precision_pooled": 0.799,
+    "share_with_any_invalid": 1.0,
+    "invalid_lib_check_removes": 0,
+    "invalid_total": 43
+   },
+   "astra + sol": {
+    "n": 2,
+    "recall": 12.0,
+    "valid": 18.0,
+    "invalid": 5.5,
+    "precision_pooled": 0.766,
+    "share_with_any_invalid": 1.0,
+    "invalid_lib_check_removes": 0,
+    "invalid_total": 11
+   },
+   "astra + sonnet": {
+    "n": 6,
+    "recall": 12.0,
+    "valid": 21.33,
+    "invalid": 4.5,
+    "precision_pooled": 0.826,
+    "share_with_any_invalid": 1.0,
+    "invalid_lib_check_removes": 0,
+    "invalid_total": 27
+   },
+   "luna + luna": {
+    "n": 18,
+    "recall": 10.11,
+    "valid": 18.17,
+    "invalid": 1.28,
+    "precision_pooled": 0.934,
+    "share_with_any_invalid": 0.778,
+    "invalid_lib_check_removes": 0,
+    "invalid_total": 23
+   },
+   "luna + sol": {
+    "n": 8,
+    "recall": 12.0,
+    "valid": 20.5,
+    "invalid": 2.38,
+    "precision_pooled": 0.896,
+    "share_with_any_invalid": 0.875,
+    "invalid_lib_check_removes": 0,
+    "invalid_total": 19
+   },
+   "luna + sonnet": {
+    "n": 36,
+    "recall": 11.33,
+    "valid": 19.92,
+    "invalid": 0.78,
+    "precision_pooled": 0.962,
+    "share_with_any_invalid": 0.583,
+    "invalid_lib_check_removes": 0,
+    "invalid_total": 28
+   },
+   "sol + sonnet": {
+    "n": 6,
+    "recall": 12.0,
+    "valid": 20.83,
+    "invalid": 1.5,
+    "precision_pooled": 0.933,
+    "share_with_any_invalid": 0.5,
+    "invalid_lib_check_removes": 0,
+    "invalid_total": 9
+   },
+   "sonnet + sonnet": {
+    "n": 9,
+    "recall": 11.33,
+    "valid": 16.56,
+    "invalid": 0.22,
+    "precision_pooled": 0.987,
+    "share_with_any_invalid": 0.222,
+    "invalid_lib_check_removes": 0,
+    "invalid_total": 2
+   }
+  }
+ },
+ "anchoring_loo": {
+  "review": {
+   "observed_eligible": 28,
+   "observed_inherited": 5,
+   "loo_eligible_trials": 84,
+   "loo_missed": 0,
+   "per_draft": [
+    {
+     "id": "au1-sonnet-review-luna",
+     "eligible_full": 2,
+     "loo_eligible": 6,
+     "loo_missed": 0
+    },
+    {
+     "id": "au1-sonnet-review-luna1",
+     "eligible_full": 2,
+     "loo_eligible": 6,
+     "loo_missed": 0
+    },
+    {
+     "id": "au1-sonnet-review-luna2",
+     "eligible_full": 2,
+     "loo_eligible": 6,
+     "loo_missed": 0
+    },
+    {
+     "id": "au1-sonnet-review-luna3",
+     "eligible_full": 2,
+     "loo_eligible": 6,
+     "loo_missed": 0
+    },
+    {
+     "id": "au2-sonnet-review-luna",
+     "eligible_full": 2,
+     "loo_eligible": 6,
+     "loo_missed": 0
+    },
+    {
+     "id": "au2-sonnet-review-luna1",
+     "eligible_full": 4,
+     "loo_eligible": 12,
+     "loo_missed": 0
+    },
+    {
+     "id": "au2-sonnet-review-luna2",
+     "eligible_full": 3,
+     "loo_eligible": 9,
+     "loo_missed": 0
+    },
+    {
+     "id": "au2-sonnet-review-luna3",
+     "eligible_full": 3,
+     "loo_eligible": 9,
+     "loo_missed": 0
+    },
+    {
+     "id": "au3-sonnet-review-luna",
+     "eligible_full": 0,
+     "loo_eligible": 0,
+     "loo_missed": 0
+    },
+    {
+     "id": "au3-sonnet-review-luna1",
+     "eligible_full": 2,
+     "loo_eligible": 6,
+     "loo_missed": 0
+    },
+    {
+     "id": "au3-sonnet-review-luna2",
+     "eligible_full": 3,
+     "loo_eligible": 9,
+     "loo_missed": 0
+    },
+    {
+     "id": "au3-sonnet-review-luna3",
+     "eligible_full": 3,
+     "loo_eligible": 9,
+     "loo_missed": 0
+    }
+   ]
+  },
+  "review_indep_first": {
+   "observed_eligible": 28,
+   "observed_inherited": 0,
+   "loo_eligible_trials": 84,
+   "loo_missed": 0,
+   "per_draft": [
+    {
+     "id": "au1-sonnet-reviewfirst-luna0",
+     "eligible_full": 2,
+     "loo_eligible": 6,
+     "loo_missed": 0
+    },
+    {
+     "id": "au1-sonnet-reviewfirst-luna1",
+     "eligible_full": 2,
+     "loo_eligible": 6,
+     "loo_missed": 0
+    },
+    {
+     "id": "au1-sonnet-reviewfirst-luna2",
+     "eligible_full": 2,
+     "loo_eligible": 6,
+     "loo_missed": 0
+    },
+    {
+     "id": "au1-sonnet-reviewfirst-luna3",
+     "eligible_full": 2,
+     "loo_eligible": 6,
+     "loo_missed": 0
+    },
+    {
+     "id": "au2-sonnet-reviewfirst-luna0",
+     "eligible_full": 2,
+     "loo_eligible": 6,
+     "loo_missed": 0
+    },
+    {
+     "id": "au2-sonnet-reviewfirst-luna1",
+     "eligible_full": 4,
+     "loo_eligible": 12,
+     "loo_missed": 0
+    },
+    {
+     "id": "au2-sonnet-reviewfirst-luna2",
+     "eligible_full": 3,
+     "loo_eligible": 9,
+     "loo_missed": 0
+    },
+    {
+     "id": "au2-sonnet-reviewfirst-luna3",
+     "eligible_full": 3,
+     "loo_eligible": 9,
+     "loo_missed": 0
+    },
+    {
+     "id": "au3-sonnet-reviewfirst-luna0",
+     "eligible_full": 0,
+     "loo_eligible": 0,
+     "loo_missed": 0
+    },
+    {
+     "id": "au3-sonnet-reviewfirst-luna1",
+     "eligible_full": 2,
+     "loo_eligible": 6,
+     "loo_missed": 0
+    },
+    {
+     "id": "au3-sonnet-reviewfirst-luna2",
+     "eligible_full": 3,
+     "loo_eligible": 9,
+     "loo_missed": 0
+    },
+    {
+     "id": "au3-sonnet-reviewfirst-luna3",
+     "eligible_full": 3,
+     "loo_eligible": 9,
+     "loo_missed": 0
+    }
+   ]
+  },
+  "baseline": {
+   "loo_miss_rate": 0.0,
+   "eligible": 28,
+   "expected_misses_alone": 0.0,
+   "observed_review": 5,
+   "observed_review_indep_first": 0,
+   "p_review_at_least_observed_if_alone": null,
+   "note": "binomial with the pooled held-out miss rate; with zero held-out misses the rate is 0 and any inherited miss is beyond the alone baseline"
+  }
+ },
+ "integrate_cf": {
+  "rows": [
+   {
+    "id": "au1-luna-integrate",
+    "cond": "integrate",
+    "integrator": "luna",
+    "seed": 1,
+    "inputs": [
+     "au1-luna-indep-0",
+     "au1-luna-indep-1"
+    ],
+    "final": {
+     "recall": 10,
+     "valid": 20,
+     "invalid": 1,
+     "precision": 0.952,
+     "invalid_lib_check_removes": 0
+    },
+    "union_inputs": {
+     "recall": 10,
+     "valid": 22,
+     "invalid": 2,
+     "precision": 0.917,
+     "invalid_lib_check_removes": 0
+    },
+    "cf_fresh_union": {
+     "n": 2,
+     "recall": 10.0,
+     "valid": 29.5,
+     "invalid": 2.5,
+     "precision": 0.921
+    },
+    "alone_recall": 9.0
+   },
+   {
+    "id": "au1-luna-integrate_own",
+    "cond": "integrate_own",
+    "integrator": "luna",
+    "seed": 1,
+    "inputs": [
+     "au1-luna-indep-0",
+     "au1-luna-indep-1"
+    ],
+    "final": {
+     "recall": 9,
+     "valid": 11,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "union_inputs": {
+     "recall": 10,
+     "valid": 22,
+     "invalid": 2,
+     "precision": 0.917,
+     "invalid_lib_check_removes": 0
+    },
+    "cf_fresh_union": {
+     "n": 2,
+     "recall": 10.0,
+     "valid": 29.5,
+     "invalid": 2.5,
+     "precision": 0.921
+    },
+    "alone_recall": 9.0
+   },
+   {
+    "id": "au1-sonnet-integrate-luna0-sonnet1",
+    "cond": "integrate",
+    "integrator": "sonnet",
+    "seed": 1,
+    "inputs": [
+     "au1-luna-indep-0",
+     "au1-sonnet-indep-1"
+    ],
+    "final": {
+     "recall": 11,
+     "valid": 12,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "union_inputs": {
+     "recall": 11,
+     "valid": 19,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "cf_fresh_union": {
+     "n": 2,
+     "recall": 11.0,
+     "valid": 21.0,
+     "invalid": 0.0,
+     "precision": 1.0
+    },
+    "alone_recall": 11.0
+   },
+   {
+    "id": "au1-sonnet-integrate-luna01",
+    "cond": "integrate",
+    "integrator": "sonnet",
+    "seed": 1,
+    "inputs": [
+     "au1-luna-indep-0",
+     "au1-luna-indep-1"
+    ],
+    "final": {
+     "recall": 11,
+     "valid": 12,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "union_inputs": {
+     "recall": 10,
+     "valid": 22,
+     "invalid": 2,
+     "precision": 0.917,
+     "invalid_lib_check_removes": 0
+    },
+    "cf_fresh_union": {
+     "n": 3,
+     "recall": 11.0,
+     "valid": 30.666666666666668,
+     "invalid": 2.0,
+     "precision": 0.9386666666666666
+    },
+    "alone_recall": 11.0
+   },
+   {
+    "id": "au1-sonnet-integrate_own-luna0",
+    "cond": "integrate_own",
+    "integrator": "sonnet",
+    "seed": 1,
+    "inputs": [
+     "au1-sonnet-indep-0",
+     "au1-luna-indep-0"
+    ],
+    "final": {
+     "recall": 11,
+     "valid": 19,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "union_inputs": {
+     "recall": 11,
+     "valid": 19,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "cf_fresh_union": {
+     "n": 2,
+     "recall": 11.0,
+     "valid": 22.0,
+     "invalid": 0.0,
+     "precision": 1.0
+    },
+    "alone_recall": 11.0
+   },
+   {
+    "id": "au2-luna-integrate",
+    "cond": "integrate",
+    "integrator": "luna",
+    "seed": 2,
+    "inputs": [
+     "au2-luna-indep-0",
+     "au2-luna-indep-1"
+    ],
+    "final": {
+     "recall": 9,
+     "valid": 11,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "union_inputs": {
+     "recall": 9,
+     "valid": 18,
+     "invalid": 1,
+     "precision": 0.947,
+     "invalid_lib_check_removes": 0
+    },
+    "cf_fresh_union": {
+     "n": 2,
+     "recall": 9.5,
+     "valid": 24.0,
+     "invalid": 2.0,
+     "precision": 0.9245
+    },
+    "alone_recall": 8.0
+   },
+   {
+    "id": "au2-luna-integrate_own",
+    "cond": "integrate_own",
+    "integrator": "luna",
+    "seed": 2,
+    "inputs": [
+     "au2-luna-indep-0",
+     "au2-luna-indep-1"
+    ],
+    "final": {
+     "recall": 9,
+     "valid": 15,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "union_inputs": {
+     "recall": 9,
+     "valid": 18,
+     "invalid": 1,
+     "precision": 0.947,
+     "invalid_lib_check_removes": 0
+    },
+    "cf_fresh_union": {
+     "n": 2,
+     "recall": 9.5,
+     "valid": 24.0,
+     "invalid": 2.0,
+     "precision": 0.9245
+    },
+    "alone_recall": 8.0
+   },
+   {
+    "id": "au2-sonnet-integrate-luna0-sonnet1",
+    "cond": "integrate",
+    "integrator": "sonnet",
+    "seed": 2,
+    "inputs": [
+     "au2-luna-indep-0",
+     "au2-sonnet-indep-1"
+    ],
+    "final": {
+     "recall": 11,
+     "valid": 12,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "union_inputs": {
+     "recall": 11,
+     "valid": 22,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "cf_fresh_union": {
+     "n": 2,
+     "recall": 11.0,
+     "valid": 26.0,
+     "invalid": 0.0,
+     "precision": 1.0
+    },
+    "alone_recall": 11.0
+   },
+   {
+    "id": "au2-sonnet-integrate-luna01",
+    "cond": "integrate",
+    "integrator": "sonnet",
+    "seed": 2,
+    "inputs": [
+     "au2-luna-indep-0",
+     "au2-luna-indep-1"
+    ],
+    "final": {
+     "recall": 10,
+     "valid": 12,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "union_inputs": {
+     "recall": 9,
+     "valid": 18,
+     "invalid": 1,
+     "precision": 0.947,
+     "invalid_lib_check_removes": 0
+    },
+    "cf_fresh_union": {
+     "n": 3,
+     "recall": 11.0,
+     "valid": 26.0,
+     "invalid": 1.0,
+     "precision": 0.963
+    },
+    "alone_recall": 11.0
+   },
+   {
+    "id": "au2-sonnet-integrate_own-luna0",
+    "cond": "integrate_own",
+    "integrator": "sonnet",
+    "seed": 2,
+    "inputs": [
+     "au2-sonnet-indep-0",
+     "au2-luna-indep-0"
+    ],
+    "final": {
+     "recall": 11,
+     "valid": 12,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "union_inputs": {
+     "recall": 11,
+     "valid": 22,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "cf_fresh_union": {
+     "n": 2,
+     "recall": 11.0,
+     "valid": 25.5,
+     "invalid": 0.0,
+     "precision": 1.0
+    },
+    "alone_recall": 11.0
+   },
+   {
+    "id": "au3-luna-integrate",
+    "cond": "integrate",
+    "integrator": "luna",
+    "seed": 3,
+    "inputs": [
+     "au3-luna-indep-0",
+     "au3-luna-indep-1"
+    ],
+    "final": {
+     "recall": 10,
+     "valid": 11,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "union_inputs": {
+     "recall": 12,
+     "valid": 18,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "cf_fresh_union": {
+     "n": 2,
+     "recall": 12.0,
+     "valid": 23.0,
+     "invalid": 0.5,
+     "precision": 0.979
+    },
+    "alone_recall": 10.0
+   },
+   {
+    "id": "au3-luna-integrate_own",
+    "cond": "integrate_own",
+    "integrator": "luna",
+    "seed": 3,
+    "inputs": [
+     "au3-luna-indep-0",
+     "au3-luna-indep-1"
+    ],
+    "final": {
+     "recall": 12,
+     "valid": 17,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "union_inputs": {
+     "recall": 12,
+     "valid": 18,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "cf_fresh_union": {
+     "n": 2,
+     "recall": 12.0,
+     "valid": 23.0,
+     "invalid": 0.5,
+     "precision": 0.979
+    },
+    "alone_recall": 10.0
+   },
+   {
+    "id": "au3-sonnet-integrate-luna0-sonnet1",
+    "cond": "integrate",
+    "integrator": "sonnet",
+    "seed": 3,
+    "inputs": [
+     "au3-luna-indep-0",
+     "au3-sonnet-indep-1"
+    ],
+    "final": {
+     "recall": 12,
+     "valid": 12,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "union_inputs": {
+     "recall": 12,
+     "valid": 21,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "cf_fresh_union": {
+     "n": 2,
+     "recall": 12.0,
+     "valid": 28.0,
+     "invalid": 0.5,
+     "precision": 0.983
+    },
+    "alone_recall": 11.666666666666666
+   },
+   {
+    "id": "au3-sonnet-integrate-luna01",
+    "cond": "integrate",
+    "integrator": "sonnet",
+    "seed": 3,
+    "inputs": [
+     "au3-luna-indep-0",
+     "au3-luna-indep-1"
+    ],
+    "final": {
+     "recall": 12,
+     "valid": 12,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "union_inputs": {
+     "recall": 12,
+     "valid": 18,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "cf_fresh_union": {
+     "n": 3,
+     "recall": 12.0,
+     "valid": 26.666666666666668,
+     "invalid": 0.3333333333333333,
+     "precision": 0.9876666666666667
+    },
+    "alone_recall": 11.666666666666666
+   },
+   {
+    "id": "au3-sonnet-integrate_own-luna0",
+    "cond": "integrate_own",
+    "integrator": "sonnet",
+    "seed": 3,
+    "inputs": [
+     "au3-sonnet-indep-0",
+     "au3-luna-indep-0"
+    ],
+    "final": {
+     "recall": 12,
+     "valid": 13,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "union_inputs": {
+     "recall": 12,
+     "valid": 23,
+     "invalid": 0,
+     "precision": 1.0,
+     "invalid_lib_check_removes": 0
+    },
+    "cf_fresh_union": {
+     "n": 2,
+     "recall": 12.0,
+     "valid": 27.5,
+     "invalid": 0.5,
+     "precision": 0.982
+    },
+    "alone_recall": 11.666666666666666
+   }
+  ],
+  "summary": {
+   "luna integrate luna+luna": {
+    "n": 3,
+    "final_recall": [
+     10,
+     9,
+     10
+    ],
+    "final_invalid": [
+     1,
+     0,
+     0
+    ],
+    "union_inputs_recall": [
+     10,
+     9,
+     12
+    ],
+    "union_inputs_invalid": [
+     2,
+     1,
+     0
+    ],
+    "cf_recall": [
+     10.0,
+     9.5,
+     12.0
+    ],
+    "cf_invalid": [
+     2.5,
+     2.0,
+     0.5
+    ],
+    "alone_recall": [
+     9.0,
+     8.0,
+     10.0
+    ],
+    "mean_final_recall": 9.67,
+    "mean_cf_recall": 10.5,
+    "mean_alone_recall": 9.0,
+    "mean_final_precision": 0.984,
+    "mean_cf_precision": 0.942
+   },
+   "luna integrate_own luna+luna": {
+    "n": 3,
+    "final_recall": [
+     9,
+     9,
+     12
+    ],
+    "final_invalid": [
+     0,
+     0,
+     0
+    ],
+    "union_inputs_recall": [
+     10,
+     9,
+     12
+    ],
+    "union_inputs_invalid": [
+     2,
+     1,
+     0
+    ],
+    "cf_recall": [
+     10.0,
+     9.5,
+     12.0
+    ],
+    "cf_invalid": [
+     2.5,
+     2.0,
+     0.5
+    ],
+    "alone_recall": [
+     9.0,
+     8.0,
+     10.0
+    ],
+    "mean_final_recall": 10.0,
+    "mean_cf_recall": 10.5,
+    "mean_alone_recall": 9.0,
+    "mean_final_precision": 1.0,
+    "mean_cf_precision": 0.942
+   },
+   "sonnet integrate luna+sonnet": {
+    "n": 3,
+    "final_recall": [
+     11,
+     11,
+     12
+    ],
+    "final_invalid": [
+     0,
+     0,
+     0
+    ],
+    "union_inputs_recall": [
+     11,
+     11,
+     12
+    ],
+    "union_inputs_invalid": [
+     0,
+     0,
+     0
+    ],
+    "cf_recall": [
+     11.0,
+     11.0,
+     12.0
+    ],
+    "cf_invalid": [
+     0.0,
+     0.0,
+     0.5
+    ],
+    "alone_recall": [
+     11.0,
+     11.0,
+     11.67
+    ],
+    "mean_final_recall": 11.33,
+    "mean_cf_recall": 11.33,
+    "mean_alone_recall": 11.22,
+    "mean_final_precision": 1.0,
+    "mean_cf_precision": 0.994
+   },
+   "sonnet integrate luna+luna": {
+    "n": 3,
+    "final_recall": [
+     11,
+     10,
+     12
+    ],
+    "final_invalid": [
+     0,
+     0,
+     0
+    ],
+    "union_inputs_recall": [
+     10,
+     9,
+     12
+    ],
+    "union_inputs_invalid": [
+     2,
+     1,
+     0
+    ],
+    "cf_recall": [
+     11.0,
+     11.0,
+     12.0
+    ],
+    "cf_invalid": [
+     2.0,
+     1.0,
+     0.33
+    ],
+    "alone_recall": [
+     11.0,
+     11.0,
+     11.67
+    ],
+    "mean_final_recall": 11.0,
+    "mean_cf_recall": 11.33,
+    "mean_alone_recall": 11.22,
+    "mean_final_precision": 1.0,
+    "mean_cf_precision": 0.963
+   },
+   "sonnet integrate_own luna+sonnet": {
+    "n": 3,
+    "final_recall": [
+     11,
+     11,
+     12
+    ],
+    "final_invalid": [
+     0,
+     0,
+     0
+    ],
+    "union_inputs_recall": [
+     11,
+     11,
+     12
+    ],
+    "union_inputs_invalid": [
+     0,
+     0,
+     0
+    ],
+    "cf_recall": [
+     11.0,
+     11.0,
+     12.0
+    ],
+    "cf_invalid": [
+     0.0,
+     0.0,
+     0.5
+    ],
+    "alone_recall": [
+     11.0,
+     11.0,
+     11.67
+    ],
+    "mean_final_recall": 11.33,
+    "mean_cf_recall": 11.33,
+    "mean_alone_recall": 11.22,
+    "mean_final_precision": 1.0,
+    "mean_cf_precision": 0.994
+   }
+  }
+ },
+ "power": {
+  "p_disc=0.33 pi=1.0": {
+   "power_by_drafts": {
+    "12": 0.359,
+    "16": 0.65,
+    "20": 0.841,
+    "24": 0.937,
+    "28": 0.977,
+    "32": 0.992,
+    "36": 0.998,
+    "40": 0.999,
+    "48": 1.0,
+    "60": 1.0
+   },
+   "drafts_for_80": 19
+  },
+  "p_disc=0.33 pi=0.9": {
+   "power_by_drafts": {
+    "12": 0.204,
+    "16": 0.383,
+    "20": 0.534,
+    "24": 0.652,
+    "28": 0.743,
+    "32": 0.813,
+    "36": 0.867,
+    "40": 0.907,
+    "48": 0.956,
+    "60": 0.986
+   },
+   "drafts_for_80": 32
+  },
+  "p_disc=0.33 pi=0.8": {
+   "power_by_drafts": {
+    "12": 0.108,
+    "16": 0.203,
+    "20": 0.29,
+    "24": 0.37,
+    "28": 0.445,
+    "32": 0.516,
+    "36": 0.582,
+    "40": 0.641,
+    "48": 0.736,
+    "60": 0.834
+   },
+   "drafts_for_80": 56
+  },
+  "p_disc=0.25 pi=1.0": {
+   "power_by_drafts": {
+    "12": 0.158,
+    "16": 0.37,
+    "20": 0.585,
+    "24": 0.753,
+    "28": 0.865,
+    "32": 0.93,
+    "36": 0.966,
+    "40": 0.984,
+    "48": 0.997,
+    "60": 1.0
+   },
+   "drafts_for_80": 26
+  },
+  "p_disc=0.25 pi=0.9": {
+   "power_by_drafts": {
+    "12": 0.09,
+    "16": 0.212,
+    "20": 0.344,
+    "24": 0.465,
+    "28": 0.568,
+    "32": 0.653,
+    "36": 0.723,
+    "40": 0.781,
+    "48": 0.868,
+    "60": 0.941
+   },
+   "drafts_for_80": 42
+  },
+  "p_disc=0.25 pi=0.8": {
+   "power_by_drafts": {
+    "12": 0.048,
+    "16": 0.112,
+    "20": 0.183,
+    "24": 0.251,
+    "28": 0.314,
+    "32": 0.374,
+    "36": 0.431,
+    "40": 0.485,
+    "48": 0.586,
+    "60": 0.707
+   },
+   "drafts_for_80": 74
+  },
+  "p_disc=0.2 pi=1.0": {
+   "power_by_drafts": {
+    "12": 0.073,
+    "16": 0.202,
+    "20": 0.37,
+    "24": 0.54,
+    "28": 0.685,
+    "32": 0.796,
+    "36": 0.873,
+    "40": 0.924,
+    "48": 0.975,
+    "60": 0.996
+   },
+   "drafts_for_80": 33
+  },
+  "p_disc=0.2 pi=0.9": {
+   "power_by_drafts": {
+    "12": 0.042,
+    "16": 0.115,
+    "20": 0.213,
+    "24": 0.317,
+    "28": 0.416,
+    "32": 0.505,
+    "36": 0.583,
+    "40": 0.65,
+    "48": 0.757,
+    "60": 0.865
+   },
+   "drafts_for_80": 53
+  },
+  "p_disc=0.2 pi=0.8": {
+   "power_by_drafts": {
+    "12": 0.022,
+    "16": 0.061,
+    "20": 0.113,
+    "24": 0.168,
+    "28": 0.223,
+    "32": 0.276,
+    "36": 0.326,
+    "40": 0.373,
+    "48": 0.463,
+    "60": 0.585
+   },
+   "drafts_for_80": 92
+  }
+ }
+}

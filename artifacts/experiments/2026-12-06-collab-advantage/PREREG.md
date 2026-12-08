@@ -89,3 +89,11 @@ The user raised the quota stop point to 90% (Codex weekly window; Claude 7-day u
 - Best known for these instances comes from agent runs only (the observer's SA was 2–7% worse on instances 0–2).
 - Stop rule: no new Codex run once the weekly window reaches 88%; no new Claude run above 70% of 5-hour or 90% of 7-day utilization. If the budget runs out, instances are completed in order (3, then 4, then 5), and a partially run instance is reported as such.
 - Analysis: the contrasts of Amendment 1 are pooled over instances 0–5, with instance as the pairing unit.
+
+## Amendment 7 (2026-12-08 15:05, after all runs; post-hoc analyses, not pre-registered)
+
+After the report was written, a review asked for four further analyses. The first three use only existing runs, are computed by `analysis/posthoc.py` (output `analysis/posthoc.json`), and are labelled post-hoc/exploratory wherever the report uses them. No run was added or removed, and no pre-registered result was recomputed differently.
+1. Precision of the audit's mechanical union. Recall counts only defects exposed by valid claims. A deployed union carries the invalid claims too, so each union now also reports its valid and invalid claims and its precision (valid / all distinct claims), plus how many invalid claims a reference-free check would remove (a claim whose expectation the audited lib already returns).
+2. A held-out baseline for anchoring. Eligibility (reviewer finds the defect in ≥ 2/3 of its pool runs) was chosen on the same runs that estimate the reviewer's solo rate. Leave-one-out re-estimates the solo miss rate: eligibility from the other pool runs, the miss scored on the held-out run. The pre-registered contrast `review` vs `review_indep_first` is unchanged.
+3. An integrator counterfactual at matched turns: a fresh independent run of the integrator's model, mechanically unioned with the two inputs, against the integrated list, for recall and precision.
+4. A power calculation for a confirmatory rerun of the anchoring contrast, with a draft amendment (`AMENDMENT-8-DRAFT.md`). It is not in force and nothing in it has run.
