@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "vite", "runtimeExecutable": "npx", "runtimeArgs": ["vite", "--port", "1420"], "port": 1420 },
+    { "name": "vite-bridge", "runtimeExecutable": "npx", "runtimeArgs": ["vite", "--config", "tools/ui-bridge/vite.config.mjs"], "port": 1430 }
+  ]
+}
