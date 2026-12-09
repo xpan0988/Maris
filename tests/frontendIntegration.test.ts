@@ -879,8 +879,10 @@ test("Full Access is one informed, directional decision made only on the control
   assert.match(access, /without anyone at this device clicking Accept<\/strong>, even when you are away/);
   // Revoking is one confirmed step, and says what keeps running.
   assert.match(access, /revokeFullAccess\(room\.id\)/);
-  assert.match(access, /Codex tasks Full Access started here are asked to stop/);
-  assert.match(access, /cannot always confirm when Codex stops/);
+  assert.match(access, /Codex and Claude Code tasks Full Access started here are asked to stop/);
+  assert.match(access, /cannot always confirm when an Agent stops/);
+  // What it lets the other device run names every Agent it admits, not Codex alone.
+  assert.doesNotMatch(access, /[Ee]very Codex run,|run Codex, continue sessions/);
   // A stop the device cannot confirm is never shown as "Stopped".
   const revoked = taskOutcome({ state: "cancelled", code: "native_agent_full_access_revoked", result: null }, { hostName: "Home PC", remote: true, continuing: false, agentName: "Codex" });
   assert.equal(revoked.headline, "Stop requested: Full Access ended");

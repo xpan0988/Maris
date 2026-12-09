@@ -210,6 +210,9 @@ export function NotificationSettingsSection() {
     catch (cause) { setMessage({ tone: "bad", text: errorText(cause, "It could not be saved.") }); }
   };
   const command = program.trim() ? program.trim().split(/\s+/) : [];
+  // Maris shows a local notification on macOS and Linux only; on Windows the
+  // program below is the way to be told.
+  const localAvailable = !(typeof navigator !== "undefined" && /Win/.test(navigator.platform || navigator.userAgent));
   return <section className="section" aria-label="Collaboration notifications">
     <div className="section-head-row"><div className="section-head"><h2>When a collaboration needs you</h2>
       <p>You are told once for each new question, approval, message to approve or problem. A notification only says that something needs you: you answer in Maris, where every approval stays bound to the exact request.</p></div>
@@ -217,8 +220,8 @@ export function NotificationSettingsSection() {
     {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
     <div className="card"><div className="card-body stack" style={{ gap: 10 }}>
       <label className="row small" style={{ gap: 8 }}>
-        <input type="checkbox" checked={settings.local} onChange={(event) => void save({ ...settings, local: event.target.checked })} />
-        <span>Show a notification on this device</span>
+        <input type="checkbox" checked={localAvailable && settings.local} disabled={!localAvailable} onChange={(event) => void save({ ...settings, local: event.target.checked })} />
+        <span>Show a notification on this device{localAvailable ? null : <span className="subtle"> (macOS and Linux only; on Windows, run a program below)</span>}</span>
       </label>
       <Field label="Also run a program (full path, then arguments)" htmlFor="notify-program"
         hint="It receives one JSON argument last. Use it to email, text or push with your own tools. Leave empty for none.">

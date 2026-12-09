@@ -233,14 +233,14 @@ function AgentSettings() {
       <div className="card">
         <div className="setting-row"><span><strong>Codex</strong><small>{capabilities === null ? "Checking…" : availabilityCopy(codex ? { state: codex.state, reason: codex.reason, detail: codex.detail, backend: codex.backend } : { state: "unavailable" }, null, false)}</small>{configRow("codex")}</span>
           {capabilities === null ? <Dot pulse /> : <Badge tone={codex?.state === "available" ? "ok" : "warn"}>{codex?.state === "available" ? "Available" : codex?.state === "incompatible" ? "Needs update" : "Unavailable"}</Badge>}</div>
-        <div className="setting-row"><span><strong>Claude Code</strong><small>{capabilities === null ? "Checking…" : availabilityCopy(claude ? { state: claude.state, reason: claude.reason, detail: claude.detail } : { state: "unavailable" }, null, false, CLAUDE_CODE_AGENT_ID)} This device only.</small>{configRow("claude_code")}</span>
+        <div className="setting-row"><span><strong>Claude Code</strong><small>{capabilities === null ? "Checking…" : availabilityCopy(claude ? { state: claude.state, reason: claude.reason, detail: claude.detail } : { state: "unavailable" }, null, false, CLAUDE_CODE_AGENT_ID)} Runs here, or for a paired device in a folder you share with it, after your Accept or under its Full Access.</small>{configRow("claude_code")}</span>
           {capabilities === null ? <Dot pulse /> : <Badge tone={claude?.state === "available" ? "ok" : "warn"}>{claude?.state === "available" ? "Available" : claude?.state === "incompatible" ? "Needs update" : "Unavailable"}</Badge>}</div>
       </div>
     </section>
     <section className="section" aria-label="Approvals">
       <div className="section-head"><h2>Approvals</h2></div>
       <div className="card">
-        <div className="setting-row"><span><strong>Codex requests from other devices</strong><small>Each request waits for your Accept on this device, unless you gave the requesting device Full Access (Settings → Permissions).</small></span><span className="value">Reviewed unless Full Access</span></div>
+        <div className="setting-row"><span><strong>Agent requests from other devices</strong><small>Each Codex or Claude Code request waits for your Accept on this device, unless you gave the requesting device Full Access (Settings → Permissions).</small></span><span className="value">Reviewed unless Full Access</span></div>
         <div className="setting-row"><span><strong>Plans</strong><small>A Plan runs only after you approve its exact revision, and each device admits it.</small></span><span className="value">Always reviewed</span></div>
         <div className="setting-row"><span><strong>Developer Mode terminals</strong><small>Each terminal request needs a separate Accept on the device it opens on, unless that device gave the requester Full Access.</small></span><span className="value">Reviewed unless Full Access</span></div>
       </div>

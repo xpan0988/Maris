@@ -88,8 +88,8 @@ export function BridgeFullAccessSection({ room, peerName }: { room: RoomInfo; pe
       {error ? <p className="error-text" role="alert">{error}</p> : null}
       {deviceConsent ? <FullAccessConsentDialog peerName={deviceConsent.label} fingerprint={deviceConsent.displayFingerprint} rights={state.processRights} pending={pending} onClose={() => setDeviceConsent(null)} onGrant={() => void act(() => grantFullAccess(room.id, true, deviceConsent.peerHostRef, deviceConsent.displayFingerprint)).then((ok) => { if (ok) setDeviceConsent(null); })} /> : null}
       {deviceRevoke ? <Dialog title={`Revoke ${deviceRevoke.label}'s Full Access?`} onClose={() => { if (!pending) setDeviceRevoke(null); }} footer={<><button type="button" className="btn" disabled={pending} onClick={() => setDeviceRevoke(null)}>Cancel</button><button type="button" className="btn btn-danger-solid" disabled={pending} onClick={() => void act(() => revokeFullAccess(room.id, deviceRevoke.peerHostRef)).then(() => setDeviceRevoke(null))}>Revoke</button></>}>
-        <p>From now on, everything {deviceRevoke.label} asks for here waits for your Accept again. A terminal it has open on this device closes now, and Codex tasks its Full Access started here are asked to stop. The other devices of this Bridge keep theirs.</p>
-        <p className="small muted">A stop is a request: Maris no longer accepts those tasks' results, but cannot always confirm when Codex stops, and anything it already did stays. Giving Full Access again later is a new decision.</p>
+        <p>From now on, everything {deviceRevoke.label} asks for here waits for your Accept again. A terminal it has open on this device closes now, and Codex and Claude Code tasks its Full Access started here are asked to stop. The other devices of this Bridge keep theirs.</p>
+        <p className="small muted">A stop is a request: Maris no longer accepts those tasks' results, but cannot always confirm when an Agent stops, and anything it already did stays. Giving Full Access again later is a new decision.</p>
       </Dialog> : null}
     </section>;
   }
@@ -97,7 +97,7 @@ export function BridgeFullAccessSection({ room, peerName }: { room: RoomInfo; pe
     <div className="row"><h3 className="spacer">Full Access</h3>{state ? <Badge tone={grant ? "warn" : "neutral"}>{grant ? "On" : "Off"}</Badge> : null}</div>
     {state === null ? <p className="small muted">Checking…</p>
       : grant ? <>
-        <p className="small">{grant.deviceLabel} can control this device without anyone here: run Codex, continue sessions and open a terminal with Maris's rights. Since {sinceLabel(grant.grantedAt)}.</p>
+        <p className="small">{grant.deviceLabel} can control this device without anyone here: run Codex or Claude Code, continue sessions and open a terminal with Maris's rights. Since {sinceLabel(grant.grantedAt)}.</p>
         {state.processRights === "administrator" ? <Notice tone="bad">{processRightsWarning(state.processRights)}</Notice> : null}
         {grant.folders.length ? <div className="card"><div className="list">
           {grant.folders.map((folder) => <ListRow key={folder} leading={<Icon name="folder" small />} title={folder.split(/[\\/]/).filter(Boolean).pop() ?? folder} meta={<span className="mono">{folder}</span>} side={<button type="button" className="btn btn-sm" disabled={pending} onClick={() => void removeFolder(grant, folder)}>Remove</button>} />)}
@@ -106,7 +106,7 @@ export function BridgeFullAccessSection({ room, peerName }: { room: RoomInfo; pe
         <div><button type="button" className="btn btn-danger btn-sm" disabled={pending} onClick={() => setConfirmRevoke(true)}>Revoke Full Access</button></div>
       </>
       : state.paired ? <>
-        <p className="small muted">Off. Every Codex run, session continuation and terminal {peerName} asks for waits for someone here to click Accept.</p>
+        <p className="small muted">Off. Every Codex or Claude Code run, session continuation and terminal {peerName} asks for waits for someone here to click Accept.</p>
         <div><button type="button" className="btn btn-sm" disabled={pending} onClick={() => setConsent(true)}><Icon name="shield" small />Allow Full Access…</button></div>
       </>
       : <p className="small muted">Pair this Bridge first. Full Access can only be given to the device a pairing code proved.</p>}
@@ -114,8 +114,8 @@ export function BridgeFullAccessSection({ room, peerName }: { room: RoomInfo; pe
 
     {consent && state ? <FullAccessConsentDialog peerName={peerName} fingerprint={state.displayFingerprint} rights={state.processRights} pending={pending} onClose={() => setConsent(false)} onGrant={() => void act(() => grantFullAccess(room.id, true, undefined, state.displayFingerprint ?? undefined)).then((ok) => { if (ok) setConsent(false); })} /> : null}
     {confirmRevoke && grant ? <Dialog title={`Revoke ${grant.deviceLabel}'s Full Access?`} onClose={() => { if (!pending) setConfirmRevoke(false); }} footer={<><button type="button" className="btn" disabled={pending} onClick={() => setConfirmRevoke(false)}>Cancel</button><button type="button" className="btn btn-danger-solid" disabled={pending} onClick={() => void act(() => revokeFullAccess(room.id)).then(() => setConfirmRevoke(false))}>Revoke</button></>}>
-      <p>From now on, everything {grant.deviceLabel} asks for here waits for your Accept again. A terminal it has open on this device closes now, and Codex tasks Full Access started here are asked to stop.</p>
-      <p className="small muted">A stop is a request: Maris no longer accepts those tasks' results, but cannot always confirm when Codex stops, and anything it already did stays. Giving Full Access again later is a new decision.</p>
+      <p>From now on, everything {grant.deviceLabel} asks for here waits for your Accept again. A terminal it has open on this device closes now, and Codex and Claude Code tasks Full Access started here are asked to stop.</p>
+      <p className="small muted">A stop is a request: Maris no longer accepts those tasks' results, but cannot always confirm when an Agent stops, and anything it already did stays. Giving Full Access again later is a new decision.</p>
     </Dialog> : null}
   </section>;
 }
@@ -162,7 +162,7 @@ export function FullAccessSettings() {
 
   return <section className="section" aria-label="Full Access">
     <div className="section-head"><h2>Full Access</h2>
-      <p>Devices that can control this one through Maris without anyone here: run Codex, continue sessions and open a terminal as you. Give it from inside a Bridge (Bridge details → Full Access). It applies in one direction only.</p></div>
+      <p>Devices that can control this one through Maris without anyone here: run Codex or Claude Code, continue sessions and open a terminal as you. Give it from inside a Bridge (Bridge details → Full Access). It applies in one direction only.</p></div>
     <div className="card"><div className="list">
       {grants.length === 0 ? <p className="list-empty">No device has Full Access. Every request from another device waits for your Accept.</p>
         : grants.map((grant) => <ListRow key={grant.grantId} leading={<Icon name="shield" />} title={grant.deviceLabel} meta={<><span className="mono">{grant.displayFingerprint}</span> · since {sinceLabel(grant.grantedAt)}{grant.folders.length ? ` · ${grant.folders.length} folder${grant.folders.length === 1 ? "" : "s"} opened` : ""}</>} side={<button type="button" className="btn btn-danger btn-sm" disabled={pending} onClick={() => void act(() => revokeFullAccess(grant.bridgeId, grant.peerHostRef))}>Revoke</button>} />)}
@@ -219,6 +219,6 @@ export function FullAccessBanner({ room, peerName, onOpenDetails }: { room: Room
   }
   if (several || !state.paired || dismissed) return null;
   return <div className="full-access-banner"><Notice tone="info" title={`Use this device from ${peerName} when nobody is here?`} action={<><button type="button" className="btn btn-sm" onClick={onOpenDetails}>Review Full Access…</button><button type="button" className="btn btn-ghost btn-sm" onClick={dismiss}>Not now</button></>}>
-    Right now every Codex run, session continuation and terminal {peerName} asks for waits for someone here to click Accept. Full Access lets {peerName} control this device without that, until you revoke it. It never lets this device control {peerName}.
+    Right now every Codex or Claude Code run, session continuation and terminal {peerName} asks for waits for someone here to click Accept. Full Access lets {peerName} control this device without that, until you revoke it. It never lets this device control {peerName}.
   </Notice></div>;
 }

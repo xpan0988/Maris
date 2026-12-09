@@ -48,8 +48,10 @@ not broker the Agent provider or authentication, translate native tools into
 effects, control its tool or shell strategy, recreate its sandbox, inspect its
 reasoning/process topology, or require ordinary Host-local tasks to pass through
 Scratch, GST, or ManagedObject. It shows the model and reasoning effort an
-Agent reports through its own interfaces, read only, and never sets them
-([Layer 5](layers/layer-5-agent.md#native-model-configuration-read-only)).
+Agent reports through its own interfaces. It keeps no model setting of its
+own: a model or effort the user chooses for the next turn is passed through
+the Agent's own interface for that turn and never stored
+([Layer 5](layers/layer-5-agent.md#native-model-configuration)).
 
 By default a selected Agent works directly in the explicitly selected original
 workspace on its Host. A Host-private native session is associated with Host +
@@ -312,7 +314,7 @@ The Host-owned network broker exists as an independent Phase 5 authority domain,
 
 ## Current product boundary
 
-The primary product path is Native mature Agents. Codex supports local execution, authenticated direct invocation in an existing workspace on the other Host, and reviewed workspace movement when the workspace must cross Hosts. The executing Host admits a remote run through its own Accept or an active Full Access grant. [Claude Code conversations](layers/layer-5-agent.md#claude-code-conversations) use the same task lifecycle with local execution only; they expose no Bridge protocol. The movement path uses encrypted outbound and return Transfer, captures and revalidates the source baseline, preserves a returned result for durable conflict recovery instead of overwriting a changed source, and treats cancellation, stale or replaced sessions, malformed messages, and ambiguous outcomes as non-completion.
+The primary product path is Native mature Agents. Codex supports local execution, authenticated direct invocation in an existing workspace on the other Host, and reviewed workspace movement when the workspace must cross Hosts. The executing Host admits a remote run through its own Accept or an active Full Access grant. [Claude Code conversations](layers/layer-5-agent.md#claude-code-conversations) use the same task lifecycle, locally or for a paired device in a folder the executing Host shares, under the same Accept or Full Access; a folder sent from another device runs Codex, not Claude Code. The movement path uses encrypted outbound and return Transfer, captures and revalidates the source baseline, preserves a returned result for durable conflict recovery instead of overwriting a changed source, and treats cancellation, stale or replaced sessions, malformed messages, and ambiguous outcomes as non-completion.
 
 The associated product presentation exposes native-Agent capability state, task lifecycle, remote invocation, requester movement review and approval, the executing Host's Agent-request Accept/Deny banner, Full Access (given and revoked only on the controlled Host, after a consent dialog), bounded movement status, and Bridge-scoped reopening of unresolved durable work with Reconcile, Stop, conflict, and result-Return repair actions. Receipt-ambiguous outbound movement retains source ownership and never triggers automatic workspace resend or Agent rerun.
 

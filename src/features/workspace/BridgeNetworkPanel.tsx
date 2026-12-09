@@ -110,7 +110,7 @@ export function BridgeConnectionSection({ room, onPairingChanged }: { room: Room
           this side still looks paired, and only this field can re-pair it.
           While paired it is one click away instead of always open. */}
       <details className="disclosure" open={pairing !== "paired"}>
-        <summary><Icon name="chevron" small />{pairing !== "paired" ? "Pair this Bridge" : room.adds_devices ? "Pair again (replaces every paired device)" : "Pair again or pair another device"}</summary>
+        <summary><Icon name="chevron" small />{pairing !== "paired" ? "Pair this Bridge" : room.adds_devices ? "Pair again (replaces every paired device)" : "Pair again or replace the device"}</summary>
         <div className="disclosure-body stack">
           <Field label="Pair with a code" hint="The 8-digit code the other device shows.">
             <div className="row">
@@ -118,7 +118,7 @@ export function BridgeConnectionSection({ room, onPairingChanged }: { room: Room
               <button type="button" className="btn btn-primary" disabled={busy || pairCode.length !== 8} onClick={() => void pairWithCode()}>Pair</button>
             </div>
           </Field>
-          <div><button type="button" className="btn btn-sm" disabled={busy} onClick={() => void showNewCode()}>{pairing !== "paired" ? "Show a new code" : room.adds_devices ? "Show a code that replaces them…" : "Pair another device…"}</button></div>
+          <div><button type="button" className="btn btn-sm" disabled={busy} onClick={() => void showNewCode()}>{pairing !== "paired" ? "Show a new code" : room.adds_devices ? "Show a code that replaces them…" : "Show a code for a different device"}</button></div>
         </div>
       </details>
     </section>

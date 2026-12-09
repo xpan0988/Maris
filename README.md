@@ -36,6 +36,7 @@ Native task completion is separate from result capture, Return, and apply. Maris
 
 - Physical Mac ↔ Windows acceptance is complete for Native Workspace Movement, result Return and Apply, and Full Access while Windows is locked. See [validation evidence](docs/development.md#automated-local-and-physical-evidence) for the scope of these results.
 - Claude Code conversations and session continuation run on macOS and Windows, on this device or, through the same Review or Full Access as Codex, from another device in a folder it shares. The Windows Codex Stop fix is merged.
+- Collaborations let this device's Codex and Claude Code conversations work toward one goal: Agents leave each other messages you approve, or that run as automatic turns within limits you set, recorded in a Journal on this device. A collaboration can include one other device paired by code; collaborations across more than two devices are not in this release.
 - A second workspace movement or Return that starts while one is still sending is refused, not queued.
 - Workspace movement carries at most 1,024 regular files. Symlinks, special files, empty folders, executable modes, names that collide when case is ignored, and names that are not portable between macOS and Windows are refused before review.
 - macOS (Apple Silicon) and Windows 11 x64 are the supported desktop platforms. Linux is outside the supported release scope.
