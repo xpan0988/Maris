@@ -37,19 +37,14 @@ use admission::{
 use capability::codex::codex_compatibility_at;
 pub(crate) use capability::NativeSessionRefV1 as LocalNativeSessionRefV1;
 pub(crate) use capability::OpaqueCapabilityPayloadV1;
-pub(crate) use capability::renders_faithfully;
 pub(crate) use capability::run_bounded;
 pub(crate) use capability::activity::TaskActivityV1;
-pub(crate) use capability::activity::CommandEvidenceV1;
-#[cfg(test)]
-pub(crate) use capability::activity::NativeActivityV1;
-pub(crate) use capability::published;
 
-/// Tests: the development bridge (`collaboration::ui_bridge`) is a test
-/// binary that drives the installed Agents, so it asks for the product's own
-/// native bounds instead of the shortened ones unit tests use. X2: with a
-/// 50 ms `turn/start` acknowledgement bound, a Codex turn that completed was
-/// recorded as `native_agent_outcome_unknown` and its member stranded.
+/// Tests: the development bridge (`ui_bridge`) is a test binary that drives
+/// the installed Agents, so it asks for the product's own native bounds
+/// instead of the shortened ones unit tests use. X2: with a 50 ms
+/// `turn/start` acknowledgement bound, a Codex turn that completed was
+/// recorded as `native_agent_outcome_unknown`.
 #[cfg(test)]
 pub(crate) static PRODUCT_BOUNDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -60,10 +55,6 @@ pub(crate) fn product_bounds() -> bool {
     #[cfg(not(test))]
     return true;
 }
-pub(crate) use capability::published::{
-    PublishedMessageV1, PublishedSummaryV1, PublishedWaitV1, MAX_MESSAGE_BODY_BYTES,
-    MAX_PUBLISHED_MESSAGES, MAX_SUMMARY_BYTES,
-};
 use capability::{
     codex::CodexNativeAdapterV1, ExclusivityKeyV1, NativeCapabilityAdapterV1, NativeConversationV1,
     NativeInvocationOutcomeV1, NativeInvocationProgressV1, NativeInvocationRunV1,
@@ -888,7 +879,7 @@ pub(crate) struct NativeAgentRecoveryProjectionV1 {
 
 /// A task's native turn ended and the task let go of its folder: what the
 /// observer tells a turn listener (`set_turn_listener`). `output` is still
-/// opaque; only the capability seam reads it (`published_blocks`).
+/// opaque.
 #[derive(Clone, Debug)]
 pub(crate) struct TurnEndedV1 {
     pub(crate) task_id: String,
@@ -902,7 +893,7 @@ pub(crate) struct TurnEndedV1 {
 }
 
 /// A task running in a folder now, and what it has done so far: the live
-/// card of a collaboration member. Host-private.
+/// card of a run. Host-private.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RunningTurnV1 {
@@ -1248,8 +1239,7 @@ struct ObservedTaskProgressV1 {
     /// requests. Otherwise none is offered: nobody could give the answer.
     remote_decisions: bool,
     /// Whether this Host's own user may decide them: the task is owned
-    /// Locally (started here by this user or this user's collaboration),
-    /// never by a Bridge.
+    /// Locally (started here by this user), never by a Bridge.
     local_decisions: bool,
     conversation: Option<NativeConversationBindingV1>,
     durable_paths: Option<crate::storage::AppPaths>,
@@ -1260,9 +1250,6 @@ struct ObservedTaskProgressV1 {
     /// (to show changed paths relative to it).
     activity: TaskActivitiesV1,
     workspace: Option<PathBuf>,
-    /// The adapter may report command output for attestation (a member
-    /// turn of a collaboration with attestation on).
-    command_evidence: bool,
 }
 
 /// Each running task's reported activity. Host-private and process-local.
@@ -1294,10 +1281,6 @@ impl NativeInvocationProgressV1 for ObservedTaskProgressV1 {
                 .or_insert_with(|| TaskActivityV1::new(crate::storage::now_ts()))
                 .apply(activity, self.workspace.as_deref());
         }
-    }
-
-    fn wants_command_evidence(&self) -> bool {
-        self.command_evidence
     }
 
     fn awaiting_native_decision(&self, waiting: bool) {
@@ -1527,15 +1510,13 @@ pub(crate) struct NativeAgentServiceV1 {
     task_workspaces: HashMap<String, PathBuf>,
     task_digests: HashMap<String, String>,
     task_exclusivity: HashMap<String, ExclusivityKeyV1>,
-    /// The execution profile this Host's own collaboration chose for a task
-    /// it is starting (R1). Set only by the local member start functions,
-    /// read once at start, and applied only to a Locally owned
-    /// conversation: nothing a peer sends reaches it.
+    /// The execution profile this Host's own user chose for a task they are
+    /// starting. Set only by the local start functions (`start_codex_turn`,
+    /// `start_claude_code_turn`), read once at start, and applied only to a
+    /// Locally owned conversation: nothing a peer sends reaches it.
     task_execution: HashMap<String, execution_profile::ExecutionProfileV1>,
-    /// Maris's collaboration tools held for the start of exactly one task.
-    task_tools: HashMap<String, capability::published::CollaborationToolsV1>,
-    /// Tasks whose start asks for command evidence (attestation on).
-    task_evidence: HashSet<String>,
+    /// Maris's Source tools held for the start of exactly one task.
+    task_tools: HashMap<String, crate::sources::SourceToolsV1>,
     /// Each started task's `StartedInvocationV1::recovery`, durable with its
     /// envelope.
     task_recoveries: HashMap<String, OpaqueCapabilityPayloadV1>,
@@ -1590,7 +1571,7 @@ pub(crate) struct NativeAgentServiceV1 {
     workspace_movements: HashMap<String, WorkspaceMovementRecordV1>,
     durable_paths: Option<crate::storage::AppPaths>,
     /// Told when a task's native turn has ended and the task has let go of
-    /// its folder (the collaboration scheduler, `crate::collaboration`).
+    /// its folder (`crate::runs`).
     turn_listener: Option<std::sync::mpsc::Sender<TurnEndedV1>>,
     /// What each running task's harness reported it doing.
     task_activity: TaskActivitiesV1,
@@ -1643,7 +1624,6 @@ impl NativeAgentServiceV1 {
             task_exclusivity: HashMap::new(),
             task_execution: HashMap::new(),
             task_tools: HashMap::new(),
-            task_evidence: HashSet::new(),
             task_recoveries: HashMap::new(),
             task_bridges: HashMap::new(),
             revoked_bridges: HashSet::new(),
@@ -1722,7 +1702,7 @@ impl NativeAgentServiceV1 {
     }
 
     /// Tests that use the installed, signed-in Claude Code on purpose (live
-    /// checks and the collaboration UI bridge): registers its conversation
+    /// checks and the UI bridge): registers its conversation
     /// adapter, which the product registers and tests otherwise leave out,
     /// with `helper` as its lifeline (the built `pastey`).
     #[cfg(test)]
@@ -2336,7 +2316,6 @@ impl NativeAgentServiceV1 {
             local_session: None,
             activity: self.task_activity.clone(),
             workspace: self.task_workspaces.get(task_id).cloned(),
-            command_evidence: false,
         };
         let held_key = self.task_exclusivity.get(task_id).cloned();
         if let Err(error) = self.observe_invocation(task_id.to_owned(), run, held_key, progress) {
@@ -4462,59 +4441,18 @@ impl NativeAgentServiceV1 {
         self.movement_status(movement_id)
     }
 
-    /// Continues this Host user's Codex conversation in `workspace` (or
-    /// begins one), or with `new_conversation` explicitly begins a new one.
-    pub(crate) fn start_codex_conversation_task(
-        &mut self,
-        workspace: &Path,
-        task: &str,
-        new_conversation: bool,
-        options: &NativeSessionOptionsV1,
-    ) -> AppResult<NativeAgentTaskStatusV1> {
-        if task.trim().is_empty() || task.len() > MAX_TASK_BYTES {
-            return invalid("Native Agent task is empty or exceeds its bound.");
-        }
-        let workspace = workspace
-            .canonicalize()
-            .map_err(|_| AppError::InvalidInput("Native Agent workspace is unavailable.".into()))?;
-        if !workspace.is_dir() {
-            return invalid("Native Agent workspace must be a directory.");
-        }
-        self.start_codex_task_with_id_resume(
-            &format!("native-agent:{}", Uuid::new_v4()),
-            &workspace,
-            task,
-            !new_conversation,
-            options,
-        )
-    }
-
-    /// A collaboration member's turn in its Codex conversation: as
-    /// `start_codex_conversation_task`, with the execution profile this
-    /// Host's user chose for the member (native approval policy, reviewer
-    /// and sandbox on `turn/start`).
-    pub(crate) fn start_codex_member_task(
+    /// A turn this Host's user starts in their Codex conversation in
+    /// `workspace`: as `start_codex_conversation_task`, with the execution
+    /// profile they chose (native approval policy, reviewer and sandbox on
+    /// `turn/start`) and Maris's Source tools where sessions are attached.
+    pub(crate) fn start_codex_turn(
         &mut self,
         workspace: &Path,
         task: &str,
         new_conversation: bool,
         options: &NativeSessionOptionsV1,
         execution: Option<&execution_profile::ExecutionProfileV1>,
-    ) -> AppResult<NativeAgentTaskStatusV1> {
-        self.start_codex_member_task_with(workspace, task, new_conversation, options, execution, None, false)
-    }
-
-    /// A member's turn, with Maris's collaboration tools where its
-    /// collaboration uses them.
-    pub(crate) fn start_codex_member_task_with(
-        &mut self,
-        workspace: &Path,
-        task: &str,
-        new_conversation: bool,
-        options: &NativeSessionOptionsV1,
-        execution: Option<&execution_profile::ExecutionProfileV1>,
-        tools: Option<&capability::published::CollaborationToolsV1>,
-        evidence: bool,
+        tools: Option<&crate::sources::SourceToolsV1>,
     ) -> AppResult<NativeAgentTaskStatusV1> {
         if task.trim().is_empty() || task.len() > MAX_TASK_BYTES {
             return invalid("Native Agent task is empty or exceeds its bound.");
@@ -4530,13 +4468,9 @@ impl NativeAgentServiceV1 {
         if let Some(tools) = tools {
             self.task_tools.insert(task_id.clone(), tools.clone());
         }
-        if evidence {
-            self.task_evidence.insert(task_id.clone());
-        }
         let started = self.start_codex_task_with_id_resume(&task_id, &workspace, task, !new_conversation, options);
         self.task_execution.remove(&task_id);
         self.task_tools.remove(&task_id);
-        self.task_evidence.remove(&task_id);
         started
     }
 
@@ -4552,49 +4486,6 @@ impl NativeAgentServiceV1 {
             self.task_execution.insert(task_id.to_owned(), profile.clone());
         }
         Ok(())
-    }
-
-    #[cfg(test)]
-    pub(crate) fn start_codex_task_with_id(
-        &mut self,
-        task_id: &str,
-        workspace: &Path,
-        task: &str,
-    ) -> AppResult<NativeAgentTaskStatusV1> {
-        if task_id.trim().is_empty() || task_id.len() > MAX_TASK_ID_BYTES {
-            return invalid("Native Agent task identity is invalid.");
-        }
-        if task.trim().is_empty() || task.len() > MAX_TASK_BYTES {
-            return invalid("Native Agent task is empty or exceeds its bound.");
-        }
-        let workspace = workspace
-            .canonicalize()
-            .map_err(|_| AppError::InvalidInput("Native Agent workspace is unavailable.".into()))?;
-        if !workspace.is_dir() {
-            return invalid("Native Agent workspace must be a directory.");
-        }
-        if let Some(existing) = self
-            .tasks
-            .lock()
-            .map_err(|_| AppError::InvalidInput("Native Agent task store is unavailable.".into()))?
-            .get(task_id)
-            .cloned()
-        {
-            self.require_local_task_owner(task_id)?;
-            if self.task_workspaces.get(task_id) != Some(&workspace)
-                || self.task_digests.get(task_id) != Some(&Self::task_digest(task))
-            {
-                return invalid("Native Agent task identity was replayed for another workspace.");
-            }
-            return Ok(existing);
-        }
-        self.start_codex_task_with_id_resume(
-            task_id,
-            &workspace,
-            task,
-            true,
-            &NativeSessionOptionsV1::default(),
-        )
     }
 
     pub(crate) fn start_codex_task_with_id_resume(
@@ -4672,6 +4563,7 @@ impl NativeAgentServiceV1 {
 
     /// `resume` continues this owner's conversation in the workspace, or
     /// begins one when none exists; `false` explicitly begins a new one.
+    #[cfg(test)]
     fn start_codex_task_with_executable_id_and_resume(
         &mut self,
         executable: &Path,
@@ -4711,6 +4603,7 @@ impl NativeAgentServiceV1 {
     /// when none exists; `new_conversation` always begins a new one.
     /// `options` are Claude Code's own model and effort, only as its user
     /// chose them for this turn.
+    #[cfg(test)]
     pub(crate) fn start_claude_code_conversation_task(
         &mut self,
         workspace: &Path,
@@ -4718,42 +4611,26 @@ impl NativeAgentServiceV1 {
         new_conversation: bool,
         options: &NativeSessionOptionsV1,
     ) -> AppResult<NativeAgentTaskStatusV1> {
-        self.start_claude_code_conversation_turn(workspace, task, new_conversation, options, false)
+        self.start_claude_code_conversation_turn(workspace, task, new_conversation, options)
     }
 
-    /// A collaboration member's turn in its Claude Code conversation: as
-    /// `start_claude_code_conversation_task`, and Claude Code refuses
-    /// messages from the user's other Claude Code sessions for this run.
-    pub(crate) fn start_claude_code_member_task(
+    /// A turn this Host's user starts in their Claude Code conversation in
+    /// `workspace`: as `start_claude_code_conversation_task`, with the
+    /// execution profile they chose and Maris's Source tools where sessions
+    /// are attached.
+    pub(crate) fn start_claude_code_turn(
         &mut self,
         workspace: &Path,
         task: &str,
         new_conversation: bool,
         options: &NativeSessionOptionsV1,
         execution: Option<&execution_profile::ExecutionProfileV1>,
-    ) -> AppResult<NativeAgentTaskStatusV1> {
-        self.start_claude_code_member_task_with(workspace, task, new_conversation, options, execution, None, false)
-    }
-
-    /// A member's turn, with Maris's collaboration tools where its
-    /// collaboration uses them.
-    pub(crate) fn start_claude_code_member_task_with(
-        &mut self,
-        workspace: &Path,
-        task: &str,
-        new_conversation: bool,
-        options: &NativeSessionOptionsV1,
-        execution: Option<&execution_profile::ExecutionProfileV1>,
-        tools: Option<&capability::published::CollaborationToolsV1>,
-        evidence: bool,
+        tools: Option<&crate::sources::SourceToolsV1>,
     ) -> AppResult<NativeAgentTaskStatusV1> {
         let task_id = format!("native-agent:{}", Uuid::new_v4());
         self.register_execution(&task_id, execution)?;
         if let Some(tools) = tools {
             self.task_tools.insert(task_id.clone(), tools.clone());
-        }
-        if evidence {
-            self.task_evidence.insert(task_id.clone());
         }
         let started = self.start_claude_code_conversation_turn_with_id(
             &task_id,
@@ -4761,21 +4638,19 @@ impl NativeAgentServiceV1 {
             task,
             new_conversation,
             options,
-            true,
         );
         self.task_execution.remove(&task_id);
         self.task_tools.remove(&task_id);
-        self.task_evidence.remove(&task_id);
         started
     }
 
+    #[cfg(test)]
     fn start_claude_code_conversation_turn(
         &mut self,
         workspace: &Path,
         task: &str,
         new_conversation: bool,
         options: &NativeSessionOptionsV1,
-        refuse_peer_messages: bool,
     ) -> AppResult<NativeAgentTaskStatusV1> {
         self.start_claude_code_conversation_turn_with_id(
             &format!("native-agent:{}", Uuid::new_v4()),
@@ -4783,7 +4658,6 @@ impl NativeAgentServiceV1 {
             task,
             new_conversation,
             options,
-            refuse_peer_messages,
         )
     }
 
@@ -4794,7 +4668,6 @@ impl NativeAgentServiceV1 {
         task: &str,
         new_conversation: bool,
         options: &NativeSessionOptionsV1,
-        refuse_peer_messages: bool,
     ) -> AppResult<NativeAgentTaskStatusV1> {
         if task.trim().is_empty() || task.len() > MAX_TASK_BYTES {
             return invalid("Native Agent task is empty or exceeds its bound.");
@@ -4810,7 +4683,6 @@ impl NativeAgentServiceV1 {
             task,
             !new_conversation,
             options,
-            refuse_peer_messages,
         )?;
         self.start_local_invocation(
             capability::claude_code::conversation::CLAUDE_CODE_CONVERSATION_ID,
@@ -5019,8 +4891,7 @@ impl NativeAgentServiceV1 {
     }
 
     /// This Host's own user's explicit decision on one native request of a
-    /// task owned Locally: one this user, or this user's collaboration,
-    /// started here. A task owned by a Bridge is decided only by its
+    /// task owned Locally: one this user started here. A task owned by a Bridge is decided only by its
     /// requesting device (`submit_native_decision`). The same review rules
     /// apply: pending, unexpired, exactly this content, offering this
     /// decision; answered at most once. Never called by policy or model
@@ -5796,7 +5667,6 @@ impl NativeAgentServiceV1 {
             self.task_recoveries.insert(task_id.clone(), recovery);
         }
         self.persist_envelope(&task_id, Some(&prepared.identity_digest))?;
-        let local_owner = conversation.as_ref().is_some_and(|(binding, _)| binding.owner == NativeConversationOwnerV1::Local);
         let local_session = conversation
             .as_ref()
             .filter(|(binding, _)| binding.owner == NativeConversationOwnerV1::Local)
@@ -5811,7 +5681,6 @@ impl NativeAgentServiceV1 {
             local_session,
             activity: self.task_activity.clone(),
             workspace: prepared.host_workspace.clone(),
-            command_evidence: self.task_evidence.remove(&task_id) && local_owner,
         };
         self.observe_invocation(task_id, started.run, prepared.exclusivity, progress)?;
         Ok(status)
@@ -5982,33 +5851,6 @@ impl NativeAgentServiceV1 {
         })
     }
 
-    /// A probe of whether `capability_id` can run in a folder now, to run
-    /// after the service lock is released (it may take seconds): the
-    /// capability's availability, then its own model-free checks.
-    pub(crate) fn readiness_probe(
-        &self,
-        capability_id: &str,
-    ) -> Option<impl FnOnce(&Path) -> Vec<capability::NativeReadinessCheckV1> + Send + 'static> {
-        let adapter = self.adapter(capability_id).ok()?;
-        Some(move |workspace: &Path| {
-            let report = adapter.availability_report();
-            let available = adapter.availability() == NativeAgentCapabilityStateV1::Available;
-            let mut checks = vec![capability::NativeReadinessCheckV1 {
-                name: "Installed and compatible".into(),
-                ok: Some(available),
-                detail: if available {
-                    format!("{} is available on this device.", adapter.display_name())
-                } else {
-                    report.detail.clone().unwrap_or_else(|| format!("{} is not available on this device.", adapter.display_name()))
-                },
-            }];
-            if available {
-                checks.extend(adapter.readiness_checks(workspace));
-            }
-            checks
-        })
-    }
-
     /// Tells `listener` about every native turn that ends from now on.
     pub(crate) fn set_turn_listener(&mut self, listener: std::sync::mpsc::Sender<TurnEndedV1>) {
         self.turn_listener = Some(listener);
@@ -6019,6 +5861,7 @@ impl NativeAgentServiceV1 {
     /// A task in `workspace` whose outcome Maris could not establish while
     /// it may still be running: the folder is held for it until its exact
     /// end is observed or observation is lost (`resolve_after_unknown`).
+    #[cfg(test)]
     pub(crate) fn unresolved_turn(&self, workspace: &Path) -> Option<String> {
         if !self.workspace_in_use(workspace) {
             return None;
@@ -6041,6 +5884,7 @@ impl NativeAgentServiceV1 {
             })
     }
 
+    #[cfg(test)]
     pub(crate) fn workspace_in_use(&self, workspace: &Path) -> bool {
         self.workspace_has_authoritative_owner(workspace, None, None)
             .unwrap_or(true)
@@ -7203,19 +7047,7 @@ impl NativeAgentServiceV1 {
     /// `native_agent_full_access_revoked`, or `..._cancel_delivery_uncertain`
     /// when the interrupt could not be delivered. A task whose outcome is
     /// already unknown keeps Stop's own rules. Returns what each task now says.
-    /// Asks the given tasks to stop with `code` (an Agent collaboration
-    /// whose link to another device ended). Returns those it reached.
-    pub(crate) fn stop_tasks_with_code(&mut self, task_ids: &[String], code: &str) -> Vec<NativeAgentTaskStatusV1> {
-        task_ids
-            .iter()
-            .filter_map(|task_id| {
-                let status = self.cancel_task_with_code(task_id, code).ok()?;
-                log_native_lifecycle("collaboration_link_ended_stop", task_id, status.code.as_deref().unwrap_or(""));
-                Some(status)
-            })
-            .collect()
-    }
-
+    #[cfg(test)]
     pub(crate) fn stop_full_access_tasks(
         &mut self,
         bridge_id: &str,
@@ -11070,7 +10902,7 @@ done
             &mac.public_key(),
         )
         .unwrap();
-        let mut service = NativeAgentServiceV1::with_paths(paths.clone()).unwrap();
+        let service = NativeAgentServiceV1::with_paths(paths.clone()).unwrap();
         service.codex.use_executable(&agent);
         FullAccessFixture {
             root,
@@ -11737,7 +11569,7 @@ done
         crate::device_identity::VerifiedPeerDevice,
     ) {
         let (script_root, _, agent) = scripted_codex(&format!("{SCRIPTED_OPEN}{turn}"));
-        let mut h = full_access_fixture();
+        let h = full_access_fixture();
         h.service.codex.use_executable(&agent);
         let (binding, device) = h.proven(GRANT_BRIDGE, "mac", "s1");
         h.give_full_access();
@@ -12399,11 +12231,11 @@ done
         let _ = fs::remove_dir_all(script_root);
     }
 
-    /// R1: a member's execution profile reaches Codex as `turn/start`'s own
+    /// R1: a run's execution profile reaches Codex as `turn/start`'s own
     /// approval policy, reviewer and sandbox, held for exactly that task's
     /// start; a peer's task never carries one, whatever was registered.
     #[test]
-    fn a_members_execution_profile_reaches_codex_turn_start_and_nothing_else() {
+    fn a_runs_execution_profile_reaches_codex_turn_start_and_nothing_else() {
         let (root, workspace, agent) = scripted_codex(&format!(
             r#"{SCRIPTED_OPEN}    *'"id":3,'*) printf '%s\n' "$line" >> "$PWD/turn-starts"; {{ACK}}; {{COMPLETED}} ;;
 "#
@@ -12457,16 +12289,16 @@ done
     }
 
     #[test]
-    fn a_members_collaboration_tools_reach_the_app_server_it_opens_as_process_only_config() {
+    fn a_runs_source_tools_reach_the_app_server_it_opens_as_process_only_config() {
         let (root, workspace, agent) = scripted_codex(&format!(
             r#"{SCRIPTED_OPEN}    *'"id":3,'*) {{ACK}}; {{COMPLETED}} ;;
 "#
         ));
         let mut service = NativeAgentServiceV1::default();
-        let tools = capability::published::CollaborationToolsV1 {
+        let tools = crate::sources::SourceToolsV1 {
             program: PathBuf::from("/opt/Maris"),
-            view: PathBuf::from("/data/collaboration-tools/abc/api.view.md"),
-            claude_config: PathBuf::from("/data/collaboration-tools/abc/api.mcp.json"),
+            config: PathBuf::from("/data/source-tools/abc.json"),
+            claude_config: PathBuf::from("/data/source-tools/abc.mcp.json"),
         };
         service.task_tools.insert("task-member".into(), tools);
         let started = service
@@ -12482,7 +12314,7 @@ done
             .collect();
         let launch = launches.iter().find(|line| line.contains("--stdio")).expect("an app-server was launched");
         assert!(launch.contains(r#"-c mcp_servers.maris.command="/opt/Maris""#), "{launch}");
-        assert!(launch.contains(r#"-c mcp_servers.maris.args=["--maris-collaboration-tools","/data/collaboration-tools/abc/api.view.md"]"#), "{launch}");
+        assert!(launch.contains(r#"-c mcp_servers.maris.args=["--maris-sources","/data/source-tools/abc.json"]"#), "{launch}");
         assert!(launch.contains(r#"-c mcp_servers.maris.default_tools_approval_mode="approve""#), "{launch}");
         assert!(launch.ends_with("--stdio"), "{launch}");
         let _ = fs::remove_dir_all(root);
@@ -12504,7 +12336,7 @@ done
         let _ = fs::remove_dir_all(script_root);
     }
 
-    /// E01: a collaboration turn this device started waited 47 minutes on
+    /// E01: a turn this device started (then for a collaboration) waited 47 minutes on
     /// an approval nobody could give. A task this Host owns takes its own
     /// user's decision through the local command; a Bridge-owned task never
     /// does, and a peer never decides a Local task.

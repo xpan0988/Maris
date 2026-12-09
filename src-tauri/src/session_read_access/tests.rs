@@ -107,6 +107,7 @@ impl FixtureV1 {
                 read_sessions: true,
                 share_excerpts: excerpts,
                 agent_requests: false,
+                agent_reads: false,
             },
             storage::now_ts(),
         )
@@ -174,6 +175,7 @@ fn a_share_needs_the_device_proven_on_that_bridge_now_and_is_bounded() {
         read_sessions: true,
         share_excerpts: false,
         agent_requests: false,
+        agent_reads: false,
     };
     for hours in [0, MAX_READ_GRANT_HOURS + 1] {
         assert!(
@@ -310,6 +312,7 @@ fn share_request(h: &FixtureV1, read: bool, run: bool) -> ShareWorkspaceV1 {
         read_sessions: read,
         share_excerpts: false,
         agent_requests: run,
+        agent_reads: false,
     }
 }
 
@@ -459,6 +462,7 @@ fn a_shared_folder_allows_only_what_its_owner_turned_on() {
         read_sessions: read,
         share_excerpts: excerpts,
         agent_requests: run,
+        agent_reads: false,
         duration_hours: None,
     };
     let reading = update_share(&h.paths, &update(true, true, false), now).unwrap();
@@ -637,6 +641,7 @@ fn claude_code_peers_need_the_same_switches_as_codex_peers() {
         read_sessions: read,
         share_excerpts: false,
         agent_requests: run,
+        agent_reads: false,
         duration_hours: None,
     };
     // Sessions only: neither runs nor continues.
@@ -764,6 +769,7 @@ fn stopping_expiry_revoked_trust_and_burn_end_a_share() {
                 read_sessions: true,
                 share_excerpts: false,
                 agent_requests: true,
+                agent_reads: false,
                 duration_hours: Some(24)
             },
             now

@@ -1,12 +1,11 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import {
-  getUserPreferences, setUserPreferences, type PreferenceSections, type UserPreferences,
   getNotificationSettings, setNotificationSettings, testNotification, type NotificationSettings,
   listCodexNetworkFolders, setCodexNetworkFolder,
   describeProfile, getExecutionDefault, listExecutionPresets, setExecutionDefault,
-  type ExecutionChoice, type ExecutionDefault, type ExecutionProfile,
-} from "../../lib/collaboration";
+  type ExecutionDefault, type ExecutionProfile,
+} from "../../lib/runs";
 import { formatTimestamp } from "../../lib/format";
 import { Dialog, errorText, Field, Notice } from "./ui";
 
@@ -60,21 +59,21 @@ function ConsentBlock({ profile, confirmed, setConfirmed }: { profile: Execution
     <Notice tone="warn">{BOUNDARY_NOTE}</Notice>
     <label className="row small" style={{ gap: 8 }}>
       <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
-      <span>I allow collaboration members to run with “{profile.name}” without asking me each time.</span>
+      <span>I allow the Agent runs I start on this device to use “{profile.name}” without asking me each time.</span>
     </label>
   </div>;
 }
 
-/** Settings: the user's default execution profile for every collaboration
- * member, authorised once, shown, editable and revocable. */
+/** Settings: the user's default execution profile for every Agent run they
+ * start on this device, authorised once, shown, editable and revocable. */
 export function ExecutionDefaultSettings() {
   const [current, setCurrent] = useState<ExecutionDefault | null | undefined>(undefined);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { void getExecutionDefault().then(setCurrent).catch(() => setCurrent(null)); }, []);
-  return <section className="section" aria-label="Collaboration execution">
-    <div className="section-head-row"><div className="section-head"><h2>Unattended collaboration</h2>
-      <p>What collaboration members on this device may do without asking you, passed to each Agent's own permissions and sandbox. New collaborations inherit it; a collaboration or a member can choose otherwise.</p></div>
+  return <section className="section" aria-label="Agent run execution">
+    <div className="section-head-row"><div className="section-head"><h2>Unattended Agent runs</h2>
+      <p>What the Codex and Claude Code turns you start on this device may do without asking you, passed to each Agent's own permissions and sandbox from the next turn. Requests from other devices never use it.</p></div>
       <div className="row" style={{ gap: 6 }}>
         <button type="button" className="btn btn-sm" onClick={() => setEditing(true)}>{current ? "Change…" : "Set up…"}</button>
         {current ? <button type="button" className="btn btn-sm btn-ghost" onClick={() => void setExecutionDefault(null, false).then(setCurrent).catch((cause) => setError(errorText(cause, "It could not be revoked.")))}>Revoke</button> : null}
@@ -100,8 +99,8 @@ function DefaultDialog({ initial, onClose, onSaved }: { initial: ExecutionProfil
     setPending(true);
     try { onSaved(await setExecutionDefault(profile, confirmed)); } catch (cause) { setProblem(errorText(cause, "It could not be saved.")); } finally { setPending(false); }
   };
-  return <Dialog title="Default for collaboration members" onClose={onClose}
-    description="Every member of every collaboration on this device runs with this, from its next turn, unless its collaboration or the member chooses otherwise."
+  return <Dialog title="Default for your Agent runs" onClose={onClose}
+    description="Every Codex or Claude Code turn you start on this device runs with this, from its next turn."
     footer={<><button type="button" className="btn btn-sm" onClick={onClose}>Cancel</button>
       <button type="button" className="btn btn-sm btn-primary" disabled={pending || !profile || !confirmed || problem !== null} onClick={() => void save()}>Authorise</button></>}>
     <div className="stack-lg">
@@ -112,89 +111,8 @@ function DefaultDialog({ initial, onClose, onSaved }: { initial: ExecutionProfil
   </Dialog>;
 }
 
-/** A collaboration's or a member's execution choice. */
-export function ExecutionChoiceDialog({ title, scope, initial, pending, onClose, onSave }: {
-  title: string;
-  /** "collaboration" inherits from the default; "member" from its collaboration. */
-  scope: "collaboration" | "member";
-  initial: ExecutionChoice;
-  pending: boolean;
-  onClose: () => void;
-  onSave: (choice: ExecutionChoice) => void;
-}) {
-  const [kind, setKind] = useState<ExecutionChoice["kind"]>(initial.kind);
-  const [profile, setProfile] = useState<ExecutionProfile | null>(initial.kind === "profile" ? initial.profile : null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [confirmed, setConfirmed] = useState(false);
-  const ready = kind !== "profile" || (profile !== null && problem === null && confirmed);
-  return <Dialog title={title} onClose={onClose}
-    description="Applies from the next turn. A turn you type in a member's conversation runs with it too."
-    footer={<><button type="button" className="btn btn-sm" onClick={onClose}>Cancel</button>
-      <button type="button" className="btn btn-sm btn-primary" disabled={pending || !ready}
-        onClick={() => onSave(kind === "profile" && profile ? { kind, profile, confirmed } : kind === "ask" ? { kind: "ask" } : { kind: "inherit" })}>Save</button></>}>
-    <div className="stack-lg">
-      <div className="stack" style={{ gap: 4 }}>
-        {([
-          ["inherit", scope === "collaboration" ? "Your default (Settings)" : "The collaboration's choice"],
-          ["ask", "Ask: pass nothing; each Agent's own settings"],
-          ["profile", "A profile of its own"],
-        ] as const).map(([value, label]) => <label key={value} className="row small" style={{ gap: 8 }}>
-          <input type="radio" name="execution-kind" checked={kind === value} onChange={() => { setKind(value); setConfirmed(false); }} />
-          <span>{label}</span>
-        </label>)}
-      </div>
-      {kind === "profile" ? <>
-        <ProfileEditor initial={profile} onChange={(next, nextProblem) => { setProfile(next); setProblem(nextProblem); setConfirmed(false); }} />
-        {problem ? <Notice tone="bad">{problem}</Notice> : null}
-        {profile && !problem ? <ConsentBlock profile={profile} confirmed={confirmed} setConfirmed={setConfirmed} /> : null}
-      </> : null}
-    </div>
-  </Dialog>;
-}
-
-const PREFERENCE_FIELDS: ReadonlyArray<{ key: keyof PreferenceSections; label: string; hint: string }> = [
-  { key: "restrictions", label: "Never do", hint: "Hard restrictions Agents must follow. To have them enforced, also add deny rules to the execution profile." },
-  { key: "delegated", label: "Agents may decide on their own", hint: "Routine, reversible decisions they make and record without asking you." },
-  { key: "preferences", label: "Preferences", hint: "Product, architecture, engineering, technology, platform, risk tolerance." },
-  { key: "decisions", label: "Decisions already made", hint: "What you decided before, to be respected." },
-];
-
-/** Settings: the user's preference profile for Agents. Pastey stores,
- * versions and delivers it; Agents interpret it; it grants nothing. */
-export function PreferencesSettings() {
-  const [current, setCurrent] = useState<UserPreferences | null | undefined>(undefined);
-  const [draft, setDraft] = useState<PreferenceSections>({ restrictions: "", delegated: "", preferences: "", decisions: "" });
-  const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
-  useEffect(() => {
-    void getUserPreferences().then((read) => {
-      setCurrent(read);
-      if (read) setDraft({ restrictions: read.restrictions, delegated: read.delegated, preferences: read.preferences, decisions: read.decisions });
-    }).catch(() => setCurrent(null));
-  }, []);
-  const save = async () => {
-    setPending(true); setMessage(null);
-    try { const saved = await setUserPreferences(draft); setCurrent(saved); setMessage({ tone: "ok", text: `Saved as version ${saved.version}. Each member gets it in full on its next turn.` }); }
-    catch (cause) { setMessage({ tone: "bad", text: errorText(cause, "It could not be saved.") }); }
-    finally { setPending(false); }
-  };
-  return <section className="section" aria-label="Preferences for Agents">
-    <div className="section-head-row"><div className="section-head"><h2>Preferences for Agents</h2>
-      <p>What collaboration members should assume when they read an objective, plan and decide. They decide routine, reversible matters themselves within what you delegate, and ask you only about material uncertainty, risk, or decisions outside it. Preferences are guidance: they never let an Agent do more.</p></div>
-      <button type="button" className="btn btn-sm btn-primary" disabled={pending || current === undefined} onClick={() => void save()}>Save</button></div>
-    {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
-    <div className="card"><div className="card-body stack" style={{ gap: 10 }}>
-      {current ? <span className="xsmall subtle">Version {current.version} · saved {formatTimestamp(current.updatedAt * 1000)}</span> : null}
-      {PREFERENCE_FIELDS.map((field) => <Field key={field.key} label={field.label} htmlFor={`preferences-${field.key}`} hint={field.hint}>
-        <textarea id={`preferences-${field.key}`} className="textarea small" rows={3} maxLength={1200} value={draft[field.key]}
-          onChange={(event) => setDraft((current) => ({ ...current, [field.key]: event.target.value }))} />
-      </Field>)}
-    </div></div>
-  </section>;
-}
-
-/** Settings: how this device tells its user that a collaboration needs
- * them. No Pastey cloud: a local notification, and optionally a program the
+/** Settings: how this device tells its user that a run they started ended
+ * or waits for them. No Pastey cloud: a local notification, and optionally a program the
  * user chose (which can email, text or push with the user's own tools). */
 export function NotificationSettingsSection() {
   const [settings, setSettings] = useState<NotificationSettings | null>(null);
@@ -213,9 +131,9 @@ export function NotificationSettingsSection() {
   // Maris shows a local notification on macOS and Linux only; on Windows the
   // program below is the way to be told.
   const localAvailable = !(typeof navigator !== "undefined" && /Win/.test(navigator.platform || navigator.userAgent));
-  return <section className="section" aria-label="Collaboration notifications">
-    <div className="section-head-row"><div className="section-head"><h2>When a collaboration needs you</h2>
-      <p>You are told once for each new question, approval, message to approve or problem. A notification only says that something needs you: you answer in Maris, where every approval stays bound to the exact request.</p></div>
+  return <section className="section" aria-label="Agent run notifications">
+    <div className="section-head-row"><div className="section-head"><h2>When an Agent run needs you</h2>
+      <p>While Maris is not in front, you are told when a run you started finishes, fails, ends with an unknown outcome or leaves commands running, and once when it waits for an approval. A notification only says what happened: you answer in Maris or in the Agent, where every approval stays bound to the exact request.</p></div>
       <button type="button" className="btn btn-sm" onClick={() => void testNotification().then((problems) => setMessage(problems.length ? { tone: "bad", text: problems.join("; ") } : { tone: "ok", text: "Test sent." }))}>Send a test</button></div>
     {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
     <div className="card"><div className="card-body stack" style={{ gap: 10 }}>
@@ -230,13 +148,13 @@ export function NotificationSettingsSection() {
       </Field>
       <label className="row small" style={{ gap: 8 }}>
         <input type="checkbox" checked={settings.includeDetails} onChange={(event) => void save({ ...settings, command, includeDetails: event.target.checked })} />
-        <span>Send the program what is needed (collaboration, member, subject). Otherwise it learns only that something needs you, and nothing leaves this device unless your program sends it.</span>
+        <span>Send the program what happened (Agent, folder, outcome). Otherwise it learns only that something needs you, and nothing leaves this device unless your program sends it.</span>
       </label>
     </div></div>
   </section>;
 }
 
-/** Settings: folders where Codex collaboration members may use the network
+/** Settings: folders where the Codex runs this user starts may use the network
  * from inside their sandbox. Codex 0.170 can only allow all outbound
  * traffic, so it is never in a preset: each folder is the user's own grant. */
 export function CodexNetworkFolders() {
@@ -257,12 +175,12 @@ export function CodexNetworkFolders() {
   };
   return <section className="section" aria-label="Codex network by folder">
     <div className="section-head-row"><div className="section-head"><h2>Network for Codex, by folder</h2>
-      <p>Codex members work with network off. Codex can only allow all outbound traffic, not a list of hosts, so you allow it one project folder at a time (subfolders included). It applies inside Codex's sandbox, from each member's next turn; planning turns stay offline.</p></div>
+      <p>Under a sandboxed profile, Codex works with network off. Codex can only allow all outbound traffic, not a list of hosts, so you allow it one project folder at a time (subfolders included). It applies inside Codex's sandbox, from the next turn you start there.</p></div>
       <button type="button" className="btn btn-sm" onClick={() => void choose()}>Allow a folder…</button></div>
     {error ? <Notice tone="bad">{error}</Notice> : null}
     <div className="card"><div className="card-body stack" style={{ gap: 6 }}>
       {folders === null ? <span className="small subtle">Reading…</span>
-        : folders.length === 0 ? <span className="small">No folder: Codex members never reach the network.</span>
+        : folders.length === 0 ? <span className="small">No folder: sandboxed Codex runs never reach the network.</span>
         : folders.map(([path, at]) => <div key={path} className="row" style={{ gap: 8 }}>
           <span className="small mono" style={{ flex: 1 }}>{path}</span>
           <span className="xsmall subtle">allowed {formatTimestamp(at * 1000)}</span>
@@ -274,10 +192,10 @@ export function CodexNetworkFolders() {
       footer={<><button type="button" className="btn btn-sm" onClick={() => setPending(null)}>Cancel</button>
         <button type="button" className="btn btn-sm btn-primary" disabled={!confirmed} onClick={() => void allow()}>Allow</button></>}>
       <div className="stack" style={{ gap: 8 }}>
-        <Notice tone="warn">Codex members working in this folder or inside it may reach any host on the internet from inside their sandbox: package registries, but also anything else. Codex's own approvals and auto-review still apply to what leaves the sandbox. Your execution profile's other settings are unchanged.</Notice>
+        <Notice tone="warn">Codex runs you start in this folder or inside it may reach any host on the internet from inside their sandbox: package registries, but also anything else. Codex's own approvals and auto-review still apply to what leaves the sandbox. Your execution profile's other settings are unchanged.</Notice>
         <label className="row small" style={{ gap: 8 }}>
           <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
-          <span>I allow Codex members in this folder to use the network.</span>
+          <span>I allow Codex runs in this folder to use the network.</span>
         </label>
       </div>
     </Dialog> : null}

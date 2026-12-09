@@ -1,0 +1,318 @@
+use std::path::PathBuf;
+
+use serde_json::{json, Value};
+
+use super::*;
+use crate::native_agent::sessions::{ClaudeSessionSourceV1, CodexSessionSourceV1};
+
+struct FixtureV1 {
+    root: PathBuf,
+    config: PathBuf,
+    workspace: PathBuf,
+    paths: AppPaths,
+}
+
+const SESSION: &str = "0b5c3f1e-2a4d-4c6b-9e8f-1a2b3c4d5e6f";
+
+impl FixtureV1 {
+    fn new() -> Self {
+        let root = std::env::temp_dir().join(format!("pastey-sources-{}", uuid::Uuid::new_v4()));
+        let workspace = root.join("work").join("api");
+        std::fs::create_dir_all(&workspace).unwrap();
+        let workspace = workspace.canonicalize().unwrap();
+        let config = root.join("claude");
+        let paths = AppPaths::new(root.join("data"), root.join("logs"));
+        std::fs::create_dir_all(&paths.app_data_dir).unwrap();
+        storage::init_database(&paths).unwrap();
+        Self { root, config, workspace, paths }
+    }
+
+    fn claude(&self) -> ClaudeSessionSourceV1 {
+        ClaudeSessionSourceV1::at(&self.config, None)
+    }
+
+    /// A Claude Code transcript of `turns` turns in the workspace.
+    fn transcript(&self, turns: usize) {
+        let dir = crate::native_agent::sessions::claude::project_dir_for_tests(&self.config, &self.workspace);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cwd = self.workspace.to_string_lossy().into_owned();
+        let mut lines: Vec<Value> = Vec::new();
+        for turn in 1..=turns {
+            let at = format!("2026-12-0{}T10:0{}:00Z", 1 + turn % 8, turn % 10);
+            lines.push(json!({"type": "user", "uuid": format!("u{turn}"), "cwd": cwd, "timestamp": at,
+                "message": {"role": "user", "content": format!("Turn {turn}: switch /v2/orders to cursors")}}));
+            lines.push(json!({"type": "assistant", "uuid": format!("a{turn}"), "timestamp": at,
+                "message": {"role": "assistant", "model": "claude", "content": [
+                    {"type": "text", "text": format!("Reply {turn}: moved {} to cursors.", cwd)},
+                    {"type": "tool_use", "id": format!("t{turn}"), "name": "Edit", "input": {"file_path": format!("{cwd}/orders.py")}},
+                    {"type": "tool_use", "id": format!("b{turn}"), "name": "Bash", "input": {"command": "pytest -q"}},
+                ]}}));
+            // A sub-agent's side chain is not the session's own.
+            lines.push(json!({"type": "assistant", "isSidechain": true, "timestamp": at,
+                "message": {"content": [{"type": "text", "text": "SIDECHAIN"}]}}));
+        }
+        let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+        std::fs::write(dir.join(format!("{SESSION}.jsonl")), text).unwrap();
+    }
+
+    fn history(&self) -> SourceHistoryV1 {
+        sessions::source_history(
+            &self.claude(),
+            &CodexSessionSourceV1::new(PathBuf::from("/nonexistent/codex"), Vec::new()),
+            std::slice::from_ref(&self.workspace),
+            PROVIDER_CLAUDE_CODE,
+            SESSION,
+        )
+        .unwrap()
+    }
+}
+
+impl Drop for FixtureV1 {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn args(value: Value) -> ToolArgsV1 {
+    serde_json::from_value(value).unwrap()
+}
+
+#[test]
+fn a_claude_code_transcript_reads_turn_by_turn_without_side_chains() {
+    let fixture = FixtureV1::new();
+    fixture.transcript(3);
+    let history = fixture.history();
+    assert!(history.complete);
+    assert_eq!(history.turns.len(), 3);
+    let turn = &history.turns[1];
+    assert_eq!(turn.prompt, "Turn 2: switch /v2/orders to cursors");
+    assert!(turn.reply.starts_with("Reply 2: moved"), "{}", turn.reply);
+    assert_eq!(turn.tools, vec![format!("Edit: {}/orders.py", fixture.workspace.display()), "Bash: pytest -q".to_owned()]);
+    assert_eq!(turn.changed, vec!["orders.py"], "relative to the session's folder");
+    assert!(history.turns.iter().all(|turn| !turn.reply.contains("SIDECHAIN")));
+    // Another folder's session, or an id that is not one, is not found.
+    let other = fixture.root.join("work");
+    assert!(sessions::source_history(
+        &fixture.claude(),
+        &CodexSessionSourceV1::new(PathBuf::from("/nonexistent/codex"), Vec::new()),
+        &[other.canonicalize().unwrap()],
+        PROVIDER_CLAUDE_CODE,
+        SESSION,
+    )
+    .is_err());
+}
+
+#[test]
+fn the_tools_answer_what_the_agent_asks_and_no_more() {
+    let fixture = FixtureV1::new();
+    fixture.transcript(120);
+    let history = fixture.history();
+    let outline = run_tool(&history, "outline", &ToolArgsV1::default()).unwrap();
+    assert!(outline.starts_with("120 turn(s)."), "{outline}");
+    assert!(outline.contains("1. 2026-12-02 10:01 UTC · \"Turn 1: switch /v2/orders to cursors\""), "{outline}");
+    assert!(outline.contains("More: outline with from=101."), "pages of 100");
+    let page = run_tool(&history, "outline", &args(json!({"from": 101}))).unwrap();
+    assert!(page.contains("\n101. ") && page.contains("\n120. ") && !page.contains("\n100. "));
+    let read = run_tool(&history, "read", &args(json!({"turn": 7, "part": "prompt"}))).unwrap();
+    assert_eq!(read, "Turn 7: switch /v2/orders to cursors");
+    let all = run_tool(&history, "read", &args(json!({"turn": 7}))).unwrap();
+    assert!(all.contains("## Reply (the Agent's own account)"), "replies are claims, said so");
+    assert!(run_tool(&history, "read", &args(json!({"turn": 121}))).unwrap_err().contains("the session has 120"));
+    assert!(run_tool(&history, "read", &ToolArgsV1::default()).is_err());
+    let search = run_tool(&history, "search", &args(json!({"query": "PYTEST"}))).unwrap();
+    assert!(search.starts_with("20 match(es) (the first 20)"), "{search}");
+    assert!(run_tool(&history, "search", &args(json!({"query": "nothing like it"}))).unwrap().starts_with("No turn"));
+    assert!(run_tool(&history, "search", &args(json!({"query": "x".repeat(201)}))).is_err());
+    let changes = run_tool(&history, "changes", &args(json!({"turn": 3}))).unwrap();
+    assert!(changes.starts_with("turn 3: orders.py"), "{changes}");
+    assert!(changes.contains("shell commands may have changed others"));
+    assert!(run_tool(&history, "edit", &ToolArgsV1::default()).is_err(), "read-only: no other tool");
+}
+
+#[test]
+fn a_long_part_is_read_in_pages() {
+    let mut history = SourceHistoryV1 { workspace: PathBuf::from("/w"), ..SourceHistoryV1::default() };
+    history.begin(None, "Explain");
+    history.reply(None, &"é".repeat(40_000));
+    let history = history.finish(true);
+    let mut whole = String::new();
+    let mut offset = 0;
+    let mut pages = 0;
+    loop {
+        let page = run_tool(&history, "read", &args(json!({"turn": 1, "part": "reply", "offset": offset}))).unwrap();
+        assert!(page.len() <= MAX_ANSWER_BYTES);
+        pages += 1;
+        match page.split_once("\n\n[") {
+            Some((text, more)) => {
+                whole.push_str(text);
+                offset = more.rsplit("offset=").next().unwrap().trim_end_matches(']').parse().unwrap();
+            }
+            None => {
+                whole.push_str(&page);
+                break;
+            }
+        }
+    }
+    assert_eq!(pages, 3);
+    assert_eq!(whole, "é".repeat(40_000), "pages join to the whole, cut only between characters");
+}
+
+#[test]
+fn an_answer_leaving_the_device_names_its_folder_and_home_by_dot_and_tilde() {
+    let workspace = PathBuf::from("/Users/someone/work/api");
+    let text = "Edit: /Users/someone/work/api/orders.py and /Users/someone/work/api";
+    assert_eq!(redact_folder(text, &workspace), "Edit: ./orders.py and .");
+}
+
+#[test]
+fn the_pointer_note_names_sources_and_how_to_read_them_and_summarises_nothing() {
+    let sources = vec![
+        SourceV1 {
+            id: "S1".into(),
+            provider: PROVIDER_CLAUDE_CODE.into(),
+            session_id: SESSION.into(),
+            title: "Cursor pagination".into(),
+            location: SourceLocationV1::Local { folder: "/Users/someone/work/api".into() },
+            attached_at: 0,
+        },
+        SourceV1 {
+            id: "S2".into(),
+            provider: PROVIDER_CODEX.into(),
+            session_id: "thread-1".into(),
+            title: String::new(),
+            location: SourceLocationV1::Remote {
+                room_id: "room".into(),
+                host_ref: "host:pc".into(),
+                device_label: "Windows PC".into(),
+                scope_ref: "scope:0123456789abcdef".into(),
+                folder_label: "web".into(),
+            },
+            attached_at: 0,
+        },
+    ];
+    let note = pointer_note(&sources);
+    assert!(note.len() < 1024, "{}", note.len());
+    assert!(note.contains("- S1: Claude Code session \"Cursor pagination\", folder \"api\" on this device."));
+    assert!(note.contains("- S2: Codex session, folder \"web\" on Windows PC."));
+    assert!(note.contains("read-only") && note.contains("not verified facts"));
+    assert!(!note.contains("/Users/someone"), "no paths");
+}
+
+#[test]
+fn grants_are_per_conversation_bounded_durable_and_detached_at_once() {
+    let fixture = FixtureV1::new();
+    let sources = SourcesV1::with_paths(fixture.paths.clone()).unwrap();
+    let key = conversation_key(PROVIDER_CODEX, &fixture.workspace);
+    let local = |session: &str| SourceInputV1 {
+        provider: PROVIDER_CLAUDE_CODE.into(),
+        session_id: session.into(),
+        title: "Title\nwith a line".into(),
+        location: SourceLocationV1::Local { folder: fixture.workspace.to_string_lossy().into_owned() },
+    };
+    // Only a folder this user may name.
+    let mut outside = local(SESSION);
+    outside.location = SourceLocationV1::Local { folder: "/".into() };
+    assert!(sources.attach(&fixture.paths, &key, outside).is_err());
+    assert!(sources.attach(&fixture.paths, &key, SourceInputV1 { session_id: "../x".into(), ..local(SESSION) }).is_err());
+    let attached = sources.attach(&fixture.paths, &key, local(SESSION)).unwrap();
+    assert_eq!(attached.len(), 1);
+    assert_eq!(attached[0].id, "S1");
+    assert_eq!(attached[0].title, "Title with a line");
+    assert_eq!(sources.attach(&fixture.paths, &key, local(SESSION)).unwrap().len(), 1, "once");
+    for n in 1..MAX_SOURCES {
+        sources.attach(&fixture.paths, &key, local(&format!("{n:08}-0000-0000-0000-000000000000"))).unwrap();
+    }
+    assert!(sources.attach(&fixture.paths, &key, local("ffffffff-0000-0000-0000-000000000000")).is_err());
+    // Another conversation has none of them.
+    assert!(sources.list(&conversation_key(PROVIDER_CLAUDE_CODE, &fixture.workspace)).is_empty());
+    // Kept across a restart.
+    let again = SourcesV1::with_paths(fixture.paths.clone()).unwrap();
+    assert_eq!(again.list(&key).len(), MAX_SOURCES);
+    // A running turn's token reads while the source is attached, not after.
+    again.tokens.lock().insert("token".into(), (key.clone(), Some("task-1".into())));
+    assert_eq!(again.conversation_for("token").as_deref(), Some(key.as_str()));
+    again.detach(&key, Some("S1")).unwrap();
+    assert!(again.list(&key).iter().all(|source| source.id != "S1"));
+    again.detach(&key, None).unwrap();
+    assert!(again.list(&key).is_empty());
+    assert!(SourcesV1::with_paths(fixture.paths.clone()).unwrap().list(&key).is_empty());
+    // The token ends with its task.
+    again.task_ended("task-1");
+    assert!(again.conversation_for("token").is_none());
+}
+
+#[test]
+fn a_bridge_that_ends_takes_its_remote_sources_with_it() {
+    let fixture = FixtureV1::new();
+    let sources = SourcesV1::with_paths(fixture.paths.clone()).unwrap();
+    let key = conversation_key(PROVIDER_CODEX, &fixture.workspace);
+    let remote = |host: &str| SourceInputV1 {
+        provider: PROVIDER_CODEX.into(),
+        session_id: format!("thread-{}", host.trim_start_matches("host:")),
+        title: String::new(),
+        location: SourceLocationV1::Remote {
+            room_id: "room".into(),
+            host_ref: host.into(),
+            device_label: "PC".into(),
+            scope_ref: "scope:0123456789abcdef".into(),
+            folder_label: "web".into(),
+        },
+    };
+    sources.attach(&fixture.paths, &key, remote("host:a")).unwrap();
+    sources.attach(&fixture.paths, &key, remote("host:b")).unwrap();
+    sources.forget_remote("room", Some("host:a")).unwrap();
+    assert_eq!(sources.list(&key).len(), 1);
+    sources.forget_remote("other-room", None).unwrap();
+    assert_eq!(sources.list(&key).len(), 1);
+    sources.forget_remote("room", None).unwrap();
+    assert!(sources.list(&key).is_empty());
+}
+
+#[test]
+fn the_server_speaks_mcp_lists_five_read_only_tools_and_passes_calls_on() {
+    let input = [
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}),
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+        json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "outline", "arguments": {"source": "S1"}}}),
+        json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "read", "arguments": {}}}),
+        json!({"jsonrpc": "2.0", "id": 5, "method": "resources/list"}),
+    ]
+    .iter()
+    .map(|line| format!("{line}\n"))
+    .collect::<String>();
+    let mut output = Vec::new();
+    let calls = std::cell::RefCell::new(Vec::new());
+    serve(input.as_bytes(), &mut output, &|tool, arguments| {
+        calls.borrow_mut().push((tool.to_owned(), arguments.clone()));
+        if tool == "outline" { Ok("3 turn(s).".into()) } else { Err("Name a `turn`.".into()) }
+    });
+    let answers: Vec<Value> = String::from_utf8(output).unwrap().lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    assert_eq!(answers.len(), 5, "a notification gets no answer");
+    assert_eq!(answers[0]["result"]["protocolVersion"], "2025-06-18");
+    let tools = answers[1]["result"]["tools"].as_array().unwrap();
+    let names: Vec<&str> = tools.iter().map(|tool| tool["name"].as_str().unwrap()).collect();
+    assert_eq!(names, TOOLS);
+    assert!(tools.iter().all(|tool| tool["annotations"]["readOnlyHint"] == true && tool["annotations"]["destructiveHint"] == false));
+    assert_eq!(answers[2]["result"]["content"][0]["text"], "3 turn(s).");
+    assert_eq!(answers[3]["result"]["isError"], true);
+    assert_eq!(answers[4]["error"]["code"], -32601);
+    assert_eq!(calls.borrow()[0], ("outline".to_owned(), json!({"source": "S1"})));
+}
+
+#[test]
+fn the_tools_are_bound_to_each_harness_for_this_process_only() {
+    let tools = SourceToolsV1 {
+        program: PathBuf::from("/Applications/Maris.app/Contents/MacOS/Maris"),
+        config: PathBuf::from("/data/source-tools/abc.json"),
+        claude_config: PathBuf::from("/data/source-tools/abc.mcp.json"),
+    };
+    let claude: Value = serde_json::from_str(&tools.claude_config_json()).unwrap();
+    assert_eq!(claude["mcpServers"]["maris"]["args"], json!(["--maris-sources", "/data/source-tools/abc.json"]));
+    assert_eq!(
+        SourceToolsV1::claude_allowed_tools(),
+        "mcp__maris__sources,mcp__maris__outline,mcp__maris__read,mcp__maris__search,mcp__maris__changes"
+    );
+    let codex = tools.codex_overrides();
+    assert!(codex.contains(&r#"mcp_servers.maris.default_tools_approval_mode="approve""#.to_owned()));
+}

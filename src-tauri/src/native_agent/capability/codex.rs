@@ -694,17 +694,6 @@ impl CodexNativeAdapterV1 {
 }
 
 impl NativeCapabilityAdapterV1 for CodexNativeAdapterV1 {
-    fn readiness_checks(&self, _workspace: &Path) -> Vec<super::NativeReadinessCheckV1> {
-        use super::NativeReadinessCheckV1 as Check;
-        let answer = super::run_bounded(&self.executable(), &["login", "status"], std::time::Duration::from_secs(10));
-        vec![match answer {
-            Some((true, output)) if output.contains("Logged in") => Check { name: "Signed in".into(), ok: Some(true), detail: "`codex login status` reports signed in.".into() },
-            Some((_, output)) if output.to_lowercase().contains("not logged in") => Check { name: "Signed in".into(), ok: Some(false), detail: "Codex is not signed in on this device (`codex login`).".into() },
-            Some(_) => Check { name: "Signed in".into(), ok: None, detail: "`codex login status` gave no answer Maris could read.".into() },
-            None => Check { name: "Signed in".into(), ok: None, detail: "Codex did not answer `login status` in time, or is not installed.".into() },
-        }]
-    }
-
     fn capability_id(&self) -> &'static str {
         CODEX_CAPABILITY_ID
     }
@@ -778,7 +767,7 @@ impl NativeCapabilityAdapterV1 for CodexNativeAdapterV1 {
         conversation: Option<NativeConversationV1>,
     ) -> AppResult<StartedInvocationV1> {
         let (parsed, workspace) = parse_input(input)?;
-        // Set by Core only for a member turn of this Host's own collaboration.
+        // Set by Core only for a turn this Host's own user starts.
         let execution = conversation
             .as_ref()
             .and_then(|conversation| conversation.execution.as_ref())
@@ -816,9 +805,15 @@ impl NativeCapabilityAdapterV1 for CodexNativeAdapterV1 {
                 AppError::InvalidInput("Native Agent session store is unavailable.".into())
             })?;
             // A new conversation replaces this owner's live one; a session
-            // whose app-server has exited is never reused.
+            // whose app-server has exited is never reused, nor one opened
+            // with other Source tools than this turn's (its thread resumes
+            // in a new app-server).
             let replaced = match sessions.get(&key) {
-                Some(session) if !parsed.resume || session.controller.has_exited() => {
+                Some(session)
+                    if !parsed.resume
+                        || session.controller.has_exited()
+                        || session.tools != tools =>
+                {
                     sessions.remove(&key)
                 }
                 _ => None,
@@ -830,6 +825,14 @@ impl NativeCapabilityAdapterV1 for CodexNativeAdapterV1 {
             });
             (existing, replaced)
         };
+        // A continued thread whose app-server was replaced resumes in the
+        // new one.
+        let resume_thread = resume_thread.or_else(|| {
+            replaced
+                .as_ref()
+                .filter(|_| parsed.resume)
+                .map(|session| session.thread_id.clone())
+        });
         if let Some(replaced) = replaced {
             // Exclusivity guarantees it runs no turn.
             replaced.controller.shutdown();
@@ -994,15 +997,14 @@ struct CodexInvocationRunV1 {
     prompt: String,
     /// Codex's own model and effort for this turn, as its user chose them.
     options: NativeSessionOptionsV1,
-    /// A member's approval policy, reviewer and sandbox (R1).
+    /// The approval policy, reviewer and sandbox this Host's user chose.
     execution: Option<crate::native_agent::execution_profile::CodexExecutionV1>,
     /// The thread (and turn, once acknowledged) of a turn whose outcome was
     /// unknown and not stopped: what `resolve_after_unknown` watches for.
     unresolved: Option<(String, Option<String>)>,
-    /// Maris's collaboration tools, given to an app-server this run opens.
-    /// A reused live session keeps what it was opened with: without the
-    /// tools, the member publishes with text blocks.
-    tools: Option<super::published::CollaborationToolsV1>,
+    /// Maris's Source tools, given to an app-server this run opens. A live
+    /// session is reused only when it was opened with the same ones.
+    tools: Option<crate::sources::SourceToolsV1>,
 }
 
 impl CodexInvocationRunV1 {
@@ -1126,6 +1128,7 @@ impl CodexInvocationRunV1 {
                         controller: controller.clone(),
                         thread_id: thread_id.clone(),
                         last_used: Instant::now(),
+                        tools: self.tools.clone(),
                     });
                 evict_idle_sessions(&mut sessions, &self.key)
             })
@@ -1270,6 +1273,9 @@ pub(in crate::native_agent) struct NativeCodexSessionV1 {
     controller: Arc<CodexAppServerV1>,
     thread_id: String,
     last_used: Instant,
+    /// The Source tools its app-server was opened with: a turn that needs
+    /// other ones opens a new app-server on the same thread.
+    tools: Option<crate::sources::SourceToolsV1>,
 }
 
 /// The user-facing reply of one exact turn, from its completed
@@ -2231,20 +2237,6 @@ fn codex_activity(method: &str, message: &Value) -> Vec<NativeActivityV1> {
     }];
     if !started {
         activity.push(NativeActivityV1::Finished { id, failed });
-        // A call to Maris's collaboration tools that completed: its act is
-        // taken at the turn's end (a refused call was answered so, as a
-        // tool error, and is left out).
-        if text("type") == "mcpToolCall"
-            && text("server") == super::published::TOOLS_SERVER
-            && status == "completed"
-            && item.get("error").is_none_or(Value::is_null)
-            && super::published::ACT_TOOLS.contains(&text("tool"))
-        {
-            activity.push(NativeActivityV1::CollaborationCall {
-                tool: text("tool").to_owned(),
-                arguments: item.get("arguments").cloned().unwrap_or(Value::Null),
-            });
-        }
         // Declined: an approval it needed was not given (its auto-review's
         // or the user's answer), as opposed to a command that failed.
         if status == "declined" && matches!(text("type"), "commandExecution" | "fileChange") {
@@ -2255,28 +2247,6 @@ fn codex_activity(method: &str, message: &Value) -> Vec<NativeActivityV1> {
         }
     }
     activity
-}
-
-/// A finished `commandExecution` item as attestation evidence: its id, its
-/// exact command, how it ended, and the output Codex aggregated. Only asked
-/// for (and only of the exact turn) where the collaboration turned
-/// attestation on; Core reduces the output to hashes at once.
-fn codex_command_evidence(message: &Value) -> Option<NativeActivityV1> {
-    let item = message.pointer("/params/item")?;
-    if item.get("type").and_then(Value::as_str) != Some("commandExecution") {
-        return None;
-    }
-    let status = item.get("status").and_then(Value::as_str)?;
-    if !matches!(status, "completed" | "failed") {
-        return None;
-    }
-    Some(NativeActivityV1::CommandOutput {
-        invocation: item.get("id").and_then(Value::as_str)?.to_owned(),
-        command: item.get("command").and_then(Value::as_str)?.to_owned(),
-        exit: item.get("exitCode").and_then(Value::as_i64),
-        failed: status == "failed",
-        output: item.get("aggregatedOutput").and_then(Value::as_str).unwrap_or("").to_owned(),
-    })
 }
 
 fn names_exact_turn(message: &Value, thread_id: &str, turn_id: &str) -> bool {
@@ -2327,7 +2297,7 @@ fn unix_now() -> i64 {
         .map_or(0, |elapsed| elapsed.as_secs() as i64)
 }
 
-// `renders_faithfully` is shared with collaboration blocks (`super`).
+// `renders_faithfully` is shared with the other adapters (`super`).
 use super::renders_faithfully;
 
 fn optional_text(value: Option<&Value>) -> Result<Option<String>, ()> {
@@ -2563,7 +2533,7 @@ impl CodexAppServerV1 {
     fn launch(
         launcher: &CodexLauncherV1,
         workspace: &Path,
-        tools: Option<&super::published::CollaborationToolsV1>,
+        tools: Option<&crate::sources::SourceToolsV1>,
     ) -> AppResult<Self> {
         // Deliberately inherit the user's native Codex environment, including
         // authentication and any native configuration. Pastey owns none of it.
@@ -2571,8 +2541,8 @@ impl CodexAppServerV1 {
         // under cmd.exe, which cannot start in a verbatim path.
         let mut command = launcher.command();
         command.arg("app-server");
-        // Maris's collaboration tools, for this process only (M0: `-c
-        // mcp_servers.*`; the user's config.toml is untouched).
+        // Maris's Source tools, for this process only (`-c mcp_servers.*`;
+        // the user's config.toml is untouched).
         for value in tools.map(|tools| tools.codex_overrides()).unwrap_or_default() {
             command.args(["-c", &value]);
         }
@@ -2783,7 +2753,7 @@ impl CodexAppServerV1 {
         self.run_turn_with(thread_id, task, client_message_id, options, &[], progress)
     }
 
-    /// `run_turn`, with `turn/start` fields of a member's execution profile
+    /// `run_turn`, with `turn/start` fields of the user's execution profile
     /// (`approvalPolicy`, `approvalsReviewer`, `sandboxPolicy`).
     fn run_turn_with(
         &self,
@@ -2986,11 +2956,6 @@ impl CodexAppServerV1 {
                 (Some("item/completed"), None) => {
                     if names_exact_turn(&message, thread_id, &turn_id) {
                         response.observe_item(message.pointer("/params/item"));
-                        if progress.wants_command_evidence() {
-                            if let Some(evidence) = codex_command_evidence(&message) {
-                                progress.activity(evidence);
-                            }
-                        }
                     }
                 }
                 // Another thread's or turn's end on this connection (Codex
@@ -3083,11 +3048,6 @@ impl CodexAppServerV1 {
                     }
                     if method == "item/completed" {
                         response.observe_item(message.pointer("/params/item"));
-                        if progress.wants_command_evidence() {
-                            if let Some(evidence) = codex_command_evidence(&message) {
-                                progress.activity(evidence);
-                            }
-                        }
                     }
                 }
             }
@@ -4629,54 +4589,5 @@ mod tests {
         assert_eq!(codex_activity("item/completed", &item("item/completed", compaction)), vec![NativeActivityV1::Compacted]);
         let compacted = json!({"method": "thread/compacted", "params": {"threadId": "t", "turnId": "u"}});
         assert_eq!(codex_activity("thread/compacted", &compacted), vec![NativeActivityV1::Compacted]);
-    }
-
-    #[test]
-    fn a_finished_command_is_evidence_with_its_id_exact_command_and_output() {
-        let item = |value: Value| json!({"method": "item/completed", "params": {"threadId": "t", "turnId": "u", "item": value}});
-        let command = json!({"type": "commandExecution", "id": "c7", "command": "/bin/zsh -lc 'shasum -a 256 data.bin'",
-                             "status": "completed", "exitCode": 0, "aggregatedOutput": "9d84  data.bin\n"});
-        assert_eq!(
-            codex_command_evidence(&item(command)),
-            Some(NativeActivityV1::CommandOutput {
-                invocation: "c7".into(),
-                command: "/bin/zsh -lc 'shasum -a 256 data.bin'".into(),
-                exit: Some(0),
-                failed: false,
-                output: "9d84  data.bin\n".into(),
-            })
-        );
-        let running = json!({"type": "commandExecution", "id": "c8", "command": "ls", "status": "inProgress"});
-        assert_eq!(codex_command_evidence(&item(running)), None);
-        let declined = json!({"type": "commandExecution", "id": "c9", "command": "ls", "status": "declined"});
-        assert_eq!(codex_command_evidence(&item(declined)), None, "a declined command produced no output");
-        assert_eq!(codex_command_evidence(&item(json!({"type": "agentMessage", "id": "m"}))), None);
-    }
-
-    #[test]
-    fn a_completed_call_to_maris_collaboration_tools_is_reported_with_its_arguments() {
-        let item = |value: Value| json!({"method": "item/completed", "params": {"threadId": "t", "turnId": "u", "item": value}});
-        let arguments = json!({"to": "web", "subject": "Ready", "body": "Done."});
-        let call = |server: &str, tool: &str, status: &str, error: Value| {
-            json!({"type": "mcpToolCall", "id": "m1", "server": server, "tool": tool, "status": status,
-                   "arguments": arguments.clone(), "result": {"content": []}, "error": error})
-        };
-        let reported = codex_activity("item/completed", &item(call("maris", "message", "completed", Value::Null)));
-        assert_eq!(
-            reported.last(),
-            Some(&NativeActivityV1::CollaborationCall { tool: "message".into(), arguments: arguments.clone() })
-        );
-        // Not taken: a failed call, another server's, the read tool, one still running.
-        for (server, tool, status, error) in [
-            ("maris", "message", "failed", Value::Null),
-            ("maris", "message", "completed", json!({"message": "refused"})),
-            ("other", "message", "completed", Value::Null),
-            ("maris", "read", "completed", Value::Null),
-        ] {
-            let reported = codex_activity("item/completed", &item(call(server, tool, status, error)));
-            assert!(!reported.iter().any(|event| matches!(event, NativeActivityV1::CollaborationCall { .. })), "{server} {tool} {status}");
-        }
-        let started = json!({"method": "item/started", "params": {"threadId": "t", "turnId": "u", "item": call("maris", "message", "inProgress", Value::Null)}});
-        assert!(!codex_activity("item/started", &started).iter().any(|event| matches!(event, NativeActivityV1::CollaborationCall { .. })));
     }
 }

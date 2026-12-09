@@ -652,6 +652,124 @@ pub(crate) fn bounded_output(mut command: Command, timeout: Duration) -> Option<
     }
 }
 
+/// One turn of a native session as a Source reads it (`crate::sources`):
+/// the user's prompt, the Agent's reply text, one line per tool call, and
+/// the files its edits named, relative to the session's folder where they
+/// are inside it. Read from the provider's own history; Host-private until a
+/// Source tool answers with part of it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct SourceTurnV1 {
+    pub(crate) at_ms: Option<u64>,
+    pub(crate) prompt: String,
+    pub(crate) reply: String,
+    pub(crate) tools: Vec<String>,
+    pub(crate) changed: Vec<String>,
+}
+
+/// A whole session read for a Source, oldest turn first.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SourceHistoryV1 {
+    pub(crate) workspace: PathBuf,
+    pub(crate) turns: Vec<SourceTurnV1>,
+    /// False when the history was larger than Maris reads: the oldest
+    /// turns are missing.
+    pub(crate) complete: bool,
+}
+
+/// Most turns a Source keeps (the newest).
+pub(crate) const MAX_SOURCE_TURNS: usize = 2_000;
+/// Most text kept for one prompt or one reply.
+pub(crate) const MAX_SOURCE_TEXT: usize = 256 * 1024;
+/// Most tool lines kept for one turn, and their length.
+pub(crate) const MAX_SOURCE_TOOLS: usize = 400;
+pub(crate) const MAX_SOURCE_TOOL_CHARS: usize = 300;
+
+impl SourceHistoryV1 {
+    /// Starts a turn (at a user prompt).
+    pub(crate) fn begin(&mut self, at_ms: Option<u64>, prompt: &str) {
+        self.turns.push(SourceTurnV1 {
+            at_ms,
+            prompt: bounded_text(prompt),
+            ..SourceTurnV1::default()
+        });
+    }
+
+    /// The turn an Agent's output belongs to: the last one, or a turn with
+    /// no prompt when the history starts with output.
+    pub(crate) fn current(&mut self, at_ms: Option<u64>) -> &mut SourceTurnV1 {
+        if self.turns.is_empty() {
+            self.turns.push(SourceTurnV1 { at_ms, ..SourceTurnV1::default() });
+        }
+        self.turns.last_mut().expect("a turn exists")
+    }
+
+    pub(crate) fn reply(&mut self, at_ms: Option<u64>, text: &str) {
+        let turn = self.current(at_ms);
+        if turn.reply.len() < MAX_SOURCE_TEXT {
+            if !turn.reply.is_empty() {
+                turn.reply.push_str("\n\n");
+            }
+            turn.reply.push_str(text.trim());
+            turn.reply = bounded_text(&turn.reply);
+        }
+    }
+
+    pub(crate) fn tool(&mut self, at_ms: Option<u64>, line: &str) {
+        let turn = self.current(at_ms);
+        if turn.tools.len() < MAX_SOURCE_TOOLS {
+            turn.tools.push(quote(&line.replace(['\n', '\r'], " "), MAX_SOURCE_TOOL_CHARS));
+        }
+    }
+
+    pub(crate) fn changed(&mut self, at_ms: Option<u64>, path: &str) {
+        let workspace = self.workspace.clone();
+        let relative = Path::new(path)
+            .strip_prefix(&workspace)
+            .map(|relative| relative.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| path.to_owned());
+        let turn = self.current(at_ms);
+        if !turn.changed.contains(&relative) && turn.changed.len() < MAX_SOURCE_TOOLS {
+            turn.changed.push(relative);
+        }
+    }
+
+    /// Keeps the newest turns within the bound.
+    pub(crate) fn finish(mut self, complete: bool) -> Self {
+        let skip = self.turns.len().saturating_sub(MAX_SOURCE_TURNS);
+        self.complete = complete && skip == 0;
+        self.turns.drain(..skip);
+        self
+    }
+}
+
+fn bounded_text(text: &str) -> String {
+    if text.len() <= MAX_SOURCE_TEXT {
+        return text.to_owned();
+    }
+    let mut end = MAX_SOURCE_TEXT;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}…", &text[..end])
+}
+
+/// A whole session of `provider`, for a Source, only if it belongs to one of
+/// the workspaces.
+pub(crate) fn source_history(
+    claude: &ClaudeSessionSourceV1,
+    codex: &CodexSessionSourceV1,
+    workspaces: &[PathBuf],
+    provider: &str,
+    session_id: &str,
+) -> AppResult<SourceHistoryV1> {
+    let history = match provider {
+        PROVIDER_CLAUDE_CODE => claude.source_history(workspaces, session_id)?,
+        PROVIDER_CODEX => codex.source_history(workspaces, session_id)?,
+        _ => return Err(AppError::InvalidInput("Unknown native Agent provider.".into())),
+    };
+    history.ok_or_else(|| AppError::InvalidInput("No such session in that folder.".into()))
+}
+
 /// Discovers sessions of the requested providers in the authorized
 /// workspaces.
 pub(crate) fn discover(

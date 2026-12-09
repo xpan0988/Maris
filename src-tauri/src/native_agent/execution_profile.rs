@@ -326,57 +326,6 @@ impl CodexExecutionV1 {
 }
 
 impl ExecutionProfileV1 {
-    /// What this profile passes to one provider, in plain lines (configured,
-    /// not verified: the native runtime enforces it, Pastey shows it).
-    pub(crate) fn describe(&self, claude_code: bool) -> Vec<String> {
-        let mut lines = Vec::new();
-        if claude_code {
-            let claude = &self.claude;
-            if *claude == ClaudeExecutionV1::default() {
-                return vec!["Nothing passed: Claude Code's own settings; a headless turn declines what would prompt.".into()];
-            }
-            if let Some(mode) = &claude.permission_mode {
-                lines.push(format!("Permission mode: {mode}{}", if mode == "auto" { " (a classifier's judgement, not a boundary)" } else { "" }));
-            }
-            if claude.sandbox {
-                lines.push(format!(
-                    "Sandbox on: commands write only in the member's folder{}; network to {}{}",
-                    if claude.allow_write.is_empty() { String::new() } else { format!(" and {}", claude.allow_write.join(", ")) },
-                    if claude.allowed_domains.is_empty() { "no host".into() } else { claude.allowed_domains.join(", ") },
-                    if claude.sandbox_auto_allow { "; sandboxed commands run without a prompt" } else { "" },
-                ));
-            }
-            if !claude.allow.is_empty() {
-                lines.push(format!("Allowed: {}", claude.allow.join(", ")));
-            }
-            if !claude.deny.is_empty() {
-                lines.push(format!("Denied: {}", claude.deny.join(", ")));
-            }
-        } else {
-            let codex = &self.codex;
-            if *codex == CodexExecutionV1::default() {
-                return vec!["Nothing passed: Codex's own configuration.".into()];
-            }
-            if let Some(sandbox) = &codex.sandbox {
-                lines.push(format!(
-                    "Sandbox: {sandbox}{}; network {}",
-                    if codex.writable_roots.is_empty() { String::new() } else { format!(" (also writes {})", codex.writable_roots.join(", ")) },
-                    if codex.network_access { "on" } else { "off" },
-                ));
-            }
-            if let Some(policy) = &codex.approval_policy {
-                lines.push(format!(
-                    "Approvals: {policy}{}",
-                    match codex.approvals_reviewer.as_deref() {
-                        Some("auto_review") => ", decided by Codex's auto-review (a model's judgement, not a boundary)",
-                        Some("user") => ", asked of you",
-                        _ => "",
-                    }
-                ));
-            }
-        }
-        lines
-    }
 }
 
 #[cfg(test)]

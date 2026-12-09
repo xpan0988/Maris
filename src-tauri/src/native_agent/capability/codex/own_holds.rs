@@ -266,6 +266,7 @@ mod tests {
                     controller,
                     thread_id: thread.into(),
                     last_used: Instant::now(),
+                    tools: None,
                 },
             );
         }

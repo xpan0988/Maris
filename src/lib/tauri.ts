@@ -1031,6 +1031,8 @@ export interface SharedWorkspace {
   /** Runs there wait for that Host's Accept unless it gave this device
    * Full Access. */
   agentRequests: boolean;
+  /** An Agent on this device may read whole sessions there, as a Source. */
+  agentReads?: boolean;
   /** None for a folder this device opened under Full Access. */
   expiresAt: number | null;
   /** Allowed by this device's Full Access there. */
@@ -1122,6 +1124,8 @@ export interface SessionReadGrant {
   readSessions: boolean;
   shareExcerpts: boolean;
   agentRequests: boolean;
+  /** An Agent on that device may read whole sessions here, as a Source. */
+  agentReads: boolean;
   createdAt: number;
   expiresAt: number;
   state: SessionReadGrantState;
@@ -1138,6 +1142,7 @@ export interface ShareWorkspaceRequest {
   readSessions: boolean;
   shareExcerpts: boolean;
   agentRequests: boolean;
+  agentReads: boolean;
 }
 
 export function listBridgeWorkspaceShares(roomId: string): Promise<WorkspaceShare[]> {
@@ -1149,7 +1154,7 @@ export function shareBridgeWorkspace(request: ShareWorkspaceRequest): Promise<Wo
   return invoke("share_bridge_workspace", { request });
 }
 
-export function updateWorkspaceShare(request: { grantId: string; readSessions: boolean; shareExcerpts: boolean; agentRequests: boolean; durationHours?: number | null }): Promise<WorkspaceShare> {
+export function updateWorkspaceShare(request: { grantId: string; readSessions: boolean; shareExcerpts: boolean; agentRequests: boolean; agentReads: boolean; durationHours?: number | null }): Promise<WorkspaceShare> {
   return invoke("update_workspace_share", { request: { ...request, durationHours: request.durationHours ?? null } });
 }
 

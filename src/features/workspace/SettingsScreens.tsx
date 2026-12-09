@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { CodexNetworkFolders, ExecutionDefaultSettings, NotificationSettingsSection, PreferencesSettings } from "./ExecutionProfiles";
+import { CodexNetworkFolders, ExecutionDefaultSettings, NotificationSettingsSection } from "./ExecutionProfiles";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { readAppearance, saveAppearance, type Appearance } from "../../lib/appearance";
@@ -247,7 +247,6 @@ function AgentSettings() {
     </section>
     <ExecutionDefaultSettings />
     <CodexNetworkFolders />
-    <PreferencesSettings />
     <NotificationSettingsSection />
     <ProviderSettings />
   </>;

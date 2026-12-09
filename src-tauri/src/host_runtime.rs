@@ -140,9 +140,12 @@ pub struct HostRuntime {
     /// Native mature Agents are Host capabilities, outside managed Worker
     /// execution and managed-object lifecycle.
     pub(crate) native_agents: Mutex<crate::native_agent::NativeAgentServiceV1>,
-    /// Agent collaborations on this device and their Journals
-    /// (`crate::collaboration`). Never locked while `native_agents` is held.
-    pub(crate) collaborations: Mutex<crate::collaboration::CollaborationServiceV1>,
+    /// This device's user's settings for the runs they start here, and what
+    /// Maris tells them about those runs (`crate::runs`).
+    pub(crate) runs: crate::runs::RunsV1,
+    /// Sessions attached to conversations here, and their tools' loopback
+    /// endpoint (`crate::sources`). Never locks `native_agents` while held.
+    pub(crate) sources: crate::sources::SourcesV1,
     /// Process-local model cancellation state for the one-step Worker Harness.
     /// It is not a Core grant or a durable authority record.
     pub(crate) worker_harness_runs:
@@ -207,7 +210,6 @@ impl HostRuntime {
         let worker_provider_configs =
             WorkerProviderConfigServiceV1::new(paths.clone(), config::master_key(&config)?)?;
         let managed_runtime_configs = ManagedRuntimeConfigServiceV1::new(paths.clone())?;
-        let master_key = config::master_key(&config)?;
         Ok(Self {
             paths: paths.clone(),
             local_host_ref: local_host_ref.clone(),
@@ -265,10 +267,8 @@ impl HostRuntime {
             native_agents: Mutex::new(crate::native_agent::NativeAgentServiceV1::with_paths(
                 paths.clone(),
             )?),
-            collaborations: Mutex::new(crate::collaboration::CollaborationServiceV1::new_with_key(
-                Some(paths.clone()),
-                Some(master_key),
-            )?),
+            runs: crate::runs::RunsV1::with_paths(paths.clone())?,
+            sources: crate::sources::SourcesV1::with_paths(paths.clone())?,
             worker_harness_runs: Mutex::new(HashMap::new()),
             managed_completion_lock: Mutex::new(()),
             managed_worker_process_specs: Mutex::new(HashMap::new()),

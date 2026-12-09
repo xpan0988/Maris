@@ -8,11 +8,7 @@ import { ownAsyncDisposer } from "../src/lib/subscriptionLifecycle";
 import { fullAccessDeviceRows, openCodeCopy, showsDeviceList } from "../src/lib/bridgeDevices";
 import { mergeTransferEvent } from "../src/lib/transferState";
 import { receivedFrom, uniqueNearbyDevices } from "../src/features/workspace/workspaceViewModel";
-import {
-  activityCounts, changedPaths, currentStep, elapsedLabel, fileChangesLabel, fileStateLabel, grantUsable, journalCount, journalEntries,
-  memberStateLabel, needsUser, originLabel, outboxLabel, policyLabel, statusLabel, suggestAlias, summaryDecider, summaryDecision, turnOutcomeLabel, validAlias,
-  waitingByRecipient, type CollaborationEntry, type CollaborationMember, pendingDecisions, optionsLabel,
-} from "../src/lib/collaboration";
+import { describeProfile, folderName, sourcePlace, type ExecutionProfile, type Source } from "../src/lib/runs";
 import {
   CLAUDE_CODE_AGENT_ID,
   CODEX_AGENT_ID,
@@ -2347,124 +2343,17 @@ test("a folder's native defaults come from its newest read only, and a change is
   assert.deepEqual(mergeSessionRead(null, scope, { providers: READABLE, sessions: [], at: 4_000 }).defaults, {});
 });
 
-test("a collaboration's Journal reads three ways, and only open items need the user", () => {
-  const entry = (seq: number, body: CollaborationEntry["body"], status?: CollaborationEntry["status"], basis: CollaborationEntry["basis"] = "fact"): CollaborationEntry =>
-    ({ id: `entry:${seq}`, seq, at: 1_700_000_000 + seq, basis, body, status });
-  const entries: CollaborationEntry[] = [
-    entry(1, { type: "user", action: { type: "created", name: "orders-v2", goal: "" } }, undefined, "user"),
-    entry(2, { type: "turn", taskId: "t1", origin: "user", state: "completed" }),
-    entry(3, { type: "message", from: "api", to: "web", subject: "Cursors", body: "OrdersTable sends offset.", hop: 1 }, { state: "waiting" }, "claim"),
-    entry(4, { type: "message", from: "api", to: "user", subject: "Data source?", body: "Where are orders stored?", hop: 1 }, { state: "open" }, "claim"),
-    entry(5, { type: "summary", summary: { done: "reviewed pagination" } }, undefined, "claim"),
-    entry(6, { type: "message", from: "api", to: "web", subject: "Old", body: "x", hop: 1 }, { state: "included", taskId: "t2" }, "claim"),
-    entry(7, { type: "attention", text: "A block was refused." }, { state: "resolved" }),
-  ];
-  assert.deepEqual(journalEntries(entries, "activity").map((item) => item.seq), [7, 6, 5, 4, 3, 2, 1], "newest first");
-  assert.deepEqual(journalEntries(entries, "summaries").map((item) => item.seq), [5]);
-  assert.deepEqual(journalEntries(entries, "needs-you").map((item) => item.seq), [4, 3]);
-  assert.equal(journalCount(entries, "needs-you"), 2);
-  assert.equal(needsUser(entries[6]), false, "a resolved item no longer needs the user");
-  assert.deepEqual(waitingByRecipient(entries), { web: ["entry:3"] });
-  assert.equal(statusLabel({ state: "waiting" }), "Waiting for your approval");
-  assert.equal(statusLabel({ state: "undeliverable", reason: "there is no member \"x\"" }), "Not delivered: there is no member \"x\"");
-  assert.equal(statusLabel(undefined), null);
-  assert.equal(turnOutcomeLabel("failed", "native_agent_start_failed"), "did not start");
-  assert.equal(turnOutcomeLabel("cancelled"), "stopped");
-  assert.equal(memberStateLabel({ alias: "web", provider: "claude_code", workspace: "/w", role: "", paused: false, busy: false, waiting: 2 }), "2 waiting");
-  assert.equal(memberStateLabel({ alias: "web", provider: "claude_code", workspace: "/w", role: "", paused: true, busy: true, waiting: 0 }), "Paused · its last turn is still ending");
-  assert.equal(memberStateLabel({ alias: "web", provider: "claude_code", workspace: "/w", role: "", paused: true, busy: false, waiting: 0 }), "Paused");
-  // E01: a member blocked on a native approval read "Working" for 47 minutes.
-  const live = { taskId: "t1", capabilityId: "agent.coding.codex", awaitingDecision: true, decisions: [] };
-  const blocked: CollaborationMember = { alias: "api", provider: "codex", workspace: "/a", role: "", paused: false, busy: true, waiting: 0, live };
-  assert.equal(pendingDecisions(blocked), 1);
-  assert.equal(memberStateLabel(blocked), "Waiting for your approval");
-  assert.equal(memberStateLabel({ ...blocked, live: undefined }), "Busy · a turn is ending, or another task holds its folder");
-  assert.equal(memberStateLabel({ ...blocked, live: { ...live, awaitingDecision: false } }), "Working");
-  assert.equal(optionsLabel(undefined), "Model and effort: the Agent's own default");
-  // R3: the watchdog tells quiet, dependency waits, provider failures and unknown outcomes apart.
-  const base: CollaborationMember = { alias: "api", provider: "codex", workspace: "/a", role: "", paused: false, busy: false, waiting: 0 };
-  assert.equal(memberStateLabel({ ...base, busy: true, live: { taskId: "t", capabilityId: "c" }, condition: { kind: "working", quietMinutes: 40 } }), "Working · nothing reported for 40 min (not a failure)");
-  assert.equal(memberStateLabel({ ...base, condition: { kind: "dependency_wait", on: "web", reason: "the API contract", until: 1 } }), "Waiting for web: the API contract");
-  assert.match(memberStateLabel({ ...base, paused: true, condition: { kind: "provider_failure" } }), /failed before doing anything/);
-  assert.match(memberStateLabel({ ...base, condition: { kind: "outcome_unknown" } }), /will not run it again/);
-  assert.equal(optionsLabel({ model: "gpt-6.2-sol", effort: "high" }), "Model gpt-6.2-sol · effort high");
-});
-
-test("an auto grant shows its turns left until it is used up or expires, and a live turn reads from reported facts", () => {
-  const member: CollaborationMember = { alias: "web", provider: "claude_code", workspace: "/w", role: "", paused: false, busy: false, waiting: 0,
-    grant: { turns: 3, used: 1, grantedAt: 1_000, expiresAt: 8_200 } };
-  const time = (seconds: number) => `t${seconds}`;
-  assert.equal(policyLabel(member, 2_000, time), "Automatic · 2 of 3 turns left · until t8200");
-  assert.equal(policyLabel(member, 8_200, time), "Asks you before each turn", "expired");
-  assert.equal(policyLabel({ ...member, grant: { ...member.grant!, used: 3 } }, 2_000, time), "Asks you before each turn", "used up");
-  assert.equal(policyLabel({ ...member, grant: undefined }, 2_000, time), "Asks you before each turn");
-  // Its last automatic turn, still running.
-  assert.equal(policyLabel({ ...member, autoTask: "t", grant: { ...member.grant!, used: 3 } }, 2_000, time), "Automatic · its last automatic turn is running");
-  assert.equal(grantUsable(member.grant, 2_000), true);
-  // An item waiting for an automatic turn does not need the user.
-  assert.equal(needsUser({ id: "e", seq: 1, at: 1, basis: "claim", body: { type: "message", from: "api", to: "web", subject: "", body: "x", hop: 1 }, status: { state: "auto", attempts: 0 } }), false);
-  assert.equal(statusLabel({ state: "auto", attempts: 0 }), "Starts its next automatic turn");
-  assert.equal(statusLabel({ state: "scheduled", taskId: "t", attempts: 0, auto: true }), "In an automatic turn that started");
-  const activity = { since: 0, actions: 4, commands: 3, failedCommands: 1, files: ["a.js", "b.js"], filesChanged: 2,
-    plan: [{ text: "read", state: "completed" as const }, { text: "edit", state: "in_progress" as const }, { text: "test", state: "pending" as const }],
-    recent: [{ label: "npm test", state: "failed" as const }] };
-  assert.equal(currentStep(activity), "edit");
-  assert.equal(currentStep({ ...activity, plan: [{ text: "test", state: "pending" }] }), "test");
-  assert.equal(currentStep(null), null);
-  assert.equal(activityCounts(activity), "3 commands (1 failed) · 2 files changed");
-  assert.equal(activityCounts({ commands: 0, failedCommands: 0, filesChanged: 0 }), null);
-  assert.equal(elapsedLabel(245), "4 m 05 s");
-  assert.equal(elapsedLabel(9), "9 s");
-});
-
-test("decisions show the user's latest choice, and file state reads from Pastey's scans", () => {
-  const summary: CollaborationEntry = { id: "s1", seq: 1, at: 1, member: "api", basis: "claim", body: { type: "summary", summary: { decisions: "cursors are opaque" } } };
-  const decided = (seq: number, confirmed: boolean): CollaborationEntry => ({ id: `d${seq}`, seq, at: seq, basis: "user", body: { type: "user", action: { type: "decided", entry: "s1", confirmed } } });
-  assert.equal(summaryDecision([summary], "s1"), null);
-  assert.equal(summaryDecision([summary, decided(2, true)], "s1"), true);
-  assert.equal(summaryDecision([summary, decided(2, true), decided(3, false)], "s1"), false, "the latest choice counts");
-  assert.equal(summaryDecision([summary, decided(2, true)], "other"), null);
-  // Whose choice it was: this device's user, or the linked device's.
-  assert.equal(summaryDecider([summary, decided(2, true)], "s1"), undefined);
-  assert.equal(summaryDecider([summary, decided(2, true), { ...decided(3, false), host: "host-mac" }], "s1"), "host-mac");
-  const changes = { added: ["test_orders.py"], changed: ["orders.py"], removed: ["old.py", "older.py"], total: 6 };
-  assert.deepEqual(changedPaths(changes), ["test_orders.py", "orders.py", "old.py", "older.py"]);
-  assert.equal(fileChangesLabel(changes), "6 files changed: test_orders.py, orders.py, old.py +3");
-  assert.equal(fileChangesLabel({ total: 0 }), "no files changed");
-  assert.equal(fileStateLabel({ state: "observed", changed: ["a.py"], total: 1 }), "1 file changed: a.py");
-  assert.equal(fileStateLabel({ state: "unavailable", reason: "it has more than 50000 files" }), "file state unavailable: it has more than 50000 files");
-});
-
-test("entries from the linked device say so, and what it has not stored yet is shown as waiting for it", () => {
-  const link = { bridgeId: "bridge", peers: [{ hostRef: "host-windows", fingerprint: "f", label: "Windows-PC" }, { hostRef: "host-linux", fingerprint: "l", label: "Linux PC" }], deviceLabel: "Windows-PC", home: true, unsent: 1 };
-  const local: CollaborationEntry = { id: "a", seq: 1, at: 1, basis: "claim", body: { type: "attention", text: "x" }, outbox: { "host-windows": { state: "pending" } } };
-  const peer: CollaborationEntry = { id: "b", seq: 2, at: 2, basis: "claim", host: "host-windows", body: { type: "attention", text: "y" } };
-  const peerUser: CollaborationEntry = { ...peer, id: "c", basis: "user" };
-  assert.equal(originLabel(local, link), "Agent's statement");
-  assert.equal(originLabel(peer, link), "Agent's statement · on Windows-PC");
-  assert.equal(originLabel(peerUser, link), "Its user, on Windows-PC");
-  assert.equal(outboxLabel(local, link), "Waiting for Windows-PC");
-  assert.equal(outboxLabel({ ...local, outbox: { "host-windows": { state: "delivered", at: 3 } } }, link), null);
-  assert.equal(outboxLabel({ ...local, outbox: { "host-windows": { state: "refused", at: 3 } } }, link), "Refused by Windows-PC");
-  assert.equal(outboxLabel({ ...local, outbox: { "host-windows": { state: "pending" }, "host-linux": { state: "refused", at: 3 } } }, link), "Waiting for Windows-PC · Refused by Linux PC");
-  assert.equal(outboxLabel(local, undefined), null);
-  assert.equal(statusLabel({ state: "elsewhere" }), "Its device decides when it runs");
-  assert.equal(needsUser({ ...local, status: { state: "elsewhere" } }), false);
-  const remote: CollaborationMember = { alias: "web", provider: "claude_code", workspace: "", role: "", paused: false, busy: false, waiting: 0, peer: "host-windows" };
-  assert.equal(memberStateLabel(remote), "On the other device");
-  assert.equal(memberStateLabel({ ...remote, invite: { scopeRef: "scope:0123456789abcdef", sent: false } }), "Invited · not yet sent");
-  assert.equal(memberStateLabel({ ...remote, invite: { scopeRef: "scope:0123456789abcdef", sent: true } }), "Invited · waiting for its device's user");
-});
-
-test("a member alias is suggested from its folder and never collides with another or with the user", () => {
-  assert.equal(suggestAlias("/Users/me/Shop API", []), "shop-api");
-  assert.equal(suggestAlias("C:\\work\\web", ["web"]), "web-2");
-  assert.equal(suggestAlias("/home/me/user", []), "member");
-  assert.equal(suggestAlias("/", []), "agent");
-  assert.equal(validAlias("web"), true);
-  assert.equal(validAlias("user"), false);
-  assert.equal(validAlias("Web Team"), false);
-  assert.equal(validAlias("x".repeat(33)), false);
+test("a source says where it is without a path, and a profile says what it passes", () => {
+  const local: Source = { id: "S1", provider: "claude_code", sessionId: "s", title: "", attachedAt: 1, location: { kind: "local", folder: "/Users/someone/work/api" } };
+  const remote: Source = { ...local, id: "S2", location: { kind: "remote", roomId: "r", hostRef: "h", deviceLabel: "Windows PC", scopeRef: "scope:1", folderLabel: "web" } };
+  assert.equal(sourcePlace(local), "api on this device");
+  assert.equal(sourcePlace(remote), "web on Windows PC");
+  assert.equal(folderName("C:\\work\\web\\"), "web");
+  const ask: ExecutionProfile = { name: "Ask", claude: {}, codex: {} };
+  assert.deepEqual(describeProfile(ask, "codex"), ["Nothing passed: Codex's own configuration."]);
+  const sandboxed: ExecutionProfile = { name: "Unattended", claude: { sandbox: true, allowedDomains: ["registry.npmjs.org"] }, codex: { sandbox: "workspace-write", approvalPolicy: "on-request", approvalsReviewer: "auto_review" } };
+  assert.match(describeProfile(sandboxed, "claude_code")[0], /write only in the run's folder; network to registry\.npmjs\.org/);
+  assert.match(describeProfile(sandboxed, "codex").join("\n"), /network off[\s\S]*auto-review \(a model's judgement, not a boundary\)/);
 });
 
 test("a Bridge lists its paired devices only when it has several or can add one, and Full Access goes per device", () => {

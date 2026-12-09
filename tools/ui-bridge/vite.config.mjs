@@ -1,5 +1,5 @@
 // Serves Pastey's frontend with an IPC shim that sends `invoke` to the
-// development bridge (`src-tauri/src/collaboration/ui_bridge.rs`). Open
+// development bridge (`src-tauri/src/ui_bridge.rs`). Open
 // http://localhost:1430/?bridge=17431 (the Mac Host) or ?bridge=17432 (Windows).
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";

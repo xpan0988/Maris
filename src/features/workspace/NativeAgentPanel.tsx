@@ -20,6 +20,7 @@ import { AgentTurnOptionsChoice, catalogEntry, useAgentTurnOptions, useModelCata
 import { PastTurnView, TaskTurn } from "./AgentTaskTracker";
 import type { PeerShares } from "./BridgeWorkspaces";
 import { Composer, ConversationHeader, ConversationThread } from "./Conversation";
+import { SourcesStrip } from "./Sources";
 import { Checklist, Dot, Icon, Segmented, type Tone } from "./ui";
 
 export type NativeAgentController = ReturnType<typeof useNativeAgentTask>;
@@ -64,7 +65,7 @@ const AGENT_CHOICES: ReadonlyArray<{ value: ConversationAgentId; label: string }
  * messages in this same view continue the conversation this view began,
  * with its Agent. The device is chosen by its durable HostRef, so a
  * reconnect keeps it instead of falling back to this device. */
-export function NewConversation({ roomId, agent, agentId, onChooseAgent, peers, members, target, choice, shares, availability, onRecheck, current, onNewDraft, onBack, nativeDefault, sessionConfig }: {
+export function NewConversation({ roomId, agent, agentId, onChooseAgent, peers, members, target, choice, shares, availability, onRecheck, current, onNewDraft, onBack, nativeDefault, sessionConfig, localFolders = [] }: {
   roomId: string;
   agent: NativeAgentController;
   /** The Agent this view runs: the conversation's own once it began. */
@@ -91,6 +92,8 @@ export function NewConversation({ roomId, agent, agentId, onChooseAgent, peers, 
   nativeDefault?: NativeAgentConfig | null;
   /** What this conversation's own session recorded, once known. */
   sessionConfig?: NativeAgentConfig | null;
+  /** This device's folders the user added, to attach sessions from. */
+  localFolders?: readonly string[];
 }) {
   const targetHostRef = target === "local" ? null : target;
   const remote = targetHostRef ? peers.find((peer) => peer.hostRef === targetHostRef) ?? null : null;
@@ -209,7 +212,7 @@ export function NewConversation({ roomId, agent, agentId, onChooseAgent, peers, 
         {onChooseAgent ? <Segmented label="Agent" value={agentId} options={AGENT_CHOICES} disabled={locked} onChange={onChooseAgent} /> : null}
         <p>{kind === "send"
           ? `Maris shows you exactly what it sends to ${targetName}, and sends nothing until you approve. Codex works on the copy there, and the result comes back to be applied here.`
-          : `${agentName} starts fresh in ${label}${targetHostRef ? ` on ${targetName}` : ""}. It does not see your other conversations there; to pick one of those up, open it from the list.`}
+          : `${agentName} starts fresh in ${label}${targetHostRef ? ` on ${targetName}` : ""}. It does not see your other conversations there; to pick one of those up, open it from the list${targetHostRef ? "" : ", or attach it below so this conversation can read it"}.`}
           {targetHostRef && kind !== "send" ? ` ${remoteStartLine(targetName, fullAccess)} No files move.` : ""}
           {agentId === CLAUDE_CODE_AGENT_ID ? " It uses its own sign-in, model and settings, and starts only in folders whose Claude Code project settings it already trusts." : ""}</p>
         <div className="availability" role="status">
@@ -230,8 +233,9 @@ export function NewConversation({ roomId, agent, agentId, onChooseAgent, peers, 
       sending={agent.busy}
       autoFocus
       placeholder={followUp ? "Reply to continue this conversation…" : `What should ${agentName} do?`}
-      above={above || optionsOffered ? <>
+      above={above || optionsOffered || (!targetHostRef && place?.kind === "local") ? <>
         {above}
+        {!targetHostRef && place?.kind === "local" ? <SourcesStrip provider={provider} workspace={place.path} folders={localFolders} disabled={locked} /> : null}
         {optionsOffered ? <AgentTurnOptionsChoice agent={provider} provider={agentName} hostName={targetHostRef ? targetName : "this device"} choice={turnOptions} catalog={catalog} confirmed={showTurns ? sessionConfig : null} current={(showTurns ? sessionConfig?.model : null) ?? nativeDefault?.model ?? null} disabled={locked} target="conversation" /> : null}
       </> : null}
       bar={<><Icon name="agent" small />{agentName} · {label}{targetHostRef ? ` · ${targetName}` : ""}</>}

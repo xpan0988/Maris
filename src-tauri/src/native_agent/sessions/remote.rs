@@ -71,6 +71,10 @@ pub(crate) enum RemoteSessionOperationV1 {
     /// The models its native Agents list (`provider` only, when named), for
     /// a device that may ask to run agents there. Read only.
     Models,
+    /// One Source tool call (`crate::sources`) on one session in one shared
+    /// folder, for an Agent on the requesting device: only where that
+    /// folder's share has "Agents may read sessions" on. Read only.
+    Read,
 }
 
 /// Longest folder a requester may name.
@@ -100,6 +104,12 @@ pub(crate) struct RemoteSessionQueryV1 {
     /// `Models` only: ask the Agents again rather than reuse a recent list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) refresh: Option<bool>,
+    /// `Read` only: the Source tool (outline, read, search or changes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) tool: Option<String>,
+    /// `Read` only: what the tool call names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) arguments: Option<crate::sources::ToolArgsV1>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -130,6 +140,9 @@ pub(crate) struct RemoteScopeV1 {
     /// waits for that Host's Review).
     #[serde(default)]
     pub(crate) agent_requests: bool,
+    /// Whether an Agent on this device may read whole sessions there.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) agent_reads: bool,
     /// When the share ends, in seconds since the epoch. None for a folder
     /// allowed by Full Access alone, which ends only with it.
     #[serde(default)]
@@ -302,6 +315,9 @@ pub(crate) struct RemoteSessionResponseV1 {
     /// `Models`: what each native Agent on that Host lists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) models: Option<Vec<NativeModelCatalogV1>>,
+    /// `Read`: the tool's answer, or why it could not answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) text: Option<String>,
 }
 
 fn invalid<T>(message: &str) -> AppResult<T> {
@@ -386,6 +402,26 @@ pub(crate) fn validate_query(query: &RemoteSessionQueryV1) -> AppResult<()> {
     if query.refresh.is_some() && query.operation != RemoteSessionOperationV1::Models {
         return invalid("Invalid native session query.");
     }
+    let reading = query.operation == RemoteSessionOperationV1::Read;
+    if reading != query.tool.is_some() || reading != query.arguments.is_some() {
+        return invalid("Invalid native session query.");
+    }
+    if reading {
+        let arguments = query.arguments.as_ref().expect("checked");
+        if !matches!(query.tool.as_deref(), Some("outline" | "read" | "search" | "changes"))
+            || query.provider.is_none()
+            || query.session_id.is_none()
+            || query.scope_ref.is_none()
+            || arguments.source.as_deref().is_some_and(|source| source.len() > 8)
+            || arguments.part.as_deref().is_some_and(|part| part.len() > 16)
+            || arguments
+                .query
+                .as_deref()
+                .is_some_and(|text| !bounded(text, MAX_QUERY_TEXT))
+        {
+            return invalid("Reading a session names one tool, session and shared folder.");
+        }
+    }
     Ok(())
 }
 
@@ -448,6 +484,10 @@ pub(crate) fn validate_response(response: &RemoteSessionResponseV1) -> AppResult
             .detail
             .as_deref()
             .is_some_and(|detail| !bounded(detail, MAX_TEXT_CHARS))
+        || response
+            .text
+            .as_deref()
+            .is_some_and(|text| text.len() > crate::sources::MAX_ANSWER_BYTES)
     {
         return invalid("Invalid native session answer.");
     }
@@ -727,6 +767,7 @@ fn response(
                 share_excerpts: scope.share_excerpts,
                 read_sessions: scope.read_sessions,
                 agent_requests: scope.agent_requests,
+                agent_reads: scope.agent_reads,
                 expires_at: (scope.expires_at != i64::MAX).then_some(scope.expires_at),
                 full_access: scope.full_access,
             })
@@ -736,6 +777,7 @@ fn response(
         full_access: false,
         detail: None,
         models: None,
+        text: None,
     }
 }
 
@@ -809,6 +851,9 @@ pub(crate) fn answer(
         ));
         return answer;
     }
+    if query.operation == RemoteSessionOperationV1::Read {
+        return read_source(query, scopes, claude, codex, local_host_ref);
+    }
     let selected: Vec<SessionReadScopeV1> = scopes
         .iter()
         .filter(|scope| scope.read_sessions)
@@ -872,7 +917,8 @@ pub(crate) fn answer(
         }
         RemoteSessionOperationV1::Workspaces
         | RemoteSessionOperationV1::OpenFolder
-        | RemoteSessionOperationV1::Models => {}
+        | RemoteSessionOperationV1::Models
+        | RemoteSessionOperationV1::Read => {}
         RemoteSessionOperationV1::Inspect => {
             let provider = query.provider.as_deref().unwrap_or_default();
             let session_id = query.session_id.as_deref().unwrap_or_default();
@@ -884,6 +930,44 @@ pub(crate) fn answer(
                 Err(_) => answer.outcome = RemoteSessionOutcomeV1::NotFound,
             }
         }
+    }
+    answer
+}
+
+/// One Source tool call, checked against the named folder's share now: it
+/// must allow Agents to read sessions, and the session must be in it. The
+/// answer names the folder `.` and the home folder `~`.
+fn read_source(
+    query: &RemoteSessionQueryV1,
+    scopes: &[SessionReadScopeV1],
+    claude: &ClaudeSessionSourceV1,
+    codex: &CodexSessionSourceV1,
+    local_host_ref: &str,
+) -> RemoteSessionResponseV1 {
+    let Some(scope) = scopes
+        .iter()
+        .find(|scope| Some(&scope.scope_ref) == query.scope_ref.as_ref() && scope.read_sessions && scope.agent_reads)
+    else {
+        return response(query, local_host_ref, RemoteSessionOutcomeV1::NotAuthorized, scopes);
+    };
+    let mut answer = response(query, local_host_ref, RemoteSessionOutcomeV1::Ok, scopes);
+    let provider = query.provider.as_deref().unwrap_or_default();
+    let session_id = query.session_id.as_deref().unwrap_or_default();
+    let tool = query.tool.as_deref().unwrap_or_default();
+    let arguments = query.arguments.clone().unwrap_or_default();
+    match crate::sources::history(claude, codex, &scope.workspace, provider, session_id) {
+        Ok(history) => {
+            let text = match crate::sources::run_tool(&history, tool, &arguments) {
+                Ok(text) | Err(text) => text,
+            };
+            let text = crate::sources::redact_folder(&text, &scope.workspace);
+            let mut end = text.len().min(crate::sources::MAX_ANSWER_BYTES);
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            answer.text = Some(text[..end].to_owned());
+        }
+        Err(_) => answer.outcome = RemoteSessionOutcomeV1::NotFound,
     }
     answer
 }

@@ -107,7 +107,7 @@ export function BridgeWorkspaces({ room, members, peers }: { room: RoomInfo; mem
   </section>;
 }
 
-type Draft = { path: string; readSessions: boolean; shareExcerpts: boolean; agentRequests: boolean; durationHours: number };
+type Draft = { path: string; readSessions: boolean; shareExcerpts: boolean; agentReads: boolean; agentRequests: boolean; durationHours: number };
 
 /** The folders this device shares with this Bridge's device. Every change
  * is this device's own command; the other device can only ask. */
@@ -172,7 +172,7 @@ function LocalShares({ room, peerName, peerHostRef, displayFingerprint }: {
     const chosen = await open({ directory: true, multiple: false, title: `Share a folder of this device with ${name}` });
     if (typeof chosen === "string") {
       setDraftFingerprint(device.fingerprint);
-      setDraft({ path: chosen, readSessions: false, shareExcerpts: false, agentRequests: false, durationHours: 24 });
+      setDraft({ path: chosen, readSessions: false, shareExcerpts: false, agentReads: false, agentRequests: false, durationHours: 24 });
     }
   }
 
@@ -189,7 +189,7 @@ function LocalShares({ room, peerName, peerHostRef, displayFingerprint }: {
         peerName={name}
         fullAccess={fullAccess}
         pending={pending}
-        onUpdate={(next) => void act(() => updateWorkspaceShare({ grantId: share.grantId, readSessions: next.readSessions, shareExcerpts: next.shareExcerpts, agentRequests: next.agentRequests, durationHours: next.durationHours ?? null }))}
+        onUpdate={(next) => void act(() => updateWorkspaceShare({ grantId: share.grantId, readSessions: next.readSessions, shareExcerpts: next.shareExcerpts, agentRequests: next.agentRequests, agentReads: next.agentReads, durationHours: next.durationHours ?? null }))}
         onStop={() => void act(() => stopSharingWorkspace(share.grantId))}
       />)}
     </div></div> : <p className="small muted">This device shares no folder with {name}. Sharing a folder lets {name} pick it by name, without its path, and only for what you turn on.</p>}
@@ -205,20 +205,21 @@ function LocalShares({ room, peerName, peerHostRef, displayFingerprint }: {
       <p className="small muted">Trusting it lets you share folders with it. It does not let it read or run anything by itself.</p>
     </Dialog> : null}
 
-    {draft && device && draftFingerprint === device.fingerprint ? <ShareDialog draft={draft} peerName={name} pending={pending} onChange={setDraft} onClose={() => setDraft(null)} onShare={() => void act(() => shareBridgeWorkspace({ roomId: room.id, deviceFingerprint: device.fingerprint, workspacePath: draft.path, durationHours: draft.durationHours, readSessions: draft.readSessions, shareExcerpts: draft.readSessions && draft.shareExcerpts, agentRequests: draft.agentRequests })).then((ok) => { if (ok) setDraft(null); })} /> : null}
+    {draft && device && draftFingerprint === device.fingerprint ? <ShareDialog draft={draft} peerName={name} pending={pending} onChange={setDraft} onClose={() => setDraft(null)} onShare={() => void act(() => shareBridgeWorkspace({ roomId: room.id, deviceFingerprint: device.fingerprint, workspacePath: draft.path, durationHours: draft.durationHours, readSessions: draft.readSessions, shareExcerpts: draft.readSessions && draft.shareExcerpts, agentRequests: draft.agentRequests, agentReads: draft.readSessions && draft.agentReads })).then((ok) => { if (ok) setDraft(null); })} /> : null}
 
   </div>;
 }
 
 function CapabilityChecks({ value, peerName, disabled, onChange }: {
-  value: Pick<Draft, "readSessions" | "shareExcerpts" | "agentRequests">;
+  value: Pick<Draft, "readSessions" | "shareExcerpts" | "agentReads" | "agentRequests">;
   peerName: string;
   disabled: boolean;
-  onChange: (next: Pick<Draft, "readSessions" | "shareExcerpts" | "agentRequests">) => void;
+  onChange: (next: Pick<Draft, "readSessions" | "shareExcerpts" | "agentReads" | "agentRequests">) => void;
 }) {
   return <div className="stack">
-    <label className="check"><input type="checkbox" checked={value.readSessions} disabled={disabled} onChange={(event) => onChange({ ...value, readSessions: event.target.checked, shareExcerpts: event.target.checked && value.shareExcerpts })} /><span>Sessions<small>{peerName} can see the Claude Code and Codex sessions in this folder: statuses, titles, activity, changed file names and Git facts. Never whole conversations.</small></span></label>
+    <label className="check"><input type="checkbox" checked={value.readSessions} disabled={disabled} onChange={(event) => onChange({ ...value, readSessions: event.target.checked, shareExcerpts: event.target.checked && value.shareExcerpts, agentReads: event.target.checked && value.agentReads })} /><span>Sessions<small>{peerName} can see the Claude Code and Codex sessions in this folder: statuses, titles, activity, changed file names and Git facts. Never whole conversations.</small></span></label>
     {value.readSessions ? <label className="check nested"><input type="checkbox" checked={value.shareExcerpts} disabled={disabled} onChange={(event) => onChange({ ...value, shareExcerpts: event.target.checked })} /><span>Short excerpts too<small>Up to four recent prompts and replies, shortened.</small></span></label> : null}
+    {value.readSessions ? <label className="check nested"><input type="checkbox" checked={value.agentReads} disabled={disabled} onChange={(event) => onChange({ ...value, agentReads: event.target.checked })} /><span>Agents may read sessions<small>An Agent on {peerName} may read whole sessions here, turn by turn: prompts, replies, tool lines and changed file names, with this folder's path removed. Only sessions {peerName}'s user attaches to a conversation, and only while this share lasts. Full Access does not include it.</small></span></label> : null}
     <label className="check"><input type="checkbox" checked={value.agentRequests} disabled={disabled} onChange={(event) => onChange({ ...value, agentRequests: event.target.checked })} /><span>Agent requests<small>{peerName} can ask to run Codex here, or to continue a Codex thread here when it can also see sessions. Each request waits for your Accept on this device, unless you gave {peerName} Full Access.</small></span></label>
   </div>;
 }
@@ -240,28 +241,29 @@ function ShareRow({ share, peerName, fullAccess, pending, onUpdate, onStop }: {
   peerName: string;
   fullAccess: boolean;
   pending: boolean;
-  onUpdate: (next: { readSessions: boolean; shareExcerpts: boolean; agentRequests: boolean; durationHours?: number }) => void;
+  onUpdate: (next: { readSessions: boolean; shareExcerpts: boolean; agentRequests: boolean; agentReads: boolean; durationHours?: number }) => void;
   onStop: () => void;
 }) {
   const active = share.state === "active";
   const note = shareStateNote(share);
-  const set = (change: Partial<{ readSessions: boolean; shareExcerpts: boolean; agentRequests: boolean }>) => {
-    const next = { readSessions: share.readSessions, shareExcerpts: share.shareExcerpts, agentRequests: share.agentRequests, ...change };
-    onUpdate({ ...next, shareExcerpts: next.readSessions && next.shareExcerpts });
+  const set = (change: Partial<{ readSessions: boolean; shareExcerpts: boolean; agentRequests: boolean; agentReads: boolean }>) => {
+    const next = { readSessions: share.readSessions, shareExcerpts: share.shareExcerpts, agentRequests: share.agentRequests, agentReads: share.agentReads, ...change };
+    onUpdate({ ...next, shareExcerpts: next.readSessions && next.shareExcerpts, agentReads: next.readSessions && next.agentReads });
   };
   return <div className="list-row share-row" aria-label={`Shared folder ${share.label}`}>
     <span className="list-row-main stack">
-      <span className="row"><Icon name="folder" small /><strong className="spacer">{share.label}</strong>{active ? <Badge tone="ok">{shareSummary(share)}</Badge> : <Badge>{share.state === "expired" ? "Ended" : "Not usable"}</Badge>}</span>
+      <span className="row"><Icon name="folder" small /><strong className="spacer">{share.label}</strong>{active ? <span className="share-summary" title={shareSummary(share)}><Badge tone="ok">{shareSummary(share)}</Badge></span> : <Badge>{share.state === "expired" ? "Ended" : "Not usable"}</Badge>}</span>
       <span className="list-row-meta mono">{share.workspace}</span>
       <span className="list-row-meta">With {share.deviceLabel} · {active ? expiryLabel(share.expiresAt) : note}</span>
       {active ? <span className="stack share-switches">
         <span className="row"><span className="spacer small">Sessions{share.readSessions ? share.shareExcerpts ? " · with excerpts" : " · statuses only" : ""}</span><Switch label={`${share.label}: sessions`} checked={share.readSessions} disabled={pending} onChange={(value) => set({ readSessions: value })} /></span>
         {share.readSessions ? <span className="row"><span className="spacer xsmall subtle">Short excerpts of recent prompts and replies</span><Switch label={`${share.label}: excerpts`} checked={share.shareExcerpts} disabled={pending} onChange={(value) => set({ shareExcerpts: value })} /></span> : null}
+        {share.readSessions ? <span className="row"><span className="spacer xsmall subtle">Agents on {peerName} may read whole sessions, as Sources</span><Switch label={`${share.label}: agents may read sessions`} checked={share.agentReads} disabled={pending} onChange={(value) => set({ agentReads: value })} /></span> : null}
         <span className="row"><span className="spacer small">Agent requests<span className="xsmall subtle">{fullAccess ? ` · ${peerName} has Full Access: they start at once` : " · each waits for your Accept"}</span></span><Switch label={`${share.label}: agent requests`} checked={share.agentRequests} disabled={pending} onChange={(value) => set({ agentRequests: value })} /></span>
       </span> : null}
     </span>
     <span className="list-row-side stack">
-      {share.state === "expired" ? <button type="button" className="btn btn-sm" disabled={pending} onClick={() => onUpdate({ readSessions: share.readSessions, shareExcerpts: share.shareExcerpts, agentRequests: share.agentRequests, durationHours: 24 })}>Renew for 1 day</button> : null}
+      {share.state === "expired" ? <button type="button" className="btn btn-sm" disabled={pending} onClick={() => onUpdate({ readSessions: share.readSessions, shareExcerpts: share.shareExcerpts, agentRequests: share.agentRequests, agentReads: share.agentReads, durationHours: 24 })}>Renew for 1 day</button> : null}
       <button type="button" className="btn btn-danger btn-sm" disabled={pending} onClick={onStop} title={`${peerName} can no longer pick this folder, read its sessions or ask to run anything in it`}>Stop sharing</button>
     </span>
   </div>;

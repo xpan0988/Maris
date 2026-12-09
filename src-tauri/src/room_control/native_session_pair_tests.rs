@@ -140,6 +140,8 @@ fn a_remote_session_query_is_answered_only_under_the_hosts_own_permission() {
             session_id: None,
             folder: None,
             refresh: None,
+            tool: None,
+            arguments: None,
         };
         pending.register(&query.request_id, "room-pair", windows_host.as_str());
         native_event(
@@ -203,6 +205,7 @@ fn a_remote_session_query_is_answered_only_under_the_hosts_own_permission() {
             read_sessions: false,
             share_excerpts: false,
             agent_requests: false,
+            agent_reads: false,
         },
         storage::now_ts(),
     )
@@ -230,6 +233,7 @@ fn a_remote_session_query_is_answered_only_under_the_hosts_own_permission() {
                 read_sessions: read,
                 share_excerpts: false,
                 agent_requests: run,
+                agent_reads: false,
                 duration_hours: None,
             },
             storage::now_ts(),

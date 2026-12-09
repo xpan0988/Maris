@@ -340,54 +340,36 @@ pub fn init_database(paths: &AppPaths) -> AppResult<()> {
             updated_at INTEGER NOT NULL
         );
 
-        -- Agent collaborations on this device (`crate::collaboration`): the
-        -- collaboration with its members, and its append-only Journal. An
-        -- entry's JSON carries its delivery state, the only part that changes.
-        CREATE TABLE IF NOT EXISTS collaborations (
-            id TEXT PRIMARY KEY,
-            record_json TEXT NOT NULL,
-            updated_at INTEGER NOT NULL
-        );
-
-        -- This device's user's default execution profile for collaboration
-        -- members (one row, present only while authorised).
+        -- This device's user's default execution profile for Agent runs it
+        -- starts here (one row, present only while authorised).
         CREATE TABLE IF NOT EXISTS execution_defaults (
             id TEXT PRIMARY KEY,
             record_json TEXT NOT NULL,
             updated_at INTEGER NOT NULL
         );
 
-        -- This device's user's preference profile for Agents (one row).
-        CREATE TABLE IF NOT EXISTS user_preferences (
-            id TEXT PRIMARY KEY,
-            record_json TEXT NOT NULL,
-            updated_at INTEGER NOT NULL
-        );
-
-        -- How this device tells its user that a collaboration needs them.
+        -- How this device tells its user that an Agent run needs them.
         CREATE TABLE IF NOT EXISTS notification_settings (
             id TEXT PRIMARY KEY,
             record_json TEXT NOT NULL,
             updated_at INTEGER NOT NULL
         );
 
-        -- Folders where this device's user let Codex members reach the
-        -- network from inside their sandbox (one row per folder).
+        -- Folders where this device's user let Codex reach the network from
+        -- inside its sandbox (one row per folder).
         CREATE TABLE IF NOT EXISTS codex_network_folders (
             path TEXT PRIMARY KEY,
             authorized_at INTEGER NOT NULL
         );
 
-        CREATE TABLE IF NOT EXISTS collaboration_entries (
-            id TEXT PRIMARY KEY,
-            collaboration_id TEXT NOT NULL,
-            seq INTEGER NOT NULL,
-            entry_json TEXT NOT NULL,
+        -- Sessions this device's user attached to a conversation here, for
+        -- its Agent to read (`crate::sources`). One row per conversation.
+        CREATE TABLE IF NOT EXISTS source_grants (
+            conversation TEXT PRIMARY KEY,
+            record_json TEXT NOT NULL,
             updated_at INTEGER NOT NULL
         );
 
-        CREATE INDEX IF NOT EXISTS idx_collaboration_entries
-            ON collaboration_entries(collaboration_id, seq);
         CREATE INDEX IF NOT EXISTS idx_rooms_code_hash ON rooms(room_code_hash);
         CREATE INDEX IF NOT EXISTS idx_rooms_expires_at ON rooms(expires_at);
         CREATE INDEX IF NOT EXISTS idx_room_items_room_id ON room_items(room_id, created_at);
@@ -405,6 +387,7 @@ pub fn init_database(paths: &AppPaths) -> AppResult<()> {
     ensure_authorized_search_folder_schema(&conn)?;
     ensure_workspace_share_schema(&conn)?;
     retire_unattended_grants(&conn)?;
+    retire_collaborations(&conn)?;
     bridge_plan::init_schema(&conn)?;
     migrate_room_statuses(&conn)?;
     backfill_legacy_bridge_peers(&conn)?;
@@ -963,6 +946,10 @@ pub(crate) struct StoredSessionReadGrant {
     /// Whether the device may ask to run native agents here; each run still
     /// waits for this Host's Review unless the device has Full Access.
     pub(crate) agent_requests: bool,
+    /// Whether an Agent on the device may read whole sessions here, turn by
+    /// turn, as Sources. Off unless this Host's user turns it on; never
+    /// implied by `read_sessions` or `share_excerpts`.
+    pub(crate) agent_reads: bool,
     pub(crate) created_at: i64,
     pub(crate) expires_at: i64,
     pub(crate) revoked_at: Option<i64>,
@@ -972,7 +959,7 @@ pub(crate) const MAX_ACTIVE_SESSION_READ_GRANTS: i64 = 32;
 
 const SESSION_READ_COLUMNS: &str = "g.grant_id, g.device_fingerprint, g.bridge_id, g.peer_host_ref,
     g.local_host_ref, g.workspace, g.share_excerpts, g.created_at, g.expires_at, g.revoked_at,
-    g.read_sessions, g.agent_requests";
+    g.read_sessions, g.agent_requests, g.agent_reads";
 
 const SESSION_READ_IS_ACTIVE: &str = "g.revoked_at IS NULL AND g.expires_at > ?1
     AND EXISTS (SELECT 1 FROM trusted_devices d WHERE d.fingerprint = g.device_fingerprint AND d.revoked_at IS NULL)
@@ -993,6 +980,7 @@ fn row_to_session_read_grant(row: &rusqlite::Row<'_>) -> rusqlite::Result<Stored
         revoked_at: row.get(9)?,
         read_sessions: row.get::<_, i64>(10)? != 0,
         agent_requests: row.get::<_, i64>(11)? != 0,
+        agent_reads: row.get::<_, i64>(12)? != 0,
     })
 }
 
@@ -1030,8 +1018,8 @@ pub(crate) fn insert_session_read_grant(
     transaction.execute(
         "INSERT INTO session_read_grants (grant_id, device_fingerprint, bridge_id, peer_host_ref,
             local_host_ref, workspace, share_excerpts, created_at, expires_at, revoked_at,
-            read_sessions, agent_requests)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, ?10, ?11)",
+            read_sessions, agent_requests, agent_reads)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, ?10, ?11, ?12)",
         params![
             &grant.grant_id,
             &grant.device_fingerprint,
@@ -1043,7 +1031,8 @@ pub(crate) fn insert_session_read_grant(
             grant.created_at,
             grant.expires_at,
             i64::from(grant.read_sessions),
-            i64::from(grant.agent_requests)
+            i64::from(grant.agent_requests),
+            i64::from(grant.read_sessions && grant.agent_reads)
         ],
     )?;
     transaction.commit()?;
@@ -1118,18 +1107,20 @@ pub(crate) fn update_session_read_grant(
     read_sessions: bool,
     share_excerpts: bool,
     agent_requests: bool,
+    agent_reads: bool,
     expires_at: Option<i64>,
 ) -> AppResult<bool> {
     Ok(connection(paths)?.execute(
         "UPDATE session_read_grants SET read_sessions = ?2, share_excerpts = ?3,
-            agent_requests = ?4, expires_at = COALESCE(?5, expires_at)
+            agent_requests = ?4, expires_at = COALESCE(?5, expires_at), agent_reads = ?6
          WHERE grant_id = ?1 AND revoked_at IS NULL",
         params![
             grant_id,
             i64::from(read_sessions),
             i64::from(read_sessions && share_excerpts),
             i64::from(agent_requests),
-            expires_at
+            expires_at,
+            i64::from(read_sessions && agent_reads)
         ],
     )? > 0)
 }
@@ -2089,24 +2080,6 @@ pub(crate) fn delete_bridge_peer_native_agent_conversations(
     Ok(keys)
 }
 
-/// One collaboration's record, inserted or replaced.
-pub(crate) fn save_collaboration(paths: &AppPaths, id: &str, record_json: &str) -> AppResult<()> {
-    save_collaboration_in(&connection(paths)?, id, record_json)
-}
-
-fn save_collaboration_in(conn: &Connection, id: &str, record_json: &str) -> AppResult<()> {
-    conn.execute(
-        r#"
-        INSERT INTO collaborations (id, record_json, updated_at) VALUES (?1, ?2, ?3)
-        ON CONFLICT(id) DO UPDATE SET
-            record_json = excluded.record_json,
-            updated_at = excluded.updated_at
-        "#,
-        params![id, record_json, now_ts()],
-    )?;
-    Ok(())
-}
-
 /// The user's default execution profile record, if authorised.
 pub(crate) fn load_execution_default(paths: &AppPaths) -> AppResult<Option<String>> {
     let conn = connection(paths)?;
@@ -2137,30 +2110,6 @@ pub(crate) fn save_execution_default(paths: &AppPaths, record_json: Option<&str>
             conn.execute("DELETE FROM execution_defaults WHERE id = 'default'", [])?;
         }
     }
-    Ok(())
-}
-
-/// The user's preference profile record, if any.
-pub(crate) fn load_user_preferences(paths: &AppPaths) -> AppResult<Option<String>> {
-    let conn = connection(paths)?;
-    let mut statement = conn.prepare("SELECT record_json FROM user_preferences WHERE id = 'default'")?;
-    let mut rows = statement.query([])?;
-    Ok(match rows.next()? {
-        Some(row) => Some(row.get(0)?),
-        None => None,
-    })
-}
-
-pub(crate) fn save_user_preferences(paths: &AppPaths, record_json: &str) -> AppResult<()> {
-    connection(paths)?.execute(
-        r#"
-        INSERT INTO user_preferences (id, record_json, updated_at) VALUES ('default', ?1, ?2)
-        ON CONFLICT(id) DO UPDATE SET
-            record_json = excluded.record_json,
-            updated_at = excluded.updated_at
-        "#,
-        params![record_json, now_ts()],
-    )?;
     Ok(())
 }
 
@@ -2211,98 +2160,31 @@ pub(crate) fn save_codex_network_folder(paths: &AppPaths, path: &str, authorized
     Ok(())
 }
 
-/// Every collaboration's record JSON.
-pub(crate) fn load_collaborations(paths: &AppPaths) -> AppResult<Vec<String>> {
+/// Every conversation's source grant JSON.
+pub(crate) fn load_source_grants(paths: &AppPaths) -> AppResult<Vec<(String, String)>> {
     let conn = connection(paths)?;
-    let records = conn
-        .prepare("SELECT record_json FROM collaborations ORDER BY id")?
-        .query_map([], |row| row.get(0))?
-        .collect::<Result<Vec<String>, _>>()?;
-    Ok(records)
+    let rows = conn
+        .prepare("SELECT conversation, record_json FROM source_grants ORDER BY conversation")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
 }
 
-/// One Journal entry, inserted or (its delivery state changed) replaced.
-pub(crate) fn save_collaboration_entry(
-    paths: &AppPaths,
-    id: &str,
-    collaboration_id: &str,
-    seq: i64,
-    entry_json: &str,
-) -> AppResult<()> {
-    save_collaboration_entry_in(&connection(paths)?, id, collaboration_id, seq, entry_json)
-}
-
-fn save_collaboration_entry_in(
-    conn: &Connection,
-    id: &str,
-    collaboration_id: &str,
-    seq: i64,
-    entry_json: &str,
-) -> AppResult<()> {
-    let changed = conn.execute(
-        r#"
-        INSERT INTO collaboration_entries (id, collaboration_id, seq, entry_json, updated_at)
-        VALUES (?1, ?2, ?3, ?4, ?5)
-        ON CONFLICT(id) DO UPDATE SET
-            entry_json = excluded.entry_json,
-            updated_at = excluded.updated_at
-        WHERE collaboration_entries.collaboration_id = excluded.collaboration_id
-          AND collaboration_entries.seq = excluded.seq
-        "#,
-        params![id, collaboration_id, seq, entry_json, now_ts()],
-    )?;
-    if changed != 1 {
-        return Err(AppError::InvalidInput("Journal entry id already belongs to another entry.".into()));
-    }
-    Ok(())
-}
-
-/// Rewrites the kept Journal and its record together, including when a
-/// peer's entries must be removed or the remaining records re-sealed.
-pub(crate) fn rewrite_collaboration_journal(
-    paths: &AppPaths,
-    id: &str,
-    record_json: &str,
-    entries: &[(String, i64, String)],
-) -> AppResult<()> {
-    let mut conn = connection(paths)?;
-    let tx = conn.transaction()?;
-    save_collaboration_in(&tx, id, record_json)?;
-    tx.execute("DELETE FROM collaboration_entries WHERE collaboration_id = ?1", [id])?;
-    for (entry, seq, json) in entries {
-        save_collaboration_entry_in(&tx, entry, id, *seq, json)?;
-    }
-    tx.commit()?;
-    Ok(())
-}
-
-/// One collaboration's Journal, oldest first.
-pub(crate) fn load_collaboration_entries(
-    paths: &AppPaths,
-    collaboration_id: &str,
-) -> AppResult<Vec<String>> {
+/// One conversation's source grant, replaced, or (`None`) removed.
+pub(crate) fn save_source_grant(paths: &AppPaths, conversation: &str, record_json: Option<&str>) -> AppResult<()> {
     let conn = connection(paths)?;
-    let entries = conn
-        .prepare(
-            "SELECT entry_json FROM collaboration_entries
-             WHERE collaboration_id = ?1 ORDER BY seq",
-        )?
-        .query_map([collaboration_id], |row| row.get(0))?
-        .collect::<Result<Vec<String>, _>>()?;
-    Ok(entries)
-}
-
-/// Deletes a collaboration and its whole Journal. The members' native
-/// conversations are untouched.
-pub(crate) fn delete_collaboration(paths: &AppPaths, id: &str) -> AppResult<()> {
-    let mut conn = connection(paths)?;
-    let transaction = conn.transaction()?;
-    transaction.execute(
-        "DELETE FROM collaboration_entries WHERE collaboration_id = ?1",
-        [id],
-    )?;
-    transaction.execute("DELETE FROM collaborations WHERE id = ?1", [id])?;
-    transaction.commit()?;
+    match record_json {
+        Some(json) => {
+            conn.execute(
+                "INSERT INTO source_grants (conversation, record_json, updated_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(conversation) DO UPDATE SET record_json = excluded.record_json, updated_at = excluded.updated_at",
+                params![conversation, json, now_ts()],
+            )?;
+        }
+        None => {
+            conn.execute("DELETE FROM source_grants WHERE conversation = ?1", params![conversation])?;
+        }
+    }
     Ok(())
 }
 
@@ -4035,6 +3917,7 @@ pub fn migrate_bridge_payload_keys(paths: &AppPaths, master_key: &[u8; 32]) -> A
 /// collaboration's Journal shared with that device): the Bridge's payload
 /// key, created when missing. None once the Bridge is burned or gone, so
 /// sealed data is unreadable after Burn, which deletes this key.
+#[cfg(test)]
 pub(crate) fn bridge_sealing_key(
     paths: &AppPaths,
     master_key: &[u8; 32],
@@ -4795,6 +4678,25 @@ fn ensure_workspace_share_schema(conn: &Connection) -> AppResult<()> {
             [],
         )?;
     }
+    // Agents reading whole sessions came later: off for every earlier share.
+    if !columns.iter().any(|column| column == "agent_reads") {
+        conn.execute(
+            "ALTER TABLE session_read_grants ADD COLUMN agent_reads INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
+    Ok(())
+}
+
+/// Collaborations were retired before any release (Sources replaced them):
+/// their records and Journals are removed.
+fn retire_collaborations(conn: &Connection) -> AppResult<()> {
+    conn.execute_batch(
+        "DROP INDEX IF EXISTS idx_collaboration_entries;
+         DROP TABLE IF EXISTS collaboration_entries;
+         DROP TABLE IF EXISTS collaborations;
+         DROP TABLE IF EXISTS user_preferences;",
+    )?;
     Ok(())
 }
 

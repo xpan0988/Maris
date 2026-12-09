@@ -68,6 +68,8 @@ impl RuntimePairV1 {
                     session_id: None,
                     folder: Some(folder.into()),
                     refresh: None,
+                    tool: None,
+                    arguments: None,
                 },
             )
             .await

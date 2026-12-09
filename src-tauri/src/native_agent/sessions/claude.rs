@@ -27,8 +27,8 @@ use super::{
     derive_status, in_workspaces, now_ms, quote, workspace_evidence, workspace_statements,
     ActivitySummaryV1, EvidenceBasisV1, EvidenceV1, LastTurnObservationV1, LastTurnV1,
     LiveObservationV1, LiveStateV1, NativeSessionSnapshotV1, NativeSessionV1,
-    ProviderObservationV1, SnapshotEntryV1, MAX_CHANGED_FILES, MAX_QUOTE_CHARS, MAX_RECENT,
-    MAX_SESSIONS, MAX_TITLE_CHARS, PROVIDER_CLAUDE_CODE,
+    ProviderObservationV1, SnapshotEntryV1, SourceHistoryV1, MAX_CHANGED_FILES, MAX_QUOTE_CHARS,
+    MAX_RECENT, MAX_SESSIONS, MAX_TITLE_CHARS, PROVIDER_CLAUDE_CODE,
 };
 use crate::error::AppResult;
 use crate::native_agent::agent_config::{
@@ -262,6 +262,27 @@ impl ClaudeSessionSourceV1 {
             native_default: matches!(workspaces, [_]).then(native_default),
         };
         (sessions, observation)
+    }
+
+    /// The whole session, turn by turn, for a Source: the main chain of its
+    /// transcript (sub-agent side chains are left out).
+    pub(crate) fn source_history(
+        &self,
+        workspaces: &[PathBuf],
+        session_id: &str,
+    ) -> AppResult<Option<SourceHistoryV1>> {
+        if !valid_session_id(session_id) {
+            return Ok(None);
+        }
+        let Some((path, workspace)) = workspaces.iter().find_map(|workspace| {
+            let path = self
+                .project_dir(workspace)?
+                .join(format!("{session_id}.jsonl"));
+            path.is_file().then(|| (path, workspace.clone()))
+        }) else {
+            return Ok(None);
+        };
+        Ok(source_history_of(&path, &workspace))
     }
 
     pub(crate) fn inspect(
@@ -773,6 +794,11 @@ pub(in crate::native_agent) fn project_dir(config_dir: &Path, workspace: &Path) 
     config_dir.join("projects").join(encoded)
 }
 
+#[cfg(test)]
+pub(crate) fn project_dir_for_tests(config_dir: &Path, workspace: &Path) -> PathBuf {
+    project_dir(config_dir, workspace)
+}
+
 /// The directory a transcript records its session ran in.
 pub(in crate::native_agent) fn transcript_cwd(path: &Path) -> Option<String> {
     read_transcript(path)?.cwd
@@ -837,6 +863,78 @@ pub(in crate::native_agent) fn turn_after_prompt(
         };
         (outcome, reply)
     })
+}
+
+/// One transcript read turn by turn: a user entry with text begins a turn
+/// (a tool result does not); assistant text is the reply; each tool use is
+/// a line, and an edit names its file.
+pub(in crate::native_agent) fn source_history_of(path: &Path, workspace: &Path) -> Option<SourceHistoryV1> {
+    let file = fs::File::open(path).ok()?;
+    let size = file.metadata().ok()?.len();
+    let reader = BufReader::new(file.take(MAX_TRANSCRIPT_BYTES));
+    let mut history = SourceHistoryV1 { workspace: workspace.to_path_buf(), ..SourceHistoryV1::default() };
+    for line in reader.split(b'\n') {
+        let Ok(line) = line else { break };
+        let Ok(entry) = serde_json::from_slice::<Value>(&line) else {
+            continue;
+        };
+        let kind = entry.get("type").and_then(Value::as_str).unwrap_or("");
+        if !matches!(kind, "user" | "assistant")
+            || entry.get("isSidechain").and_then(Value::as_bool) == Some(true)
+        {
+            continue;
+        }
+        let at = entry.get("timestamp").and_then(Value::as_str).and_then(parse_time_ms);
+        let blocks: Vec<Value> = match entry.pointer("/message/content") {
+            Some(Value::String(text)) => vec![serde_json::json!({"type": "text", "text": text})],
+            Some(Value::Array(blocks)) => blocks.clone(),
+            _ => Vec::new(),
+        };
+        if kind == "user" {
+            let text: Vec<&str> = blocks
+                .iter()
+                .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
+                .filter_map(|block| block.get("text").and_then(Value::as_str))
+                .collect();
+            if !text.is_empty() {
+                history.begin(at, &text.join("\n"));
+            }
+            for block in &blocks {
+                if block.get("type").and_then(Value::as_str) == Some("tool_result")
+                    && block.get("is_error").and_then(Value::as_bool) == Some(true)
+                {
+                    history.tool(at, "(the tool call above failed)");
+                }
+            }
+            continue;
+        }
+        for block in &blocks {
+            match block.get("type").and_then(Value::as_str) {
+                Some("text") => {
+                    if let Some(text) = block.get("text").and_then(Value::as_str).filter(|text| !text.trim().is_empty()) {
+                        history.reply(at, text);
+                    }
+                }
+                Some("tool_use") => {
+                    let name = block.get("name").and_then(Value::as_str).unwrap_or("tool");
+                    let input = block.get("input").cloned().unwrap_or(Value::Null);
+                    let detail = ["command", "file_path", "notebook_path", "pattern", "url", "query", "description"]
+                        .iter()
+                        .find_map(|key| input.get(*key).and_then(Value::as_str))
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| input.to_string());
+                    history.tool(at, &format!("{name}: {detail}"));
+                    if matches!(name, "Edit" | "Write" | "MultiEdit" | "NotebookEdit") {
+                        if let Some(file) = input.get("file_path").or_else(|| input.get("notebook_path")).and_then(Value::as_str) {
+                            history.changed(at, file);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    Some(history.finish(size <= MAX_TRANSCRIPT_BYTES))
 }
 
 fn entry_text(entry: &Value) -> String {

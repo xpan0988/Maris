@@ -32,6 +32,7 @@ import { Bubble, Composer, ConversationHeader, ConversationThread, SystemLine } 
 import type { NativeAgentController } from "./NativeAgentPanel";
 import type { SessionRef, SessionSnapshot } from "./NativeSessionsCard";
 import { Badge, Dot, Icon, type Tone } from "./ui";
+import type { SourceInput } from "../../lib/runs";
 
 const STATUS_TONE: Record<string, Tone> = { live: "live", done: "ok", warning: "warn", unknown: "neutral" };
 
@@ -46,7 +47,7 @@ const drafts = new Map<string, string>();
  * session is always the one named here, by provider and id; continuing it
  * runs in the session itself, once, only while it still ends where it was
  * read, and on another device only after its user accepts. */
-export function SessionConversation({ roomId, agent, peers, members, target, session, folder, share, onBack }: {
+export function SessionConversation({ roomId, agent, peers, members, target, session, folder, share, onBack, onContinueWith }: {
   roomId: string;
   agent: NativeAgentController;
   peers: readonly BridgePeerSession[];
@@ -60,6 +61,8 @@ export function SessionConversation({ roomId, agent, peers, members, target, ses
    * last listed it (`null`: no longer listed; omitted: not known). */
   share?: SharedWorkspace | null;
   onBack?: () => void;
+  /** Starts a conversation on this device that may read this session. */
+  onContinueWith?: (source: SourceInput) => void;
 }) {
   const remote = target === "local" ? null : peers.find((peer) => peer.hostRef === target) ?? null;
   const hostName = target === "local" ? "this device" : remote?.displayName ?? members.find((peer) => peer.hostRef === target)?.displayName ?? "the other device";
@@ -124,6 +127,14 @@ export function SessionConversation({ roomId, agent, peers, members, target, ses
     : remote === null && target !== "local" ? { allowed: false, reason: `${hostName} is not connected right now.` }
       : continuationAvailability(view, !route, hostName, share);
   const certain = view?.resume.verdict === "safe";
+  // As a Source for a conversation here: on another device, only where it
+  // lets Agents on this device read whole sessions.
+  const continueBlocked = target === "local" ? undefined
+    : !route ? `${hostName} is not connected right now.`
+      : !share?.agentReads ? `${hostName} has not let Agents here read its sessions in this folder. On ${hostName}, turn on “Agents may read sessions” for this share.` : undefined;
+  const continueSource: SourceInput | null = !view || continueBlocked ? null
+    : target === "local" ? { provider: view.provider, sessionId: view.sessionId, title: view.title ?? "", location: { kind: "local", folder } }
+      : route && share ? { provider: view.provider, sessionId: view.sessionId, title: view.title ?? "", location: { kind: "remote", roomId, hostRef: route.hostRef, deviceLabel: hostName, scopeRef: share.scopeRef, folderLabel: share.label } } : null;
 
   const optionsSupported = !!view && sessionOptionsSupported(view.provider);
   // Codex runs only a model it lists (it would keep any other in the
@@ -162,6 +173,7 @@ export function SessionConversation({ roomId, agent, peers, members, target, ses
       subtitle={view ? <>{providerLabel(view.provider)} · {view.workspaceLabel}{view.gitBranch ? ` · ${view.gitBranch}` : ""} · {hostName}</> : hostName}
       side={<>
         {status ? <span title={status.explanation}><Badge tone={STATUS_TONE[status.tone]}>{status.label}</Badge></span> : null}
+        {onContinueWith && view ? <button type="button" className="btn btn-sm" disabled={!continueSource} title={continueSource ? "Start a conversation on this device whose Agent may read this session" : continueBlocked} onClick={() => continueSource && onContinueWith(continueSource)}>Continue with…</button> : null}
         <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label="Look again" title="Read the session again" disabled={busy} onClick={() => void read()}><Icon name="refresh" /></button>
         <button type="button" className={`btn btn-ghost btn-icon btn-sm${details ? " active" : ""}`} aria-label="Details" title="Details and evidence" aria-pressed={details} onClick={() => setDetails(!details)}><Icon name="info" /></button>
       </>}

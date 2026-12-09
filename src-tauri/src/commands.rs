@@ -934,6 +934,8 @@ pub async fn read_remote_native_model_catalogs(
             session_id: None,
             folder: None,
             refresh: refresh.filter(|refresh| *refresh),
+            tool: None,
+            arguments: None,
         },
         &state,
     )
@@ -1079,6 +1081,8 @@ pub async fn discover_remote_native_sessions(
             session_id: None,
             folder: None,
             refresh: None,
+            tool: None,
+            arguments: None,
         },
         &state,
     )
@@ -1111,6 +1115,8 @@ pub async fn inspect_remote_native_session(
             session_id: Some(session_id),
             refresh: None,
             folder: None,
+            tool: None,
+            arguments: None,
         },
         &state,
     )
@@ -1166,6 +1172,8 @@ pub async fn list_remote_shared_workspaces(
             refresh: None,
             session_id: None,
             folder: None,
+            tool: None,
+            arguments: None,
         },
         &state,
     )
@@ -1200,6 +1208,8 @@ pub async fn open_remote_folder(
             scope_ref: None,
             session_id: None,
             folder: Some(folder.trim().to_owned()),
+            tool: None,
+            arguments: None,
         },
         &state,
     )
@@ -1295,9 +1305,9 @@ pub fn start_native_codex_task(
     options: Option<crate::native_agent::NativeSessionOptionsV1>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
-    crate::collaboration::start_user_turn(
+    crate::runs::start_local_turn(
         &state,
-        crate::collaboration::ProviderV1::Codex,
+        crate::runs::ProviderV1::Codex,
         std::path::Path::new(&workspace),
         &task,
         new_conversation.unwrap_or(false),
@@ -1318,9 +1328,9 @@ pub fn start_native_claude_code_task(
     options: Option<crate::native_agent::NativeSessionOptionsV1>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
-    crate::collaboration::start_user_turn(
+    crate::runs::start_local_turn(
         &state,
-        crate::collaboration::ProviderV1::ClaudeCode,
+        crate::runs::ProviderV1::ClaudeCode,
         std::path::Path::new(&workspace),
         &task,
         new_conversation.unwrap_or(false),
@@ -1329,137 +1339,9 @@ pub fn start_native_claude_code_task(
     .map_err(|error| error.message())
 }
 
-// --- Agent collaborations (`crate::collaboration`) ---------------------------
+// --- Run settings (`crate::runs`) -----------------------------------------
 
-fn collaboration_view(
-    state: &AppState,
-    collaboration_id: &str,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    // A link whose Bridge pin changed (forgotten, re-paired) ends at once.
-    crate::collaboration::remote::settle(state);
-    // A grant that expired shows as ended, even before the scheduler's tick.
-    let _ = state
-        .collaborations
-        .lock()
-        .settle_grants(crate::storage::now_ts());
-    let runtime = crate::collaboration::member_runtime(state);
-    state
-        .collaborations
-        .lock()
-        .view(collaboration_id, runtime)
-        .map_err(|error| error.message())
-}
-
-/// Starts, off the command thread, whatever the change made possible, and
-/// sends what a linked device should now know.
-fn drive_collaborations(state: &Arc<AppState>) {
-    let runtime = state.clone();
-    std::thread::spawn(move || crate::collaboration::drive(&runtime));
-    crate::collaboration::remote::sync_soon(state);
-}
-
-#[tauri::command]
-pub fn list_collaborations(
-    state: State<'_, Arc<AppState>>,
-) -> Vec<crate::collaboration::CollaborationSummaryV1> {
-    let runtime = crate::collaboration::member_runtime(&state);
-    state.collaborations.lock().list(runtime)
-}
-
-#[tauri::command]
-pub fn get_collaboration(
-    collaboration_id: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    collaboration_view(&state, &collaboration_id)
-}
-
-/// Groups Pastey conversations of this device (one per provider per
-/// folder) into a collaboration.
-#[tauri::command]
-pub fn create_collaboration(
-    name: String,
-    goal: String,
-    members: Vec<crate::collaboration::MemberInputV1>,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    let id = state
-        .collaborations
-        .lock()
-        .create(&name, &goal, members)
-        .map_err(|error| error.message())?;
-    collaboration_view(&state, &id)
-}
-
-#[tauri::command]
-pub fn set_collaboration_state(
-    collaboration_id: String,
-    collaboration_state: crate::collaboration::CollaborationStateV1,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    // Ending asks the turns the collaboration started to stop, through
-    // Stop's own cancellation (their outcome shows when they really end).
-    let started = if collaboration_state == crate::collaboration::CollaborationStateV1::Ended {
-        state
-            .collaborations
-            .lock()
-            .started_turns(&collaboration_id)
-            .map_err(|error| error.message())?
-    } else {
-        Vec::new()
-    };
-    state
-        .collaborations
-        .lock()
-        .set_state(&collaboration_id, collaboration_state)
-        .map_err(|error| error.message())?;
-    if !started.is_empty() {
-        state
-            .native_agents
-            .lock()
-            .stop_tasks_with_code(&started, "native_agent_cancel_requested");
-    }
-    drive_collaborations(&state);
-    collaboration_view(&state, &collaboration_id)
-}
-
-/// Stops the turn running for this device's member `alias`, through Stop's
-/// own cancellation: Pastey's authority over the turn ends now, the native
-/// interrupt is requested, and the folder is released when the turn really
-/// ends (the member card shows it until then). A turn the collaboration
-/// started pauses the member.
-/// A command the harness keeps running in the background is not stopped by
-/// the interrupt (Codex's unified exec, seen in X4): the turn's end reports
-/// it, and Maris does not stop processes.
-#[tauri::command]
-pub fn stop_collaboration_member(
-    collaboration_id: String,
-    alias: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    let folder = state
-        .collaborations
-        .lock()
-        .local_member_folder(&collaboration_id, &alias)
-        .map_err(|error| error.message())?;
-    {
-        let mut natives = state.native_agents.lock();
-        // A running turn, or one whose outcome is unknown and that still
-        // holds the folder: Stop is what resolves it (its outcome stays
-        // unknown; nothing is inferred).
-        let task_id = natives
-            .running_turn(&folder)
-            .map(|running| running.task_id)
-            .or_else(|| natives.unresolved_turn(&folder))
-            .ok_or_else(|| format!("No turn of {alias} is running."))?;
-        natives
-            .cancel_task(&task_id)
-            .map_err(|error| error.message())?;
-    }
-    collaboration_view(&state, &collaboration_id)
-}
-
-/// The execution presets Pastey offers (native settings only).
+/// The execution presets Maris offers (native settings only).
 #[tauri::command]
 pub fn list_execution_presets() -> Vec<crate::native_agent::execution_profile::ExecutionProfileV1> {
     vec![
@@ -1470,129 +1352,29 @@ pub fn list_execution_presets() -> Vec<crate::native_agent::execution_profile::E
 
 /// This device's user's authorised default execution profile, if any.
 #[tauri::command]
-pub fn get_execution_default(
-    state: State<'_, Arc<AppState>>,
-) -> Option<crate::collaboration::ExecutionDefaultV1> {
-    state.collaborations.lock().execution_default()
+pub fn get_execution_default(state: State<'_, Arc<AppState>>) -> Option<crate::runs::ExecutionDefaultV1> {
+    state.runs.execution_default()
 }
 
 /// Authorises (with `confirmed`, after the user saw exactly what it passes)
-/// or revokes (`profile` absent) the default every collaboration member
-/// inherits. A local command only: nothing a peer sends reaches it.
+/// or revokes (`profile` absent) the default every Agent run this user
+/// starts on this device passes. A local command only: nothing a peer sends
+/// reaches it.
 #[tauri::command]
 pub fn set_execution_default(
     profile: Option<crate::native_agent::execution_profile::ExecutionProfileV1>,
     confirmed: bool,
     state: State<'_, Arc<AppState>>,
-) -> Result<Option<crate::collaboration::ExecutionDefaultV1>, String> {
-    let mut collaborations = state.collaborations.lock();
-    collaborations
-        .set_execution_default(profile, confirmed)
-        .map_err(|error| error.message())?;
-    Ok(collaborations.execution_default())
+) -> Result<Option<crate::runs::ExecutionDefaultV1>, String> {
+    state.runs.set_execution_default(profile, confirmed).map_err(|error| error.message())
 }
 
-/// Sets a collaboration's execution choice, or one member's (`alias`).
-#[tauri::command]
-pub fn set_collaboration_execution(
-    collaboration_id: String,
-    alias: Option<String>,
-    choice: crate::collaboration::ExecutionChoiceInputV1,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    state
-        .collaborations
-        .lock()
-        .set_execution(&collaboration_id, alias.as_deref(), choice)
-        .map_err(|error| error.message())?;
-    collaboration_view(&state, &collaboration_id)
-}
-
-/// Checks, without a model call, whether every member of a collaboration
-/// is ready: installed, signed in, its folder usable and trusted, and what
-/// it is configured to do. May take a few seconds.
-#[tauri::command]
-pub async fn check_collaboration_readiness(
-    collaboration_id: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<Vec<crate::collaboration::readiness::MemberReadinessV1>, String> {
-    let state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::collaboration::readiness::check(&state, &collaboration_id).map_err(|error| error.message())
-    })
-    .await
-    .map_err(|error| error.to_string())?
-}
-
-/// Releases a collaboration after checking every member again: member
-/// turns may start, and each member's facts reach the others in the note.
-#[tauri::command]
-pub async fn release_collaboration(
-    collaboration_id: String,
-    plan_first: Option<bool>,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    let state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let readiness = crate::collaboration::readiness::check(&state, &collaboration_id).map_err(|error| error.message())?;
-        state
-            .collaborations
-            .lock()
-            .release(&collaboration_id, &readiness, plan_first.unwrap_or(false))
-            .map_err(|error| error.message())?;
-        drive_collaborations(&state);
-        collaboration_view(&state, &collaboration_id)
-    })
-    .await
-    .map_err(|error| error.to_string())?
-}
-
-/// This device's user's preference profile for Agents, if any.
-#[tauri::command]
-pub fn get_user_preferences(
-    state: State<'_, Arc<AppState>>,
-) -> Option<crate::collaboration::preferences::PreferencesV1> {
-    state.collaborations.lock().preferences()
-}
-
-/// Saves the preference profile as a new version: guidance Agents
-/// interpret, never permission.
-#[tauri::command]
-pub fn set_user_preferences(
-    preferences: crate::collaboration::preferences::PreferencesInputV1,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::preferences::PreferencesV1, String> {
-    state
-        .collaborations
-        .lock()
-        .set_preferences(preferences)
-        .map_err(|error| error.message())
-}
-
-/// The user adopts a plan revision without structural problems, ending a
-/// planning round that did not converge (an explicit decision).
-#[tauri::command]
-pub fn adopt_collaboration_plan(
-    collaboration_id: String,
-    revision: u32,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    state
-        .collaborations
-        .lock()
-        .adopt_by_user(&collaboration_id, revision)
-        .map_err(|error| error.message())?;
-    drive_collaborations(&state);
-    collaboration_view(&state, &collaboration_id)
-}
-
-/// Folders where Codex collaboration members may use the network from
-/// inside their sandbox: `[path, authorised at]`.
+/// Folders where this device's user let Codex reach the network from
+/// inside its sandbox: `[path, authorised at]`.
 #[tauri::command]
 pub fn list_codex_network_folders(state: State<'_, Arc<AppState>>) -> Vec<(String, i64)> {
     state
-        .collaborations
-        .lock()
+        .runs
         .codex_network_folders()
         .into_iter()
         .map(|(path, at)| (path.to_string_lossy().into_owned(), at))
@@ -1600,8 +1382,7 @@ pub fn list_codex_network_folders(state: State<'_, Arc<AppState>>) -> Vec<(Strin
 }
 
 /// Allows (after the user confirmed it means any host) or withdraws network
-/// for Codex members in one folder and those inside it. A local command
-/// only: nothing a peer sends reaches it.
+/// for Codex in one folder and those inside it. A local command only.
 #[tauri::command]
 pub fn set_codex_network_folder(
     folder: String,
@@ -1609,48 +1390,37 @@ pub fn set_codex_network_folder(
     confirmed: bool,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state
-        .collaborations
-        .lock()
-        .set_codex_network_folder(&folder, allow, confirmed)
-        .map_err(|error| error.message())
+    state.runs.set_codex_network_folder(&folder, allow, confirmed).map_err(|error| error.message())
 }
 
-/// How this device tells its user that a collaboration needs them.
+/// How this device tells its user about the runs they started.
 #[tauri::command]
-pub fn get_notification_settings(
-    state: State<'_, Arc<AppState>>,
-) -> crate::collaboration::notify::NotificationSettingsV1 {
-    state.collaborations.lock().notification_settings()
+pub fn get_notification_settings(state: State<'_, Arc<AppState>>) -> crate::runs::notify::NotificationSettingsV1 {
+    state.runs.notification_settings()
 }
 
 /// Sets them: a local notification, and an optional program the user
-/// chose (by full path), which gets only "something needs you" unless the
-/// user allowed details. A local command only.
+/// chose (by full path), which gets only what kind of event happened unless
+/// the user allowed details. A local command only.
 #[tauri::command]
 pub fn set_notification_settings(
-    settings: crate::collaboration::notify::NotificationSettingsV1,
+    settings: crate::runs::notify::NotificationSettingsV1,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state
-        .collaborations
-        .lock()
-        .set_notification_settings(settings)
-        .map_err(|error| error.message())
+    state.runs.set_notification_settings(settings).map_err(|error| error.message())
 }
 
 /// Sends a test notification through the chosen channels; what failed.
 #[tauri::command]
 pub async fn test_notification(state: State<'_, Arc<AppState>>) -> Result<Vec<String>, String> {
-    let settings = state.collaborations.lock().notification_settings();
+    let settings = state.runs.notification_settings();
     tauri::async_runtime::spawn_blocking(move || {
-        crate::collaboration::notify::send(
+        crate::runs::notify::send(
             &settings,
-            &[crate::collaboration::notify::NeedsYouV1 {
-                key: "test".into(),
-                collaboration: "Test".into(),
-                kind: "problem",
-                member: None,
+            &[crate::runs::notify::NeedsYouV1 {
+                place: "Test".into(),
+                kind: "test",
+                agent: None,
                 text: "This is a test. Nothing needs you.".into(),
             }],
         )
@@ -1659,204 +1429,111 @@ pub async fn test_notification(state: State<'_, Arc<AppState>>) -> Result<Vec<St
     .map_err(|error| error.to_string())
 }
 
-/// Sets one collaboration's own preferences, beside the profile.
-#[tauri::command]
-pub fn set_collaboration_preferences(
-    collaboration_id: String,
-    note: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    state
-        .collaborations
-        .lock()
-        .set_preferences_note(&collaboration_id, &note)
-        .map_err(|error| error.message())?;
-    collaboration_view(&state, &collaboration_id)
-}
+// --- Sources (`crate::sources`) -------------------------------------------
 
-/// Gives this device's members of a collaboration Maris's collaboration
-/// tools (the MCP binding), or takes them away; text blocks always remain.
-/// `pull`: other members' messages arrive as a line to read with `read`.
-#[tauri::command]
-pub fn set_collaboration_tools(
-    collaboration_id: String,
-    enabled: bool,
-    pull: Option<bool>,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    state
-        .collaborations
-        .lock()
-        .set_binding(&collaboration_id, enabled, pull.unwrap_or(false))
-        .map_err(|error| error.message())?;
-    collaboration_view(&state, &collaboration_id)
-}
-
-/// A collaboration's communication and execution, measured from its Journal:
-/// counts and times only, no content.
-#[tauri::command]
-pub fn get_collaboration_metrics(
-    collaboration_id: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::metrics::CollaborationMetricsV1, String> {
-    state.collaborations.lock().metrics(&collaboration_id).map_err(|error| error.message())
-}
-
-/// Lets this device's members ask Maris to attest published values against
-/// their own harness's command output, or no longer (off by default).
-#[tauri::command]
-pub fn set_collaboration_attestation(
-    collaboration_id: String,
-    enabled: bool,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    state
-        .collaborations
-        .lock()
-        .set_attestation(&collaboration_id, enabled)
-        .map_err(|error| error.message())?;
-    collaboration_view(&state, &collaboration_id)
-}
-
-/// Sets the model and effort of every turn the collaboration starts for
-/// this device's member `alias` (empty: the Agent's own default).
-#[tauri::command]
-pub fn set_collaboration_member_options(
-    collaboration_id: String,
-    alias: String,
-    model: Option<String>,
-    effort: Option<String>,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    let options = crate::native_agent::NativeSessionOptionsV1 {
-        model: model.filter(|model| !model.trim().is_empty()),
-        effort: effort.filter(|effort| !effort.trim().is_empty()),
+fn source_conversation(provider: &str, workspace: &str) -> Result<String, String> {
+    let provider = match provider {
+        crate::native_agent::sessions::PROVIDER_CODEX | crate::native_agent::sessions::PROVIDER_CLAUDE_CODE => provider,
+        _ => return Err("Unknown native Agent provider.".into()),
     };
-    state
-        .collaborations
-        .lock()
-        .set_member_options(&collaboration_id, &alias, options)
-        .map_err(|error| error.message())?;
-    collaboration_view(&state, &collaboration_id)
+    let workspace = std::path::Path::new(&workspace)
+        .canonicalize()
+        .map_err(|_| "That folder is unavailable.".to_string())?;
+    Ok(crate::sources::conversation_key(provider, &workspace))
 }
 
-/// Deletes a collaboration and its Journal; its members' conversations stay.
+/// The sessions this device's user attached to their conversation of
+/// `provider` in `workspace`. Local only.
 #[tauri::command]
-pub fn delete_collaboration(
-    collaboration_id: String,
+pub fn list_conversation_sources(
+    provider: String,
+    workspace: String,
     state: State<'_, Arc<AppState>>,
-) -> Result<(), String> {
-    state
-        .collaborations
-        .lock()
-        .delete(&collaboration_id)
-        .map_err(|error| error.message())
+) -> Result<Vec<crate::sources::SourceV1>, String> {
+    Ok(state.sources.list(&source_conversation(&provider, &workspace)?))
 }
 
-/// A message this device's user writes to a member: delivered at the
-/// member's next turn boundary, without another approval.
+/// Attaches one session the user chose, so the Agent of that conversation
+/// may read it with the Source tools from its next turn. Read-only; a
+/// remote session stays subject to its device's share on every read. Local
+/// only: nothing a peer sends reaches it.
 #[tauri::command]
-pub fn send_collaboration_message(
-    collaboration_id: String,
-    to: String,
-    text: String,
+pub fn attach_conversation_source(
+    provider: String,
+    workspace: String,
+    source: crate::sources::SourceInputV1,
     state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    state
-        .collaborations
-        .lock()
-        .user_message(&collaboration_id, &to, &text)
-        .map_err(|error| error.message())?;
-    drive_collaborations(&state);
-    collaboration_view(&state, &collaboration_id)
+) -> Result<Vec<crate::sources::SourceV1>, String> {
+    let key = source_conversation(&provider, &workspace)?;
+    state.sources.attach(&state.paths, &key, source).map_err(|error| error.message())
 }
 
-/// Approves messages between members that wait for this device's user.
+/// Detaches one source (`id`), or all of them. Reads stop at once, even in
+/// a turn that is running.
 #[tauri::command]
-pub fn approve_collaboration_messages(
-    collaboration_id: String,
-    entry_ids: Vec<String>,
+pub fn detach_conversation_source(
+    provider: String,
+    workspace: String,
+    id: Option<String>,
     state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    state
-        .collaborations
-        .lock()
-        .approve(&collaboration_id, &entry_ids)
-        .map_err(|error| error.message())?;
-    drive_collaborations(&state);
-    collaboration_view(&state, &collaboration_id)
+) -> Result<Vec<crate::sources::SourceV1>, String> {
+    let key = source_conversation(&provider, &workspace)?;
+    state.sources.detach(&key, id.as_deref()).map_err(|error| error.message())
 }
 
-#[tauri::command]
-pub fn dismiss_collaboration_entry(
-    collaboration_id: String,
-    entry_id: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    state
-        .collaborations
-        .lock()
-        .dismiss(&collaboration_id, &entry_id)
-        .map_err(|error| error.message())?;
-    collaboration_view(&state, &collaboration_id)
-}
-
-#[tauri::command]
-pub fn resume_collaboration_member(
-    collaboration_id: String,
-    alias: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    state
-        .collaborations
-        .lock()
-        .resume_member(&collaboration_id, &alias)
-        .map_err(|error| error.message())?;
-    drive_collaborations(&state);
-    collaboration_view(&state, &collaboration_id)
-}
-
-/// Lets a member take up to `turns` turns within `hours` without an
-/// approval, using this device's provider account and the conversation's own
-/// native permissions. A local command only: nothing a peer sends grants it.
-#[tauri::command]
-pub fn set_collaboration_grant(
-    collaboration_id: String,
-    alias: String,
-    turns: u8,
-    hours: u8,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    state
-        .collaborations
-        .lock()
-        .set_grant(&collaboration_id, &alias, turns, hours, crate::storage::now_ts())
-        .map_err(|error| error.message())?;
-    drive_collaborations(&state);
-    collaboration_view(&state, &collaboration_id)
-}
-
-/// Withdraws a member's auto grant: its messages wait for approval again.
-#[tauri::command]
-pub fn withdraw_collaboration_grant(
-    collaboration_id: String,
-    alias: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    state
-        .collaborations
-        .lock()
-        .withdraw_grant(&collaboration_id, &alias)
-        .map_err(|error| error.message())?;
-    crate::collaboration::remote::sync_soon(&state);
-    collaboration_view(&state, &collaboration_id)
-}
-
-/// Items in every collaboration that wait for this device's user.
-#[tauri::command]
-pub fn collaboration_needs_you_count(state: State<'_, Arc<AppState>>) -> usize {
-    let runtime = crate::collaboration::member_runtime(&state);
-    state.collaborations.lock().needs_you_total_with(runtime)
+/// One Source tool call on a session of a paired device, for a running
+/// turn here: answered there only while that folder's share lets Agents
+/// read sessions.
+pub(crate) async fn remote_source_read(
+    state: &Arc<AppState>,
+    room_id: &str,
+    host_ref: &str,
+    scope_ref: &str,
+    provider: &str,
+    session_id: &str,
+    tool: &str,
+    arguments: &crate::sources::ToolArgsV1,
+) -> Result<String, String> {
+    use crate::native_agent::sessions::remote::{RemoteSessionOperationV1, RemoteSessionOutcomeV1, RemoteSessionQueryV1};
+    let target = crate::host_identity::HostRef::parse_peer(host_ref.to_owned(), &state.local_host_ref)
+        .map_err(|_| "That device is not reachable now.".to_string())?;
+    let session = state
+        .resolve_current_remote_host_session(room_id, &target)
+        .await
+        .map_err(|_| "That device is not reachable now.".to_string())?;
+    let _ = present_device_identity_over(state.clone(), session.binding()).await;
+    let mut arguments = arguments.clone();
+    arguments.source = None;
+    let answer = session
+        .request_native_sessions(
+            state.clone(),
+            RemoteSessionQueryV1 {
+                schema_version: String::new(),
+                request_id: String::new(),
+                target_host_ref: String::new(),
+                operation: RemoteSessionOperationV1::Read,
+                provider: Some(provider.to_owned()),
+                text: None,
+                active_within_secs: None,
+                scope_ref: Some(scope_ref.to_owned()),
+                session_id: Some(session_id.to_owned()),
+                folder: None,
+                refresh: None,
+                tool: Some(tool.to_owned()),
+                arguments: Some(arguments),
+            },
+        )
+        .await
+        .map_err(|_| "That device did not answer.".to_string())?;
+    match answer.outcome {
+        RemoteSessionOutcomeV1::Ok => answer.text.ok_or_else(|| "That device did not answer.".to_string()),
+        RemoteSessionOutcomeV1::NotAuthorized => {
+            Err("That device no longer lets Agents here read this folder's sessions.".into())
+        }
+        RemoteSessionOutcomeV1::NotFound => Err("That session is no longer there.".into()),
+        RemoteSessionOutcomeV1::Busy => Err("That device is answering another request; try again shortly.".into()),
+        _ => Err("That device could not read the session now.".into()),
+    }
 }
 
 /// The native session (provider and id, as session discovery names it) a
@@ -2193,8 +1870,7 @@ pub async fn present_device_identity(
 }
 
 /// This device's user's explicit decision on one native request of a task
-/// this device owns (started here, by this user or this user's
-/// collaboration). A task a Bridge owns is decided only by its requesting
+/// this device owns (started here by this user). A task a Bridge owns is decided only by its requesting
 /// device. Pastey gives the decision to the native capability only after
 /// checking the review again; the task's status reports what it confirmed.
 #[tauri::command]
@@ -7687,7 +7363,7 @@ pub(crate) async fn burn_room_and_notify(state: Arc<AppState>, room_id: &str) ->
 /// Ends what one peer of a Bridge holds on this Host, when that peer
 /// departed, was forgotten or paired anew with another key (Stage L3). The
 /// Bridge's other peers keep everything they earned: their tasks, Reviews,
-/// conversations, Full Access, shares, terminals, collaboration links and
+/// conversations, Full Access, shares, terminals, attached sources and
 /// partial files. With no other peer pinned, it is the whole-Bridge purge,
 /// exactly as before. Bridge-wide grants that cannot name a peer (managed
 /// Bridge Plan state, search folders) end with any change of the Bridge's
@@ -7710,7 +7386,8 @@ pub(crate) fn purge_bridge_peer_runtime_authority(
         .lock()
         .purge_bridge_authority_for(room_id, Some(peer_host_ref))
         .err();
-    if let Err(error) = crate::collaboration::remote::purge_peer(state, room_id, peer_host_ref) {
+    // Sessions of that device attached here can no longer be read.
+    if let Err(error) = state.sources.forget_remote(room_id, Some(peer_host_ref)) {
         first_error.get_or_insert(error);
     }
     state.purge_room_peer(room_id, peer_host_ref);
@@ -7746,9 +7423,8 @@ pub(crate) fn purge_bridge_runtime_authority(
         .lock()
         .purge_bridge_authority(room_id)
         .err();
-    // Agent collaborations that span that device lose it (and a copy of one
-    // it created is deleted); their running turns are asked to stop.
-    if let Err(error) = crate::collaboration::remote::purge(state, room_id) {
+    // Sessions of that Bridge's devices attached here can no longer be read.
+    if let Err(error) = state.sources.forget_remote(room_id, None) {
         first_error.get_or_insert(error);
     }
     state.room_control.lock().purge_room(room_id);
@@ -10223,142 +9899,4 @@ mod tests {
         assert!(check_pairing_target(&paths, "another", Some("existing")).is_err());
         let _ = std::fs::remove_dir_all(root);
     }
-}
-
-/// Adds a Pastey conversation of this device to a collaboration. Its first
-/// turn carries the briefing; `first_message`, when given, starts it.
-#[tauri::command]
-pub fn add_collaboration_member(
-    collaboration_id: String,
-    member: crate::collaboration::MemberInputV1,
-    first_message: Option<String>,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    state
-        .collaborations
-        .lock()
-        .add_member(&collaboration_id, member, first_message.as_deref())
-        .map_err(|error| error.message())?;
-    drive_collaborations(&state);
-    collaboration_view(&state, &collaboration_id)
-}
-
-/// Removes a member; its conversation stays as it is.
-#[tauri::command]
-pub fn remove_collaboration_member(
-    collaboration_id: String,
-    alias: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    state
-        .collaborations
-        .lock()
-        .remove_member(&collaboration_id, &alias)
-        .map_err(|error| error.message())?;
-    crate::collaboration::remote::sync_soon(&state);
-    collaboration_view(&state, &collaboration_id)
-}
-
-/// Edits the goal; the next note carries it.
-#[tauri::command]
-pub fn set_collaboration_goal(
-    collaboration_id: String,
-    goal: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    state
-        .collaborations
-        .lock()
-        .set_goal(&collaboration_id, &goal)
-        .map_err(|error| error.message())?;
-    crate::collaboration::remote::sync_soon(&state);
-    collaboration_view(&state, &collaboration_id)
-}
-
-/// Edits a member's role; the next note carries it.
-#[tauri::command]
-pub fn set_collaboration_role(
-    collaboration_id: String,
-    alias: String,
-    role: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    state
-        .collaborations
-        .lock()
-        .set_role(&collaboration_id, &alias, &role)
-        .map_err(|error| error.message())?;
-    crate::collaboration::remote::sync_soon(&state);
-    collaboration_view(&state, &collaboration_id)
-}
-
-/// Confirms or rejects the decisions a summary records.
-#[tauri::command]
-pub fn decide_collaboration_summary(
-    collaboration_id: String,
-    entry_id: String,
-    confirmed: bool,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    state
-        .collaborations
-        .lock()
-        .decide(&collaboration_id, &entry_id, confirmed)
-        .map_err(|error| error.message())?;
-    crate::collaboration::remote::sync_soon(&state);
-    collaboration_view(&state, &collaboration_id)
-}
-
-/// Invites a conversation on the device a Bridge is paired with, in a
-/// folder that device shares with this one (Sessions and Agent requests
-/// on). That device's user accepts or declines; until then nothing runs
-/// there. The collaboration's Journal so far goes there once accepted.
-#[tauri::command]
-pub fn invite_collaboration_member(
-    collaboration_id: String,
-    room_id: String,
-    target_host_ref: Option<String>,
-    member: crate::collaboration::remote::RemoteMemberInputV1,
-    first_message: Option<String>,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::collaboration::CollaborationViewV1, String> {
-    crate::collaboration::remote::settle(&state);
-    let link = crate::collaboration::remote::link_for(&state.paths, &room_id, target_host_ref.as_deref()).map_err(|error| error.message())?;
-    state
-        .collaborations
-        .lock()
-        .invite_member(&collaboration_id, link, member, first_message.as_deref())
-        .map_err(|error| error.message())?;
-    crate::collaboration::remote::sync_soon(&state);
-    collaboration_view(&state, &collaboration_id)
-}
-
-/// Invitations from linked devices this device's user has not answered.
-#[tauri::command]
-pub fn list_collaboration_invitations(
-    state: State<'_, Arc<AppState>>,
-) -> Vec<crate::collaboration::remote::InvitationViewV1> {
-    crate::collaboration::remote::settle(&state);
-    state
-        .collaborations
-        .lock()
-        .invitations()
-        .iter()
-        .map(crate::collaboration::remote::InvitationViewV1::from)
-        .collect()
-}
-
-/// Accepts or declines an invitation. Accepting needs the folder still
-/// shared with that device as it was, and the Bridge still paired with the
-/// same key.
-#[tauri::command]
-pub fn answer_collaboration_invitation(
-    collaboration_id: String,
-    alias: String,
-    accept: bool,
-    state: State<'_, Arc<AppState>>,
-) -> Result<(), String> {
-    crate::collaboration::remote::answer(&state, &collaboration_id, &alias, accept).map_err(|error| error.message())?;
-    drive_collaborations(&state);
-    Ok(())
 }

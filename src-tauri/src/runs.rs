@@ -1,0 +1,373 @@
+//! Runs: what this device's user sets for the Agent runs they start here,
+//! and what Maris tells them about those runs.
+//!
+//! - The default execution profile (`native_agent::execution_profile`):
+//!   once authorised, every Codex or Claude Code turn this user starts on
+//!   this device passes it (native approval policy, sandbox, permission
+//!   mode, rules). Never `bypassPermissions` or `danger-full-access`.
+//! - Network for Codex, per folder: only this user's grant for a folder
+//!   turns it on, and only inside a sandbox the profile chose.
+//! - Notifications (`notify`): a run ended, failed, or ended with its
+//!   outcome unknown; it left commands that may still be running; it waits
+//!   for a native approval. Sent when Maris's window is not in front. A
+//!   notification grants nothing; answers happen in Maris or the Agent.
+//! - Sources (`crate::sources`): the attached sessions' tools and pointer
+//!   note ride on the turn.
+//!
+//! Nothing here schedules, routes or coordinates Agents: each run is one
+//! turn this user started.
+
+pub(crate) mod notify;
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
+use std::time::Duration;
+
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+
+use crate::error::{AppError, AppResult};
+use crate::host_runtime::HostRuntime;
+use crate::native_agent::execution_profile::ExecutionProfileV1;
+use crate::native_agent::sessions::{PROVIDER_CLAUDE_CODE, PROVIDER_CODEX};
+use crate::native_agent::{NativeAgentTaskStateV1, NativeAgentTaskStatusV1, NativeSessionOptionsV1, TurnEndedV1};
+use crate::storage::{self, AppPaths};
+
+const TICK: Duration = Duration::from_secs(15);
+
+/// The native Agent a run uses.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ProviderV1 {
+    Codex,
+    ClaudeCode,
+}
+
+impl ProviderV1 {
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            Self::Codex => PROVIDER_CODEX,
+            Self::ClaudeCode => PROVIDER_CLAUDE_CODE,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Codex => "Codex",
+            Self::ClaudeCode => "Claude Code",
+        }
+    }
+}
+
+/// This device's user's default profile, once authorised (stored; revoking
+/// deletes it).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ExecutionDefaultV1 {
+    pub(crate) profile: ExecutionProfileV1,
+    pub(crate) authorized_at: i64,
+}
+
+/// A run this user started here, while Maris follows it.
+#[derive(Clone, Debug)]
+struct LocalRunV1 {
+    provider: ProviderV1,
+    workspace: PathBuf,
+}
+
+#[derive(Default)]
+pub(crate) struct RunsV1 {
+    paths: Option<AppPaths>,
+    execution_default: Mutex<Option<ExecutionDefaultV1>>,
+    codex_network_folders: Mutex<Vec<(PathBuf, i64)>>,
+    notification_settings: Mutex<notify::NotificationSettingsV1>,
+    local: Mutex<HashMap<String, LocalRunV1>>,
+    /// Runs whose wait for a native approval was told already.
+    told_waits: Mutex<HashSet<String>>,
+    /// Whether one of Maris's windows is in front (set by the shell).
+    focused: AtomicBool,
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs() as i64)
+}
+
+fn folder_name(workspace: &Path) -> String {
+    workspace
+        .file_name()
+        .map_or_else(|| workspace.to_string_lossy().into_owned(), |name| name.to_string_lossy().into_owned())
+}
+
+impl RunsV1 {
+    pub(crate) fn with_paths(paths: AppPaths) -> AppResult<Self> {
+        let execution_default = storage::load_execution_default(&paths)?
+            .and_then(|json| serde_json::from_str::<ExecutionDefaultV1>(&json).ok())
+            .filter(|default| default.profile.validate().is_ok());
+        let codex_network_folders = storage::load_codex_network_folders(&paths)?
+            .into_iter()
+            .map(|(path, at)| (PathBuf::from(path), at))
+            .collect();
+        let notification_settings = storage::load_notification_settings(&paths)?
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default();
+        Ok(Self {
+            paths: Some(paths),
+            execution_default: Mutex::new(execution_default),
+            codex_network_folders: Mutex::new(codex_network_folders),
+            notification_settings: Mutex::new(notification_settings),
+            ..Self::default()
+        })
+    }
+
+    pub(crate) fn set_focused(&self, focused: bool) {
+        self.focused.store(focused, Ordering::Relaxed);
+    }
+
+    // --- Execution profile ----------------------------------------------------
+
+    pub(crate) fn execution_default(&self) -> Option<ExecutionDefaultV1> {
+        self.execution_default.lock().clone()
+    }
+
+    /// Authorises (`Some`, after the user confirmed exactly what it passes)
+    /// or revokes (`None`) the default every run this user starts here
+    /// passes. It applies from the next turn.
+    pub(crate) fn set_execution_default(&self, profile: Option<ExecutionProfileV1>, confirmed: bool) -> AppResult<Option<ExecutionDefaultV1>> {
+        let default = match profile {
+            Some(profile) => {
+                profile.validate()?;
+                if !confirmed {
+                    return Err(AppError::InvalidInput(
+                        "An execution profile is used only after you confirm what it lets the Agents do.".into(),
+                    ));
+                }
+                Some(ExecutionDefaultV1 { profile, authorized_at: now() })
+            }
+            None => None,
+        };
+        if let Some(paths) = self.paths.as_ref() {
+            let json = default.as_ref().map(serde_json::to_string).transpose()?;
+            storage::save_execution_default(paths, json.as_deref())?;
+        }
+        *self.execution_default.lock() = default.clone();
+        Ok(default)
+    }
+
+    /// The profile a turn of `provider` in `workspace` passes: the default,
+    /// with network for Codex where this user allowed it for that folder.
+    pub(crate) fn profile_for(&self, provider: ProviderV1, workspace: &Path) -> Option<ExecutionProfileV1> {
+        let mut profile = self.execution_default.lock().as_ref()?.profile.clone();
+        if provider == ProviderV1::Codex && profile.codex.sandbox.is_some() && self.codex_network_grant(workspace).is_some() {
+            profile.codex.network_access = true;
+        }
+        Some(profile)
+    }
+
+    /// The grant covering `workspace`, if any: the folder itself or one
+    /// above it.
+    fn codex_network_grant(&self, workspace: &Path) -> Option<(PathBuf, i64)> {
+        self.codex_network_folders
+            .lock()
+            .iter()
+            .filter(|(folder, _)| workspace.starts_with(folder))
+            .max_by_key(|(folder, _)| folder.as_os_str().len())
+            .cloned()
+    }
+
+    pub(crate) fn codex_network_folders(&self) -> Vec<(PathBuf, i64)> {
+        self.codex_network_folders.lock().clone()
+    }
+
+    /// Lets Codex runs in `folder` (or inside it) reach the network from
+    /// inside their sandbox, after the user confirmed that this is all
+    /// outbound traffic; or (`allow` false) withdraws it. From the next turn.
+    pub(crate) fn set_codex_network_folder(&self, folder: &str, allow: bool, confirmed: bool) -> AppResult<()> {
+        let path = Path::new(folder);
+        let canonical = if allow {
+            let canonical = path
+                .canonicalize()
+                .map_err(|_| AppError::InvalidInput("That folder is unavailable.".into()))?;
+            if !canonical.is_dir() || canonical.parent().is_none() || dirs::home_dir().is_some_and(|home| home == canonical) {
+                return Err(AppError::InvalidInput("Choose a project folder, not the root or your home folder.".into()));
+            }
+            if !confirmed {
+                return Err(AppError::InvalidInput(
+                    "Network for Codex is turned on only after you confirm it lets Codex reach any host from that folder.".into(),
+                ));
+            }
+            canonical
+        } else {
+            path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+        };
+        let mut folders = self.codex_network_folders.lock();
+        folders.retain(|(known, _)| *known != canonical);
+        let at = allow.then(now);
+        if let Some(at) = at {
+            folders.push((canonical.clone(), at));
+        }
+        if let Some(paths) = self.paths.as_ref() {
+            storage::save_codex_network_folder(paths, &canonical.to_string_lossy(), at)?;
+        }
+        Ok(())
+    }
+
+    // --- Notifications --------------------------------------------------------
+
+    pub(crate) fn notification_settings(&self) -> notify::NotificationSettingsV1 {
+        self.notification_settings.lock().clone()
+    }
+
+    pub(crate) fn set_notification_settings(&self, settings: notify::NotificationSettingsV1) -> AppResult<()> {
+        settings.validate()?;
+        if let Some(paths) = self.paths.as_ref() {
+            storage::save_notification_settings(paths, &serde_json::to_string(&settings)?)?;
+        }
+        *self.notification_settings.lock() = settings;
+        Ok(())
+    }
+
+    /// Sends `items` off every lock, unless a Maris window is in front.
+    fn tell(&self, items: Vec<notify::NeedsYouV1>) {
+        if items.is_empty() || self.focused.load(Ordering::Relaxed) {
+            return;
+        }
+        let settings = self.notification_settings();
+        std::thread::spawn(move || {
+            for problem in notify::send(&settings, &items) {
+                crate::logging::write_error_line(&format!("[pastey runs] event=notify problem={problem}"));
+            }
+        });
+    }
+
+    /// What a run's end tells the user, if anything.
+    fn ended(&self, ended: &TurnEndedV1) -> Vec<notify::NeedsYouV1> {
+        self.told_waits.lock().remove(&ended.task_id);
+        let Some(run) = self.local.lock().remove(&ended.task_id) else {
+            return Vec::new();
+        };
+        let place = folder_name(&run.workspace);
+        let agent = Some(run.provider.name().to_owned());
+        let unknown = matches!(ended.code.as_deref(), Some("native_agent_outcome_unknown") | Some("native_agent_reconciliation_required"));
+        let (kind, text) = match ended.state {
+            NativeAgentTaskStateV1::Completed => ("finished", "The turn finished.".to_owned()),
+            NativeAgentTaskStateV1::Failed => ("failed", "The turn failed.".to_owned()),
+            NativeAgentTaskStateV1::Interrupted if unknown => (
+                "unknown",
+                "Maris cannot tell how the turn ended; its folder stays held until the Agent reports it. Stop it in Maris to end it.".to_owned(),
+            ),
+            _ => return Vec::new(),
+        };
+        let mut items = vec![notify::NeedsYouV1 { place: place.clone(), kind, agent: agent.clone(), text }];
+        let (open, labels) = ended.activity.as_ref().map(|activity| activity.unfinished_commands()).unwrap_or_default();
+        if open > 0 {
+            let named = if labels.is_empty() { String::new() } else { format!(": {}", labels.join(", ")) };
+            items.push(notify::NeedsYouV1 {
+                place,
+                kind: "leftover",
+                agent,
+                text: format!("{open} command(s) it started may still be running{named}. Maris does not stop them."),
+            });
+        }
+        items
+    }
+}
+
+/// Starts a turn this device's user typed: in their conversation of
+/// `provider` in `workspace`, with their default profile, and with the
+/// tools and pointer note of the sessions attached to that conversation.
+pub(crate) fn start_local_turn(
+    runtime: &Arc<HostRuntime>,
+    provider: ProviderV1,
+    workspace: &Path,
+    task: &str,
+    new: bool,
+    options: &NativeSessionOptionsV1,
+) -> AppResult<NativeAgentTaskStatusV1> {
+    let workspace = workspace
+        .canonicalize()
+        .map_err(|_| AppError::InvalidInput("Native Agent workspace is unavailable.".into()))?;
+    let key = crate::sources::conversation_key(provider.id(), &workspace);
+    let prepared = runtime.sources.prepare_turn(runtime, &key, new)?;
+    let task = match prepared.as_ref().and_then(|prepared| prepared.note.as_deref()) {
+        Some(note) => format!("{note}{task}"),
+        None => task.to_owned(),
+    };
+    let execution = runtime.runs.profile_for(provider, &workspace);
+    let tools = prepared.as_ref().map(|prepared| &prepared.tools);
+    let started = {
+        let mut natives = runtime.native_agents.lock();
+        match provider {
+            ProviderV1::Codex => natives.start_codex_turn(&workspace, &task, new, options, execution.as_ref(), tools),
+            ProviderV1::ClaudeCode => natives.start_claude_code_turn(&workspace, &task, new, options, execution.as_ref(), tools),
+        }
+    };
+    match (&started, &prepared) {
+        (Ok(status), Some(prepared)) => runtime.sources.started(prepared, &status.task_id),
+        (Err(_), Some(prepared)) => runtime.sources.not_started(prepared),
+        _ => {}
+    }
+    if let Ok(status) = &started {
+        runtime.runs.local.lock().insert(status.task_id.clone(), LocalRunV1 { provider, workspace });
+    }
+    started
+}
+
+/// Follows run ends (Source tokens end with their task; the user hears what
+/// needs them) and, on a slow tick, runs that wait for a native approval.
+pub(crate) fn start_listener(runtime: &Arc<HostRuntime>) {
+    let (sender, receiver) = mpsc::channel::<TurnEndedV1>();
+    runtime.native_agents.lock().set_turn_listener(sender);
+    let weak = Arc::downgrade(runtime);
+    std::thread::spawn(move || loop {
+        let ended = match receiver.recv_timeout(TICK) {
+            Ok(ended) => Some(ended),
+            Err(mpsc::RecvTimeoutError::Timeout) => None,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
+        let Some(runtime) = weak.upgrade() else { break };
+        if let Some(ended) = ended {
+            runtime.sources.task_ended(&ended.task_id);
+            let items = runtime.runs.ended(&ended);
+            runtime.runs.tell(items);
+            continue;
+        }
+        let running: Vec<(String, LocalRunV1)> = runtime
+            .runs
+            .local
+            .lock()
+            .iter()
+            .map(|(task_id, run)| (task_id.clone(), run.clone()))
+            .collect();
+        let waiting: Vec<(String, LocalRunV1)> = {
+            let natives = runtime.native_agents.lock();
+            running
+                .into_iter()
+                .filter(|(task_id, run)| {
+                    natives
+                        .running_turn(&run.workspace)
+                        .is_some_and(|live| &live.task_id == task_id && live.awaiting_decision)
+                })
+                .collect()
+        };
+        let mut told = runtime.runs.told_waits.lock();
+        let items: Vec<notify::NeedsYouV1> = waiting
+            .into_iter()
+            .filter(|(task_id, _)| told.insert(task_id.clone()))
+            .map(|(_, run)| notify::NeedsYouV1 {
+                place: folder_name(&run.workspace),
+                kind: "approval",
+                agent: Some(run.provider.name().to_owned()),
+                text: "It waits for an approval only you can give, in Maris or in the Agent.".into(),
+            })
+            .collect();
+        drop(told);
+        runtime.runs.tell(items);
+    });
+}
+
+#[cfg(test)]
+mod tests;

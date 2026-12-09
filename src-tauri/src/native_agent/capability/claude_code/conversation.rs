@@ -2,10 +2,10 @@
 //! this Host, through Claude Code's headless interface (`claude -p`, with
 //! stream-json in and out), the user's own installation, sign-in, model,
 //! settings and tools. Pastey passes the prompt and the session, nothing
-//! else: no model, permission mode, settings, tool list or `--bare`. The one
-//! exception is a collaboration member's turn, which passes `--settings`
-//! refusing messages from the user's other Claude Code sessions for that
-//! run (`refuse_peer_messages`).
+//! else: no model, permission mode, settings, tool list or `--bare`. The
+//! exceptions are a local run this Host's user gave an execution profile
+//! (`--permission-mode`, and its rules and sandbox as per-run `--settings`)
+//! and Maris's read-only Source tools (`--mcp-config`, `--allowedTools`).
 //!
 //! Headless behavior measured on macOS with Claude Code 2.1.317:
 //! - The session is Pastey's choice (`--session-id`) and is continued
@@ -78,7 +78,6 @@ use super::super::{
 };
 use super::{claude_command, outcome, run_probe, ClaudeCodeNativeAdapterV1, RecoveryV1};
 use super::super::activity::{NativeActivityV1, NativePlanStepV1, PlanStepStateV1};
-use super::super::published;
 use crate::error::{AppError, AppResult};
 use crate::native_agent::sessions::claude::{
     claude_config_dir, find_cli, live_status, project_dir,
@@ -91,9 +90,6 @@ use crate::native_agent::{
     NativeTurnOutcomeV1, MAX_TASK_BYTES, OPTIONS_INVOKE_PROTOCOLS,
 };
 
-/// Per-run settings for a collaboration member's turn; the user's own
-/// settings files are never changed.
-const REFUSE_PEER_MESSAGES_SETTINGS: &str = r#"{"crossSessionInbound":"refuse"}"#;
 pub(in crate::native_agent) const CLAUDE_CODE_CONVERSATION_ID: &str =
     "agent.coding.claude_code_conversation";
 /// The oldest Claude Code whose signed-in headless behavior was verified
@@ -148,12 +144,6 @@ struct ConversationInputV1 {
     /// chose them. Absent: Claude Code's own configuration decides.
     #[serde(default)]
     options: NativeSessionOptionsV1,
-    /// A collaboration member's turn: Claude Code refuses messages from the
-    /// user's other Claude Code sessions for this run, so nothing reaches
-    /// the turn outside the collaboration. Local only: a peer's input has no
-    /// such field, and its resolved input never sets it.
-    #[serde(default)]
-    refuse_peer_messages: bool,
 }
 
 /// What a Bridge peer sends: the folder only as the reference of a folder
@@ -222,7 +212,7 @@ fn resolve_peer_input(
             "This device may not ask to run agents in that folder.".into(),
         ));
     };
-    conversation_input(workspace, &peer.task, peer.resume, &peer.options, false)
+    conversation_input(workspace, &peer.task, peer.resume, &peer.options)
 }
 
 /// What continuing a conversation takes: its Claude Code session.
@@ -255,9 +245,8 @@ pub(in crate::native_agent) fn conversation_input(
     task: &str,
     resume: bool,
     options: &NativeSessionOptionsV1,
-    refuse_peer_messages: bool,
 ) -> AppResult<OpaqueCapabilityPayloadV1> {
-    let mut value = with_options(
+    let value = with_options(
         json!({
             "workspace": workspace.to_string_lossy(),
             "task": task,
@@ -265,10 +254,6 @@ pub(in crate::native_agent) fn conversation_input(
         }),
         options,
     )?;
-    // Present only when set, so every other input is exactly as before.
-    if refuse_peer_messages {
-        value["refusePeerMessages"] = json!(true);
-    }
     let input = OpaqueCapabilityPayloadV1::new(value);
     input.validate()?;
     parse(&input)?;
@@ -765,31 +750,6 @@ fn names_folder(key: &str, folder: &Path) -> bool {
 }
 
 impl NativeCapabilityAdapterV1 for ClaudeCodeConversationAdapterV1 {
-    fn readiness_checks(&self, workspace: &Path) -> Vec<super::super::NativeReadinessCheckV1> {
-        use super::super::NativeReadinessCheckV1 as Check;
-        let mut checks = Vec::new();
-        let signed_in = self.cli().and_then(|cli| {
-            super::super::run_bounded(&cli, &["auth", "status"], std::time::Duration::from_secs(10))
-        });
-        checks.push(match signed_in {
-            Some((_, output)) => match serde_json::from_str::<Value>(output.trim())
-                .ok()
-                .and_then(|status| status.get("loggedIn").and_then(Value::as_bool))
-            {
-                Some(true) => Check { name: "Signed in".into(), ok: Some(true), detail: "`claude auth status` reports signed in.".into() },
-                Some(false) => Check { name: "Signed in".into(), ok: Some(false), detail: "Claude Code is not signed in on this device (`claude auth login`).".into() },
-                None => Check { name: "Signed in".into(), ok: None, detail: "`claude auth status` gave no answer Maris could read.".into() },
-            },
-            None => Check { name: "Signed in".into(), ok: None, detail: "Claude Code did not answer `auth status` in time, or is not installed.".into() },
-        });
-        let workspace = workspace.canonicalize().unwrap_or_else(|_| workspace.to_path_buf());
-        checks.push(match trust_problem(&workspace, self.global_config().as_deref()) {
-            None => Check { name: "Folder trusted".into(), ok: Some(true), detail: "Claude Code may run this folder's project configuration, or it has none.".into() },
-            Some(problem) => Check { name: "Folder trusted".into(), ok: Some(false), detail: problem },
-        });
-        checks
-    }
-
     fn capability_id(&self) -> &'static str {
         CLAUDE_CODE_CONVERSATION_ID
     }
@@ -935,18 +895,13 @@ impl NativeCapabilityAdapterV1 for ClaudeCodeConversationAdapterV1 {
                 // turns; an effort is this turn's.
                 options: parsed.options,
                 existing: None,
-                refuse_peer_messages: parsed.refuse_peer_messages,
-                // A member's own profile: only with the member's refusal of
-                // other sessions' messages, which only local input sets.
+                // Core sets both only for a run this Host's own user starts.
                 execution: conversation
                     .as_ref()
-                    .filter(|_| parsed.refuse_peer_messages)
                     .and_then(|conversation| conversation.execution.as_ref())
                     .map(|profile| profile.claude.clone()),
-                // Maris's collaboration tools: only for a member's turn, too.
                 tools: conversation
                     .as_ref()
-                    .filter(|_| parsed.refuse_peer_messages)
                     .and_then(|conversation| conversation.tools.clone()),
             }),
         })
@@ -1112,7 +1067,6 @@ impl HeadlessContinuationV1 {
             existing: Some(ExistingSessionV1 {
                 expected_marker: turn.expected_marker,
             }),
-            refuse_peer_messages: false,
             execution: None,
             tools: None,
         }))
@@ -1204,15 +1158,12 @@ struct ConversationRunV1 {
     /// Set when the run continues an existing session its user chose (not a
     /// conversation Pastey began): what that user saw of it.
     existing: Option<ExistingSessionV1>,
-    /// Passes `--settings` refusing the user's other sessions' messages
-    /// (a collaboration member's turn).
-    refuse_peer_messages: bool,
-    /// The permission mode, rules and sandbox this Host's user chose for a
-    /// collaboration member (Core sets it only for a Local conversation).
+    /// The permission mode, rules and sandbox this Host's user chose for runs
+    /// it starts here (Core sets it only for a Local conversation).
     execution: Option<crate::native_agent::execution_profile::ClaudeExecutionV1>,
-    /// Maris's collaboration tools for this member turn (`--mcp-config`,
-    /// with only those tools allowed); absent: text blocks only.
-    tools: Option<published::CollaborationToolsV1>,
+    /// Maris's Source tools for this turn (`--mcp-config`, with only those
+    /// tools allowed); absent where no sessions are attached.
+    tools: Option<crate::sources::SourceToolsV1>,
 }
 
 /// An existing session a run continues, as its user chose it.
@@ -1233,12 +1184,6 @@ struct ObservedV1 {
     /// Edits Claude Code asked for, by tool call, until their result shows
     /// whether they happened.
     pending_edits: HashMap<String, Vec<PathBuf>>,
-    /// Calls to Maris's collaboration tools, by tool call, until their
-    /// result shows whether they were taken.
-    pending_calls: HashMap<String, (String, Value)>,
-    /// The main agent's Bash calls, by tool call, until their result (only
-    /// where attestation is on).
-    pending_commands: HashMap<String, String>,
 }
 
 /// Bound on edits awaiting their result.
@@ -1248,101 +1193,6 @@ fn file_name_of(path: &str) -> String {
     Path::new(path)
         .file_name()
         .map_or_else(|| path.to_owned(), |name| name.to_string_lossy().into_owned())
-}
-
-/// The main agent's finished Bash calls as attestation evidence: the
-/// tool_use id, the exact command, whether its result was an error, and the
-/// result text Claude Code reported (stdout and stderr as the model saw
-/// them). Claude Code reports no exit code. Only asked for where the
-/// collaboration turned attestation on; Core reduces the text to hashes.
-fn claude_command_evidence(event: &Value, pending: &mut HashMap<String, String>) -> Vec<NativeActivityV1> {
-    let kind = event.get("type").and_then(Value::as_str);
-    if !matches!(kind, Some("assistant") | Some("user"))
-        || event.get("isReplay").and_then(Value::as_bool) == Some(true)
-        || event.get("parent_tool_use_id").is_some_and(|parent| !parent.is_null())
-    {
-        return Vec::new();
-    }
-    let mut evidence = Vec::new();
-    for block in event.pointer("/message/content").and_then(Value::as_array).into_iter().flatten() {
-        match (kind, block.get("type").and_then(Value::as_str)) {
-            (Some("assistant"), Some("tool_use")) if block.get("name").and_then(Value::as_str) == Some("Bash") => {
-                if let (Some(id), Some(command)) = (
-                    block.get("id").and_then(Value::as_str),
-                    block.pointer("/input/command").and_then(Value::as_str),
-                ) {
-                    if pending.len() < MAX_PENDING_EDITS {
-                        pending.insert(id.to_owned(), command.to_owned());
-                    }
-                }
-            }
-            (Some("user"), Some("tool_result")) => {
-                let Some(id) = block.get("tool_use_id").and_then(Value::as_str) else { continue };
-                let Some(command) = pending.remove(id) else { continue };
-                let output = match block.get("content") {
-                    Some(Value::String(text)) => text.clone(),
-                    Some(Value::Array(parts)) => parts
-                        .iter()
-                        .filter_map(|part| part.get("text").and_then(Value::as_str))
-                        .collect::<Vec<_>>()
-                        .join("\n"),
-                    _ => String::new(),
-                };
-                evidence.push(NativeActivityV1::CommandOutput {
-                    invocation: id.to_owned(),
-                    command,
-                    exit: None,
-                    failed: block.get("is_error").and_then(Value::as_bool) == Some(true),
-                    output,
-                });
-            }
-            _ => {}
-        }
-    }
-    evidence
-}
-
-/// Calls to Maris's collaboration tools (`mcp__maris__<tool>`) whose result
-/// came back without an error: the acts the turn published through the
-/// tools. A refused call was answered so in the turn, and is left out.
-fn claude_collaboration_calls(event: &Value, pending: &mut HashMap<String, (String, Value)>) -> Vec<NativeActivityV1> {
-    let prefix = format!("mcp__{}__", published::TOOLS_SERVER);
-    let kind = event.get("type").and_then(Value::as_str);
-    if !matches!(kind, Some("assistant") | Some("user")) || event.get("isReplay").and_then(Value::as_bool) == Some(true) {
-        return Vec::new();
-    }
-    // The member's own acts only, as with Codex (whose sub-agents run in
-    // threads of their own) and with blocks (the final reply's): a
-    // sub-agent's call carries the tool call that started it.
-    if event.get("parent_tool_use_id").is_some_and(|parent| !parent.is_null()) {
-        return Vec::new();
-    }
-    let mut calls = Vec::new();
-    for block in event.pointer("/message/content").and_then(Value::as_array).into_iter().flatten() {
-        match (kind, block.get("type").and_then(Value::as_str)) {
-            (Some("assistant"), Some("tool_use")) => {
-                let (Some(id), Some(tool)) = (
-                    block.get("id").and_then(Value::as_str),
-                    block.get("name").and_then(Value::as_str).and_then(|name| name.strip_prefix(&prefix)),
-                ) else {
-                    continue;
-                };
-                if published::ACT_TOOLS.contains(&tool) && pending.len() < MAX_PENDING_EDITS {
-                    pending.insert(id.to_owned(), (tool.to_owned(), block.get("input").cloned().unwrap_or(Value::Null)));
-                }
-            }
-            (Some("user"), Some("tool_result")) => {
-                let Some((tool, arguments)) = block.get("tool_use_id").and_then(Value::as_str).and_then(|id| pending.remove(id)) else {
-                    continue;
-                };
-                if block.get("is_error").and_then(Value::as_bool) != Some(true) {
-                    calls.push(NativeActivityV1::CollaborationCall { tool, arguments });
-                }
-            }
-            _ => {}
-        }
-    }
-    calls
 }
 
 /// The activity one stream-json event reports: each tool call as it is
@@ -1463,18 +1313,11 @@ fn claude_activity(event: &Value, pending_edits: &mut HashMap<String, Vec<PathBu
 impl ConversationRunV1 {
     /// This run's `--settings`, if it passes any.
     fn run_settings(&self) -> Option<String> {
-        if !self.refuse_peer_messages {
-            return None;
-        }
-        let mut settings: Value = serde_json::from_str(REFUSE_PEER_MESSAGES_SETTINGS).ok()?;
-        if let Some(extra) = self.execution.as_ref().map(|execution| execution.settings()) {
-            if let (Some(target), Some(extra)) = (settings.as_object_mut(), extra.as_object()) {
-                for (key, value) in extra {
-                    target.insert(key.clone(), value.clone());
-                }
-            }
-        }
-        Some(settings.to_string())
+        let settings = self.execution.as_ref()?.settings();
+        settings
+            .as_object()
+            .is_some_and(|settings| !settings.is_empty())
+            .then(|| settings.to_string())
     }
 
     fn launch(&self) -> std::io::Result<ClaudeProcessV1> {
@@ -1501,7 +1344,7 @@ impl ConversationRunV1 {
         if let Some(effort) = self.options.effort.as_deref() {
             args.extend(["--effort", effort]);
         }
-        // The member's permission mode (never `bypassPermissions`).
+        // The profile's permission mode (never `bypassPermissions`).
         if let Some(mode) = self.execution.as_ref().and_then(|execution| execution.permission_mode_arg()) {
             args.extend(["--permission-mode", mode]);
         }
@@ -1514,11 +1357,11 @@ impl ConversationRunV1 {
         if let Some(settings) = settings.as_deref() {
             args.extend(["--settings", settings]);
         }
-        // Maris's collaboration tools (M0: `--mcp-config` keeps the session
-        // on `--resume`, and `-p` runs a server's tool only when allowed).
+        // Maris's Source tools (`--mcp-config` keeps the session on
+        // `--resume`, and `-p` runs a server's tool only when allowed).
         // The user's own MCP servers still load (no `--strict-mcp-config`).
         let config = self.tools.as_ref().map(|tools| tools.claude_config.to_string_lossy().into_owned());
-        let allowed = published::CollaborationToolsV1::claude_allowed_tools();
+        let allowed = crate::sources::SourceToolsV1::claude_allowed_tools();
         if let Some(config) = config.as_deref() {
             args.extend(["--mcp-config", config, "--allowedTools", &allowed]);
         }
@@ -1716,14 +1559,6 @@ impl ConversationRunV1 {
         };
         for activity in claude_activity(&event, &mut observed.pending_edits) {
             progress.activity(activity);
-        }
-        for activity in claude_collaboration_calls(&event, &mut observed.pending_calls) {
-            progress.activity(activity);
-        }
-        if progress.wants_command_evidence() {
-            for activity in claude_command_evidence(&event, &mut observed.pending_commands) {
-                progress.activity(activity);
-            }
         }
         match event.get("type").and_then(Value::as_str) {
             Some("system") if event.get("subtype").and_then(Value::as_str) == Some("init") => {

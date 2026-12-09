@@ -422,6 +422,7 @@ impl RuntimePairV1 {
                 read_sessions,
                 share_excerpts: false,
                 agent_requests,
+                agent_reads: false,
             },
             storage::now_ts(),
         )
@@ -453,6 +454,8 @@ impl RuntimePairV1 {
                     session_id: None,
                     folder: None,
                     refresh: None,
+                    tool: None,
+                    arguments: None,
                 },
             )
             .await
@@ -483,6 +486,8 @@ impl RuntimePairV1 {
                     session_id: None,
                     folder: None,
                     refresh: Some(true),
+                    tool: None,
+                    arguments: None,
                 },
             )
             .await
@@ -1432,6 +1437,7 @@ async fn revocation_stop_sharing_and_burn_end_access_even_for_a_waiting_review()
             read_sessions: true,
             share_excerpts: false,
             agent_requests: false,
+            agent_reads: false,
             duration_hours: None,
         },
         storage::now_ts(),

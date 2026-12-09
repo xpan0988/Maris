@@ -32,8 +32,8 @@ use super::{
     derive_status, in_workspaces, now_ms, quote, workspace_evidence, workspace_statements,
     ActivitySummaryV1, EvidenceBasisV1, EvidenceV1, LastTurnObservationV1, LastTurnV1,
     LiveObservationV1, LiveStateV1, NativeSessionSnapshotV1, NativeSessionV1,
-    ProviderObservationV1, SnapshotEntryV1, MAX_CHANGED_FILES, MAX_QUOTE_CHARS, MAX_RECENT,
-    MAX_SESSIONS, MAX_TITLE_CHARS, PROVIDER_CODEX,
+    ProviderObservationV1, SnapshotEntryV1, SourceHistoryV1, MAX_CHANGED_FILES, MAX_QUOTE_CHARS,
+    MAX_RECENT, MAX_SESSIONS, MAX_TITLE_CHARS, PROVIDER_CODEX,
 };
 use crate::error::AppResult;
 use crate::native_agent::agent_config::{
@@ -559,6 +559,112 @@ impl CodexSessionSourceV1 {
     }
 }
 
+impl CodexSessionSourceV1 {
+    /// The whole thread, turn by turn, for a Source: its items from
+    /// Codex's own history (`thread/items/list`), only if the thread was
+    /// started in one of the workspaces.
+    pub(crate) fn source_history(
+        &self,
+        workspaces: &[PathBuf],
+        thread_id: &str,
+    ) -> AppResult<Option<SourceHistoryV1>> {
+        if thread_id.is_empty()
+            || thread_id.len() > 64
+            || !thread_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        {
+            return Ok(None);
+        }
+        let reader = self.open(workspaces).map_err(crate::error::AppError::InvalidInput)?;
+        let threads = self.threads(&reader, workspaces).map_err(crate::error::AppError::InvalidInput)?;
+        let Some(cwd) = threads
+            .iter()
+            .find(|thread| thread.get("id").and_then(Value::as_str) == Some(thread_id))
+            .and_then(|thread| thread.get("cwd").and_then(Value::as_str))
+            .and_then(|cwd| in_workspaces(cwd, workspaces))
+        else {
+            return Ok(None);
+        };
+        let (items, exhausted) = all_items(&reader, thread_id, MAX_SOURCE_ITEM_PAGES);
+        let Some(items) = items else {
+            return Err(crate::error::AppError::InvalidInput("Codex could not read that thread's history just now.".into()));
+        };
+        let mut history = SourceHistoryV1 { workspace: cwd, ..SourceHistoryV1::default() };
+        for (item, at) in &items {
+            let at = *at;
+            match item.get("type").and_then(Value::as_str) {
+                Some("userMessage") => {
+                    let text: String = item
+                        .get("content")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|part| part.get("text").and_then(Value::as_str))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    if !text.trim().is_empty() {
+                        history.begin(at, &text);
+                    }
+                }
+                Some("agentMessage") => {
+                    if let Some(text) = item.get("text").and_then(Value::as_str).filter(|text| !text.trim().is_empty()) {
+                        history.reply(at, text);
+                    }
+                }
+                Some("commandExecution") => {
+                    let command = match item.get("command") {
+                        Some(Value::String(command)) => command.clone(),
+                        Some(Value::Array(parts)) => parts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "),
+                        _ => "command".into(),
+                    };
+                    let exit = item
+                        .get("exitCode")
+                        .and_then(Value::as_i64)
+                        .map(|code| format!(" (exit {code})"))
+                        .unwrap_or_default();
+                    history.tool(at, &format!("$ {command}{exit}"));
+                }
+                Some("fileChange") => {
+                    let paths: Vec<String> = item
+                        .get("changes")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|change| change.get("path").and_then(Value::as_str).map(str::to_owned))
+                        .collect();
+                    history.tool(at, &format!("edit {} file(s)", paths.len()));
+                    for path in &paths {
+                        history.changed(at, path);
+                    }
+                }
+                Some("mcpToolCall") => {
+                    let server = item.get("server").and_then(Value::as_str).unwrap_or("mcp");
+                    let tool = item.get("tool").and_then(Value::as_str).unwrap_or("tool");
+                    history.tool(at, &format!("{server}.{tool}"));
+                }
+                Some("webSearch") => {
+                    let query = item.get("query").and_then(Value::as_str).unwrap_or("");
+                    history.tool(at, &format!("web search: {query}"));
+                }
+                _ => {}
+            }
+        }
+        Ok(Some(history.finish(exhausted)))
+    }
+}
+
+/// Item pages a Source reads at most (20 items each).
+const MAX_SOURCE_ITEM_PAGES: usize = 400;
+
+/// All of a thread's items with their time, oldest first, up to `pages`
+/// pages, and whether they are all of them.
+fn all_items(
+    reader: &CodexHistoryReaderV1,
+    thread_id: &str,
+    pages: usize,
+) -> (Option<Vec<(Value, Option<u64>)>>, bool) {
+    page_items(reader, thread_id, pages)
+}
+
 const ITEM_PAGE: u64 = 20;
 const MAX_ITEM_PAGES: usize = 15;
 
@@ -568,12 +674,21 @@ fn newest_items(
     reader: &CodexHistoryReaderV1,
     thread_id: &str,
 ) -> (Option<Vec<(Value, Option<u64>)>>, bool) {
+    page_items(reader, thread_id, MAX_ITEM_PAGES)
+}
+
+/// The thread's newest items, up to `max_pages` pages, oldest first.
+fn page_items(
+    reader: &CodexHistoryReaderV1,
+    thread_id: &str,
+    max_pages: usize,
+) -> (Option<Vec<(Value, Option<u64>)>>, bool) {
     let mut items = Vec::new();
     let mut cursor = Value::Null;
     let mut limit = ITEM_PAGE;
     let mut pages = 0;
     let exhausted = loop {
-        if pages == MAX_ITEM_PAGES {
+        if pages == max_pages {
             break false;
         }
         match reader.request(

@@ -1343,6 +1343,7 @@ exec /usr/bin/perl -e 'use Fcntl qw(:flock); $| = 1; open(my $f, ">>", $ARGV[0])
                 controller,
                 thread_id: THREAD.into(),
                 last_used: Instant::now(),
+                tools: None,
             },
         );
         (OwnThreadHoldsV1::new(sessions), pid)

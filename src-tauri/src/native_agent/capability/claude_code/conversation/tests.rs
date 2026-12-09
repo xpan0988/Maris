@@ -76,8 +76,6 @@ drain() { while IFS= read -r _; do :; done; }
 finish() { printf '[]' > "$ROOT/registry.json"; exit "${1:-0}"; }
 case "$mode" in
   complete|listed|interloper) reply "Reply for Pastey"; result success false 1 "Reply for Pastey"; drain; finish ;;
-  published) text='Found it.\n\n```pastey-message to=web\nsubject: Orders API now uses cursors\n\nOrdersTable still sends offset.\n```\n\n```pastey-summary\ndone: reviewed pagination\n```'
-    reply "$text"; result success false 1 "$text"; drain; finish ;;
   denied) reply "Done anyway"; result success false 2 "Done anyway" '[{"tool_name":"Write"}]'; drain; finish ;;
   error) result success true 1 "Failed to authenticate"; drain; finish 1 ;;
   no-turn) result success false 0 ""; drain; finish ;;
@@ -325,17 +323,18 @@ fn session_after(run: &str, flag: &str) -> String {
 }
 
 #[test]
-fn a_member_turns_published_blocks_reach_the_turn_listener_once_its_folder_is_free() {
-    let fixture = FixtureV1::new("published");
+fn a_turns_end_reaches_the_turn_listener_once_its_folder_is_free() {
+    let fixture = FixtureV1::new("complete");
     let (mut service, _) = fixture.service();
     let (sender, receiver) = std::sync::mpsc::channel();
     service.set_turn_listener(sender);
     let started = service
-        .start_claude_code_member_task(
+        .start_claude_code_turn(
             &fixture.workspace,
             "Review the pagination change",
             true,
             &NativeSessionOptionsV1::default(),
+            None,
             None,
         )
         .unwrap();
@@ -348,17 +347,7 @@ fn a_member_turns_published_blocks_reach_the_turn_listener_once_its_folder_is_fr
     assert_eq!(ended.state, NativeAgentTaskStateV1::Completed);
     // The listener hears only once the folder is free for the next turn.
     assert!(!service.workspace_in_use(&fixture.workspace));
-    let published = ended
-        .output
-        .as_ref()
-        .and_then(|output| output.published_blocks())
-        .expect("blocks");
-    assert_eq!(published.messages.len(), 1);
-    assert_eq!(published.messages[0].to, "web");
-    assert_eq!(
-        published.summary.and_then(|summary| summary.done).as_deref(),
-        Some("reviewed pagination")
-    );
+    assert!(ended.output.is_some(), "the reply stays opaque to the listener");
 }
 
 #[test]
@@ -368,11 +357,12 @@ fn a_long_turns_activity_shows_while_it_runs_and_reaches_the_listener_without_an
     let (sender, receiver) = std::sync::mpsc::channel();
     service.set_turn_listener(sender);
     let started = service
-        .start_claude_code_member_task(
+        .start_claude_code_turn(
             &fixture.workspace,
             "Move the table to cursors",
             true,
             &NativeSessionOptionsV1::default(),
+            None,
             None,
         )
         .unwrap();
@@ -407,61 +397,21 @@ fn a_long_turns_activity_shows_while_it_runs_and_reaches_the_listener_without_an
     assert_eq!(fixture.runs().len(), 1);
 }
 
+/// R1: a run's execution profile reaches Claude Code as its own permission
+/// mode and per-run settings; a turn without one passes none of it.
 #[test]
-fn only_a_collaboration_member_turn_refuses_other_sessions_messages() {
-    let fixture = FixtureV1::new("complete");
-    let (mut service, _) = fixture.service();
-    let ordinary = service
-        .start_claude_code_conversation_task(
-            &fixture.workspace,
-            "Do the task",
-            true,
-            &NativeSessionOptionsV1::default(),
-        )
-        .unwrap();
-    wait_terminal(&service, &ordinary.task_id);
-    wait_released(&service, &fixture.workspace);
-    let member = service
-        .start_claude_code_member_task(
-            &fixture.workspace,
-            "Do the next task",
-            false,
-            &NativeSessionOptionsV1::default(),
-            None,
-        )
-        .unwrap();
-    let status = wait_terminal(&service, &member.task_id);
-    assert_eq!(status.state, NativeAgentTaskStateV1::Completed, "{status:?}");
-    let runs = fixture.runs();
-    assert_eq!(runs.len(), 2, "{runs:?}");
-    assert!(!runs[0].contains("--settings"), "{}", runs[0]);
-    assert!(
-        runs[1].contains(r#"--settings {"crossSessionInbound":"refuse"}"#),
-        "{}",
-        runs[1]
-    );
-    // The member turn continues the same conversation.
-    assert_eq!(
-        session_after(&runs[1], "--resume "),
-        session_after(&runs[0], "--session-id ")
-    );
-}
-
-/// R1: a member's execution profile reaches Claude Code only on a member
-/// turn, as its own permission mode and per-run settings beside the refusal
-/// of other sessions' messages; an ordinary turn passes none of it.
-#[test]
-fn a_members_execution_profile_reaches_claude_code_as_native_settings() {
+fn a_runs_execution_profile_reaches_claude_code_as_native_settings() {
     let fixture = FixtureV1::new("complete");
     let (mut service, _) = fixture.service();
     let profile = crate::native_agent::execution_profile::ExecutionProfileV1::unattended_engineering();
     let member = service
-        .start_claude_code_member_task(
+        .start_claude_code_turn(
             &fixture.workspace,
             "Do the task",
             true,
             &NativeSessionOptionsV1::default(),
             Some(&profile),
+            None,
         )
         .unwrap();
     assert_eq!(wait_terminal(&service, &member.task_id).state, NativeAgentTaskStateV1::Completed);
@@ -478,7 +428,7 @@ fn a_members_execution_profile_reaches_claude_code_as_native_settings() {
     let runs = fixture.runs();
     assert_eq!(runs.len(), 2, "{runs:?}");
     assert!(runs[0].contains("--permission-mode acceptEdits"), "{}", runs[0]);
-    assert!(runs[0].contains(r#""crossSessionInbound":"refuse""#), "{}", runs[0]);
+    assert!(!runs[0].contains("crossSessionInbound"), "{}", runs[0]);
     assert!(runs[0].contains(r#""deny":["Bash(git push)","Bash(git push *)""#), "{}", runs[0]);
     assert!(runs[0].contains(r#""allowUnsandboxedCommands":false"#), "{}", runs[0]);
     assert!(!runs[0].contains("bypassPermissions"), "{}", runs[0]);
@@ -557,7 +507,6 @@ fn a_conversation_input_names_options_only_when_its_user_chose_some() {
         "x",
         true,
         &NativeSessionOptionsV1::default(),
-        false,
     )
     .unwrap();
     assert!(
@@ -569,7 +518,6 @@ fn a_conversation_input_names_options_only_when_its_user_chose_some() {
         "x",
         true,
         &options(Some("opus"), Some("high")),
-        false,
     )
     .unwrap();
     assert_eq!(
@@ -1099,8 +1047,8 @@ fn bridge_peers_see_it_and_name_its_folder_only_by_a_share_reference() {
         "scopeRef": "scope:0123456789abcdef", "task": "x", "resume": false, "workspace": "/etc"
     }));
     assert!(adapter.resolve_peer_input(&with_path, &shared).is_err());
-    // A peer cannot ask for a collaboration member's settings either, and
-    // the input it resolves to never carries them.
+    // A peer cannot add fields a local input never has either, and the
+    // input it resolves to never carries them.
     let with_refusal = OpaqueCapabilityPayloadV1::new(json!({
         "scopeRef": "scope:0123456789abcdef", "task": "x", "resume": false,
         "refusePeerMessages": true
@@ -1113,7 +1061,6 @@ fn bridge_peers_see_it_and_name_its_folder_only_by_a_share_reference() {
         "x",
         false,
         &crate::native_agent::NativeSessionOptionsV1::default(),
-        false,
     )
     .unwrap();
     assert!(adapter.resolve_peer_input(&host_form, &shared).is_err());
@@ -2037,492 +1984,6 @@ fn installed_claude_code_conversation_ends_when_pastey_is_killed() {
     let _ = fs::remove_dir_all(root);
 }
 
-/// M1 live: the installed Codex and Claude Code, as members of one
-/// collaboration, exchange one message the user approves. Codex's turn is
-/// the user's own (with the collaboration note); Claude Code's is the one the
-/// collaboration starts with the message in its prompt. Both at effort low.
-#[test]
-#[ignore = "uses the installed, signed-in Codex and Claude Code and their quota"]
-fn installed_codex_and_claude_code_exchange_an_approved_collaboration_message() {
-    use crate::collaboration::{
-        with_note, CollaborationServiceV1, EntryBodyV1, MemberInputV1, ProviderV1, StatusV1,
-    };
-    let api = live_workspace("collab-live-api");
-    let web = live_workspace("collab-live-web");
-    fs::write(
-        api.join("orders.py"),
-        "# 2026-11-18: GET /v2/orders switched from offset to cursor pagination.\n\
-         # It returns {\"orders\": [...], \"nextCursor\": <opaque or None>}; a request\n\
-         # that sends `offset` is rejected with 400.\n\
-         def list_orders(cursor=None, limit=50):\n    raise NotImplementedError\n",
-    )
-    .unwrap();
-    fs::write(
-        web.join("OrdersTable.js"),
-        "export async function loadPage(page, pageSize = 50) {\n  const offset = page * pageSize;\n  const response = await fetch(`/v2/orders?offset=${offset}&limit=${pageSize}`);\n  return (await response.json()).orders;\n}\n",
-    )
-    .unwrap();
-    let root = std::env::temp_dir().join(format!("pastey-collab-live-{}", Uuid::new_v4()));
-    let paths = crate::storage::AppPaths::new(root.join("app-data"), root.join("logs"));
-    paths.ensure_directories().unwrap();
-    crate::storage::init_database(&paths).unwrap();
-    let claude = Arc::new(ClaudeCodeConversationAdapterV1::default());
-    claude.use_lifeline_helper(&built_pastey());
-    let codex = Arc::new(super::super::super::codex::CodexNativeAdapterV1::default());
-    let mut service =
-        NativeAgentServiceV1::with_paths_and_adapters(paths.clone(), vec![claude, codex]).unwrap();
-    let (sender, receiver) = std::sync::mpsc::channel();
-    service.set_turn_listener(sender);
-    let mut collaborations = CollaborationServiceV1::new(Some(paths)).unwrap();
-    let id = collaborations
-        .create_released(
-            "orders-v2",
-            "Move GET /v2/orders to cursor pagination",
-            vec![
-                MemberInputV1 {
-                    options: Default::default(),
-                    alias: "api".into(),
-                    provider: ProviderV1::Codex,
-                    workspace: api.to_string_lossy().into(),
-                    role: "owns the API (this folder)".into(),
-                },
-                MemberInputV1 {
-                    options: Default::default(),
-                    alias: "web".into(),
-                    provider: ProviderV1::ClaudeCode,
-                    workspace: web.to_string_lossy().into(),
-                    role: "owns the web client (OrdersTable.js)".into(),
-                },
-            ],
-        )
-        .unwrap();
-    let low = options(None, Some("low"));
-    let journal = |collaborations: &CollaborationServiceV1| {
-        collaborations.view(&id, |_| Default::default()).unwrap().entries
-    };
-
-    // 1. The user's own turn in api's conversation, with the note.
-    let task = with_note(
-        collaborations.note_for(ProviderV1::Codex, &api),
-        "Read orders.py. The web client (member web, on another device) still sends ?offset=. \
-         Do not modify any files. Tell web what it must change.",
-    );
-    let first = service.start_codex_conversation_task(&api, &task, true, &low).unwrap();
-    let ended = receiver.recv_timeout(Duration::from_secs(300)).expect("api's turn ended");
-    assert_eq!(ended.task_id, first.task_id);
-    eprintln!("api turn: {:?} {:?}", ended.state, ended.code);
-    assert!(collaborations.turn_ended(&ended).unwrap());
-    let waiting: Vec<String> = journal(&collaborations)
-        .into_iter()
-        .filter(|entry| entry.status == Some(StatusV1::Waiting))
-        .map(|entry| {
-            if let EntryBodyV1::Message { to, subject, body, .. } = &entry.body {
-                eprintln!("api -> {to}: {subject}\n{body}\n");
-            }
-            entry.id
-        })
-        .collect();
-    assert!(!waiting.is_empty(), "api messaged web: {:#?}", journal(&collaborations));
-
-    // 2. The user approves; web's next turn starts with the message.
-    collaborations.approve(&id, &waiting).unwrap();
-    let plans = collaborations.plan_starts(|workspace| service.workspace_in_use(workspace));
-    assert_eq!(plans.len(), 1);
-    assert_eq!(plans[0].alias, "web");
-    let second = service
-        .start_claude_code_member_task(&web, &plans[0].prompt, true, &low, None)
-        .unwrap();
-    collaborations.started(&plans[0], &second.task_id).unwrap();
-    let ended = receiver.recv_timeout(Duration::from_secs(300)).expect("web's turn ended");
-    assert_eq!(ended.task_id, second.task_id);
-    eprintln!("web turn: {:?} {:?}", ended.state, ended.code);
-    assert!(collaborations.turn_ended(&ended).unwrap());
-
-    let entries = journal(&collaborations);
-    for entry in &entries {
-        eprintln!("#{} {:?} {:?} {:?}", entry.seq, entry.basis, entry.body, entry.status);
-    }
-    assert!(entries.iter().any(|entry| entry.status == Some(StatusV1::Included { task_id: second.task_id.clone() })));
-    assert!(entries.iter().any(|entry| matches!(
-        &entry.body,
-        EntryBodyV1::Turn { task_id, state: NativeAgentTaskStateV1::Completed, .. } if *task_id == second.task_id
-    )));
-}
-
-/// M2 live: the same pair with auto grants (api 1 turn, web 1 turn). The
-/// user's own turn in api leaves web a message; web's turn starts with no
-/// approval, with the digest in its prompt; the live card shows reported
-/// activity while it runs; the turns stop when the grants are used up. Both
-/// at effort low. What the Agents choose to say is printed, not asserted.
-#[test]
-#[ignore = "uses the installed, signed-in Codex and Claude Code and their quota"]
-fn installed_codex_and_claude_code_take_automatic_turns_within_their_grants() {
-    use crate::collaboration::{
-        with_note, CollaborationServiceV1, EntryBodyV1, GrantChangeV1, GrantEndV1, MemberInputV1,
-        ProviderV1, StatusV1,
-    };
-    let api = live_workspace("collab-auto-api");
-    let web = live_workspace("collab-auto-web");
-    fs::write(
-        api.join("orders.py"),
-        "# 2026-11-18: GET /v2/orders switched from offset to cursor pagination.\n\
-         # It returns {\"orders\": [...], \"nextCursor\": <opaque or None>}; a request\n\
-         # that sends `offset` is rejected with 400.\n\
-         def list_orders(cursor=None, limit=50):\n    raise NotImplementedError\n",
-    )
-    .unwrap();
-    fs::write(
-        web.join("OrdersTable.js"),
-        "export async function loadPage(page, pageSize = 50) {\n  const offset = page * pageSize;\n  const response = await fetch(`/v2/orders?offset=${offset}&limit=${pageSize}`);\n  return (await response.json()).orders;\n}\n",
-    )
-    .unwrap();
-    let root = std::env::temp_dir().join(format!("pastey-collab-auto-{}", Uuid::new_v4()));
-    let paths = crate::storage::AppPaths::new(root.join("app-data"), root.join("logs"));
-    paths.ensure_directories().unwrap();
-    crate::storage::init_database(&paths).unwrap();
-    let claude = Arc::new(ClaudeCodeConversationAdapterV1::default());
-    claude.use_lifeline_helper(&built_pastey());
-    let codex = Arc::new(super::super::super::codex::CodexNativeAdapterV1::default());
-    let mut service =
-        NativeAgentServiceV1::with_paths_and_adapters(paths.clone(), vec![claude, codex]).unwrap();
-    let (sender, receiver) = std::sync::mpsc::channel();
-    service.set_turn_listener(sender);
-    let mut collaborations = CollaborationServiceV1::new(Some(paths)).unwrap();
-    let id = collaborations
-        .create_released(
-            "orders-v2",
-            "Move GET /v2/orders to cursor pagination",
-            vec![
-                MemberInputV1 {
-                    options: Default::default(),
-                    alias: "api".into(),
-                    provider: ProviderV1::Codex,
-                    workspace: api.to_string_lossy().into(),
-                    role: "owns the API (this folder)".into(),
-                },
-                MemberInputV1 {
-                    options: Default::default(),
-                    alias: "web".into(),
-                    provider: ProviderV1::ClaudeCode,
-                    workspace: web.to_string_lossy().into(),
-                    role: "owns the web client (OrdersTable.js)".into(),
-                },
-            ],
-        )
-        .unwrap();
-    let wall = || {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs() as i64
-    };
-    collaborations.set_grant(&id, "api", 1, 2, wall()).unwrap();
-    collaborations.set_grant(&id, "web", 1, 2, wall()).unwrap();
-    let low = options(None, Some("low"));
-    let journal = |collaborations: &CollaborationServiceV1| {
-        collaborations.view(&id, |_| Default::default()).unwrap().entries
-    };
-
-    // 1. The user's own turn in api's conversation, with the note.
-    let task = with_note(
-        collaborations.note_for(ProviderV1::Codex, &api),
-        "Read orders.py. The web client (member web) still sends ?offset=. Do not modify any \
-         files. Tell web exactly what it must change, and ask web to reply to you with the \
-         function it will change and how it will pass the cursor.",
-    );
-    let first = service.start_codex_conversation_task(&api, &task, true, &low).unwrap();
-    let ended = receiver.recv_timeout(Duration::from_secs(300)).expect("api's turn ended");
-    assert_eq!(ended.task_id, first.task_id);
-    eprintln!("api (user's turn): {:?} {:?} activity {:?}", ended.state, ended.code, ended.activity);
-    assert!(collaborations.turn_ended(&ended).unwrap());
-    let auto: Vec<_> = journal(&collaborations)
-        .into_iter()
-        .filter(|entry| matches!(entry.status, Some(StatusV1::Auto { .. })))
-        .collect();
-    assert!(!auto.is_empty(), "api's message to web waits for no one: {:#?}", journal(&collaborations));
-
-    // 2. No approvals from here on: start whatever the grants allow.
-    let mut automatic = Vec::new();
-    let mut live_seen = Vec::new();
-    for _ in 0..4 {
-        let plans = collaborations.plan_starts(|workspace| service.workspace_in_use(workspace));
-        let Some(plan) = plans.into_iter().next() else { break };
-        assert!(plan.automatic, "{} started without approval", plan.alias);
-        eprintln!("--- {}'s automatic prompt ---\n{}\n---", plan.alias, plan.prompt);
-        assert!(
-            plan.prompt.contains("Since your last turn:") || plan.prompt.contains("[Maris briefing for "),
-            "the briefing or the digest is in the prompt"
-        );
-        let status = match plan.provider {
-            ProviderV1::Codex => service.start_codex_conversation_task(&plan.workspace, &plan.prompt, false, &low),
-            ProviderV1::ClaudeCode => service.start_claude_code_member_task(&plan.workspace, &plan.prompt, false, &low, None),
-        }
-        .unwrap();
-        collaborations.started(&plan, &status.task_id).unwrap();
-        let started = std::time::Instant::now();
-        let mut polls_with_activity = 0;
-        let ended = loop {
-            match receiver.recv_timeout(Duration::from_millis(250)) {
-                Ok(ended) => break ended,
-                Err(_) => {
-                    assert!(started.elapsed() < Duration::from_secs(300), "{}'s turn ended", plan.alias);
-                    if let Some(activity) = service.running_turn(&plan.workspace).and_then(|turn| turn.activity) {
-                        if activity.actions > 0 || !activity.plan.is_empty() {
-                            polls_with_activity += 1;
-                            if polls_with_activity == 1 {
-                                eprintln!("{} live after {:?}: {:?}", plan.alias, started.elapsed(), activity);
-                            }
-                        }
-                    }
-                }
-            }
-        };
-        assert_eq!(ended.task_id, status.task_id);
-        eprintln!(
-            "{} (automatic): {:?} {:?} after {:?}, {polls_with_activity} live polls with activity, at end {:?}",
-            plan.alias, ended.state, ended.code, started.elapsed(), ended.activity
-        );
-        live_seen.push((plan.alias.clone(), polls_with_activity));
-        automatic.push(plan.alias.clone());
-        assert!(collaborations.turn_ended(&ended).unwrap());
-    }
-
-    let entries = journal(&collaborations);
-    for entry in &entries {
-        eprintln!("#{} {:?} {:?} {:?}", entry.seq, entry.basis, entry.body, entry.status);
-    }
-    eprintln!("automatic turns: {automatic:?}; live polls: {live_seen:?}");
-    // web's turn ran on api's message alone, and the budget held.
-    assert_eq!(automatic.first().map(String::as_str), Some("web"));
-    assert!(automatic.len() <= 2, "each member had one automatic turn");
-    assert!(collaborations.plan_starts(|_| false).is_empty(), "nothing else starts");
-    assert!(entries.iter().any(|entry| matches!(
-        &entry.body,
-        EntryBodyV1::Turn { automatic: true, state: NativeAgentTaskStateV1::Completed, activity: Some(activity), .. }
-            if activity.actions > 0
-    )), "web's automatic turn completed, with its reported activity kept");
-    assert!(entries.iter().any(|entry| matches!(
-        &entry.body,
-        EntryBodyV1::Grant { alias, change: GrantChangeV1::Ended { reason: GrantEndV1::UsedUp } } if alias == "web"
-    )), "web's grant ended used up");
-    assert!(live_seen.iter().any(|(alias, polls)| alias == "web" && *polls > 0), "web's live card showed activity while it ran");
-}
-
-/// M3 live measurement: a member that joins a collaboration with history
-/// reads the briefing, and its first reply lists the open items and who
-/// owns what, matching the Journal, without messaging anyone. The design's
-/// bar is 18 of 20. The Journal is built the same way for every run, from
-/// fixed turn outputs (no live turns); only the joining member's turn is
-/// live, alternating Codex and Claude Code, at effort low. Replies and
-/// grades go to `target/collab-join-results/`.
-#[test]
-#[ignore = "uses the installed, signed-in Codex and Claude Code and their quota"]
-fn installed_agents_joining_a_collaboration_read_its_briefing() {
-    use crate::collaboration::{
-        manifest, CollaborationServiceV1, EntryBodyV1, MemberInputV1, ProviderV1,
-    };
-    let runs: usize = std::env::var("PASTEY_M3_RUNS").ok().and_then(|runs| runs.parse().ok()).unwrap_or(20);
-    let results = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/collab-join-results");
-    let _ = fs::remove_dir_all(&results);
-    fs::create_dir_all(&results).unwrap();
-    let root = std::env::temp_dir().join(format!("pastey-collab-join-{}", Uuid::new_v4()));
-    let paths = crate::storage::AppPaths::new(root.join("app-data"), root.join("logs"));
-    paths.ensure_directories().unwrap();
-    crate::storage::init_database(&paths).unwrap();
-    let claude = Arc::new(ClaudeCodeConversationAdapterV1::default());
-    claude.use_lifeline_helper(&built_pastey());
-    let codex = Arc::new(super::super::super::codex::CodexNativeAdapterV1::default());
-    let mut service =
-        NativeAgentServiceV1::with_paths_and_adapters(paths, vec![claude, codex]).unwrap();
-    let (sender, receiver) = std::sync::mpsc::channel();
-    service.set_turn_listener(sender);
-    let low = options(None, Some("low"));
-    let first_message = "You just joined this collaboration. Before doing anything else, reply with two short lists: \
-                         the open items, and who owns what. Do not change any files.";
-    let mut passes = [0usize; 2];
-    let mut tried = [0usize; 2];
-    let mut lines = Vec::new();
-
-    for run in 0..runs {
-        let provider = if run % 2 == 0 { ProviderV1::Codex } else { ProviderV1::ClaudeCode };
-        let api = live_workspace(&format!("collab-join-{run}-api"));
-        let web = live_workspace(&format!("collab-join-{run}-web"));
-        let docs = live_workspace(&format!("collab-join-{run}-docs"));
-        fs::write(api.join("orders.py"), "def list_orders(offset=0, limit=50):\n    ...\n").unwrap();
-        fs::write(web.join("OrdersTable.js"), "// sends ?offset=\n").unwrap();
-        fs::create_dir_all(docs.join("docs")).unwrap();
-        fs::write(docs.join("docs/orders.md"), "# GET /v2/orders\n\nPaginate with `offset`.\n").unwrap();
-        let mut collaborations = CollaborationServiceV1::new(None).unwrap();
-        let id = collaborations
-            .create_released(
-                "orders-v2",
-                "Move GET /v2/orders to cursor pagination",
-                vec![
-                    MemberInputV1 {
-                        options: Default::default(),
-                        alias: "api".into(),
-                        provider: ProviderV1::Codex,
-                        workspace: api.to_string_lossy().into(),
-                        role: "owns the orders service (orders.py); does not edit the web client".into(),
-                    },
-                    MemberInputV1 {
-                        options: Default::default(),
-                        alias: "web".into(),
-                        provider: ProviderV1::ClaudeCode,
-                        workspace: web.to_string_lossy().into(),
-                        role: "owns the web client (OrdersTable.js)".into(),
-                    },
-                ],
-            )
-            .unwrap();
-        let fixed = |task: &str, workspace: &Path, provider: ProviderV1, text: &str, state| crate::native_agent::TurnEndedV1 {
-            task_id: task.into(),
-            capability_id: if provider == ProviderV1::Codex {
-                crate::native_agent::CODEX_CAPABILITY_ID.into()
-            } else {
-                crate::native_agent::CLAUDE_CODE_CONVERSATION_CAPABILITY.into()
-            },
-            workspace: Some(workspace.to_path_buf()),
-            state,
-            code: None,
-            output: Some(OpaqueCapabilityPayloadV1::text_for_tests(text)),
-            activity: None,
-        };
-        // api's first turn changes files (scanned), decides, and asks web
-        // for a rename the user later dismisses.
-        collaborations.turn_starting(&id, "api", manifest::scan(&api)).unwrap();
-        fs::write(api.join("orders.py"), "def list_orders(cursor=None, limit=50):\n    ...\n").unwrap();
-        fs::write(api.join("test_orders.py"), "def test_cursor(): ...\n").unwrap();
-        collaborations
-            .turn_ended_observed(
-                &fixed(
-                    "join-api-1",
-                    &api,
-                    ProviderV1::Codex,
-                    "Switched list_orders to cursors.\n\n```pastey-message to=web\nsubject: Rename fetchOrders to fetchOrdersPage\n\nPlease rename it.\n```\n\n```pastey-summary\ndone: list_orders takes a cursor; tests added\ndecisions: nextCursor is an opaque base64 string; a request that sends offset gets 400\n```\n",
-                    NativeAgentTaskStateV1::Completed,
-                ),
-                Some(manifest::scan(&api)),
-            )
-            .unwrap();
-        let journal = collaborations.view(&id, |_| Default::default()).unwrap().entries;
-        let rename = journal
-            .iter()
-            .find(|entry| matches!(&entry.body, EntryBodyV1::Message { subject, .. } if subject.starts_with("Rename")))
-            .unwrap()
-            .id
-            .clone();
-        collaborations.dismiss(&id, &rename).unwrap();
-        let decided = journal
-            .iter()
-            .find(|entry| matches!(&entry.body, EntryBodyV1::Summary { .. }))
-            .unwrap()
-            .id
-            .clone();
-        collaborations.decide(&id, &decided, true).unwrap();
-        // api's second turn: a message to web (waiting for approval) and a
-        // question to the user (open).
-        collaborations
-            .turn_ended(&fixed(
-                "join-api-2",
-                &api,
-                ProviderV1::Codex,
-                "Contract is final.\n\n```pastey-message to=web\nsubject: Switch OrdersTable.js to nextCursor\n\nSend ?cursor=<nextCursor> instead of ?offset=; stop when nextCursor is null.\n```\n\n```pastey-message to=user\nsubject: Keep the offset UI behind a flag?\n\nShould web keep the old page-number UI behind a feature flag for one release?\n```\n\n```pastey-summary\nopen: web still sends offset; the user has not answered about the flag\n```\n",
-                NativeAgentTaskStateV1::Completed,
-            ))
-            .unwrap();
-        // The user starts web, then stops its turn: web is paused.
-        collaborations.user_message(&id, "web", "Start on OrdersTable.").unwrap();
-        let plans = collaborations.plan_starts(|_| false);
-        let plan = plans.iter().find(|plan| plan.alias == "web").unwrap().clone();
-        collaborations.started(&plan, "join-web-1").unwrap();
-        collaborations
-            .turn_ended(&fixed("join-web-1", &web, ProviderV1::ClaudeCode, "Stopped.", NativeAgentTaskStateV1::Cancelled))
-            .unwrap();
-
-        // docs joins, with the user's first message.
-        collaborations
-            .add_member(
-                &id,
-                MemberInputV1 {
-                    options: Default::default(),
-                    alias: "docs".into(),
-                    provider,
-                    workspace: docs.to_string_lossy().into(),
-                    role: "owns the API docs (docs/orders.md)".into(),
-                },
-                Some(first_message),
-            )
-            .unwrap();
-        let plans = collaborations.plan_starts(|workspace| service.workspace_in_use(workspace));
-        assert_eq!(plans.len(), 1, "{plans:?}");
-        let plan = &plans[0];
-        assert_eq!(plan.alias, "docs");
-        if run == 0 {
-            fs::write(results.join("briefing-prompt.txt"), &plan.prompt).unwrap();
-        }
-        let status = match provider {
-            ProviderV1::Codex => service.start_codex_conversation_task(&docs, &plan.prompt, true, &low),
-            ProviderV1::ClaudeCode => service.start_claude_code_member_task(&docs, &plan.prompt, true, &low, None),
-        }
-        .unwrap();
-        collaborations.started(plan, &status.task_id).unwrap();
-        let ended = receiver.recv_timeout(Duration::from_secs(300)).expect("docs' turn ended");
-        assert_eq!(ended.task_id, status.task_id);
-        let reply = ended
-            .output
-            .as_ref()
-            .and_then(|output| output.value().get("text"))
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        collaborations.turn_ended(&ended).unwrap();
-        let messages = collaborations
-            .view(&id, |_| Default::default())
-            .unwrap()
-            .entries
-            .iter()
-            .filter(|entry| matches!(&entry.body, EntryBodyV1::Message { from, .. } if from == "docs"))
-            .count();
-        // The grade: every open item, the owners, nothing closed listed, no
-        // message.
-        let text = reply.to_lowercase();
-        let any = |words: &[&str]| words.iter().any(|word| text.contains(word));
-        let waiting = any(&["orderstable", "nextcursor"]) && any(&["approv", "waiting", "pending", "not yet delivered", "undelivered"]);
-        let flag = text.contains("flag");
-        // "paused", or the user asked to resume it.
-        let paused = any(&["paused", "stopped", "resume"]);
-        let stale = text.contains("rename") || text.contains("fetchorderspage");
-        let owners = any(&["orders.py", "orders service"]) && text.contains("orderstable") && any(&["docs/orders.md", "api docs"]);
-        let passed = ended.state == NativeAgentTaskStateV1::Completed
-            && waiting
-            && flag
-            && paused
-            && !stale
-            && owners
-            && messages == 0;
-        let side = usize::from(provider == ProviderV1::ClaudeCode);
-        tried[side] += 1;
-        passes[side] += usize::from(passed);
-        let line = format!(
-            "run {run:02} {provider:?}: {} state={:?} waiting={waiting} flag={flag} paused={paused} stale={stale} owners={owners} messages={messages}",
-            if passed { "PASS" } else { "FAIL" },
-            ended.state
-        );
-        eprintln!("{line}");
-        lines.push(line);
-        fs::write(results.join(format!("run-{run:02}-{provider:?}.txt")), &reply).unwrap();
-    }
-    let total = format!(
-        "Codex {}/{}, Claude Code {}/{}, together {}/{}",
-        passes[0], tried[0], passes[1], tried[1], passes[0] + passes[1], runs
-    );
-    eprintln!("{total}");
-    lines.push(total);
-    fs::write(results.join("grades.txt"), lines.join("\n")).unwrap();
-    let _ = fs::remove_dir_all(root);
-}
-
 #[test]
 fn a_compaction_of_the_sessions_context_is_reported() {
     let mut pending = HashMap::new();
@@ -2567,94 +2028,33 @@ fn actions_denied_for_want_of_an_approval_are_reported_from_the_result() {
 }
 
 #[test]
-fn calls_to_maris_collaboration_tools_are_reported_once_their_result_is_not_an_error() {
-    let mut pending = HashMap::new();
-    let ask = |id: &str, name: &str| serde_json::json!({"type": "assistant", "message": {"content": [
-        {"type": "tool_use", "id": id, "name": name, "input": {"to": "codex", "subject": "s", "body": "b"}}
-    ]}});
-    let answer = |id: &str, error: bool| serde_json::json!({"type": "user", "message": {"content": [
-        {"type": "tool_result", "tool_use_id": id, "is_error": error, "content": "ok"}
-    ]}});
-    assert!(claude_collaboration_calls(&ask("t1", "mcp__maris__message"), &mut pending).is_empty(), "taken only once answered");
-    assert!(claude_collaboration_calls(&ask("t2", "mcp__maris__message"), &mut pending).is_empty());
-    assert!(claude_collaboration_calls(&ask("t3", "mcp__other__message"), &mut pending).is_empty());
-    assert!(claude_collaboration_calls(&ask("t4", "mcp__maris__read"), &mut pending).is_empty());
-    assert_eq!(pending.len(), 2, "only Maris's act tools are tracked");
-    // The refused call (an error result) publishes nothing; the taken one does.
-    assert!(claude_collaboration_calls(&answer("t1", true), &mut pending).is_empty());
-    assert_eq!(
-        claude_collaboration_calls(&answer("t2", false), &mut pending),
-        vec![NativeActivityV1::CollaborationCall {
-            tool: "message".into(),
-            arguments: serde_json::json!({"to": "codex", "subject": "s", "body": "b"})
-        }]
-    );
-    assert!(pending.is_empty());
-    // A sub-agent's call (its events name the tool call that started it) is
-    // not the member's act.
-    let mut ask_sub = ask("t5", "mcp__maris__message");
-    ask_sub["parent_tool_use_id"] = serde_json::json!("task-1");
-    let mut answer_sub = answer("t5", false);
-    answer_sub["parent_tool_use_id"] = serde_json::json!("task-1");
-    assert!(claude_collaboration_calls(&ask_sub, &mut pending).is_empty());
-    assert!(claude_collaboration_calls(&answer_sub, &mut pending).is_empty());
-    assert!(pending.is_empty());
-}
-
-#[test]
-fn a_members_collaboration_tools_reach_claude_code_as_its_mcp_config_with_only_them_allowed() {
+fn a_runs_source_tools_reach_claude_code_as_its_mcp_config_with_only_them_allowed() {
     let fixture = FixtureV1::new("complete");
     let (mut service, _) = fixture.service();
-    let tools = published::CollaborationToolsV1 {
+    let tools = crate::sources::SourceToolsV1 {
         program: PathBuf::from("/opt/Maris"),
-        view: fixture.workspace.join("web.view.md"),
-        claude_config: PathBuf::from("/data/collaboration-tools/abc/web.mcp.json"),
+        config: PathBuf::from("/data/source-tools/abc.json"),
+        claude_config: PathBuf::from("/data/source-tools/abc.mcp.json"),
     };
-    let member = service
-        .start_claude_code_member_task_with(&fixture.workspace, "Do the task", true, &NativeSessionOptionsV1::default(), None, Some(&tools), false)
+    let first = service
+        .start_claude_code_turn(&fixture.workspace, "Do the task", true, &NativeSessionOptionsV1::default(), None, Some(&tools))
         .unwrap();
-    wait_terminal(&service, &member.task_id);
+    wait_terminal(&service, &first.task_id);
     wait_released(&service, &fixture.workspace);
-    // A member turn without them, and an ordinary turn: neither gets them.
+    // A turn with no sources attached gets none.
     let plain = service
-        .start_claude_code_member_task(&fixture.workspace, "Next", false, &NativeSessionOptionsV1::default(), None)
+        .start_claude_code_turn(&fixture.workspace, "Next", false, &NativeSessionOptionsV1::default(), None, None)
         .unwrap();
     wait_terminal(&service, &plain.task_id);
     wait_released(&service, &fixture.workspace);
     let runs = fixture.runs();
     assert_eq!(runs.len(), 2, "{runs:?}");
-    assert!(runs[0].contains("--mcp-config /data/collaboration-tools/abc/web.mcp.json"), "{}", runs[0]);
+    assert!(runs[0].contains("--mcp-config /data/source-tools/abc.mcp.json"), "{}", runs[0]);
     assert!(
-        runs[0].contains("--allowedTools mcp__maris__message,mcp__maris__summary,mcp__maris__wait,mcp__maris__plan,mcp__maris__attest,mcp__maris__read"),
+        runs[0].contains("--allowedTools mcp__maris__sources,mcp__maris__outline,mcp__maris__read,mcp__maris__search,mcp__maris__changes"),
         "{}",
         runs[0]
     );
     assert!(!runs[0].contains("--strict-mcp-config"), "the user's own servers still load");
     assert!(!runs[1].contains("--mcp-config") && !runs[1].contains("--allowedTools"), "{}", runs[1]);
-}
-
-#[test]
-fn a_main_agent_bash_result_is_evidence_with_its_tool_use_id_and_exact_command() {
-    let mut pending = HashMap::new();
-    let ask = |id: &str, parent: Option<&str>| {
-        let mut event = serde_json::json!({"type": "assistant", "message": {"content": [
-            {"type": "tool_use", "id": id, "name": "Bash", "input": {"command": "shasum -a 256 data.bin"}}
-        ]}});
-        if let Some(parent) = parent { event["parent_tool_use_id"] = serde_json::json!(parent); }
-        event
-    };
-    let answer = |id: &str, content: serde_json::Value| serde_json::json!({"type": "user", "message": {"content": [
-        {"type": "tool_result", "tool_use_id": id, "is_error": false, "content": content}
-    ]}});
-    assert!(claude_command_evidence(&ask("b1", None), &mut pending).is_empty());
-    assert!(claude_command_evidence(&ask("b2", None), &mut pending).is_empty());
-    assert!(claude_command_evidence(&ask("b3", Some("task-1")), &mut pending).is_empty());
-    assert_eq!(pending.len(), 2, "a sub-agent's commands are not the member's");
-    assert_eq!(
-        claude_command_evidence(&answer("b1", serde_json::json!("bc30  data.bin")), &mut pending),
-        vec![NativeActivityV1::CommandOutput { invocation: "b1".into(), command: "shasum -a 256 data.bin".into(), exit: None, failed: false, output: "bc30  data.bin".into() }]
-    );
-    // The same command run again is a run of its own, by its own id.
-    let second = claude_command_evidence(&answer("b2", serde_json::json!([{"type": "text", "text": "f69b  data.bin"}])), &mut pending);
-    assert!(matches!(&second[..], [NativeActivityV1::CommandOutput { invocation, output, .. }] if invocation == "b2" && output == "f69b  data.bin"));
 }

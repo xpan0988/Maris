@@ -17,6 +17,8 @@ fn query(operation: RemoteSessionOperationV1) -> RemoteSessionQueryV1 {
         session_id: None,
         folder: None,
         refresh: None,
+        tool: None,
+        arguments: None,
     }
 }
 
@@ -102,6 +104,7 @@ fn the_requester_accepts_only_answers_to_its_own_queries_from_their_host() {
         full_access: false,
         detail: None,
         models: None,
+        text: None,
     };
     assert!(
         pending
@@ -235,6 +238,7 @@ mod with_claude_store {
             read_sessions: true,
             share_excerpts: excerpts,
             agent_requests: false,
+            agent_reads: false,
             expires_at: storage_now() + 3_600,
             full_access: false,
         }
@@ -632,6 +636,7 @@ fn a_hosts_models_go_only_to_a_device_that_may_run_agents_there() {
         read_sessions: true,
         share_excerpts: false,
         agent_requests,
+        agent_reads: false,
         expires_at: crate::storage::now_ts() + 3_600,
         full_access: false,
     };
@@ -686,5 +691,85 @@ fn a_hosts_models_go_only_to_a_device_that_may_run_agents_there() {
     let mut bad = query(RemoteSessionOperationV1::Discover);
     bad.refresh = Some(true);
     assert!(validate_query(&bad).is_err());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A Source read from another device: only where its share lets Agents read
+/// sessions, only that folder's sessions, never the folder's path, and
+/// nothing once the share no longer lists it.
+#[test]
+fn an_agent_reads_a_session_there_only_while_its_share_says_so() {
+    let root = std::env::temp_dir().join(format!("pastey-source-read-{}", Uuid::new_v4()));
+    let workspace = root.join("work").join("web");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let workspace = workspace.canonicalize().unwrap();
+    let config = root.join("claude");
+    let project = crate::native_agent::sessions::claude::project_dir_for_tests(&config, &workspace);
+    std::fs::create_dir_all(&project).unwrap();
+    let cwd = workspace.to_string_lossy().into_owned();
+    let session = "0b5c3f1e-2a4d-4c6b-9e8f-1a2b3c4d5e6f";
+    let lines = [
+        serde_json::json!({"type": "user", "uuid": "u1", "cwd": cwd, "timestamp": "2026-12-01T10:00:00Z",
+            "message": {"role": "user", "content": "Page OrdersTable by cursor"}}),
+        serde_json::json!({"type": "assistant", "uuid": "a1", "timestamp": "2026-12-01T10:01:00Z",
+            "message": {"role": "assistant", "content": [
+                {"type": "text", "text": format!("Changed {cwd}/OrdersTable.js to send ?cursor=.")},
+                {"type": "tool_use", "id": "t1", "name": "Edit", "input": {"file_path": format!("{cwd}/OrdersTable.js")}},
+            ]}}),
+    ];
+    std::fs::write(project.join(format!("{session}.jsonl")), lines.iter().map(|line| format!("{line}\n")).collect::<String>()).unwrap();
+    let claude = ClaudeSessionSourceV1::at(&config, None);
+    let codex = CodexSessionSourceV1::new(PathBuf::from("/nonexistent/codex"), vec![]);
+    let scope = |agent_reads: bool| crate::session_read_access::SessionReadScopeV1 {
+        scope_ref: "scope:0123456789abcdef".into(),
+        workspace: workspace.clone(),
+        label: "web".into(),
+        read_sessions: true,
+        share_excerpts: false,
+        agent_requests: false,
+        agent_reads,
+        expires_at: crate::storage::now_ts() + 3_600,
+        full_access: false,
+    };
+    let mut asked = query(RemoteSessionOperationV1::Read);
+    asked.provider = Some(PROVIDER_CLAUDE_CODE.into());
+    asked.session_id = Some(session.into());
+    asked.scope_ref = Some("scope:0123456789abcdef".into());
+    asked.tool = Some("read".into());
+    asked.arguments = Some(serde_json::from_value(serde_json::json!({"turn": 1})).unwrap());
+    validate_query(&asked).unwrap();
+
+    let read = answer(&asked, &[scope(true)], &claude, &codex, "host:windows");
+    assert_eq!(read.outcome, RemoteSessionOutcomeV1::Ok);
+    validate_response(&read).unwrap();
+    let text = read.text.as_deref().unwrap();
+    assert!(text.contains("Page OrdersTable by cursor") && text.contains("Changed ./OrdersTable.js"), "{text}");
+    assert!(!serde_json::to_string(&read).unwrap().contains(&cwd), "the folder's path stays on the Host");
+
+    // Sessions alone, a share that no longer lists the folder, another
+    // folder's scope: nothing.
+    for scopes in [vec![scope(false)], vec![]] {
+        let refused = answer(&asked, &scopes, &claude, &codex, "host:windows");
+        assert_eq!(refused.outcome, RemoteSessionOutcomeV1::NotAuthorized);
+        assert!(refused.text.is_none());
+    }
+    let mut other = asked.clone();
+    other.scope_ref = Some("scope:fedcba9876543210".into());
+    assert_eq!(answer(&other, &[scope(true)], &claude, &codex, "host:windows").outcome, RemoteSessionOutcomeV1::NotAuthorized);
+    // A session that is not in the shared folder is not found.
+    let mut elsewhere = asked.clone();
+    elsewhere.session_id = Some("1b5c3f1e-2a4d-4c6b-9e8f-1a2b3c4d5e6f".into());
+    assert_eq!(answer(&elsewhere, &[scope(true)], &claude, &codex, "host:windows").outcome, RemoteSessionOutcomeV1::NotFound);
+
+    // Only the four reading tools, and only with their arguments.
+    let mut listing = asked.clone();
+    listing.tool = Some("sources".into());
+    assert!(validate_query(&listing).is_err());
+    let mut bare = asked.clone();
+    bare.arguments = None;
+    assert!(validate_query(&bare).is_err());
+    let mut stray = query(RemoteSessionOperationV1::Inspect);
+    stray.tool = Some("read".into());
+    assert!(validate_query(&stray).is_err());
     let _ = std::fs::remove_dir_all(root);
 }

@@ -1,5 +1,5 @@
-//! Notifications (R6 of `docs/research/unattended-collaboration.md`): the
-//! user need not keep Pastey open to learn that a collaboration needs them.
+//! Notifications: the user need not keep Maris in front to learn that a run
+//! they started ended, failed, or needs them.
 //!
 //! A notification carries no authority: it says that something needs the
 //! user, and where. Approvals and answers still happen in Pastey, through
@@ -17,14 +17,14 @@ use crate::error::{AppError, AppResult};
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct NotificationSettingsV1 {
-    /// A notification on this device for each new item that needs the user.
+    /// A notification on this device for each run event.
     #[serde(default = "yes")]
     pub(crate) local: bool,
     /// A program the user chose, and its fixed arguments; Pastey adds one
     /// JSON argument last. Empty: none.
     #[serde(default)]
     pub(crate) command: Vec<String>,
-    /// Whether the program receives what is needed (member, subject, text),
+    /// Whether the program receives what happened (Agent, folder, text),
     /// or only that something needs the user. Local notifications always
     /// show it: they stay on this device.
     #[serde(default)]
@@ -57,28 +57,29 @@ impl NotificationSettingsV1 {
     }
 }
 
-/// One item that newly needs the user.
+/// One run event the user hears about.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct NeedsYouV1 {
-    /// Stable within this device: an entry id, or a native request.
-    #[serde(skip)]
-    pub(crate) key: String,
-    pub(crate) collaboration: String,
-    /// `approval`, `question`, `message_to_approve`, `problem`.
+    /// The folder's name.
+    pub(crate) place: String,
+    /// `finished`, `failed`, `unknown`, `leftover`, `approval`, `test`.
     pub(crate) kind: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) member: Option<String>,
+    pub(crate) agent: Option<String>,
     /// Short, shown locally; sent to the program only with details allowed.
     pub(crate) text: String,
 }
 
 fn title(item: &NeedsYouV1) -> String {
+    let agent = item.agent.as_deref().unwrap_or("An Agent");
     match item.kind {
-        "approval" => format!("{} waits for your approval", item.member.as_deref().unwrap_or("A member")),
-        "question" => format!("{} asks you", item.member.as_deref().unwrap_or("A member")),
-        "message_to_approve" => "A message waits for your approval".to_owned(),
-        _ => "A collaboration needs you".to_owned(),
+        "approval" => format!("{agent} waits for your approval"),
+        "finished" => format!("{agent} finished"),
+        "failed" => format!("{agent} failed"),
+        "unknown" => format!("{agent}: outcome unknown"),
+        "leftover" => format!("{agent} left commands running"),
+        _ => "Maris".to_owned(),
     }
 }
 
@@ -112,7 +113,7 @@ pub(crate) fn send(settings: &NotificationSettingsV1, items: &[NeedsYouV1]) -> V
     }
     if settings.local {
         for item in items.iter().take(3) {
-            let heading = format!("Maris · {}", item.collaboration);
+            let heading = format!("Maris · {}", item.place);
             let body = format!("{}: {}", title(item), item.text);
             if !local(&heading, &body) {
                 problems.push("a local notification could not be shown".into());
@@ -176,20 +177,19 @@ mod tests {
     #[test]
     fn a_program_gets_only_that_something_needs_you_unless_details_are_allowed() {
         let items = vec![NeedsYouV1 {
-            key: "entry:1".into(),
-            collaboration: "mobile".into(),
-            kind: "question",
-            member: Some("claude".into()),
-            text: "Which phone first?".into(),
+            place: "mobile".into(),
+            kind: "failed",
+            agent: Some("Claude Code".into()),
+            text: "The turn failed.".into(),
         }];
         let bare = payload(&items, false);
         assert!(bare.contains("\"count\":1"));
-        assert!(bare.contains("\"kind\":\"question\""));
-        assert!(!bare.contains("Which phone first") && !bare.contains("mobile") && !bare.contains("claude"));
+        assert!(bare.contains("\"kind\":\"failed\""));
+        assert!(!bare.contains("The turn failed") && !bare.contains("mobile") && !bare.contains("Claude"));
         assert!(bare.contains("grants nothing"));
         let detailed = payload(&items, true);
-        assert!(detailed.contains("Which phone first?") && detailed.contains("\"member\":\"claude\""));
-        assert!(!detailed.contains("entry:1"), "internal ids stay local");
+        assert!(detailed.contains("The turn failed.") && detailed.contains("\"agent\":\"Claude Code\""));
+        assert!(!detailed.contains("native-agent:1"), "internal ids stay local");
         assert!(NotificationSettingsV1 { command: vec!["notify.sh".into()], ..Default::default() }.validate().is_err());
         assert!(NotificationSettingsV1 { command: vec!["/usr/local/bin/notify".into(), "a\nb".into()], ..Default::default() }.validate().is_err());
         NotificationSettingsV1 { command: vec!["/usr/local/bin/notify".into(), "--to".into(), "me".into()], ..Default::default() }.validate().unwrap();

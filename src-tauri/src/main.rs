@@ -6,7 +6,6 @@ mod capability_acquisition_confirmation;
 mod capability_probe;
 mod chunk_frame;
 mod cleanup;
-mod collaboration;
 mod commands;
 mod config;
 mod connectivity;
@@ -45,10 +44,14 @@ mod object_refs;
 mod peer_capabilities;
 mod regular_file_set_transfer;
 mod room_control;
+mod runs;
 mod safe_file_identity;
 mod session_read_access;
+mod sources;
 mod single_instance;
 mod storage;
+#[cfg(test)]
+mod ui_bridge;
 mod transfer;
 mod transfer_orchestration;
 mod transfer_tuning;
@@ -106,7 +109,7 @@ use crate::{
         read_native_agent_defaults, read_native_model_catalogs, read_remote_native_model_catalogs,
         reconcile_remote_native_agent_task, refresh_selected_peer_capabilities, reject_nearby_join,
         remove_full_access_folder, repair_bridge, request_developer_terminal, request_nearby_join,
-        resize_developer_terminal, respond_local_native_decision, respond_remote_native_decision, stop_collaboration_member, set_collaboration_member_options, list_execution_presets, get_execution_default, set_execution_default, set_collaboration_execution, check_collaboration_readiness, release_collaboration, get_user_preferences, set_user_preferences, set_collaboration_preferences, set_collaboration_tools, set_collaboration_attestation, get_collaboration_metrics, adopt_collaboration_plan, get_notification_settings, set_notification_settings, test_notification, list_codex_network_folders, set_codex_network_folder,
+        resize_developer_terminal, respond_local_native_decision, respond_remote_native_decision, list_execution_presets, get_execution_default, set_execution_default, get_notification_settings, set_notification_settings, test_notification, list_codex_network_folders, set_codex_network_folder,
         retry_native_agent_workspace_result_return, reveal_in_folder,
         reveal_native_agent_conflict_result, revoke_authorized_search_folder,
         revoke_bridge_peer_pairing, revoke_full_access, revoke_trusted_device,
@@ -115,14 +118,7 @@ use crate::{
         select_managed_execute_runtime, select_managed_worker_provider,
         send_developer_terminal_input, send_file_to_room, send_text_to_room,
         set_bridge_peer_address, set_internet_connectivity, share_bridge_workspace,
-        start_bridge_plan_attempt, start_native_claude_code_task, start_native_codex_task,
-        list_collaborations, get_collaboration, create_collaboration, set_collaboration_state,
-        delete_collaboration, send_collaboration_message, approve_collaboration_messages,
-        dismiss_collaboration_entry, resume_collaboration_member, collaboration_needs_you_count,
-        set_collaboration_grant, withdraw_collaboration_grant, add_collaboration_member,
-        remove_collaboration_member, set_collaboration_goal, set_collaboration_role,
-        decide_collaboration_summary, invite_collaboration_member, list_collaboration_invitations,
-        answer_collaboration_invitation,
+        start_bridge_plan_attempt, start_native_claude_code_task, start_native_codex_task, list_conversation_sources, attach_conversation_source, detach_conversation_source,
         start_native_v2_plan_attempt, start_remote_native_capability_task,
         start_remote_native_claude_code_task, start_remote_native_codex_task,
         stop_bridge_native_agent_task, stop_sharing_workspace, trust_peer_device, update_config,
@@ -166,9 +162,9 @@ fn main() {
     if native_agent::run_claude_code_lifeline_if_requested() {
         return;
     }
-    // A member's collaboration tools: Maris's own executable, started by
-    // that member's harness as their stdio MCP server.
-    if collaboration::tools::run_if_requested() {
+    // Maris's Source tools: Maris's own executable, started by a run's
+    // harness as its stdio MCP server, which asks the running Maris.
+    if sources::run_if_requested() {
         return;
     }
     // The desktop app takes no arguments. Anything else is a launcher Pastey
@@ -210,8 +206,9 @@ fn main() {
 
             app.manage(state.clone());
             logging::install_crash_reporting(env!("CARGO_PKG_VERSION"));
-            // Agent collaborations: deliver at turn boundaries from now on.
-            collaboration::start_scheduler(&state);
+            // Run ends: Source access ends with its task, and the user hears
+            // what needs them.
+            runs::start_listener(&state);
             let antenna_state = state.clone();
             state.spawn(async move {
                 if discovery::ensure_service(antenna_state.clone())
@@ -240,6 +237,12 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if let WindowEvent::Focused(focused) = event {
+                // Run notifications are for when Maris is not in front.
+                if let Some(state) = window.app_handle().try_state::<Arc<HostRuntime>>() {
+                    state.runs.set_focused(*focused);
+                }
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let app = window.app_handle().clone();
@@ -327,26 +330,9 @@ fn main() {
             list_remote_native_agent_capabilities,
             start_native_codex_task,
             start_native_claude_code_task,
-            list_collaborations,
-            get_collaboration,
-            create_collaboration,
-            set_collaboration_state,
-            delete_collaboration,
-            send_collaboration_message,
-            approve_collaboration_messages,
-            dismiss_collaboration_entry,
-            resume_collaboration_member,
-            collaboration_needs_you_count,
-            set_collaboration_grant,
-            withdraw_collaboration_grant,
-            add_collaboration_member,
-            remove_collaboration_member,
-            set_collaboration_goal,
-            set_collaboration_role,
-            decide_collaboration_summary,
-            invite_collaboration_member,
-            list_collaboration_invitations,
-            answer_collaboration_invitation,
+            list_conversation_sources,
+            attach_conversation_source,
+            detach_conversation_source,
             get_native_agent_task_session,
             get_native_agent_task_status,
             cancel_native_agent_task,
@@ -358,21 +344,9 @@ fn main() {
             start_remote_native_claude_code_task,
             cancel_remote_native_agent_task,
             respond_local_native_decision,
-            stop_collaboration_member,
-            set_collaboration_member_options,
             list_execution_presets,
             get_execution_default,
             set_execution_default,
-            set_collaboration_execution,
-            check_collaboration_readiness,
-            release_collaboration,
-            get_user_preferences,
-            set_user_preferences,
-            set_collaboration_preferences,
-            set_collaboration_tools,
-            set_collaboration_attestation,
-            get_collaboration_metrics,
-            adopt_collaboration_plan,
             get_notification_settings,
             set_notification_settings,
             test_notification,

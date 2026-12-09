@@ -62,6 +62,7 @@ pub(crate) struct SessionReadGrantViewV1 {
     pub(crate) read_sessions: bool,
     pub(crate) share_excerpts: bool,
     pub(crate) agent_requests: bool,
+    pub(crate) agent_reads: bool,
     pub(crate) created_at: i64,
     pub(crate) expires_at: i64,
     pub(crate) state: SessionReadGrantStateV1,
@@ -83,6 +84,9 @@ pub(crate) struct ShareWorkspaceV1 {
     #[serde(default)]
     pub(crate) share_excerpts: bool,
     pub(crate) agent_requests: bool,
+    /// Whether the device's Agents may read whole sessions here as Sources.
+    #[serde(default)]
+    pub(crate) agent_reads: bool,
 }
 
 /// Changes what one share allows. `duration_hours`, when given, restarts its
@@ -95,6 +99,8 @@ pub(crate) struct UpdateWorkspaceShareV1 {
     #[serde(default)]
     pub(crate) share_excerpts: bool,
     pub(crate) agent_requests: bool,
+    #[serde(default)]
+    pub(crate) agent_reads: bool,
     #[serde(default)]
     pub(crate) duration_hours: Option<i64>,
 }
@@ -112,6 +118,9 @@ pub(crate) struct SessionReadScopeV1 {
     pub(crate) read_sessions: bool,
     pub(crate) share_excerpts: bool,
     pub(crate) agent_requests: bool,
+    /// Whether the device's Agents may read whole sessions here, turn by
+    /// turn. Only a share's own switch allows it; Full Access does not.
+    pub(crate) agent_reads: bool,
     pub(crate) expires_at: i64,
     /// Allowed through the device's Full Access rather than a share's own
     /// switches; a folder it named by path has no end of its own.
@@ -235,6 +244,7 @@ pub(crate) fn share_with_bridge(
             request.read_sessions,
             request.share_excerpts,
             request.agent_requests,
+            request.agent_reads,
             Some(expires_at),
         )?;
         return view_of(paths, &existing.grant_id, now);
@@ -249,6 +259,7 @@ pub(crate) fn share_with_bridge(
         read_sessions: request.read_sessions,
         share_excerpts: request.read_sessions && request.share_excerpts,
         agent_requests: request.agent_requests,
+        agent_reads: request.read_sessions && request.agent_reads,
         created_at: now,
         expires_at,
         revoked_at: None,
@@ -281,6 +292,7 @@ pub(crate) fn update_share(
         request.read_sessions,
         request.share_excerpts,
         request.agent_requests,
+        request.read_sessions && request.agent_reads,
         request.duration_hours.map(|hours| now + hours * 60 * 60),
     )? {
         return Err(AppError::InvalidInput(
@@ -342,6 +354,7 @@ pub(crate) fn grants(paths: &AppPaths, now: i64) -> AppResult<Vec<SessionReadGra
                 read_sessions: grant.read_sessions,
                 share_excerpts: grant.share_excerpts,
                 agent_requests: grant.agent_requests,
+                agent_reads: grant.read_sessions && grant.agent_reads,
                 created_at: grant.created_at,
                 expires_at: grant.expires_at,
             })
@@ -412,6 +425,7 @@ pub(crate) fn shared_workspaces(
             existing.read_sessions |= grant.read_sessions;
             existing.share_excerpts |= grant.read_sessions && grant.share_excerpts;
             existing.agent_requests |= grant.agent_requests;
+            existing.agent_reads |= grant.read_sessions && grant.agent_reads;
             existing.expires_at = existing.expires_at.max(grant.expires_at);
             continue;
         }
@@ -422,6 +436,7 @@ pub(crate) fn shared_workspaces(
             read_sessions: grant.read_sessions,
             share_excerpts: grant.read_sessions && grant.share_excerpts,
             agent_requests: grant.agent_requests,
+            agent_reads: grant.read_sessions && grant.agent_reads,
             expires_at: grant.expires_at,
             full_access: false,
         });
@@ -430,6 +445,8 @@ pub(crate) fn shared_workspaces(
     if opened.is_empty() && !crate::full_access::admits(paths, Some(device), binding, now) {
         return Ok(scopes);
     }
+    // Full Access widens what a share allows, except Agents reading whole
+    // sessions: that stays the share's own switch.
     for scope in &mut scopes {
         scope.read_sessions = true;
         scope.share_excerpts = true;
@@ -448,6 +465,7 @@ pub(crate) fn shared_workspaces(
             read_sessions: true,
             share_excerpts: true,
             agent_requests: true,
+            agent_reads: false,
             expires_at: i64::MAX,
             full_access: true,
         });

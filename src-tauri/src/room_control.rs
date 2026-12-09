@@ -177,8 +177,6 @@ const ALLOWED_EVENT_KINDS: &[&str] = &[
     "native_agent.decision",
     "native_agent.session_query",
     "native_agent.session_response",
-    "native_agent.collab_member",
-    "native_agent.collab_entries",
 ];
 const BRIDGE_PLAN_PROTOCOL_FAMILY: &str = "bridge_plan";
 const PEER_CAPABILITY_PROTOCOL_FAMILY: &str = "peer_capability";
@@ -666,11 +664,6 @@ pub struct RoomControlDeliveryReceipt {
 /// What a sender reads when the receiver's receipt says it did not keep
 /// everything the event carried.
 const PARTLY_KEPT_MESSAGE: &str = "The other device received this but did not keep all of it.";
-/// A collaboration event the receiver refused before acting on it (an
-/// invitation for a conversation already in a collaboration there, say).
-/// Without its own code the sender read the 409 as a replay and sent the
-/// event again forever, holding back everything after it for that device.
-const COLLABORATION_REFUSED_MESSAGE: &str = "The other device refused this collaboration event.";
 
 /// A fully authenticated and encrypted current-session delivery captured
 /// before local Burn removes route/key material. It contains no reusable
@@ -1323,8 +1316,8 @@ pub(crate) async fn deliver_prepared_room_control_event(
     if receipt.schema_version != CONTROL_DELIVERY_SCHEMA || receipt.event_id != delivery.event_id {
         return Err(AppError::Network("Room control receipt is invalid.".into()));
     }
-    // The receiver took the event but did not keep all it carried (a
-    // collaboration batch with a refused entry): never a delivery.
+    // The receiver took the event but did not keep all it carried: never a
+    // delivery.
     if !receipt.accepted_for_local_inbox {
         return Err(AppError::Network(PARTLY_KEPT_MESSAGE.into()));
     }
@@ -2907,58 +2900,6 @@ pub async fn receive_room_control_event_handler(
                     .await;
                 });
             }
-            "native_agent.collab_member" | "native_agent.collab_entries" => {
-                // Agent collaboration across devices: stored (or refused)
-                // here, before the receipt, which tells the sender this
-                // device keeps it. Only from the device that proved the
-                // Bridge's pinned key in exactly this session; what it makes
-                // possible starts afterwards, under this device's own rules.
-                let binding = match crate::host_runtime::current_host_session_binding(
-                    &ctx.state,
-                    &room_id,
-                    &inbound_peer.peer_session_id,
-                ) {
-                    Ok(binding) => binding,
-                    Err(_) => {
-                        return control_error(
-                            StatusCode::FORBIDDEN,
-                            "host_mismatch",
-                            "Collaboration event has no bound peer Host.",
-                        )
-                    }
-                };
-                match crate::collaboration::remote::receive(&ctx.state, &validated.kind, payload, &binding) {
-                    Ok(kept) => {
-                        let runtime = ctx.state.clone();
-                        std::thread::spawn(move || crate::collaboration::drive(&runtime));
-                        // What this device owes back (its history, once a
-                        // member there accepted) goes now, not at the tick.
-                        crate::collaboration::remote::sync_soon(&ctx.state);
-                        // A batch with an entry refused here is not reported
-                        // as kept: the sender sends it again one entry at a
-                        // time, and learns which one was refused.
-                        return encrypted_receipt_response_kept(&event_key, &validated.event_id, &now_iso(), kept);
-                    }
-                    Err(crate::collaboration::remote::RefusedV1::Identity) => {
-                        return control_error(
-                            StatusCode::FORBIDDEN,
-                            "identity_unverified",
-                            "The device did not prove the Bridge's pinned key in this session.",
-                        )
-                    }
-                    Err(crate::collaboration::remote::RefusedV1::Invalid(reason)) => {
-                        crate::logging::write_error_line(&format!(
-                            "[pastey collaboration] event=refused_from_peer reason_bytes={}",
-                            reason.len()
-                        ));
-                        return control_error(
-                            StatusCode::CONFLICT,
-                            "collaboration_refused",
-                            COLLABORATION_REFUSED_MESSAGE,
-                        )
-                    }
-                }
-            }
             _ => {
                 return control_error(
                     StatusCode::BAD_REQUEST,
@@ -3814,9 +3755,6 @@ fn validate_control_event(
                 crate::native_agent::sessions::remote::validate_response(&response)?;
                 format!("native-session-response:{}", response.request_id)
             }
-            "native_agent.collab_member" | "native_agent.collab_entries" => {
-                crate::collaboration::remote::replay_id(&kind, &Value::Object(payload.clone()))?
-            }
             _ => {
                 return Err(AppError::InvalidInput(
                     "Unsupported native Agent event kind.".into(),
@@ -3879,21 +3817,10 @@ fn validate_control_event(
 }
 
 fn encrypted_receipt_response(event_key: &[u8; 32], event_id: &str, received_at: &str) -> Response {
-    encrypted_receipt_response_kept(event_key, event_id, received_at, true)
-}
-
-/// A receipt that says whether this device kept everything the event
-/// carried (`kept`), or refused part of it after acting on the rest.
-fn encrypted_receipt_response_kept(
-    event_key: &[u8; 32],
-    event_id: &str,
-    received_at: &str,
-    kept: bool,
-) -> Response {
     let receipt = RoomControlDeliveryReceipt {
         schema_version: CONTROL_DELIVERY_SCHEMA.into(),
         event_id: event_id.into(),
-        accepted_for_local_inbox: kept,
+        accepted_for_local_inbox: true,
         received_at: received_at.into(),
     };
     let plaintext = match serde_json::to_vec(&receipt) {
@@ -4032,8 +3959,7 @@ pub(crate) enum ControlDeliveryFailureV1 {
     /// Refused for another reason; whether it acted first is not known.
     Rejected,
     /// The receiver received the event and kept only part of what it
-    /// carried; its own receipt says so. Which part is for the sender to
-    /// find out (a collaboration batch is sent again one entry at a time).
+    /// carried; its own receipt says so.
     PartlyKept,
     /// No answer, or one that cannot be read: whether it arrived is unknown.
     Transport,
@@ -4071,7 +3997,6 @@ const DELIVERY_REFUSALS: &[(&str, &str, ControlDeliveryFailureV1)] = {
     use ControlDeliveryFailureV1::*;
     &[
         ("partly_kept", PARTLY_KEPT_MESSAGE, PartlyKept),
-        ("collaboration_refused", COLLABORATION_REFUSED_MESSAGE, Refused),
         ("event_expired", "Room control event expired before delivery.", Expired),
         ("event_replayed", "Room control event was already received.", Replayed),
         ("native_decision_expired", "This request expired.", Rejected),
@@ -5616,10 +5541,6 @@ mod tests {
                 "native_agent.decision",
                 "native_agent.session_query",
                 "native_agent.session_response",
-                // Core's Agent collaboration across two devices, shared by
-                // every capability and specific to none.
-                "native_agent.collab_member",
-                "native_agent.collab_entries",
             ]
         );
     }
@@ -6239,6 +6160,7 @@ mod tests {
                 share_excerpts: true,
                 read_sessions: true,
                 agent_requests: false,
+                agent_reads: false,
                 expires_at: None,
                 full_access: false,
             }],
@@ -6275,6 +6197,7 @@ mod tests {
             full_access: false,
             detail: None,
             models: None,
+            text: None,
         }
     }
 
@@ -6293,6 +6216,8 @@ mod tests {
             session_id: Some("77777777-7777-4777-8777-777777777777".into()),
             folder: None,
             refresh: None,
+            tool: None,
+            arguments: None,
         };
         let validated = validate_native(native_event(
             "native_agent.session_query",
@@ -6337,10 +6262,6 @@ mod tests {
     }
 }
 
-#[cfg(all(test, unix))]
-mod collaboration_pair_tests;
-#[cfg(test)]
-mod collaboration_trio_tests;
 #[cfg(all(test, unix))]
 mod full_access_pair_tests;
 #[cfg(all(test, unix))]

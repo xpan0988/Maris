@@ -29,7 +29,6 @@ pub(super) mod codex;
 #[cfg(test)]
 pub(super) mod fake_longjob;
 pub(crate) mod activity;
-pub(crate) mod published;
 
 /// Bound for one invocation input or terminal output. It keeps either well
 /// inside one Room Control event.
@@ -68,9 +67,7 @@ impl OpaqueCapabilityPayloadV1 {
 
     /// User-facing text in the shared text output shape, cut at a character
     /// boundary so the whole payload stays within its bound. Blank text is
-    /// no output. When a reply that ends with collaboration blocks must be
-    /// cut, the prose before them is shortened instead, so the blocks the
-    /// Agent published survive whole (`published`).
+    /// no output.
     fn text_output(text: &str) -> Option<Self> {
         if text.trim().is_empty() {
             return None;
@@ -101,40 +98,10 @@ impl OpaqueCapabilityPayloadV1 {
             output.validate().ok()?;
             return Some(output);
         }
-        const GAP: &str = "\n\n…\n\n";
-        if let Some(start) = published::trailing_blocks_start(text) {
-            let tail = &text[start..];
-            if let Some(room) = budget.checked_sub(cost(tail) + cost(GAP)) {
-                let head = &text[..start];
-                let kept = format!("{}{GAP}{tail}", &head[..prefix(head, room)]);
-                let output = Self(envelope(&kept, true));
-                output.validate().ok()?;
-                return Some(output);
-            }
-        }
         let end = prefix(text, budget);
         let output = Self(envelope(&text[..end], true));
         output.validate().ok()?;
         Some(output)
-    }
-
-    /// Tests: the text output an adapter would report for `text`.
-    #[cfg(test)]
-    pub(crate) fn text_for_tests(text: &str) -> Self {
-        Self::text_output(text).expect("non-blank text")
-    }
-
-    /// The collaboration blocks that end this output's text, if it is the
-    /// shared text output shape and its text ends with any (or carries one
-    /// that broke a rule). Read here, inside the capability seam, so Core
-    /// never parses an Agent's reply itself.
-    pub(crate) fn published_blocks(&self) -> Option<published::PublishedBlocksV1> {
-        if self.0.get("schemaVersion").and_then(Value::as_str) != Some(NATIVE_TEXT_OUTPUT_SCHEMA) {
-            return None;
-        }
-        let text = self.0.get("text").and_then(Value::as_str)?;
-        let blocks = published::extract(text);
-        (!blocks.is_empty()).then_some(blocks)
     }
 
     pub(in crate::native_agent) fn value(&self) -> &Value {
@@ -227,13 +194,13 @@ pub(crate) struct NativeConversationV1 {
     /// invocation continues.
     pub(crate) continuation: Option<OpaqueCapabilityPayloadV1>,
     /// The native permission, sandbox and approval settings this Host's
-    /// own user chose for this run (a collaboration member's turn); absent
-    /// for everything else. Set by Core only, never from input.
+    /// own user chose for runs it starts here; absent for everything else.
+    /// Set by Core only, never from input.
     pub(crate) execution: Option<super::execution_profile::ExecutionProfileV1>,
-    /// Maris's collaboration tools for this run (the MCP binding), where
-    /// the member's collaboration uses them. Set by Core only, like
-    /// `execution`; without them the member publishes with text blocks.
-    pub(crate) tools: Option<published::CollaborationToolsV1>,
+    /// Maris's Source tools for this run (`crate::sources`), where the
+    /// user attached sessions to its conversation. Set by Core only, like
+    /// `execution`.
+    pub(crate) tools: Option<crate::sources::SourceToolsV1>,
 }
 
 pub(crate) struct StartedInvocationV1 {
@@ -283,12 +250,6 @@ pub(crate) trait NativeInvocationProgressV1: Send + Sync {
     /// step, a command, a tool call, changed files). Bounded and Host-private
     /// in Core; never a decision or an outcome.
     fn activity(&self, _activity: activity::NativeActivityV1) {}
-    /// Whether to report each command invocation's output
-    /// (`NativeActivityV1::CommandOutput`): only for a member turn of a
-    /// collaboration whose user turned attestation on. Never otherwise.
-    fn wants_command_evidence(&self) -> bool {
-        false
-    }
 }
 
 /// One started invocation, observed on a Core-owned thread.
@@ -347,17 +308,6 @@ pub(crate) enum PeerFolderUseV1 {
     /// Continues a native session the peer found by reading the folder's
     /// sessions: needs Agent requests and Sessions.
     ContinueSession,
-}
-
-/// One check of whether a native capability is ready to run in a folder,
-/// made without a model call (R2 readiness). `ok` absent: not known.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct NativeReadinessCheckV1 {
-    pub(crate) name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) ok: Option<bool>,
-    pub(crate) detail: String,
 }
 
 /// Runs `program args` with no input, for at most `timeout`; its exit
@@ -457,12 +407,6 @@ pub(crate) trait NativeCapabilityAdapterV1: Send + Sync {
         }
     }
 
-    /// Checks, without a model call, that it can run in `workspace` now:
-    /// signed in, the folder usable, whatever the capability needs. May
-    /// take seconds; never called under the service lock.
-    fn readiness_checks(&self, _workspace: &std::path::Path) -> Vec<NativeReadinessCheckV1> {
-        Vec::new()
-    }
     /// Validates the opaque input and reports identity and exclusivity.
     /// Called only for input Core has already admitted.
     fn prepare(&self, input: &OpaqueCapabilityPayloadV1) -> AppResult<PreparedInvocationV1>;

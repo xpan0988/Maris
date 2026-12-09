@@ -299,6 +299,14 @@ pre { margin: 0; }
 .badge.bad { background: var(--danger-soft); color: var(--danger); }
 .badge.accent { background: var(--accent-soft); color: var(--accent); }
 
+/* A conversation's Sources: one chip per attached session, its title cut to fit. */
+.sources { min-width: 0; }
+.share-summary { display: flex; min-width: 0; }
+.share-summary .badge { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.source-chip { max-width: 100%; min-width: 0; padding-right: 2px; }
+.source-chip .source-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.source-chip .btn-icon { height: 18px; width: 18px; }
+
 .count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); font-size: 10.5px; font-weight: 650; }
 
 /* Notices: inline facts the user should read, by tone. */

@@ -26,12 +26,13 @@ export function shareLocation(owner: string): string {
 }
 
 /** What one share allows, in a few words. */
-export function shareSummary(share: Pick<SharedWorkspace, "readSessions" | "shareExcerpts" | "agentRequests">): string {
+export function shareSummary(share: Pick<SharedWorkspace, "readSessions" | "shareExcerpts" | "agentRequests" | "agentReads">): string {
   const parts: string[] = [];
   if (share.readSessions) parts.push(share.shareExcerpts ? "sessions with excerpts" : "sessions");
+  if (share.readSessions && share.agentReads) parts.push("Agent reads");
   if (share.agentRequests) parts.push("agent requests");
   if (!parts.length) return "Shared by name only";
-  const text = parts.join(" and ");
+  const text = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0];
   return text[0].toUpperCase() + text.slice(1);
 }
 

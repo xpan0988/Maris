@@ -2,18 +2,18 @@
 //! harness's Mac and Windows, with the installed Codex and Claude Code)
 //! serve their real Tauri commands on localhost, through Tauri's own IPC
 //! dispatch (`tauri::test`), so the app's frontend in a browser can drive
-//! them. It checks the Collaboration screens against real backends without
-//! a native window to click.
+//! them. It checks the screens against real backends without a native
+//! window to click.
 //!
 //! Run it, then open the frontend with the IPC shim (`tools/ui-bridge`):
 //!
-//!     cargo test --bin pastey collaboration_screens_over_a_browser_bridge -- --ignored --nocapture
+//!     cargo test --bin pastey screens_over_a_browser_bridge -- --ignored --nocapture
 //!     npx vite --config tools/ui-bridge/vite.config.mjs
 //!
 //! Mac: port 17431, Windows: 17432. `POST /ipc {cmd, args}` answers
 //! `{ok}` or `{err}`; `POST /pick {path}` sets what the folder dialog
 //! returns next. It stops when `target/ui-bridge/stop` exists, or after an
-//! hour. Collaboration turns run at effort `low`.
+//! hour.
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -148,26 +148,9 @@ fn mock_app(runtime: Arc<HostRuntime>) -> tauri::App<tauri::test::MockRuntime> {
             crate::commands::list_remote_native_agent_capabilities,
             crate::commands::start_native_codex_task,
             crate::commands::start_native_claude_code_task,
-            crate::commands::list_collaborations,
-            crate::commands::get_collaboration,
-            crate::commands::create_collaboration,
-            crate::commands::set_collaboration_state,
-            crate::commands::delete_collaboration,
-            crate::commands::send_collaboration_message,
-            crate::commands::approve_collaboration_messages,
-            crate::commands::dismiss_collaboration_entry,
-            crate::commands::resume_collaboration_member,
-            crate::commands::collaboration_needs_you_count,
-            crate::commands::set_collaboration_grant,
-            crate::commands::withdraw_collaboration_grant,
-            crate::commands::add_collaboration_member,
-            crate::commands::remove_collaboration_member,
-            crate::commands::set_collaboration_goal,
-            crate::commands::set_collaboration_role,
-            crate::commands::decide_collaboration_summary,
-            crate::commands::invite_collaboration_member,
-            crate::commands::list_collaboration_invitations,
-            crate::commands::answer_collaboration_invitation,
+            crate::commands::list_conversation_sources,
+            crate::commands::attach_conversation_source,
+            crate::commands::detach_conversation_source,
             crate::commands::get_native_agent_task_session,
             crate::commands::get_native_agent_task_status,
             crate::commands::cancel_native_agent_task,
@@ -179,21 +162,9 @@ fn mock_app(runtime: Arc<HostRuntime>) -> tauri::App<tauri::test::MockRuntime> {
             crate::commands::start_remote_native_claude_code_task,
             crate::commands::cancel_remote_native_agent_task,
             crate::commands::respond_local_native_decision,
-            crate::commands::stop_collaboration_member,
-            crate::commands::set_collaboration_member_options,
             crate::commands::list_execution_presets,
             crate::commands::get_execution_default,
             crate::commands::set_execution_default,
-            crate::commands::set_collaboration_execution,
-            crate::commands::check_collaboration_readiness,
-            crate::commands::release_collaboration,
-            crate::commands::get_user_preferences,
-            crate::commands::set_user_preferences,
-            crate::commands::set_collaboration_preferences,
-            crate::commands::set_collaboration_tools,
-            crate::commands::set_collaboration_attestation,
-            crate::commands::get_collaboration_metrics,
-            crate::commands::adopt_collaboration_plan,
             crate::commands::get_notification_settings,
             crate::commands::set_notification_settings,
             crate::commands::test_notification,
@@ -299,7 +270,7 @@ fn folder(name: &str) -> PathBuf {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "a development bridge for the frontend; uses the installed Codex and Claude Code when turns run"]
-async fn collaboration_screens_over_a_browser_bridge() {
+async fn screens_over_a_browser_bridge() {
     if crate::bridge_auth::adding_bridge_devices() {
         use crate::room_control::multi_peer_tests::RuntimeTrioV1;
         let trio = RuntimeTrioV1::new().await;
@@ -316,10 +287,6 @@ async fn collaboration_screens_over_a_browser_bridge() {
     }
     // The installed Agents run under the product's native bounds here.
     crate::native_agent::PRODUCT_BOUNDS.store(true, std::sync::atomic::Ordering::Relaxed);
-    *super::TURN_OPTIONS_FOR_TESTS.lock().unwrap() = Some(crate::native_agent::NativeSessionOptionsV1 {
-        model: None,
-        effort: Some("low".into()),
-    });
     let pair = RuntimePairV1::new().await;
     let key = |runtime: &HostRuntime| {
         let master_key = crate::config::master_key(&runtime.config.read()).unwrap();
@@ -333,7 +300,8 @@ async fn collaboration_screens_over_a_browser_bridge() {
     std::fs::write(docs.join("orders.md"), "# GET /v2/orders\n\nPaginate with `offset`.\n").unwrap();
     let web = folder("windows-web");
     std::fs::write(web.join("OrdersTable.js"), "export async function loadPage(page) {\n  return fetch(`/v2/orders?offset=${page * 50}`);\n}\n").unwrap();
-    // Windows shares web with the Mac, Sessions and Agent requests on.
+    // Windows shares web with the Mac: Sessions, Agent requests and Agents
+    // may read sessions on.
     crate::commands::present_device_identity_over(
         pair.mac.runtime.clone(),
         pair.mac.runtime.resolve_current_remote_host_session(ROOM, &pair.windows.host_ref()).await.unwrap().binding(),
@@ -355,6 +323,7 @@ async fn collaboration_screens_over_a_browser_bridge() {
             read_sessions: true,
             share_excerpts: false,
             agent_requests: true,
+            agent_reads: true,
         },
         storage::now_ts(),
     )
@@ -364,11 +333,11 @@ async fn collaboration_screens_over_a_browser_bridge() {
     assert!(helper.is_file(), "build `pastey` first: cargo build");
     for runtime in [&pair.mac.runtime, &pair.windows.runtime] {
         runtime.native_agents.lock().add_installed_claude_code_conversation_for_test(&helper);
-        // The same binary serves Maris's collaboration tools.
-        runtime.collaborations.lock().tools_program = Some(helper.clone());
+        // The same binary serves Maris's Source tools.
+        runtime.sources.set_tools_program_for_test(helper.clone());
     }
-    super::start_scheduler(&pair.mac.runtime);
-    super::start_scheduler(&pair.windows.runtime);
+    crate::runs::start_listener(&pair.mac.runtime);
+    crate::runs::start_listener(&pair.windows.runtime);
     let _mac_app = serve(pair.mac.runtime.clone(), 17431).await;
     let _windows_app = serve(pair.windows.runtime.clone(), 17432).await;
     eprintln!("bridge: mac 17431, windows 17432; folders {} {} {}", api.display(), docs.display(), web.display());
