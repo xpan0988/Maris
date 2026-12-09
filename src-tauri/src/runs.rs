@@ -331,6 +331,16 @@ pub(crate) fn start_listener(runtime: &Arc<HostRuntime>) {
         let Some(runtime) = weak.upgrade() else { break };
         if let Some(ended) = ended {
             runtime.sources.task_ended(&ended.task_id);
+            // The session a turn of a continuing conversation ran in is that
+            // continuation's (lineage).
+            let run = runtime.runs.local.lock().get(&ended.task_id).cloned();
+            if let Some(run) = run {
+                let session = runtime.native_agents.lock().local_task_native_session(&ended.task_id);
+                if let Some(session) = session {
+                    let key = crate::sources::conversation_key(run.provider.id(), &run.workspace);
+                    runtime.sources.name_session(&key, &session.session_id);
+                }
+            }
             let items = runtime.runs.ended(&ended);
             runtime.runs.tell(items);
             continue;

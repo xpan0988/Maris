@@ -70,6 +70,7 @@ impl RuntimePairV1 {
                     refresh: None,
                     tool: None,
                     arguments: None,
+                    task_id: None,
                 },
             )
             .await

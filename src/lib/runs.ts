@@ -121,17 +121,54 @@ export interface SourceInput {
 /** At most this many sessions per conversation. */
 export const MAX_SOURCES = 8;
 
-export function listConversationSources(provider: AgentProvider, workspace: string): Promise<Source[]> {
-  return invoke("list_conversation_sources", { provider, workspace });
+/** A conversation the grant belongs to: one Agent in one folder, on this
+ * device (`host` absent) or on a paired device, where `workspace` is the
+ * folder's share reference (or its full path there). The grant is kept on
+ * this device either way; a turn there reads through this device. */
+export interface ConversationHost { roomId: string; hostRef: string }
+
+export function listConversationSources(provider: AgentProvider, workspace: string, host: ConversationHost | null = null): Promise<Source[]> {
+  return invoke("list_conversation_sources", { provider, workspace, host });
 }
 
-export function attachConversationSource(provider: AgentProvider, workspace: string, source: SourceInput): Promise<Source[]> {
-  return invoke("attach_conversation_source", { provider, workspace, source });
+export function attachConversationSource(provider: AgentProvider, workspace: string, source: SourceInput, host: ConversationHost | null = null): Promise<Source[]> {
+  return invoke("attach_conversation_source", { provider, workspace, host, source });
 }
 
 /** Detaches one source (`id`), or every source of the conversation. */
-export function detachConversationSource(provider: AgentProvider, workspace: string, id: string | null): Promise<Source[]> {
-  return invoke("detach_conversation_source", { provider, workspace, id });
+export function detachConversationSource(provider: AgentProvider, workspace: string, id: string | null, host: ConversationHost | null = null): Promise<Source[]> {
+  return invoke("detach_conversation_source", { provider, workspace, host, id });
+}
+
+/** That a conversation continues a session (Continue with…), as this
+ * device recorded it. */
+export interface Lineage {
+  id: string;
+  at: number;
+  /** The continuing Agent. */
+  provider: AgentProvider;
+  /** Where it runs, as the user chose it. */
+  place: string;
+  /** Its native session, once a turn on this device named it. */
+  sessionId: string | null;
+  /** The session it continues. */
+  source: Source;
+}
+
+export interface SessionLineage { continues: Lineage[]; continuedIn: Lineage[] }
+
+/** Continue with…: attaches `source` to the chosen conversation and records
+ * that it continues it. `place` names where, for the lineage shown. */
+export function continueSessionWith(provider: AgentProvider, workspace: string, host: ConversationHost | null, place: string, source: SourceInput): Promise<Source[]> {
+  return invoke("continue_session_with", { provider, workspace, host, place, source });
+}
+
+export function getSessionLineage(provider: AgentProvider, sessionId: string): Promise<SessionLineage> {
+  return invoke("get_session_lineage", { provider, sessionId });
+}
+
+export function getConversationLineage(provider: AgentProvider, workspace: string, host: ConversationHost | null = null): Promise<Lineage | null> {
+  return invoke("get_conversation_lineage", { provider, workspace, host });
 }
 
 /** Where a source is, in words. */

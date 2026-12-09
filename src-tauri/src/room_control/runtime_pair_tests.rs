@@ -456,6 +456,7 @@ impl RuntimePairV1 {
                     refresh: None,
                     tool: None,
                     arguments: None,
+                    task_id: None,
                 },
             )
             .await
@@ -488,6 +489,7 @@ impl RuntimePairV1 {
                     refresh: Some(true),
                     tool: None,
                     arguments: None,
+                    task_id: None,
                 },
             )
             .await
@@ -1508,4 +1510,197 @@ async fn after_long_polling_a_continuation_still_runs() {
         NativeAgentTaskStateV1::Completed
     );
     assert_eq!(codex.turn_starts(), 1);
+}
+
+/// Continue with… to another device: the Mac's user continues a Mac
+/// session with Claude Code in a folder Windows shares. The grant stays on
+/// the Mac; Windows binds the Source tools for that one turn, and every
+/// read goes back over the Bridge to the Mac, which answers from its own
+/// grant only while that task is in flight there, with its paths redacted.
+/// Detaching on the Mac stops reads at once; the turn's end stops them on
+/// both devices.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_turn_on_windows_reads_a_mac_session_only_through_the_macs_grant() {
+    use crate::native_agent::NativeAgentTaskStateV1;
+    use crate::native_agent::sessions::PROVIDER_CLAUDE_CODE;
+    use crate::sources::{SourceInputV1, SourceLocationV1, ToolArgsV1};
+    let pair = RuntimePairV1::new().await;
+    // As the app does: each device follows the ends of the turns it runs.
+    crate::runs::start_listener(&pair.mac.runtime);
+    crate::runs::start_listener(&pair.windows.runtime);
+    let codex = install_windows_codex(&pair);
+    pair.windows.runtime.native_agents.lock().use_codex_for_test(&codex.program);
+    let claude = crate::native_agent::PairClaudeFixtureV1::install(
+        &mut pair.windows.runtime.native_agents.lock(),
+        &codex.workspace,
+    );
+    pair.windows_shares(&codex, true, true).await;
+    let scope = pair.mac_lists_shares().await.unwrap().scopes[0].scope_ref.clone();
+
+    // The Mac's own Claude Code session, in a folder of the Mac.
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target/pastey-test-rc-pair")
+        .join(uuid::Uuid::new_v4().to_string())
+        .join("scheduler");
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = folder.canonicalize().unwrap();
+    let config = pair.root.join("mac-claude");
+    let projects = crate::native_agent::sessions::claude::project_dir_for_tests(&config, &folder);
+    std::fs::create_dir_all(&projects).unwrap();
+    let session = "5a5a5a5a-1111-4222-8333-444444444444";
+    let cwd = folder.to_string_lossy().into_owned();
+    std::fs::write(
+        projects.join(format!("{session}.jsonl")),
+        format!(
+            "{}\n{}\n",
+            serde_json::json!({"type": "user", "uuid": "u1", "cwd": cwd, "timestamp": "2026-12-09T10:00:00Z",
+                "message": {"role": "user", "content": "Add a cron parser"}}),
+            serde_json::json!({"type": "assistant", "uuid": "a1", "cwd": cwd, "timestamp": "2026-12-09T10:00:09Z",
+                "message": {"role": "assistant", "content": [{"type": "text", "text": format!("Parser half done in {cwd}/cron.rs")}], "stop_reason": "end_turn"}}),
+        ),
+    )
+    .unwrap();
+    pair.mac.runtime.native_agents.lock().read_claude_sessions_at_for_test(&config);
+    let mac_host = pair.mac.host_ref();
+    let windows_host = pair.windows.host_ref();
+    let key = crate::sources::remote_conversation_key(PROVIDER_CLAUDE_CODE, ROOM, windows_host.as_str(), &scope);
+    let source = SourceInputV1 {
+        provider: PROVIDER_CLAUDE_CODE.into(),
+        session_id: session.into(),
+        title: "Add a cron parser".into(),
+        location: SourceLocationV1::Local { folder: cwd.clone() },
+    };
+    pair.mac
+        .runtime
+        .sources
+        .continue_with(&pair.mac.runtime.paths, &key, source.clone(), PROVIDER_CLAUDE_CODE, "folder \"PasteySessionTest\" on Windows")
+        .unwrap();
+
+    let queued = crate::commands::start_remote_claude_code_turn(
+        pair.mac.runtime.clone(),
+        ROOM.into(),
+        pair.windows.route_ref(),
+        windows_host.as_str().into(),
+        scope.clone(),
+        "Finish the parser".into(),
+        false,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(queued.state, NativeAgentTaskStateV1::Queued);
+    pair.windows_review_appears(&queued.task_id).await;
+    assert_eq!(pair.windows.runtime.sources.relayed_tasks_for_test(), [queued.task_id.clone()]);
+
+    let read = |task: String, tool: &'static str, source: Option<&'static str>| {
+        let windows = pair.windows.runtime.clone();
+        let mac_host = mac_host.as_str().to_owned();
+        async move {
+            let args = ToolArgsV1 { source: source.map(str::to_owned), ..ToolArgsV1::default() };
+            crate::commands::relay_source_read(&windows, ROOM, &mac_host, &task, tool, &args).await
+        }
+    };
+    // Through the Mac, from the Mac's grant: the session's own turns, its
+    // folder said as `.`.
+    let outline = read(queued.task_id.clone(), "outline", Some("S1")).await.unwrap();
+    assert!(outline.contains("1 turn(s)") && outline.contains("Add a cron parser"), "{outline}");
+    let reply = read(queued.task_id.clone(), "read", None).await.unwrap();
+    assert!(reply.contains("Name a `source`"), "{reply}");
+    let listed = read(queued.task_id.clone(), "sources", None).await.unwrap();
+    assert!(listed.contains("S1: Claude Code session \"Add a cron parser\""), "{listed}");
+    let args = ToolArgsV1 { source: Some("S1".into()), turn: Some(1), part: Some("reply".into()), ..ToolArgsV1::default() };
+    let full = crate::commands::relay_source_read(&pair.windows.runtime, ROOM, mac_host.as_str(), &queued.task_id, "read", &args)
+        .await
+        .unwrap();
+    assert!(full.contains("Parser half done in ./cron.rs"), "{full}");
+    assert!(!full.contains(&cwd), "the Mac's folder never leaves it: {full}");
+    // Not a task the Mac sent there: nothing.
+    let other = read("native-agent:not-sent".into(), "outline", Some("S1")).await;
+    assert!(other.unwrap_err().contains("no longer lets it read"));
+    // Detached on the Mac: reads stop at once.
+    pair.mac.runtime.sources.detach(&key, Some("S1")).unwrap();
+    let detached = read(queued.task_id.clone(), "outline", Some("S1")).await.unwrap();
+    assert!(detached.contains("No sessions are attached"), "{detached}");
+    pair.mac.runtime.sources.attach(&pair.mac.runtime.paths, &key, source).unwrap();
+
+    // Accepted: Claude Code runs once on Windows, with the Source tools.
+    pair.windows_accepts(&queued.task_id).unwrap();
+    let ended = pair.mac_task_ends(&queued.task_id).await;
+    assert_eq!(ended.state, NativeAgentTaskStateV1::Completed, "{ended:?}");
+    let runs = claude.runs();
+    assert_eq!(runs.len(), 1);
+    assert!(runs[0].contains("--mcp-config") && runs[0].contains("mcp__maris__outline"), "{runs:?}");
+
+    // Ended: neither device answers for it any more.
+    for _ in 0..200 {
+        if pair.windows.runtime.sources.relayed_tasks_for_test().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(pair.windows.runtime.sources.relayed_tasks_for_test().is_empty());
+    let after = read(queued.task_id.clone(), "outline", Some("S1")).await;
+    assert!(after.is_err(), "{after:?}");
+    // The lineage stays on the Mac, for both sessions' views.
+    let lineage = pair.mac.runtime.sources.session_lineage(PROVIDER_CLAUDE_CODE, session);
+    assert_eq!(lineage.continued_in.len(), 1);
+    assert_eq!(lineage.continued_in[0].place, "folder \"PasteySessionTest\" on Windows");
+}
+
+/// A Source on another device: a turn on the Mac reads a Windows session
+/// only while Windows's share lets Agents read sessions ("Sessions" alone
+/// is not enough), and the answer names Windows's folder `.`.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_mac_turn_reads_a_windows_session_only_while_windows_lets_agents_read() {
+    use crate::native_agent::sessions::PROVIDER_CLAUDE_CODE;
+    use crate::sources::ToolArgsV1;
+    let pair = RuntimePairV1::new().await;
+    let codex = install_windows_codex(&pair);
+    pair.windows.runtime.native_agents.lock().use_codex_for_test(&codex.program);
+    let claude = crate::native_agent::PairClaudeFixtureV1::install(
+        &mut pair.windows.runtime.native_agents.lock(),
+        &codex.workspace,
+    );
+    claude.existing_session();
+    pair.windows.runtime.native_agents.lock().read_claude_sessions_at_for_test(&claude.config());
+    let share = pair.windows_shares(&codex, true, false).await;
+    let scope = pair.mac_lists_shares().await.unwrap().scopes[0].scope_ref.clone();
+    let windows_host = pair.windows.host_ref();
+    let read = |part: Option<&'static str>| {
+        let mac = pair.mac.runtime.clone();
+        let (host, scope) = (windows_host.as_str().to_owned(), scope.clone());
+        async move {
+            let (tool, args) = match part {
+                Some(part) => ("read", ToolArgsV1 { turn: Some(1), part: Some(part.into()), ..ToolArgsV1::default() }),
+                None => ("outline", ToolArgsV1::default()),
+            };
+            crate::commands::remote_source_read(&mac, ROOM, &host, &scope, PROVIDER_CLAUDE_CODE, crate::native_agent::PAIR_EXISTING_SESSION, tool, &args).await
+        }
+    };
+    let agents_may_read = |on: bool| {
+        crate::session_read_access::update_share(
+            &pair.windows.runtime.paths,
+            &crate::session_read_access::UpdateWorkspaceShareV1 {
+                grant_id: share.grant_id.clone(),
+                read_sessions: true,
+                share_excerpts: false,
+                agent_requests: false,
+                agent_reads: on,
+                duration_hours: None,
+            },
+            storage::now_ts(),
+        )
+        .unwrap();
+    };
+
+    assert!(read(None).await.unwrap_err().contains("no longer lets Agents"), "Sessions alone is not enough");
+    agents_may_read(true);
+    let outline = read(None).await.unwrap();
+    assert!(outline.contains("1 turn(s)") && outline.contains("Remember PELICAN"), "{outline}");
+    let prompt = read(Some("all")).await.unwrap();
+    assert!(prompt.contains("Remember PELICAN") && prompt.contains("OK"), "{prompt}");
+    agents_may_read(false);
+    assert!(read(None).await.is_err(), "turned off: reads stop at once");
 }

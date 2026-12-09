@@ -75,6 +75,10 @@ pub(crate) enum RemoteSessionOperationV1 {
     /// folder, for an Agent on the requesting device: only where that
     /// folder's share has "Agents may read sessions" on. Read only.
     Read,
+    /// One Source tool call from a turn the asked device started on the
+    /// asking one (`task_id`), on the sessions it granted that turn: only
+    /// while that task runs on exactly that device (`crate::sources`).
+    Relay,
 }
 
 /// Longest folder a requester may name.
@@ -107,9 +111,13 @@ pub(crate) struct RemoteSessionQueryV1 {
     /// `Read` only: the Source tool (outline, read, search or changes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) tool: Option<String>,
-    /// `Read` only: what the tool call names.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// `Read` and `Relay`: what the tool call names. On the wire as
+    /// `toolInput`: Room Control refuses any field named `arguments`.
+    #[serde(default, rename = "toolInput", skip_serializing_if = "Option::is_none")]
     pub(crate) arguments: Option<crate::sources::ToolArgsV1>,
+    /// `Relay` only: the task the asked device started on the asking one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) task_id: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -402,9 +410,24 @@ pub(crate) fn validate_query(query: &RemoteSessionQueryV1) -> AppResult<()> {
     if query.refresh.is_some() && query.operation != RemoteSessionOperationV1::Models {
         return invalid("Invalid native session query.");
     }
+    let relaying = query.operation == RemoteSessionOperationV1::Relay;
     let reading = query.operation == RemoteSessionOperationV1::Read;
-    if reading != query.tool.is_some() || reading != query.arguments.is_some() {
+    if (reading || relaying) != query.tool.is_some() || (reading || relaying) != query.arguments.is_some() || relaying != query.task_id.is_some() {
         return invalid("Invalid native session query.");
+    }
+    if relaying {
+        let arguments = query.arguments.as_ref().expect("checked");
+        if !query.tool.as_deref().is_some_and(|tool| crate::sources::TOOLS.contains(&tool))
+            || query.task_id.as_deref().is_none_or(|task| task.is_empty() || task.len() > 128 || task.chars().any(char::is_control))
+            || query.provider.is_some()
+            || query.session_id.is_some()
+            || query.scope_ref.is_some()
+            || arguments.source.as_deref().is_some_and(|source| source.len() > 8)
+            || arguments.part.as_deref().is_some_and(|part| part.len() > 16)
+            || arguments.query.as_deref().is_some_and(|text| !bounded(text, MAX_QUERY_TEXT))
+        {
+            return invalid("A relayed read names one tool and its task.");
+        }
     }
     if reading {
         let arguments = query.arguments.as_ref().expect("checked");
@@ -854,6 +877,10 @@ pub(crate) fn answer(
     if query.operation == RemoteSessionOperationV1::Read {
         return read_source(query, scopes, claude, codex, local_host_ref);
     }
+    if query.operation == RemoteSessionOperationV1::Relay {
+        // Answered with this device's grants (`relay_answer`), never here.
+        return response(query, local_host_ref, RemoteSessionOutcomeV1::NotAuthorized, scopes);
+    }
     let selected: Vec<SessionReadScopeV1> = scopes
         .iter()
         .filter(|scope| scope.read_sessions)
@@ -918,7 +945,8 @@ pub(crate) fn answer(
         RemoteSessionOperationV1::Workspaces
         | RemoteSessionOperationV1::OpenFolder
         | RemoteSessionOperationV1::Models
-        | RemoteSessionOperationV1::Read => {}
+        | RemoteSessionOperationV1::Read
+        | RemoteSessionOperationV1::Relay => {}
         RemoteSessionOperationV1::Inspect => {
             let provider = query.provider.as_deref().unwrap_or_default();
             let session_id = query.session_id.as_deref().unwrap_or_default();
@@ -1030,6 +1058,25 @@ pub(crate) fn begin_answer(bridge_id: &str) -> Option<InFlightGuardV1> {
     set.get_or_insert_with(HashSet::new)
         .insert(bridge_id.to_owned())
         .then(|| InFlightGuardV1(bridge_id.to_owned()))
+}
+
+/// The answer to a `Relay`: `text` when this device answered it, or not
+/// authorised when the task is not one it sent there.
+pub(crate) fn relay_answer(query: &RemoteSessionQueryV1, local_host_ref: &str, text: Option<String>) -> RemoteSessionResponseV1 {
+    let mut answer = response(
+        query,
+        local_host_ref,
+        if text.is_some() { RemoteSessionOutcomeV1::Ok } else { RemoteSessionOutcomeV1::NotAuthorized },
+        &[],
+    );
+    answer.text = text.map(|text| {
+        let mut end = text.len().min(crate::sources::MAX_ANSWER_BYTES);
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text[..end].to_owned()
+    });
+    answer
 }
 
 /// The busy answer, sent without running discovery.

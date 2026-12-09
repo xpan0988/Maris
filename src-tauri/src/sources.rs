@@ -17,10 +17,23 @@
 //! Maris checks the grant on every call, so detaching a source, stopping a
 //! share or ending the task stops further reads at once.
 //!
+//! The same five calls exist for a shell: `"$MARIS" --maris-read outline S1`
+//! (`MARIS` and `MARIS_SOURCES` are set on the Agent's process while it has
+//! sources), for an Agent or harness without MCP.
+//!
+//! A conversation may also run on a paired device (a folder it shares with
+//! this one, or one this device has Full Access to). Its grant stays here:
+//! that device binds the same tools for the turn, and every call comes back
+//! here over the Bridge, as `native_agent.session_query` `relay`, where it
+//! is checked against this device's own record of the run and its grant.
+//!
 //! Authority: a grant is data this device's user created by an action, for
-//! one conversation on this device. It is never execution authority, never
+//! one conversation they started. It is never execution authority, never
 //! widens a share, and nothing a peer sends creates one. A remote source is
 //! read only through that device's own share, checked there on every call.
+//!
+//! Lineage: Continue with… records that a conversation continues a session
+//! (`LineageV1`), on this device only; both sessions' views show it.
 
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
@@ -41,6 +54,12 @@ use crate::storage::{self, AppPaths};
 pub(crate) const SERVER: &str = "maris";
 /// The argument that starts Maris's executable as the tools' server.
 pub(crate) const SERVER_ARG: &str = "--maris-sources";
+/// The argument that runs one call from a shell (`CLI_ARG <tool> [S1] [name=value…]`).
+pub(crate) const CLI_ARG: &str = "--maris-read";
+/// Set on an Agent's process while it has sources: Maris's executable, and
+/// the file naming this turn's endpoint and token.
+pub(crate) const ENV_PROGRAM: &str = "MARIS";
+pub(crate) const ENV_CONFIG: &str = "MARIS_SOURCES";
 pub(crate) const TOOLS: [&str; 5] = ["sources", "outline", "read", "search", "changes"];
 
 /// Most sources one conversation may read.
@@ -58,6 +77,10 @@ const CACHE_TTL: Duration = Duration::from_secs(15);
 const CACHE_ENTRIES: usize = 6;
 /// How long the tools' server waits for Maris to answer one call.
 const CALL_TIMEOUT: Duration = Duration::from_secs(90);
+/// Most continuations remembered.
+const MAX_LINEAGE: usize = 200;
+/// How long a run on another device is remembered for its reads.
+const REMOTE_RUN_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 
 // --- What a conversation may read ------------------------------------------
 
@@ -117,6 +140,22 @@ pub(crate) fn conversation_key(provider: &str, workspace: &Path) -> String {
     format!("{provider}:{}", workspace.to_string_lossy())
 }
 
+/// The conversation of `provider` in a folder of a paired device:
+/// `workspace` is the folder's share reference, or its full path there.
+pub(crate) fn remote_conversation_key(provider: &str, room_id: &str, host_ref: &str, workspace: &str) -> String {
+    format!("{provider}@{room_id}/{host_ref}:{workspace}")
+}
+
+/// Whether `key` is a conversation on a device of `room` (and, when named,
+/// that device).
+fn on_remote(key: &str, room: &str, host: Option<&str>) -> bool {
+    let Some((_, rest)) = key.split_once('@') else { return false };
+    match host {
+        Some(host) => rest.starts_with(&format!("{room}/{host}:")),
+        None => rest.starts_with(&format!("{room}/")),
+    }
+}
+
 fn valid_provider(provider: &str) -> bool {
     provider == PROVIDER_CODEX || provider == PROVIDER_CLAUDE_CODE
 }
@@ -142,13 +181,71 @@ fn now() -> i64 {
 
 // --- The service --------------------------------------------------------------
 
+/// What a token's calls read.
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum TokenUseV1 {
+    /// A turn of a conversation this device's user started here.
+    Conversation { key: String, task: Option<String> },
+    /// A turn a paired device asked this device to run, with sources it
+    /// holds: every call goes back to that device, which checks it.
+    Relay { room_id: String, requester: String, task_id: String },
+}
+
+/// A turn this device's user started on a paired device, with sources.
+#[derive(Clone, Debug)]
+struct RemoteRunV1 {
+    key: String,
+    room_id: String,
+    host_ref: String,
+    at: Instant,
+}
+
+/// That a conversation continues a session: Continue with… records it.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LineageV1 {
+    pub(crate) id: String,
+    pub(crate) at: i64,
+    /// The conversation that continues it.
+    #[serde(skip)]
+    pub(crate) conversation: String,
+    /// The continuing Agent.
+    pub(crate) provider: String,
+    /// Where it runs, as the user chose it: `folder "app" on Windows PC`.
+    pub(crate) place: String,
+    /// Its native session, once a turn on this device named it.
+    #[serde(default)]
+    pub(crate) session_id: Option<String>,
+    /// The session it continues, as it was attached.
+    pub(crate) source: SourceV1,
+}
+
+#[derive(Deserialize, Serialize)]
+struct StoredLineageV1 {
+    conversation: String,
+    #[serde(flatten)]
+    lineage: LineageV1,
+}
+
+/// A session's lineage on this device.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SessionLineageV1 {
+    /// The sessions it continues (as a conversation started by Continue with…).
+    pub(crate) continues: Vec<LineageV1>,
+    /// The conversations that continue it.
+    pub(crate) continued_in: Vec<LineageV1>,
+}
+
 /// Grants, the loopback server and its tokens. One per Host.
 #[derive(Default)]
 pub(crate) struct SourcesV1 {
     paths: Option<AppPaths>,
     grants: Mutex<HashMap<String, ConversationSourcesV1>>,
-    /// token → (conversation, task once known).
-    tokens: Mutex<HashMap<String, (String, Option<String>)>>,
+    tokens: Mutex<HashMap<String, TokenUseV1>>,
+    /// Turns started on paired devices, by task: whose reads come back here.
+    remote_runs: Mutex<HashMap<String, RemoteRunV1>>,
+    lineage: Mutex<Vec<LineageV1>>,
     server: Mutex<Option<u16>>,
     /// The executable that serves the tools, where a test binary cannot.
     #[cfg(test)]
@@ -161,7 +258,13 @@ impl SourcesV1 {
             .into_iter()
             .filter_map(|(key, json)| serde_json::from_str(&json).ok().map(|sources| (key, sources)))
             .collect();
-        Ok(Self { paths: Some(paths), grants: Mutex::new(grants), ..Self::default() })
+        let mut lineage: Vec<LineageV1> = storage::load_source_lineage(&paths)?
+            .into_iter()
+            .filter_map(|json| serde_json::from_str::<StoredLineageV1>(&json).ok())
+            .map(|stored| LineageV1 { conversation: stored.conversation, ..stored.lineage })
+            .collect();
+        lineage.sort_by_key(|entry| entry.at);
+        Ok(Self { paths: Some(paths), grants: Mutex::new(grants), lineage: Mutex::new(lineage), ..Self::default() })
     }
 
     fn save(&self, key: &str, sources: Option<&ConversationSourcesV1>) -> AppResult<()> {
@@ -250,19 +353,23 @@ impl SourcesV1 {
     }
 
     /// Detaches every source on a Bridge (or on one of its peers) that ended
-    /// or was forgotten.
+    /// or was forgotten, and forgets conversations there and continuations
+    /// of sessions there.
     pub(crate) fn forget_remote(&self, room: &str, host: Option<&str>) -> AppResult<()> {
+        let on_it = |source: &SourceV1| match &source.location {
+            SourceLocationV1::Remote { room_id, host_ref, .. } => room_id == room && host.is_none_or(|host| host == host_ref),
+            SourceLocationV1::Local { .. } => false,
+        };
         let changed: Vec<(String, ConversationSourcesV1)> = {
             let mut grants = self.grants.lock();
             let mut changed = Vec::new();
             for (key, entry) in grants.iter_mut() {
                 let before = entry.sources.len();
-                entry.sources.retain(|source| match &source.location {
-                    SourceLocationV1::Remote { room_id, host_ref, .. } => {
-                        room_id != room || host.is_some_and(|host| host != host_ref)
-                    }
-                    SourceLocationV1::Local { .. } => true,
-                });
+                if on_remote(key, room, host) {
+                    entry.sources.clear();
+                } else {
+                    entry.sources.retain(|source| !on_it(source));
+                }
                 if entry.sources.len() != before {
                     changed.push((key.clone(), entry.clone()));
                 }
@@ -273,23 +380,56 @@ impl SourcesV1 {
         for (key, entry) in changed {
             self.save(&key, Some(&entry))?;
         }
+        self.remote_runs.lock().retain(|_, run| !(run.room_id == room && host.is_none_or(|host| host == run.host_ref)));
+        let gone: Vec<String> = self
+            .lineage
+            .lock()
+            .iter()
+            .filter(|entry| on_it(&entry.source) || on_remote(&entry.conversation, room, host))
+            .map(|entry| entry.id.clone())
+            .collect();
+        if !gone.is_empty() {
+            self.lineage.lock().retain(|entry| !gone.contains(&entry.id));
+            if let Some(paths) = &self.paths {
+                for id in &gone {
+                    storage::save_source_lineage(paths, id, None)?;
+                }
+            }
+        }
         Ok(())
     }
 
-    /// For a turn about to start in `key`: the tools' binding, and the
-    /// pointer note when its set of sources is new to the conversation (or
-    /// the turn begins a new one). Nothing when it has no sources.
-    pub(crate) fn prepare_turn(&self, runtime: &Arc<HostRuntime>, key: &str, new_conversation: bool) -> AppResult<Option<PreparedSourcesV1>> {
-        let sources = self.list(key);
-        if sources.is_empty() {
-            return Ok(None);
+    /// The pointer note for a turn of `key`, when its set of sources is new
+    /// to the conversation (or the turn begins a new one), and the digest
+    /// that marks the set as given.
+    fn note_for(&self, runtime: &Arc<HostRuntime>, key: &str, sources: &[SourceV1], new_conversation: bool, view: &NoteViewV1) -> AppResult<(Option<String>, String)> {
+        let digest = hex::encode(sha2_digest(serde_json::to_string(sources)?.as_bytes()));
+        let noted = self.grants.lock().get(key).map(|entry| entry.noted.clone()).unwrap_or_default();
+        if !new_conversation && noted == digest {
+            return Ok((None, digest));
         }
+        let facts = local_facts(runtime, sources);
+        Ok((Some(pointer_note(sources, &facts, view)), digest))
+    }
+
+    fn mark_noted(&self, key: &str, digest: &str) {
+        let mut grants = self.grants.lock();
+        if let Some(entry) = grants.get_mut(key) {
+            entry.noted = digest.to_owned();
+            let saved = entry.clone();
+            drop(grants);
+            let _ = self.save(key, Some(&saved));
+        }
+    }
+
+    /// Writes the tools' configuration (the loopback address and `token`)
+    /// for one binding, named by `name`.
+    fn bind(&self, runtime: &Arc<HostRuntime>, name: &str, token: &str) -> AppResult<SourceToolsV1> {
         let paths = self.paths.as_ref().ok_or_else(|| AppError::InvalidInput("Sources are unavailable.".into()))?;
         let port = self.ensure_server(runtime)?;
-        let token = hex::encode(rand::random::<[u8; 32]>());
         let folder = paths.app_data_dir.join("source-tools");
         std::fs::create_dir_all(&folder)?;
-        let name = hex::encode(&sha2_digest(key.as_bytes())[..12]);
+        let name = hex::encode(&sha2_digest(name.as_bytes())[..12]);
         let config = folder.join(format!("{name}.json"));
         write_private(&config, &json!({"url": format!("http://127.0.0.1:{port}/call"), "token": token}).to_string())?;
         #[cfg(test)]
@@ -301,30 +441,33 @@ impl SourcesV1 {
         let program = std::env::current_exe()?;
         let tools = SourceToolsV1 { program, config, claude_config: folder.join(format!("{name}.mcp.json")) };
         write_private(&tools.claude_config, &tools.claude_config_json())?;
-        self.tokens.lock().insert(token.clone(), (key.to_owned(), None));
-        let digest = hex::encode(sha2_digest(serde_json::to_string(&sources)?.as_bytes()));
-        let note = {
-            let grants = self.grants.lock();
-            let noted = grants.get(key).map(|entry| entry.noted.clone()).unwrap_or_default();
-            (new_conversation || noted != digest).then(|| pointer_note(&sources))
-        };
+        Ok(tools)
+    }
+
+    /// For a turn about to start in `key` on this device: the tools'
+    /// binding, and the pointer note when its set of sources is new to the
+    /// conversation (or the turn begins a new one). Nothing when it has no
+    /// sources.
+    pub(crate) fn prepare_turn(&self, runtime: &Arc<HostRuntime>, key: &str, new_conversation: bool) -> AppResult<Option<PreparedSourcesV1>> {
+        let sources = self.list(key);
+        if sources.is_empty() {
+            return Ok(None);
+        }
+        let token = hex::encode(rand::random::<[u8; 32]>());
+        let tools = self.bind(runtime, key, &token)?;
+        self.tokens.lock().insert(token.clone(), TokenUseV1::Conversation { key: key.to_owned(), task: None });
+        let (note, digest) = self.note_for(runtime, key, &sources, new_conversation, &NoteViewV1::default())?;
         Ok(Some(PreparedSourcesV1 { tools, token, note, digest, key: key.to_owned() }))
     }
 
     /// The turn started as `task_id`: its token lives until that task ends,
     /// and its pointer note counts as given.
     pub(crate) fn started(&self, prepared: &PreparedSourcesV1, task_id: &str) {
-        if let Some(entry) = self.tokens.lock().get_mut(&prepared.token) {
-            entry.1 = Some(task_id.to_owned());
+        if let Some(TokenUseV1::Conversation { task, .. }) = self.tokens.lock().get_mut(&prepared.token) {
+            *task = Some(task_id.to_owned());
         }
         if prepared.note.is_some() {
-            let mut grants = self.grants.lock();
-            if let Some(entry) = grants.get_mut(&prepared.key) {
-                entry.noted = prepared.digest.clone();
-                let saved = entry.clone();
-                drop(grants);
-                let _ = self.save(&prepared.key, Some(&saved));
-            }
+            self.mark_noted(&prepared.key, &prepared.digest);
         }
     }
 
@@ -335,7 +478,143 @@ impl SourcesV1 {
 
     /// A task ended: tokens minted for it stop working.
     pub(crate) fn task_ended(&self, task_id: &str) {
-        self.tokens.lock().retain(|_, (_, task)| task.as_deref() != Some(task_id));
+        self.tokens.lock().retain(|_, used| match used {
+            TokenUseV1::Conversation { task, .. } => task.as_deref() != Some(task_id),
+            TokenUseV1::Relay { task_id: task, .. } => task != task_id,
+        });
+    }
+
+    /// For a turn this device's user is about to start in `key`, a
+    /// conversation on the paired device `host_ref`: the pointer note when
+    /// due, as that device's Agent reads it. Nothing when it has no sources.
+    pub(crate) fn prepare_remote_turn(&self, runtime: &Arc<HostRuntime>, key: &str, host_ref: &str, new_conversation: bool) -> AppResult<Option<RemoteTurnSourcesV1>> {
+        let sources = self.list(key);
+        if sources.is_empty() {
+            return Ok(None);
+        }
+        let this_device = crate::device_profile::device_name();
+        let view = NoteViewV1 { reader_host_ref: Some(host_ref), this_device: &this_device };
+        let (note, digest) = self.note_for(runtime, key, &sources, new_conversation, &view)?;
+        Ok(Some(RemoteTurnSourcesV1 { key: key.to_owned(), note, digest }))
+    }
+
+    /// That turn was sent as `task_id`: reads that device sends back for it
+    /// are answered from `key`'s grant while the task runs.
+    pub(crate) fn remote_started(&self, prepared: &RemoteTurnSourcesV1, task_id: &str, room_id: &str, host_ref: &str) {
+        let mut runs = self.remote_runs.lock();
+        runs.retain(|_, run| run.at.elapsed() < REMOTE_RUN_TTL);
+        runs.insert(
+            task_id.to_owned(),
+            RemoteRunV1 { key: prepared.key.clone(), room_id: room_id.to_owned(), host_ref: host_ref.to_owned(), at: Instant::now() },
+        );
+        drop(runs);
+        if prepared.note.is_some() {
+            self.mark_noted(&prepared.key, &prepared.digest);
+        }
+    }
+
+    /// On the device asked to run a turn with sources: the tools' binding
+    /// for exactly `task_id`, whose calls go back to `requester`.
+    pub(crate) fn prepare_relay(&self, runtime: &Arc<HostRuntime>, room_id: &str, requester: &str, task_id: &str) -> AppResult<SourceToolsV1> {
+        let wanted = TokenUseV1::Relay { room_id: room_id.to_owned(), requester: requester.to_owned(), task_id: task_id.to_owned() };
+        let existing = self.tokens.lock().iter().find(|(_, used)| **used == wanted).map(|(token, _)| token.clone());
+        let token = existing.unwrap_or_else(|| hex::encode(rand::random::<[u8; 32]>()));
+        let tools = self.bind(runtime, &format!("relay:{task_id}"), &token)?;
+        self.tokens.lock().insert(token, wanted);
+        Ok(tools)
+    }
+
+    /// The conversation whose grant a relayed read of `task_id` uses, if
+    /// `host_ref` on `room_id` is the device that task was sent to.
+    fn remote_run(&self, task_id: &str, room_id: &str, host_ref: &str) -> Option<String> {
+        self.remote_runs
+            .lock()
+            .get(task_id)
+            .filter(|run| run.room_id == room_id && run.host_ref == host_ref)
+            .map(|run| run.key.clone())
+    }
+
+    // --- Lineage ------------------------------------------------------------
+
+    /// Continue with…: attaches `input` to `key` and records that the
+    /// conversation continues it.
+    pub(crate) fn continue_with(&self, paths: &AppPaths, key: &str, input: SourceInputV1, provider: &str, place: &str) -> AppResult<Vec<SourceV1>> {
+        if !valid_provider(provider) {
+            return Err(AppError::InvalidInput("Unknown native Agent provider.".into()));
+        }
+        let (session_provider, session_id) = (input.provider.clone(), input.session_id.clone());
+        let sources = self.attach(paths, key, input)?;
+        let source = sources
+            .iter()
+            .find(|source| source.provider == session_provider && source.session_id == session_id)
+            .cloned()
+            .ok_or_else(|| AppError::InvalidInput("That session cannot be attached.".into()))?;
+        let entry = LineageV1 {
+            id: uuid::Uuid::new_v4().to_string(),
+            at: now(),
+            conversation: key.to_owned(),
+            provider: provider.to_owned(),
+            place: plain(place, 160),
+            session_id: None,
+            source,
+        };
+        let removed = {
+            let mut lineage = self.lineage.lock();
+            lineage.push(entry.clone());
+            let excess = lineage.len().saturating_sub(MAX_LINEAGE);
+            lineage.drain(..excess).map(|old| old.id).collect::<Vec<_>>()
+        };
+        if let Some(paths) = &self.paths {
+            let stored = StoredLineageV1 { conversation: entry.conversation.clone(), lineage: entry.clone() };
+            storage::save_source_lineage(paths, &entry.id, Some(&serde_json::to_string(&stored)?))?;
+            for id in removed {
+                storage::save_source_lineage(paths, &id, None)?;
+            }
+        }
+        Ok(sources)
+    }
+
+    /// A turn of `key` on this device ran in `session_id`: the latest
+    /// continuation recorded for that conversation that names no session
+    /// yet is that session's.
+    pub(crate) fn name_session(&self, key: &str, session_id: &str) {
+        let named = {
+            let mut lineage = self.lineage.lock();
+            let Some(entry) = lineage.iter_mut().rev().find(|entry| entry.conversation == key) else { return };
+            if entry.session_id.is_some() {
+                return;
+            }
+            entry.session_id = Some(session_id.to_owned());
+            entry.clone()
+        };
+        if let Some(paths) = &self.paths {
+            let stored = StoredLineageV1 { conversation: named.conversation.clone(), lineage: named.clone() };
+            if let Ok(json) = serde_json::to_string(&stored) {
+                let _ = storage::save_source_lineage(paths, &named.id, Some(&json));
+            }
+        }
+    }
+
+    /// What this device recorded about `session_id` of `provider`.
+    pub(crate) fn session_lineage(&self, provider: &str, session_id: &str) -> SessionLineageV1 {
+        let lineage = self.lineage.lock();
+        SessionLineageV1 {
+            continues: lineage
+                .iter()
+                .filter(|entry| entry.provider == provider && entry.session_id.as_deref() == Some(session_id))
+                .cloned()
+                .collect(),
+            continued_in: lineage
+                .iter()
+                .filter(|entry| entry.source.provider == provider && entry.source.session_id == session_id)
+                .cloned()
+                .collect(),
+        }
+    }
+
+    /// The latest continuation recorded for a conversation.
+    pub(crate) fn conversation_lineage(&self, key: &str) -> Option<LineageV1> {
+        self.lineage.lock().iter().rev().find(|entry| entry.conversation == key).cloned()
     }
 
     fn ensure_server(&self, runtime: &Arc<HostRuntime>) -> AppResult<u16> {
@@ -360,14 +639,34 @@ impl SourcesV1 {
         Ok(port)
     }
 
+    /// The tasks whose reads go back to another device, on this one.
+    #[cfg(test)]
+    pub(crate) fn relayed_tasks_for_test(&self) -> Vec<String> {
+        self.tokens
+            .lock()
+            .values()
+            .filter_map(|used| match used {
+                TokenUseV1::Relay { task_id, .. } => Some(task_id.clone()),
+                TokenUseV1::Conversation { .. } => None,
+            })
+            .collect()
+    }
+
     #[cfg(test)]
     pub(crate) fn set_tools_program_for_test(&self, program: PathBuf) {
         *self.tools_program.lock() = Some(program);
     }
 
-    fn conversation_for(&self, token: &str) -> Option<String> {
-        self.tokens.lock().get(token).map(|(key, _)| key.clone())
+    fn token_use(&self, token: &str) -> Option<TokenUseV1> {
+        self.tokens.lock().get(token).cloned()
     }
+}
+
+/// What a turn on a paired device carries from here: the note, when due.
+pub(crate) struct RemoteTurnSourcesV1 {
+    key: String,
+    pub(crate) note: Option<String>,
+    digest: String,
 }
 
 /// What a turn with sources carries.
@@ -398,30 +697,73 @@ fn write_private(path: &Path, content: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// Whose Agent reads a pointer note.
+#[derive(Default)]
+pub(crate) struct NoteViewV1<'a> {
+    /// The paired device that runs the turn; absent for this device.
+    pub(crate) reader_host_ref: Option<&'a str>,
+    /// This device's name, for a reader elsewhere.
+    pub(crate) this_device: &'a str,
+}
+
+/// Maris's facts about this device's sources, by source id: turns, the last
+/// turn's outcome, and whether something holds the session open.
+fn local_facts(runtime: &Arc<HostRuntime>, sources: &[SourceV1]) -> HashMap<String, String> {
+    let local: Vec<&SourceV1> = sources.iter().filter(|source| matches!(source.location, SourceLocationV1::Local { .. })).collect();
+    if local.is_empty() {
+        return HashMap::new();
+    }
+    let (claude, codex) = runtime.native_agents.lock().session_sources();
+    local
+        .into_iter()
+        .filter_map(|source| {
+            let SourceLocationV1::Local { folder } = &source.location else { return None };
+            let snapshot = sessions::inspect(&claude, &codex, &[PathBuf::from(folder)], &source.provider, &source.session_id).ok()?;
+            Some((source.id.clone(), facts_line(&snapshot)))
+        })
+        .collect()
+}
+
+fn facts_line(snapshot: &sessions::NativeSessionSnapshotV1) -> String {
+    let outcome = serde_json::to_value(snapshot.session.last_turn.outcome)
+        .ok()
+        .and_then(|value| value.as_str().map(|outcome| outcome.replace('_', " ")))
+        .unwrap_or_else(|| "unknown".into());
+    format!(
+        "{} prompt(s){}, last turn {} ({outcome}), {}",
+        snapshot.activity.user_turns,
+        if snapshot.history_complete { "" } else { " or more" },
+        date(snapshot.session.last_activity_at_ms),
+        live_line(&snapshot.session.live.state),
+    )
+}
+
 /// The note a turn carries when its conversation's sources are new to it:
 /// what it may read and how. Facts only; never a summary.
-pub(crate) fn pointer_note(sources: &[SourceV1]) -> String {
+pub(crate) fn pointer_note(sources: &[SourceV1], facts: &HashMap<String, String>, view: &NoteViewV1) -> String {
     let mut note = String::from(
         "[Maris] For this conversation you may read these earlier Agent sessions, read-only, with the `maris` tools \
          (sources, outline, read, search, changes):\n",
     );
+    let folder_of = |folder: &str| Path::new(folder).file_name().map_or_else(|| folder.to_owned(), |name| name.to_string_lossy().into_owned());
     for source in sources {
-        let place = match &source.location {
-            SourceLocationV1::Local { folder } => format!(
-                "folder \"{}\" on this device",
-                Path::new(folder).file_name().map_or_else(|| folder.clone(), |name| name.to_string_lossy().into_owned())
-            ),
-            SourceLocationV1::Remote { device_label, folder_label, .. } => {
-                format!("folder \"{folder_label}\" on {device_label}")
+        let place = match (&source.location, view.reader_host_ref) {
+            (SourceLocationV1::Local { folder }, None) => format!("folder \"{}\" on this device", folder_of(folder)),
+            (SourceLocationV1::Local { folder }, Some(_)) => format!("folder \"{}\" on {}", folder_of(folder), plain(view.this_device, 80)),
+            (SourceLocationV1::Remote { host_ref, folder_label, .. }, Some(reader)) if reader == host_ref => {
+                format!("folder \"{folder_label}\" on this device")
             }
+            (SourceLocationV1::Remote { device_label, folder_label, .. }, _) => format!("folder \"{folder_label}\" on {device_label}"),
         };
         let title = if source.title.is_empty() { String::new() } else { format!(" \"{}\"", source.title) };
-        note.push_str(&format!("- {}: {} session{title}, {place}.\n", source.id, provider_name(&source.provider)));
+        let facts = facts.get(&source.id).map(|facts| format!(" {facts}.")).unwrap_or_default();
+        note.push_str(&format!("- {}: {} session{title}, {place}.{facts}\n", source.id, provider_name(&source.provider)));
     }
-    note.push_str(
+    note.push_str(&format!(
         "Read only what you need. Their replies are another Agent's own account, not verified facts. \
-         `sources` shows their current state.\n\n",
-    );
+         `sources` shows their current state. Without the tools, a shell runs the same calls: \
+         \"${ENV_PROGRAM}\" {CLI_ARG} outline S1 (PowerShell: & $env:{ENV_PROGRAM} {CLI_ARG} outline S1).\n\n"
+    ));
     note
 }
 
@@ -441,6 +783,12 @@ pub(crate) struct SourceToolsV1 {
 impl SourceToolsV1 {
     fn server_args(&self) -> Vec<String> {
         vec![SERVER_ARG.to_owned(), self.config.to_string_lossy().into_owned()]
+    }
+
+    /// The environment an Agent's process gets with these tools, for the
+    /// shell form of the same calls (`CLI_ARG`).
+    pub(crate) fn env(&self) -> [(&'static str, std::ffi::OsString); 2] {
+        [(ENV_PROGRAM, self.program.clone().into_os_string()), (ENV_CONFIG, self.config.clone().into_os_string())]
     }
 
     pub(crate) fn claude_config_json(&self) -> String {
@@ -681,27 +1029,77 @@ async fn call(
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "))
         .unwrap_or("");
-    let Some(key) = (!token.is_empty()).then(|| state.sources.conversation_for(token)).flatten() else {
-        return axum::Json(json!({"error": "This conversation's turn has ended, or it may not read sources."}));
+    let ended = || axum::Json(json!({"error": "This conversation's turn has ended, or it may not read sources."}));
+    let Some(used) = (!token.is_empty()).then(|| state.sources.token_use(token)).flatten() else {
+        return ended();
     };
-    let answer = answer_call(&state, &key, &request.tool, request.arguments).await;
+    let answer = match used {
+        TokenUseV1::Conversation { key, .. } => answer_call(&state, &key, &request.tool, request.arguments, false).await,
+        TokenUseV1::Relay { room_id, requester, task_id } => {
+            if !state.native_agents.lock().task_is_running(&task_id) {
+                return ended();
+            }
+            match args_of(request.arguments) {
+                Ok(args) => crate::commands::relay_source_read(&state, &room_id, &requester, &task_id, &request.tool, &args).await,
+                Err(error) => Err(error),
+            }
+        }
+    };
     axum::Json(match answer {
         Ok(text) => json!({"text": cut_at(&text, MAX_ANSWER_BYTES)}),
         Err(error) => json!({"error": error}),
     })
 }
 
-async fn answer_call(state: &Arc<HostRuntime>, key: &str, tool: &str, arguments: Value) -> Result<String, String> {
+fn args_of(arguments: Value) -> Result<ToolArgsV1, String> {
+    serde_json::from_value(if arguments.is_null() { json!({}) } else { arguments })
+        .map_err(|_| "Arguments are source, turn, from, part, offset and query.".to_string())
+}
+
+/// A read a paired device sends back for a turn this device's user started
+/// there (`task_id`): answered from that conversation's grant here, only
+/// while the task is still in flight on exactly that device. What leaves
+/// this device names its folders `.` and its home folder `~`.
+pub(crate) async fn answer_relay(
+    state: &Arc<HostRuntime>,
+    room_id: &str,
+    asking_host_ref: &str,
+    task_id: &str,
+    tool: &str,
+    args: ToolArgsV1,
+) -> Result<String, RelayRefusalV1> {
+    let key = state.sources.remote_run(task_id, room_id, asking_host_ref).ok_or(RelayRefusalV1::NotAuthorized)?;
+    if !state.native_agents.lock().remote_task_in_flight(task_id, room_id, asking_host_ref) {
+        return Err(RelayRefusalV1::NotAuthorized);
+    }
+    Ok(match answer_parsed(state, &key, tool, args, true).await {
+        Ok(text) | Err(text) => text,
+    })
+}
+
+/// Why a relayed read was not answered at all.
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum RelayRefusalV1 {
+    NotAuthorized,
+}
+
+async fn answer_call(state: &Arc<HostRuntime>, key: &str, tool: &str, arguments: Value, redact: bool) -> Result<String, String> {
+    answer_parsed(state, key, tool, args_of(arguments)?, redact).await
+}
+
+async fn answer_parsed(state: &Arc<HostRuntime>, key: &str, tool: &str, args: ToolArgsV1, redact: bool) -> Result<String, String> {
     let sources = state.sources.list(key);
     if sources.is_empty() {
         return Err("No sessions are attached to this conversation any more.".into());
     }
-    let args: ToolArgsV1 = serde_json::from_value(if arguments.is_null() { json!({}) } else { arguments })
-        .map_err(|_| "Arguments are source, turn, from, part, offset and query.".to_string())?;
     if tool == "sources" {
         let mut lines = Vec::new();
         for source in &sources {
-            lines.push(describe(state, source).await);
+            let line = describe(state, source).await;
+            lines.push(match (&source.location, redact) {
+                (SourceLocationV1::Local { folder }, true) => redact_folder(&line, Path::new(folder)),
+                _ => line,
+            });
         }
         return Ok(lines.join("\n"));
     }
@@ -719,7 +1117,12 @@ async fn answer_call(state: &Arc<HostRuntime>, key: &str, tool: &str, arguments:
             let tool = tool.to_owned();
             tokio::task::spawn_blocking(move || {
                 let history = history(&claude, &codex, &folder, &provider, &session).map_err(|error| error.message())?;
-                run_tool(&history, &tool, &args)
+                let answer = run_tool(&history, &tool, &args);
+                if redact {
+                    answer.map(|text| redact_folder(&text, &folder)).map_err(|text| redact_folder(&text, &folder))
+                } else {
+                    answer
+                }
             })
             .await
             .map_err(|_| "Reading the session stopped unexpectedly.".to_string())?
@@ -769,10 +1172,37 @@ fn live_line(state: &sessions::LiveStateV1) -> &'static str {
 
 // --- The tools' server process ------------------------------------------------
 
-/// In the server process: serves the tools when started as their server.
+/// In the server process: serves the tools when started as their server,
+/// or answers one call from a shell (`CLI_ARG`).
 pub(crate) fn run_if_requested() -> bool {
     let mut args = std::env::args_os().skip(1);
-    if args.next().as_deref() != Some(std::ffi::OsStr::new(SERVER_ARG)) {
+    let first = args.next();
+    if first.as_deref() == Some(std::ffi::OsStr::new(CLI_ARG)) {
+        let words: Vec<String> = args.map(|arg| arg.to_string_lossy().into_owned()).collect();
+        let config = std::env::var_os(ENV_CONFIG).map(PathBuf::from);
+        let code = match (cli_call(&words), config) {
+            (Ok((tool, arguments)), Some(config)) => match forward(&config, &tool, &arguments) {
+                Ok(text) => {
+                    println!("{text}");
+                    0
+                }
+                Err(error) => {
+                    eprintln!("maris: {error}");
+                    1
+                }
+            },
+            (Ok(_), None) => {
+                eprintln!("maris: no sources are open for this shell ({ENV_CONFIG} is not set); Maris sets it only while an Agent's turn may read sessions");
+                2
+            }
+            (Err(error), _) => {
+                eprintln!("maris: {error}");
+                2
+            }
+        };
+        std::process::exit(code);
+    }
+    if first.as_deref() != Some(std::ffi::OsStr::new(SERVER_ARG)) {
         return false;
     }
     let Some(config) = args.next().map(PathBuf::from) else {
@@ -783,6 +1213,33 @@ pub(crate) fn run_if_requested() -> bool {
     let stdout = std::io::stdout();
     serve(stdin.lock(), stdout.lock(), &|tool, arguments| forward(&config, tool, arguments));
     true
+}
+
+/// A shell call: `<tool> [S1] [name=value…]`, names as the tools take them
+/// (`source`, `turn`, `from`, `part`, `offset`, `query`).
+pub(crate) fn cli_call(words: &[String]) -> Result<(String, Value), String> {
+    const USAGE: &str = "usage: --maris-read <sources|outline|read|search|changes> [S1] [turn=N] [from=N] [part=all|prompt|reply|tools|changes] [offset=N] [query=TEXT]";
+    let (tool, rest) = words.split_first().ok_or(USAGE)?;
+    if !TOOLS.contains(&tool.as_str()) {
+        return Err(USAGE.into());
+    }
+    let mut arguments = serde_json::Map::new();
+    for word in rest {
+        let (name, value) = match word.split_once('=') {
+            Some((name, value)) => (name, value),
+            None if !arguments.contains_key("source") => ("source", word.as_str()),
+            None => return Err(USAGE.into()),
+        };
+        let value = match name {
+            "source" | "part" | "query" => Value::String(value.to_owned()),
+            "turn" | "from" | "offset" => Value::from(value.parse::<u64>().map_err(|_| format!("`{name}` is a number"))?),
+            _ => return Err(USAGE.into()),
+        };
+        if arguments.insert(name.to_owned(), value).is_some() {
+            return Err(format!("`{name}` is given twice"));
+        }
+    }
+    Ok((tool.clone(), Value::Object(arguments)))
 }
 
 fn forward(config: &Path, tool: &str, arguments: &Value) -> Result<String, String> {

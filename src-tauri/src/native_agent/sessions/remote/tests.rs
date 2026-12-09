@@ -19,6 +19,7 @@ fn query(operation: RemoteSessionOperationV1) -> RemoteSessionQueryV1 {
         refresh: None,
         tool: None,
         arguments: None,
+        task_id: None,
     }
 }
 
@@ -772,4 +773,46 @@ fn an_agent_reads_a_session_there_only_while_its_share_says_so() {
     stray.tool = Some("read".into());
     assert!(validate_query(&stray).is_err());
     let _ = std::fs::remove_dir_all(root);
+}
+
+/// A relayed read names one tool and its task, nothing about where the
+/// session is (the asked device's grant decides that), and is never
+/// answered by the share-checked reader.
+#[test]
+fn a_relayed_read_names_only_a_tool_and_its_task() {
+    let mut relayed = query(RemoteSessionOperationV1::Relay);
+    relayed.tool = Some("outline".into());
+    relayed.arguments = Some(serde_json::from_value(serde_json::json!({"source": "S1"})).unwrap());
+    relayed.task_id = Some("native-agent:1".into());
+    validate_query(&relayed).unwrap();
+    // `sources` too: the asked device lists its own grant.
+    let mut listing = relayed.clone();
+    listing.tool = Some("sources".into());
+    validate_query(&listing).unwrap();
+    // On the wire, its call is `toolInput` (Room Control refuses `arguments`).
+    let wire = serde_json::to_value(&relayed).unwrap();
+    assert!(wire.get("arguments").is_none() && wire["toolInput"]["source"] == "S1", "{wire}");
+    for broken in [
+        RemoteSessionQueryV1 { task_id: None, ..relayed.clone() },
+        RemoteSessionQueryV1 { tool: Some("write".into()), ..relayed.clone() },
+        RemoteSessionQueryV1 { arguments: None, ..relayed.clone() },
+        RemoteSessionQueryV1 { scope_ref: Some("scope:0123456789abcdef".into()), ..relayed.clone() },
+        RemoteSessionQueryV1 { session_id: Some("0b5c3f1e-2a4d-4c6b-9e8f-1a2b3c4d5e6f".into()), ..relayed.clone() },
+        RemoteSessionQueryV1 { provider: Some(PROVIDER_CLAUDE_CODE.into()), ..relayed.clone() },
+        RemoteSessionQueryV1 { task_id: Some("x\ny".into()), ..relayed.clone() },
+    ] {
+        assert!(validate_query(&broken).is_err(), "{broken:?}");
+    }
+    // A task id belongs only to a relay.
+    let mut stray = query(RemoteSessionOperationV1::Discover);
+    stray.task_id = Some("native-agent:1".into());
+    assert!(validate_query(&stray).is_err());
+    let claude = crate::native_agent::sessions::ClaudeSessionSourceV1::at(std::path::Path::new("/nonexistent"), None);
+    let codex = crate::native_agent::sessions::CodexSessionSourceV1::new(std::path::PathBuf::from("/nonexistent"), vec![]);
+    let refused = answer(&relayed, &[], &claude, &codex, "host:mac");
+    assert_eq!(refused.outcome, RemoteSessionOutcomeV1::NotAuthorized);
+    let answered = relay_answer(&relayed, "host:mac", Some("1 turn(s).".into()));
+    assert_eq!((answered.outcome, answered.text.as_deref()), (RemoteSessionOutcomeV1::Ok, Some("1 turn(s).")));
+    validate_response(&answered).unwrap();
+    assert_eq!(relay_answer(&relayed, "host:mac", None).outcome, RemoteSessionOutcomeV1::NotAuthorized);
 }

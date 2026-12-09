@@ -26,6 +26,7 @@ import { agentConfigLine, presentAgentConfig } from "../../lib/nativeAgentConfig
 import { AgentConfigSummary } from "./AgentConfigSummary";
 import { AgentTurnOptionsChoice, catalogEntry, useAgentTurnOptions, useModelCatalog } from "./AgentTurnOptions";
 import { continuedSessionKey, type ContinuedSession } from "./AgentTaskLifecycle";
+import { SessionLineageLine, type ContinueOriginal } from "./Sources";
 import { AgentMarkdown, CopyButton } from "./AgentMarkdown";
 import { PastTurnView, TaskTurn } from "./AgentTaskTracker";
 import { Bubble, Composer, ConversationHeader, ConversationThread, SystemLine } from "./Conversation";
@@ -62,7 +63,7 @@ export function SessionConversation({ roomId, agent, peers, members, target, ses
   share?: SharedWorkspace | null;
   onBack?: () => void;
   /** Starts a conversation on this device that may read this session. */
-  onContinueWith?: (source: SourceInput) => void;
+  onContinueWith?: (source: SourceInput, original: ContinueOriginal) => void;
 }) {
   const remote = target === "local" ? null : peers.find((peer) => peer.hostRef === target) ?? null;
   const hostName = target === "local" ? "this device" : remote?.displayName ?? members.find((peer) => peer.hostRef === target)?.displayName ?? "the other device";
@@ -136,6 +137,13 @@ export function SessionConversation({ roomId, agent, peers, members, target, ses
     : target === "local" ? { provider: view.provider, sessionId: view.sessionId, title: view.title ?? "", location: { kind: "local", folder } }
       : route && share ? { provider: view.provider, sessionId: view.sessionId, title: view.title ?? "", location: { kind: "remote", roomId, hostRef: route.hostRef, deviceLabel: hostName, scopeRef: share.scopeRef, folderLabel: share.label } } : null;
 
+  // Whether something runs a turn in it now, and whether that is this
+  // device's own turn, which Continue with… may stop first.
+  const original: ContinueOriginal = {
+    running: active || view?.live.state === "running",
+    stop: active ? (route ? () => agent.cancelRemote(route.roomId, route.peerSessionId, route.hostRef) : () => agent.cancel()) : null,
+  };
+
   const optionsSupported = !!view && sessionOptionsSupported(view.provider);
   // Codex runs only a model it lists (it would keep any other in the
   // thread); its Host refuses one before sending, and so does this view.
@@ -173,7 +181,7 @@ export function SessionConversation({ roomId, agent, peers, members, target, ses
       subtitle={view ? <>{providerLabel(view.provider)} · {view.workspaceLabel}{view.gitBranch ? ` · ${view.gitBranch}` : ""} · {hostName}</> : hostName}
       side={<>
         {status ? <span title={status.explanation}><Badge tone={STATUS_TONE[status.tone]}>{status.label}</Badge></span> : null}
-        {onContinueWith && view ? <button type="button" className="btn btn-sm" disabled={!continueSource} title={continueSource ? "Start a conversation on this device whose Agent may read this session" : continueBlocked} onClick={() => continueSource && onContinueWith(continueSource)}>Continue with…</button> : null}
+        {onContinueWith && view ? <button type="button" className="btn btn-sm" disabled={!continueSource} title={continueSource ? "Start a conversation, here or on another device, whose Agent may read this session" : continueBlocked} onClick={() => continueSource && onContinueWith(continueSource, original)}>Continue with…</button> : null}
         <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label="Look again" title="Read the session again" disabled={busy} onClick={() => void read()}><Icon name="refresh" /></button>
         <button type="button" className={`btn btn-ghost btn-icon btn-sm${details ? " active" : ""}`} aria-label="Details" title="Details and evidence" aria-pressed={details} onClick={() => setDetails(!details)}><Icon name="info" /></button>
       </>}
@@ -181,6 +189,7 @@ export function SessionConversation({ roomId, agent, peers, members, target, ses
     {view ? <AgentConfigSummary strip config={view.agentConfig} agentName={providerLabel(view.provider)} hostName={hostName === "this device" ? "This device" : hostName} label="this session" unreported={`${hostName === "this device" ? "This device" : hostName} reported no model for it.`} /> : null}
     {details && snapshot ? <SessionDetails snapshot={snapshot} hostName={hostName} /> : null}
     <ConversationThread follow={`${shown?.recent.length}:${agent.pastTurns.length}:${agent.status?.state}:${ours}`}>
+      {view ? <SessionLineageLine provider={view.provider} sessionId={view.sessionId} /> : null}
       {shown ? <SessionHistory snapshot={shown} hostName={hostName} /> : message ? <SystemLine tone="bad">{message}</SystemLine> : <SystemLine>Reading the session on {hostName}…</SystemLine>}
       {ours ? <>
         {agent.pastTurns.map((turn) => <PastTurnView key={turn.taskId} turn={turn} hostName={hostName} />)}

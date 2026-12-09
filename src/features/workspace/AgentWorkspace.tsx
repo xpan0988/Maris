@@ -24,7 +24,7 @@ import { TaskBanner } from "./AgentTaskTracker";
 import { availabilityCopy, folderLabel, NewConversation, type NativeAgentController, type PlaceChoice } from "./NativeAgentPanel";
 import { SessionListView, useSessionList, type SessionList, type SessionRef } from "./NativeSessionsCard";
 import { SessionConversation } from "./SessionDetail";
-import { ContinueWithDialog } from "./Sources";
+import { ContinueWithDialog, type ContinueDestination, type ContinueOriginal } from "./Sources";
 import type { SourceInput } from "../../lib/runs";
 import { conversationTitle, reconcileWithCurrent, sameNativeSession, type NativeSessionIdentity } from "../../lib/sessionList";
 import { usePeerSharedWorkspaces } from "./BridgeWorkspaces";
@@ -110,7 +110,7 @@ export function AgentWorkspace({ room, agent, peers, members, onOpenDevice, onOp
   const sharedList = shares.knowledge.state === "known" ? shares.knowledge.workspaces : [];
   const fullAccess = shares.knowledge.state === "known" && shares.knowledge.fullAccess === true;
   const [addingFolder, setAddingFolder] = useState(false);
-  const [continuing, setContinuing] = useState<SourceInput | null>(null);
+  const [continuing, setContinuing] = useState<{ source: SourceInput; original: ContinueOriginal } | null>(null);
 
   // The workspace shown: the one last chosen while it is still offered,
   // else the first shared one (sessions and agents first).
@@ -151,14 +151,16 @@ export function AgentWorkspace({ room, agent, peers, members, onOpenDevice, onOp
     choose({ kind: "local", path: chosen });
   }
 
-  // A new conversation here, in `folder` with `agentId`, whose Agent may
-  // read the session just attached to it.
-  function continueHere(folder: string, agentId: ConversationAgentId) {
-    rememberLocalFolder(folder);
-    const place: PlaceChoice = { kind: "local", path: folder };
-    setTarget("local");
+  // A new conversation with `agentId` at `destination` (a folder here, or
+  // one a paired device shares for running Agents), whose Agent may read the
+  // session just attached to it.
+  function continueTo(destination: ContinueDestination, agentId: ConversationAgentId) {
+    const place: PlaceChoice = destination.kind === "local" ? { kind: "local", path: destination.folder } : { kind: "shared", scopeRef: destination.scopeRef };
+    const device = destination.kind === "local" ? "local" : destination.hostRef;
+    if (destination.kind === "local") rememberLocalFolder(destination.folder);
+    setTarget(device);
     setChoice(place);
-    writeStored(PLACE_KEY, { ...readStored<Record<string, PlaceChoice>>(PLACE_KEY, {}), [`${room.id}:local`]: place });
+    writeStored(PLACE_KEY, { ...readStored<Record<string, PlaceChoice>>(PLACE_KEY, {}), [`${room.id}:${device}`]: place });
     chooseLocalAgent(agentId);
     setView({ kind: "new" });
     setContinuing(null);
@@ -263,7 +265,7 @@ export function AgentWorkspace({ room, agent, peers, members, onOpenDevice, onOp
   const currentSessionConfig = reconcileWithCurrent(list.sessions, currentSession).currentSession?.agentConfig ?? null;
   const back = () => setView(null);
   const main = shownView?.kind === "session"
-    ? <SessionConversation key={`${target}:${openKey}`} roomId={room.id} agent={agent} peers={peers} members={members} target={target} session={shownView.session} folder={choice?.kind === "local" ? choice.path : ""} share={targetHostRef ? share : undefined} onBack={back} onContinueWith={setContinuing} />
+    ? <SessionConversation key={`${target}:${openKey}`} roomId={room.id} agent={agent} peers={peers} members={members} target={target} session={shownView.session} folder={choice?.kind === "local" ? choice.path : ""} share={targetHostRef ? share : undefined} onBack={back} onContinueWith={(source, original) => setContinuing({ source, original })} />
     : choice || shownView?.kind === "current"
       ? <NewConversation key={`${target}:${placeKey(choice)}:${shownView?.kind === "current"}`} nativeDefault={list.defaults[nativeSessionProvider(viewAgent)] ?? null} sessionConfig={currentSessionConfig} roomId={room.id} agent={agent} agentId={viewAgent} onChooseAgent={!agentChoosable || shownView?.kind === "current" ? undefined : chooseLocalAgent} peers={peers} members={members} target={target} choice={choice} shares={shares} availability={availability} onRecheck={() => void (remote ? remoteCapabilities.refresh() : agent.refreshCapabilities())} current={shownView?.kind === "current"} onNewDraft={() => setView({ kind: "new" })} onBack={back} localFolders={localFolders} />
       : <div className="conversation conversation-empty"><EmptyState title={targetHostRef ? `Nothing to work in on ${targetName} yet` : "Choose a folder"}>{targetHostRef
@@ -327,7 +329,9 @@ export function AgentWorkspace({ room, agent, peers, members, onOpenDevice, onOp
 
     <main className="agents-main">{main}</main>
 
-    {continuing ? <ContinueWithDialog source={continuing} folders={localFolders} defaultFolder={continuing.location.kind === "local" ? continuing.location.folder : null} onClose={() => setContinuing(null)} onContinue={continueHere} /> : null}
+    {continuing ? <ContinueWithDialog source={continuing.source} original={continuing.original} folders={localFolders} defaultFolder={continuing.source.location.kind === "local" ? continuing.source.location.folder : null}
+      roomId={room.id} devices={options.filter((peer) => peers.some((live) => live.hostRef === peer.hostRef)).map((peer) => ({ hostRef: peer.hostRef!, name: peer.displayName }))}
+      onClose={() => setContinuing(null)} onContinue={continueTo} /> : null}
     {addingFolder && targetHostRef ? <AddRemoteFolderDialog roomId={room.id} hostRef={targetHostRef} name={targetName} onClose={() => setAddingFolder(false)} onAdded={(scopes, added) => {
       shares.adopt(scopes, true);
       setAddingFolder(false);

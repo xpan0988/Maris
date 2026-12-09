@@ -892,6 +892,7 @@ pub async fn read_remote_native_model_catalogs(
             refresh: refresh.filter(|refresh| *refresh),
             tool: None,
             arguments: None,
+            task_id: None,
         },
         &state,
     )
@@ -1039,6 +1040,7 @@ pub async fn discover_remote_native_sessions(
             refresh: None,
             tool: None,
             arguments: None,
+            task_id: None,
         },
         &state,
     )
@@ -1073,6 +1075,7 @@ pub async fn inspect_remote_native_session(
             folder: None,
             tool: None,
             arguments: None,
+            task_id: None,
         },
         &state,
     )
@@ -1130,6 +1133,7 @@ pub async fn list_remote_shared_workspaces(
             folder: None,
             tool: None,
             arguments: None,
+            task_id: None,
         },
         &state,
     )
@@ -1166,6 +1170,7 @@ pub async fn open_remote_folder(
             folder: Some(folder.trim().to_owned()),
             tool: None,
             arguments: None,
+            task_id: None,
         },
         &state,
     )
@@ -1387,54 +1392,171 @@ pub async fn test_notification(state: State<'_, Arc<AppState>>) -> Result<Vec<St
 
 // --- Sources (`crate::sources`) -------------------------------------------
 
-fn source_conversation(provider: &str, workspace: &str) -> Result<String, String> {
-    let provider = match provider {
-        crate::native_agent::sessions::PROVIDER_CODEX | crate::native_agent::sessions::PROVIDER_CLAUDE_CODE => provider,
-        _ => return Err("Unknown native Agent provider.".into()),
-    };
+fn source_provider(provider: &str) -> Result<&str, String> {
+    match provider {
+        crate::native_agent::sessions::PROVIDER_CODEX | crate::native_agent::sessions::PROVIDER_CLAUDE_CODE => Ok(provider),
+        _ => Err("Unknown native Agent provider.".into()),
+    }
+}
+
+/// The conversation of `provider` in `workspace`: a folder on this device,
+/// or (`remote`: Bridge and HostRef) a folder of a paired device, named by
+/// its share reference or its full path there.
+fn source_conversation(provider: &str, workspace: &str, remote: Option<&ConversationHostV1>) -> Result<String, String> {
+    let provider = source_provider(provider)?;
+    if let Some(remote) = remote {
+        if remote.room_id.is_empty() || remote.room_id.len() > 128 || remote.host_ref.is_empty() || remote.host_ref.len() > 256 || workspace.trim().is_empty() || workspace.len() > 1024 {
+            return Err("That conversation cannot read sessions.".into());
+        }
+        return Ok(crate::sources::remote_conversation_key(provider, &remote.room_id, &remote.host_ref, workspace.trim()));
+    }
     let workspace = std::path::Path::new(&workspace)
         .canonicalize()
         .map_err(|_| "That folder is unavailable.".to_string())?;
     Ok(crate::sources::conversation_key(provider, &workspace))
 }
 
+/// The paired device a conversation runs on.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConversationHostV1 {
+    room_id: String,
+    host_ref: String,
+}
+
 /// The sessions this device's user attached to their conversation of
-/// `provider` in `workspace`. Local only.
+/// `provider` in `workspace` (on this device, or on `host`). The grant is
+/// kept here either way.
 #[tauri::command]
 pub fn list_conversation_sources(
     provider: String,
     workspace: String,
+    host: Option<ConversationHostV1>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<crate::sources::SourceV1>, String> {
-    Ok(state.sources.list(&source_conversation(&provider, &workspace)?))
+    Ok(state.sources.list(&source_conversation(&provider, &workspace, host.as_ref())?))
 }
 
 /// Attaches one session the user chose, so the Agent of that conversation
 /// may read it with the Source tools from its next turn. Read-only; a
-/// remote session stays subject to its device's share on every read. Local
-/// only: nothing a peer sends reaches it.
+/// remote session stays subject to its device's share on every read. Kept
+/// on this device: nothing a peer sends reaches it.
 #[tauri::command]
 pub fn attach_conversation_source(
     provider: String,
     workspace: String,
+    host: Option<ConversationHostV1>,
     source: crate::sources::SourceInputV1,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<crate::sources::SourceV1>, String> {
-    let key = source_conversation(&provider, &workspace)?;
+    let key = source_conversation(&provider, &workspace, host.as_ref())?;
     state.sources.attach(&state.paths, &key, source).map_err(|error| error.message())
 }
 
 /// Detaches one source (`id`), or all of them. Reads stop at once, even in
-/// a turn that is running.
+/// a turn that is running, here or on another device.
 #[tauri::command]
 pub fn detach_conversation_source(
     provider: String,
     workspace: String,
+    host: Option<ConversationHostV1>,
     id: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<crate::sources::SourceV1>, String> {
-    let key = source_conversation(&provider, &workspace)?;
+    let key = source_conversation(&provider, &workspace, host.as_ref())?;
     state.sources.detach(&key, id.as_deref()).map_err(|error| error.message())
+}
+
+/// Continue with…: attaches `source` to the conversation the user chose
+/// (its Agent and place) and records that the conversation continues it.
+/// `place` is how the user named the place, for the lineage they see.
+#[tauri::command]
+pub fn continue_session_with(
+    provider: String,
+    workspace: String,
+    host: Option<ConversationHostV1>,
+    place: String,
+    source: crate::sources::SourceInputV1,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<crate::sources::SourceV1>, String> {
+    let key = source_conversation(&provider, &workspace, host.as_ref())?;
+    state
+        .sources
+        .continue_with(&state.paths, &key, source, &provider, &place)
+        .map_err(|error| error.message())
+}
+
+/// What this device recorded about one session's lineage: the sessions it
+/// continues, and the conversations that continue it.
+#[tauri::command]
+pub fn get_session_lineage(
+    provider: String,
+    session_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::sources::SessionLineageV1, String> {
+    Ok(state.sources.session_lineage(source_provider(&provider)?, &session_id))
+}
+
+/// The session a conversation continues, when Continue with… began it.
+#[tauri::command]
+pub fn get_conversation_lineage(
+    provider: String,
+    workspace: String,
+    host: Option<ConversationHostV1>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Option<crate::sources::LineageV1>, String> {
+    Ok(state.sources.conversation_lineage(&source_conversation(&provider, &workspace, host.as_ref())?))
+}
+
+/// One Source tool call for a turn this device runs for `requester`, sent
+/// back to it: it holds the grant and checks it against its own record of
+/// that run.
+pub(crate) async fn relay_source_read(
+    state: &Arc<AppState>,
+    room_id: &str,
+    requester: &str,
+    task_id: &str,
+    tool: &str,
+    arguments: &crate::sources::ToolArgsV1,
+) -> Result<String, String> {
+    use crate::native_agent::sessions::remote::{RemoteSessionOperationV1, RemoteSessionOutcomeV1, RemoteSessionQueryV1};
+    if !crate::sources::TOOLS.contains(&tool) {
+        return Err(format!("Unknown tool `{tool}`."));
+    }
+    let target = crate::host_identity::HostRef::parse_peer(requester.to_owned(), &state.local_host_ref)
+        .map_err(|_| "The device that asked for this run is not reachable now.".to_string())?;
+    let session = state
+        .resolve_current_remote_host_session(room_id, &target)
+        .await
+        .map_err(|_| "The device that asked for this run is not reachable now.".to_string())?;
+    let answer = session
+        .request_native_sessions(
+            state.clone(),
+            RemoteSessionQueryV1 {
+                schema_version: String::new(),
+                request_id: String::new(),
+                target_host_ref: String::new(),
+                operation: RemoteSessionOperationV1::Relay,
+                provider: None,
+                text: None,
+                active_within_secs: None,
+                scope_ref: None,
+                session_id: None,
+                folder: None,
+                refresh: None,
+                tool: Some(tool.to_owned()),
+                arguments: Some(arguments.clone()),
+                task_id: Some(task_id.to_owned()),
+            },
+        )
+        .await
+        .map_err(|_| "The device that asked for this run did not answer.".to_string())?;
+    match answer.outcome {
+        RemoteSessionOutcomeV1::Ok => answer.text.ok_or_else(|| "The device that asked for this run did not answer.".to_string()),
+        RemoteSessionOutcomeV1::NotAuthorized => Err("The device that asked for this run no longer lets it read sessions.".into()),
+        RemoteSessionOutcomeV1::Busy => Err("That device is answering another request; try again shortly.".into()),
+        _ => Err("That device could not read the session now.".into()),
+    }
 }
 
 /// One Source tool call on a session of a paired device, for a running
@@ -1477,6 +1599,7 @@ pub(crate) async fn remote_source_read(
                 refresh: None,
                 tool: Some(tool.to_owned()),
                 arguments: Some(arguments),
+                task_id: None,
             },
         )
         .await
@@ -2135,10 +2258,27 @@ pub async fn start_remote_native_codex_task(
             .map_err(|error| error.message())?;
     let options = options.unwrap_or_default();
     options.validate().map_err(|error| error.message())?;
-    // A choice goes only to a Host whose Codex applies it.
+    // Sessions this device's user attached to the conversation there: its
+    // pointer note rides on the task, and the Host reads them through here.
+    let key = crate::sources::remote_conversation_key(
+        crate::native_agent::sessions::PROVIDER_CODEX,
+        &room_id,
+        target.as_str(),
+        workspace.trim(),
+    );
+    let sources = state
+        .sources
+        .prepare_remote_turn(state.inner(), &key, target.as_str(), !resume)
+        .map_err(|error| error.message())?;
+    let task = with_note(&task, sources.as_ref());
+    // A choice goes only to a Host whose Codex applies it, and sources only
+    // to one that reads them.
     let mut protocols = crate::native_agent::DIRECT_NATIVE_INVOKE_PROTOCOLS.to_vec();
     if !options.is_empty() {
         protocols.push(crate::native_agent::NATIVE_SESSION_OPTIONS_PROTOCOL);
+    }
+    if sources.is_some() {
+        protocols.push(crate::native_agent::SOURCES_PROTOCOL);
     }
     let session = require_remote_native_capability(
         state.inner().clone(),
@@ -2148,7 +2288,8 @@ pub async fn start_remote_native_codex_task(
         &protocols,
     )
     .await
-    .map_err(|error| options_refusal(&options, error))?;
+    .map_err(|error| options_refusal(&options, error))
+    .map_err(|error| sources_refusal(sources.is_some(), error))?;
     if session.binding().peer_route_ref != peer_session_id {
         return Err("The selected Host session changed before native invocation.".into());
     }
@@ -2165,6 +2306,7 @@ pub async fn start_remote_native_codex_task(
         task: task.clone(),
         resume,
         options,
+        sources: sources.is_some(),
     };
     crate::native_agent::validate_invoke(&request).map_err(|error| error.message())?;
     let queued = state
@@ -2179,7 +2321,7 @@ pub async fn start_remote_native_codex_task(
             &task,
         )
         .map_err(|error| error.message())?;
-    send_native_invoke(
+    let sent = send_native_invoke(
         state.inner().clone(),
         &room_id,
         &peer_session_id,
@@ -2187,7 +2329,42 @@ pub async fn start_remote_native_codex_task(
         serde_json::to_value(request).map_err(|error| error.to_string())?,
         queued,
     )
-    .await
+    .await;
+    remote_turn_sent(state.inner(), sources.as_ref(), &sent, &room_id, target.as_str());
+    sent
+}
+
+/// `task` with the pointer note, when the turn carries one.
+fn with_note(task: &str, sources: Option<&crate::sources::RemoteTurnSourcesV1>) -> String {
+    match sources.and_then(|sources| sources.note.as_deref()) {
+        Some(note) => format!("{note}{task}"),
+        None => task.to_owned(),
+    }
+}
+
+/// A Host that cannot read sessions from here is refused before anything is
+/// sent, rather than run without them.
+fn sources_refusal(with_sources: bool, error: String) -> String {
+    if with_sources && error == "Remote native Agent protocol is incompatible." {
+        return "That device's Maris cannot let its Agent read sessions from here, so nothing was sent. Update Maris there, or detach the sessions.".into();
+    }
+    error
+}
+
+/// A turn with sources was sent: reads its Host sends back for it are
+/// answered here while it runs.
+fn remote_turn_sent(
+    state: &Arc<AppState>,
+    sources: Option<&crate::sources::RemoteTurnSourcesV1>,
+    sent: &Result<crate::native_agent::NativeAgentTaskStatusV1, String>,
+    room_id: &str,
+    host_ref: &str,
+) {
+    if let (Some(sources), Ok(status)) = (sources, sent) {
+        if status.state != crate::native_agent::NativeAgentTaskStateV1::Failed {
+            state.sources.remote_started(sources, &status.task_id, room_id, host_ref);
+        }
+    }
 }
 
 /// Invokes one native capability that the selected current Bridge Host
@@ -2285,22 +2462,52 @@ pub async fn start_remote_native_claude_code_task(
     options: Option<crate::native_agent::NativeSessionOptionsV1>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
+    start_remote_claude_code_turn(state.inner().clone(), room_id, peer_session_id, target_host_ref, scope_ref, task, resume, options).await
+}
+
+/// `start_remote_native_claude_code_task`, with the sessions this device's
+/// user attached to that conversation.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn start_remote_claude_code_turn(
+    state: Arc<AppState>,
+    room_id: String,
+    peer_session_id: String,
+    target_host_ref: String,
+    scope_ref: String,
+    task: String,
+    resume: bool,
+    options: Option<crate::native_agent::NativeSessionOptionsV1>,
+) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
+    let key = crate::sources::remote_conversation_key(
+        crate::native_agent::sessions::PROVIDER_CLAUDE_CODE,
+        &room_id,
+        &target_host_ref,
+        scope_ref.trim(),
+    );
+    let sources = state
+        .sources
+        .prepare_remote_turn(&state, &key, &target_host_ref, !resume)
+        .map_err(|error| error.message())?;
     let input = crate::native_agent::claude_code_conversation_peer_input(
         &scope_ref,
-        &task,
+        &with_note(&task, sources.as_ref()),
         resume,
         &options.unwrap_or_default(),
     )
     .map_err(|error| error.message())?;
-    invoke_remote_native_capability(
-        state.inner().clone(),
+    let (room, host) = (room_id.clone(), target_host_ref.clone());
+    let sent = invoke_remote_native_capability_with(
+        state.clone(),
         room_id,
         peer_session_id,
         target_host_ref,
         crate::native_agent::CLAUDE_CODE_CONVERSATION_CAPABILITY.into(),
         input,
+        sources.is_some(),
     )
-    .await
+    .await;
+    remote_turn_sent(&state, sources.as_ref(), &sent, &room, &host);
+    sent
 }
 
 pub(crate) async fn invoke_remote_native_capability(
@@ -2310,6 +2517,21 @@ pub(crate) async fn invoke_remote_native_capability(
     target_host_ref: String,
     agent_capability: String,
     input: crate::native_agent::OpaqueCapabilityPayloadV1,
+) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
+    invoke_remote_native_capability_with(state, room_id, peer_session_id, target_host_ref, agent_capability, input, false).await
+}
+
+/// As `invoke_remote_native_capability`; `sources` says the turn's Agent
+/// may read sessions held here, which only a capability advertising
+/// `SOURCES_PROTOCOL` is asked to do.
+async fn invoke_remote_native_capability_with(
+    state: Arc<AppState>,
+    room_id: String,
+    peer_session_id: String,
+    target_host_ref: String,
+    agent_capability: String,
+    input: crate::native_agent::OpaqueCapabilityPayloadV1,
+    sources: bool,
 ) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
     let target =
         crate::host_identity::HostRef::parse_peer(target_host_ref.clone(), &state.local_host_ref)
@@ -2323,15 +2545,20 @@ pub(crate) async fn invoke_remote_native_capability(
         &crate::native_agent::GENERIC_NATIVE_INVOKE_PROTOCOLS
     };
     let chosen = chosen.unwrap_or_default();
+    let mut protocols = protocols.to_vec();
+    if sources {
+        protocols.push(crate::native_agent::SOURCES_PROTOCOL);
+    }
     let session = require_remote_native_capability(
         state.clone(),
         &room_id,
         &target,
         &agent_capability,
-        protocols,
+        &protocols,
     )
     .await
-    .map_err(|error| options_refusal(&chosen, error))?;
+    .map_err(|error| options_refusal(&chosen, error))
+    .map_err(|error| sources_refusal(sources, error))?;
     if session.binding().peer_route_ref != peer_session_id {
         return Err("The selected Host session changed before native invocation.".into());
     }
@@ -2343,6 +2570,7 @@ pub(crate) async fn invoke_remote_native_capability(
         target_host_ref: target.as_str().into(),
         agent_capability: agent_capability.clone(),
         input: input.clone(),
+        sources,
     };
     crate::native_agent::validate_invoke_v2(&request).map_err(|error| error.message())?;
     let queued = state

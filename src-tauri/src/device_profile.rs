@@ -42,7 +42,7 @@ struct CpuInfo {
     logical_processor_count: Option<usize>,
 }
 
-fn device_name() -> String {
+pub(crate) fn device_name() -> String {
     #[cfg(target_os = "macos")]
     {
         first_non_empty([

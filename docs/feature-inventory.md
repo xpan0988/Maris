@@ -1,8 +1,8 @@
 # Maris feature inventory
 
-Taken from the code at `02a000c` (version 2.0.0) on 9 December 2026, then updated the same day for the continuity redesign (Collaboration retired; Runs and Sources added) and the removal of unreachable code. The visual Feature Map in `feature-map.html` is generated from the same data.
+Taken from the code at `02a000c` (version 2.0.0) on 9 December 2026, then updated the same day for the continuity redesign (Collaboration retired; Runs and Sources added; Sources from the shell, lineage and Continue with… on another device) and the removal of unreachable code. The visual Feature Map in `feature-map.html` is generated from the same data.
 
-**138 features in 14 areas: 121 implemented, 8 gated, 1 experimental, 8 incomplete.** The shipped product is the native-Agent path (Codex and Claude Code across two paired devices) plus Share, Inbox and Sources (a conversation reading earlier sessions you attach). What is gated or incomplete sits mostly in two places: the multi-peer Bridge (built, admission off) and the generic managed Plan path (backend complete, no way to draft a Plan from the UI).
+**140 features in 14 areas: 123 implemented, 8 gated, 1 experimental, 8 incomplete.** The shipped product is the native-Agent path (Codex and Claude Code across two paired devices) plus Share, Inbox and Sources (a conversation reading earlier sessions you attach). What is gated or incomplete sits mostly in two places: the multi-peer Bridge (built, admission off) and the generic managed Plan path (backend complete, no way to draft a Plan from the UI).
 
 ## Status definitions
 
@@ -109,6 +109,7 @@ Organised as the product is: device-wide places from the sidebar, what lives ins
       - Codex approval requests
       - Stop
       - Sources: Attach a session
+      - Sources from the Agent's shell
     - Sessions
       - Session discovery
       - Session history
@@ -117,6 +118,7 @@ Organised as the product is: device-wide places from the sidebar, what lives ins
       - Continue a Claude Code session
       - Continue on another device
       - Continue with…
+      - Session lineage
       - Why it cannot send
     - Movement and recovery
       - Workspace movement
@@ -318,14 +320,16 @@ Where: A Bridge → Agents.
 | Conversations | Composer | Implemented | Return or Shift+Return, ⌘/Ctrl+Return, IME-safe, sends once, unsent drafts kept in memory, Newest jump. | `composerKeys.ts` |
 | Conversations | Codex approval requests | Implemented | Approve once or Deny, here or for a run on another device. | `NativeDecisionPanel.tsx` |
 | Conversations | Stop | Implemented | Stops a running local or remote task. | `AgentTaskTracker.tsx` |
-| Conversations | Sources: Attach a session | Implemented | A conversation on this device lists, above its composer, up to 8 earlier sessions its Agent may read; Attach a session… from this device's folders; Detach one or all at once. | `Sources.tsx, sources.rs` |
+| Conversations | Sources: Attach a session | Implemented | A conversation, here or in a folder another device shares, lists above its composer up to 8 earlier sessions its Agent may read; Attach a session… from this device's folders; Detach one or all at once. The permission stays on this device; another device's turn reads through it, without this device's paths. | `Sources.tsx, sources.rs` |
+| Conversations | Sources from the Agent's shell | Implemented | The same five reads as a command, "$MARIS" --maris-read outline S1, with the turn's own token; needs the shell to reach loopback (not Codex's sandbox with network off). | `sources.rs` |
 | Sessions | Session discovery | Implemented | Codex and Claude Code sessions per workspace through a read-only reader; Find a session; sessions Maris began are marked. | `NativeSessionsCard.tsx, sessions.rs` |
 | Sessions | Session history | Implemented | Newest 40 messages here; on another device at most 4 excerpts of 300 characters, only if it shares excerpts. | `SessionDetail.tsx` |
 | Sessions | Session details | Implemented | State, who has it open and how Maris knows, Git facts, live source, ids; facts, inferred, not known. | `SessionDetail.tsx` |
 | Sessions | Continue a Codex thread | Implemented | In place under Codex's writer lock, checked against the turn you saw. Needs Codex 0.163.0-alpha.10.2 or later. | `codex/thread_continuation.rs` |
 | Sessions | Continue a Claude Code session | Implemented | macOS claude --bg --resume; Windows contained headless -p --resume. A signed-in Windows run is not yet recorded. | `claude_code.rs` |
 | Sessions | Continue on another device | Implemented | Needs a share with Sessions and Agent requests, plus that device's Accept or Full Access. | `sessions/remote.rs` |
-| Sessions | Continue with… | Implemented | Starts a conversation on this device, with the Agent and folder you pick, that may read this session as a Source. For another device's session, only where its share allows Agents to read sessions. | `SessionDetail.tsx, Sources.tsx` |
+| Sessions | Continue with… | Implemented | Starts a conversation that may read this session as a Source, with the Agent you pick, in a folder here or one a connected device shares for Agent requests; can stop this device's own running turn first. For another device's session, only where its share allows Agents to read sessions. | `SessionDetail.tsx, Sources.tsx, sources.rs` |
+| Sessions | Session lineage | Implemented | Continue with… records that the new conversation continues the session: "Continues S1" in its composer, "Continued with … in …" on the original. Kept on the device where it was chosen. | `Sources.tsx, sources.rs` |
 | Sessions | Why it cannot send | Implemented | Held by another client, a task running, not allowed, not connected, or unknown (You can try). | `Conversation.tsx` |
 | Movement and recovery | Workspace movement | Implemented | Review here, encrypted send, Accept there, run, Return, apply if the source is unchanged, else keep the result. At most 1,024 regular files; one movement or Return at a time. Physically accepted Mac ↔ Windows. | `native_agent.rs, regular_file_set_transfer.rs` |
 | Movement and recovery | Recovery actions | Implemented | Reconcile, Stop, Retry result Return, Reveal result, Discard result, Abandon recovery, Task details. | `AgentTaskTracker.tsx` |

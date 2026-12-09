@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use serde_json::{json, Value};
@@ -190,12 +191,36 @@ fn the_pointer_note_names_sources_and_how_to_read_them_and_summarises_nothing() 
             attached_at: 0,
         },
     ];
-    let note = pointer_note(&sources);
+    let facts = HashMap::from([("S1".to_owned(), "3 prompt(s), last turn 2026-12-01 10:01 UTC (completed), nothing has it open".to_owned())]);
+    let note = pointer_note(&sources, &facts, &NoteViewV1::default());
     assert!(note.len() < 1024, "{}", note.len());
-    assert!(note.contains("- S1: Claude Code session \"Cursor pagination\", folder \"api\" on this device."));
-    assert!(note.contains("- S2: Codex session, folder \"web\" on Windows PC."));
+    assert!(note.contains(
+        "- S1: Claude Code session \"Cursor pagination\", folder \"api\" on this device. 3 prompt(s), last turn 2026-12-01 10:01 UTC (completed), nothing has it open."
+    ));
+    assert!(note.contains("- S2: Codex session, folder \"web\" on Windows PC.\n"));
     assert!(note.contains("read-only") && note.contains("not verified facts"));
+    assert!(note.contains("\"$MARIS\" --maris-read outline S1"), "the shell form: {note}");
     assert!(!note.contains("/Users/someone"), "no paths");
+    // The same sources, read by an Agent on Windows: this device is named,
+    // and a session on Windows is on that Agent's own device.
+    let windows = pointer_note(&sources, &facts, &NoteViewV1 { reader_host_ref: Some("host:pc"), this_device: "Studio Mac" });
+    assert!(windows.contains("- S1: Claude Code session \"Cursor pagination\", folder \"api\" on Studio Mac."), "{windows}");
+    assert!(windows.contains("- S2: Codex session, folder \"web\" on this device."), "{windows}");
+}
+
+#[test]
+fn a_shell_call_names_the_same_tool_and_arguments() {
+    let words = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
+    assert_eq!(cli_call(&words("sources")).unwrap(), ("sources".to_owned(), json!({})));
+    assert_eq!(cli_call(&words("outline S2 from=101")).unwrap(), ("outline".to_owned(), json!({"source": "S2", "from": 101})));
+    assert_eq!(
+        cli_call(&["search".into(), "S1".into(), "query=retry = 3 times".into()]).unwrap(),
+        ("search".to_owned(), json!({"source": "S1", "query": "retry = 3 times"}))
+    );
+    assert_eq!(cli_call(&words("read source=S1 turn=4 part=reply offset=0")).unwrap().1, json!({"source": "S1", "turn": 4, "part": "reply", "offset": 0}));
+    for wrong in ["", "write S1", "read S1 S2", "read S1 turn=four", "read S1 turn=1 turn=2", "read S1 path=/etc"] {
+        assert!(cli_call(&words(wrong)).is_err(), "{wrong}");
+    }
 }
 
 #[test]
@@ -229,8 +254,8 @@ fn grants_are_per_conversation_bounded_durable_and_detached_at_once() {
     let again = SourcesV1::with_paths(fixture.paths.clone()).unwrap();
     assert_eq!(again.list(&key).len(), MAX_SOURCES);
     // A running turn's token reads while the source is attached, not after.
-    again.tokens.lock().insert("token".into(), (key.clone(), Some("task-1".into())));
-    assert_eq!(again.conversation_for("token").as_deref(), Some(key.as_str()));
+    again.tokens.lock().insert("token".into(), TokenUseV1::Conversation { key: key.clone(), task: Some("task-1".into()) });
+    assert_eq!(again.token_use("token"), Some(TokenUseV1::Conversation { key: key.clone(), task: Some("task-1".into()) }));
     again.detach(&key, Some("S1")).unwrap();
     assert!(again.list(&key).iter().all(|source| source.id != "S1"));
     again.detach(&key, None).unwrap();
@@ -238,7 +263,97 @@ fn grants_are_per_conversation_bounded_durable_and_detached_at_once() {
     assert!(SourcesV1::with_paths(fixture.paths.clone()).unwrap().list(&key).is_empty());
     // The token ends with its task.
     again.task_ended("task-1");
-    assert!(again.conversation_for("token").is_none());
+    assert!(again.token_use("token").is_none());
+}
+
+#[test]
+fn a_relayed_turns_token_and_record_end_with_their_task_and_device() {
+    let fixture = FixtureV1::new();
+    let sources = SourcesV1::with_paths(fixture.paths.clone()).unwrap();
+    // On the device asked to run: a token for exactly one task.
+    let relay = TokenUseV1::Relay { room_id: "room".into(), requester: "host:mac".into(), task_id: "task-9".into() };
+    sources.tokens.lock().insert("relay".into(), relay.clone());
+    sources.task_ended("task-1");
+    assert_eq!(sources.token_use("relay"), Some(relay));
+    sources.task_ended("task-9");
+    assert!(sources.token_use("relay").is_none());
+    // On the device that asked: reads come back only from where it sent
+    // the task, and only to that conversation's grant.
+    let key = remote_conversation_key(PROVIDER_CLAUDE_CODE, "room", "host:pc", "scope:0123456789abcdef");
+    assert_eq!(key, "claude_code@room/host:pc:scope:0123456789abcdef");
+    let turn = RemoteTurnSourcesV1 { key: key.clone(), note: None, digest: String::new() };
+    sources.remote_started(&turn, "task-9", "room", "host:pc");
+    assert_eq!(sources.remote_run("task-9", "room", "host:pc").as_deref(), Some(key.as_str()));
+    assert!(sources.remote_run("task-9", "room", "host:other").is_none());
+    assert!(sources.remote_run("task-9", "other-room", "host:pc").is_none());
+    assert!(sources.remote_run("task-8", "room", "host:pc").is_none());
+    // Forgetting that device ends it.
+    sources.forget_remote("room", Some("host:pc")).unwrap();
+    assert!(sources.remote_run("task-9", "room", "host:pc").is_none());
+}
+
+#[test]
+fn continue_with_records_lineage_for_both_sessions_durably_and_bounded() {
+    let fixture = FixtureV1::new();
+    let sources = SourcesV1::with_paths(fixture.paths.clone()).unwrap();
+    let folder = fixture.workspace.to_string_lossy().into_owned();
+    let source = SourceInputV1 {
+        provider: PROVIDER_CODEX.into(),
+        session_id: "thread-1".into(),
+        title: "Add cron parser".into(),
+        location: SourceLocationV1::Local { folder: folder.clone() },
+    };
+    let here = conversation_key(PROVIDER_CLAUDE_CODE, &fixture.workspace);
+    assert!(sources.continue_with(&fixture.paths, &here, source.clone(), "gemini", "x").is_err(), "a known Agent");
+    let attached = sources.continue_with(&fixture.paths, &here, source.clone(), PROVIDER_CLAUDE_CODE, "folder \"api\" on this device").unwrap();
+    assert_eq!(attached[0].id, "S1", "the source is attached too");
+    // The conversation's first turn names its session.
+    sources.name_session(&here, SESSION);
+    sources.name_session(&here, "another-session");
+    // A conversation on another device continues the same session.
+    let there = remote_conversation_key(PROVIDER_CODEX, "room", "host:pc", "scope:0123456789abcdef");
+    sources.continue_with(&fixture.paths, &there, source.clone(), PROVIDER_CODEX, "folder \"web\" on Windows PC").unwrap();
+
+    let again = SourcesV1::with_paths(fixture.paths.clone()).unwrap();
+    let of_source = again.session_lineage(PROVIDER_CODEX, "thread-1");
+    assert!(of_source.continues.is_empty());
+    let places: Vec<&str> = of_source.continued_in.iter().map(|entry| entry.place.as_str()).collect();
+    assert_eq!(places, ["folder \"api\" on this device", "folder \"web\" on Windows PC"]);
+    let of_new = again.session_lineage(PROVIDER_CLAUDE_CODE, SESSION);
+    assert_eq!(of_new.continues.len(), 1, "named once, by the first turn");
+    assert_eq!(of_new.continues[0].source.title, "Add cron parser");
+    assert!(again.session_lineage(PROVIDER_CLAUDE_CODE, "another-session").continues.is_empty());
+    assert_eq!(again.conversation_lineage(&there).unwrap().place, "folder \"web\" on Windows PC");
+    // What the renderer gets carries no conversation key.
+    let shown = serde_json::to_value(&of_source).unwrap();
+    assert!(shown["continuedIn"][0].get("conversation").is_none());
+
+    // A Bridge that ends takes its conversations' lineage with it.
+    again.forget_remote("room", None).unwrap();
+    assert!(again.conversation_lineage(&there).is_none());
+    assert!(again.list(&there).is_empty());
+    assert_eq!(SourcesV1::with_paths(fixture.paths.clone()).unwrap().session_lineage(PROVIDER_CODEX, "thread-1").continued_in.len(), 1);
+
+    // At most MAX_LINEAGE are kept, the oldest going first.
+    for n in 0..MAX_LINEAGE {
+        let key = conversation_key(PROVIDER_CODEX, &fixture.workspace.join(format!("{n}")));
+        again.continue_with(&fixture.paths, &key, source.clone(), PROVIDER_CODEX, &format!("place {n}")).unwrap();
+    }
+    let kept = SourcesV1::with_paths(fixture.paths.clone()).unwrap().session_lineage(PROVIDER_CODEX, "thread-1").continued_in;
+    assert_eq!(kept.len(), MAX_LINEAGE);
+    assert_eq!(kept[0].place, "place 0");
+}
+
+#[test]
+fn the_tools_give_an_agents_shell_the_same_calls() {
+    let tools = SourceToolsV1 {
+        program: PathBuf::from("/Applications/Maris.app/Contents/MacOS/Maris"),
+        config: PathBuf::from("/data/source-tools/abc.json"),
+        claude_config: PathBuf::from("/data/source-tools/abc.mcp.json"),
+    };
+    let env = tools.env();
+    assert_eq!(env[0], ("MARIS", "/Applications/Maris.app/Contents/MacOS/Maris".into()));
+    assert_eq!(env[1], ("MARIS_SOURCES", "/data/source-tools/abc.json".into()));
 }
 
 #[test]
@@ -266,6 +381,22 @@ fn a_bridge_that_ends_takes_its_remote_sources_with_it() {
     assert_eq!(sources.list(&key).len(), 1);
     sources.forget_remote("room", None).unwrap();
     assert!(sources.list(&key).is_empty());
+    // A conversation on a device of that Bridge goes with it.
+    let there = remote_conversation_key(PROVIDER_CODEX, "room", "host:a", "scope:0123456789abcdef");
+    let elsewhere = remote_conversation_key(PROVIDER_CODEX, "room-2", "host:a", "scope:0123456789abcdef");
+    let local = SourceInputV1 {
+        provider: PROVIDER_CODEX.into(),
+        session_id: "thread-1".into(),
+        title: String::new(),
+        location: SourceLocationV1::Local { folder: fixture.workspace.to_string_lossy().into_owned() },
+    };
+    sources.attach(&fixture.paths, &there, local.clone()).unwrap();
+    sources.attach(&fixture.paths, &elsewhere, local).unwrap();
+    sources.forget_remote("room", Some("host:b")).unwrap();
+    assert_eq!(sources.list(&there).len(), 1);
+    sources.forget_remote("room", Some("host:a")).unwrap();
+    assert!(sources.list(&there).is_empty());
+    assert_eq!(sources.list(&elsewhere).len(), 1);
 }
 
 #[test]

@@ -568,6 +568,7 @@ fn a_bridge_peer_may_ask_and_waits_for_review_unless_it_holds_full_access() {
     )
     .unwrap();
     let request = crate::native_agent::NativeInvocationRequestV1 {
+        sources: false,
         task_id: "remote-claude".into(),
         target_host_ref: "claude-executor".into(),
         agent_capability: CLAUDE_CODE_CAPABILITY_ID.into(),

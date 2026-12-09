@@ -2126,10 +2126,48 @@ pub async fn receive_room_control_event_handler(
                         );
                     }
                 }
+                // Sessions the requesting device holds, for this turn's
+                // Agent to read: the Source tools are bound for exactly this
+                // task, and every call goes back to that device, which
+                // checks its own grant. Nothing here grants anything more.
+                let relayed = if request.sources {
+                    if !ctx
+                        .state
+                        .native_agents
+                        .lock()
+                        .capability_speaks(&request.agent_capability, crate::native_agent::SOURCES_PROTOCOL)
+                    {
+                        return control_error(
+                            StatusCode::BAD_REQUEST,
+                            "native_agent_incompatible",
+                            "This Agent here cannot read sessions from another device.",
+                        );
+                    }
+                    match ctx.state.sources.prepare_relay(
+                        &ctx.state,
+                        &room_id,
+                        binding.peer_host_ref.as_str(),
+                        &request.task_id,
+                    ) {
+                        Ok(tools) => Some(tools),
+                        Err(_) => {
+                            return control_error(
+                                StatusCode::SERVICE_UNAVAILABLE,
+                                "native_agent_unavailable",
+                                "This Host could not prepare reading sessions for the run.",
+                            )
+                        }
+                    }
+                } else {
+                    None
+                };
                 // One lock: the Host's user cannot Accept between admission
                 // and recording which share that Accept must check again.
                 let _admitted = {
                     let mut agents = ctx.state.native_agents.lock();
+                    if let Some(tools) = relayed {
+                        agents.set_task_tools(&request.task_id, tools);
+                    }
                     match agents.receive_bridge_invocation(
                         &binding,
                         &request,
@@ -2140,11 +2178,22 @@ pub async fn receive_room_control_event_handler(
                             if let Some(requirement) = share_requirement {
                                 agents.require_share_at_accept(&request.task_id, requirement);
                             }
+                            // Taken at its start; a task that is not waiting
+                            // for its Review (a replay) keeps none.
+                            if request.sources
+                                && status.state != crate::native_agent::NativeAgentTaskStateV1::Queued
+                            {
+                                agents.clear_task_tools(&request.task_id);
+                            }
                             status
                         }
                         // As many Reviews from this Bridge as allowed are
                         // waiting: nothing was queued, and none was dropped.
                         Err(_) if agents.review_capacity_reached(&binding.bridge_id) => {
+                            if request.sources && !agents.task_is_running(&request.task_id) {
+                                agents.clear_task_tools(&request.task_id);
+                                ctx.state.sources.task_ended(&request.task_id);
+                            }
                             return control_error(
                                 StatusCode::TOO_MANY_REQUESTS,
                                 "native_agent_review_capacity",
@@ -2152,6 +2201,10 @@ pub async fn receive_room_control_event_handler(
                             )
                         }
                         Err(_) => {
+                            if request.sources && !agents.task_is_running(&request.task_id) {
+                                agents.clear_task_tools(&request.task_id);
+                                ctx.state.sources.task_ended(&request.task_id);
+                            }
                             return control_error(
                                 StatusCode::BAD_REQUEST,
                                 "native_agent_unavailable",
@@ -2686,10 +2739,29 @@ pub async fn receive_room_control_event_handler(
                 let answer_room = room_id.clone();
                 let answer_route =
                     selected_peer_control_route(&room_id, &inbound_peer.peer_session_id);
+                let asking_host = binding.peer_host_ref.as_str().to_owned();
                 ctx.state.spawn(async move {
                     let mut answer = match (refused, remote::begin_answer(&answer_room)) {
                         (Some(reason), _) => {
                             remote::folder_refused(&query, &local_host_ref, &reason)
+                        }
+                        // A read from a turn this device started there: its
+                        // own grant decides, while that task is in flight.
+                        (None, Some(guard))
+                            if query.operation == remote::RemoteSessionOperationV1::Relay =>
+                        {
+                            let text = crate::sources::answer_relay(
+                                &answer_state,
+                                &answer_room,
+                                &asking_host,
+                                query.task_id.as_deref().unwrap_or_default(),
+                                query.tool.as_deref().unwrap_or_default(),
+                                query.arguments.clone().unwrap_or_default(),
+                            )
+                            .await
+                            .ok();
+                            drop(guard);
+                            remote::relay_answer(&query, &local_host_ref, text)
                         }
                         (None, None) => remote::busy(&query, &local_host_ref),
                         (None, Some(guard)) => {
@@ -5437,6 +5509,7 @@ mod tests {
             peer_connected: true,
         };
         let payload = serde_json::to_value(crate::native_agent::NativeAgentInvokeV1 {
+            sources: false,
             schema_version: crate::native_agent::NATIVE_AGENT_PROTOCOL_SCHEMA.into(),
             task_id: "task".into(),
             target_host_ref: "host:remote".into(),
@@ -5552,6 +5625,7 @@ mod tests {
             native_agent_event(
                 "native_agent.invoke",
                 serde_json::to_value(crate::native_agent::NativeAgentInvokeV2 {
+                    sources: false,
                     schema_version: crate::native_agent::NATIVE_AGENT_INVOKE_V2_SCHEMA.into(),
                     task_id: "task-generic".into(),
                     target_host_ref: "host:remote".into(),
@@ -5624,6 +5698,7 @@ mod tests {
 
     fn generic_invoke_payload(input: Value) -> Value {
         serde_json::to_value(crate::native_agent::NativeAgentInvokeV2 {
+            sources: false,
             schema_version: crate::native_agent::NATIVE_AGENT_INVOKE_V2_SCHEMA.into(),
             task_id: "task-opaque".into(),
             target_host_ref: "host:remote".into(),
@@ -5861,6 +5936,7 @@ mod tests {
         let mut v1 = native_event(
             "native_agent.invoke",
             serde_json::to_value(crate::native_agent::NativeAgentInvokeV1 {
+                sources: false,
                 schema_version: crate::native_agent::NATIVE_AGENT_PROTOCOL_SCHEMA.into(),
                 task_id: "task-v1".into(),
                 target_host_ref: "host:remote".into(),
@@ -6218,6 +6294,7 @@ mod tests {
             refresh: None,
             tool: None,
             arguments: None,
+            task_id: None,
         };
         let validated = validate_native(native_event(
             "native_agent.session_query",

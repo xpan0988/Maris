@@ -248,7 +248,7 @@ Two properties come from the shape, not from rules:
 
 - **On any session or conversation** (Agents sidebar, this device or a shared folder on another): **Continue with…**. Pick the Agent and model, the place (here, a device that shares the folder, or move the workspace), and whether to stop the original. Write the brief; the source is attached. The new conversation opens with its pointer note visible and a "continues S1" link.
 - **In any composer**: **Attach a session…** adds a source to the next turn. This covers reference, review and dependency.
-- **New conversation → Run in parallel**: the same brief to up to four places. A compare row shows each run's outcome, files changed and duration. Maris never picks a winner.
+- ~~**New conversation → Run in parallel**: the same brief to up to four places. A compare row shows each run's outcome, files changed and duration. Maris never picks a winner.~~ Dropped from the roadmap 2026-12-09; see Implementation.
 - **Settings → Agents**: the execution profile and notifications, now for every run.
 - **On a share** (Bridge details → Workspaces): a third switch, **Agents may read sessions**, beside Sessions and Agent requests. Full Access includes it.
 
@@ -302,7 +302,7 @@ Principles this restores: Maris no longer reads reply text for blocks; stores no
 | 2 | Local sources: the five tools, the pointer note, Continue with…, Attach a session…, lineage | Deterministic tests; E-C |
 | 3 | E-A relay experiment | Results reviewed |
 | 4 | Remote sources: share switch, `session_query` read, redaction | Mac ↔ Windows acceptance (E-E) |
-| 5 | Run in parallel and the compare row | Deterministic tests |
+| 5 | ~~Run in parallel and the compare row~~ (dropped 2026-12-09) | — |
 | 6 | Remove the Collaboration stack and the dropped multi-peer stages | E-A and E-C pass |
 
 Steps 1, 2 and 5 reuse existing code paths: the native start and continuation adapters, discovery and inspection readers, the per-run MCP binding.
@@ -339,6 +339,17 @@ Deviations from the proposal, and why:
 - **Changed files come from the session's own record** (the files its edit tools named), not from Maris scanning the folder, which the removed manifest did. The tool says that shell commands may have changed others.
 - **No separate readiness view.** A Source's state is what `sources` reports; Agent availability stays the existing capability badges.
 - **No Codex-to-Claude conversion or summary of any kind**, as proposed; the receiving Agent reads the source in the shape its own record has.
+
+### Completion (2026-12-09, second pass)
+
+A second approval ("Complete the remaining implementation") dropped **Run in parallel and the compare row** (section 5, User experience; step 5 of section 7) from the roadmap. Neither is built, and none is planned. The other outstanding pieces are now built:
+- **CLI access.** Every Agent turn with Sources also gets `MARIS` (Maris's executable) and `MARIS_SOURCES` (the turn's tool configuration) in its environment, and the pointer note names the shell form: `"$MARIS" --maris-read outline S1`, with `read`, `search`, `changes` and `sources` taking the same arguments as the MCP tools (`turn=3`, `part=prompt`, `query=…`). It is the same call, with the same per-turn token and grant check, over the same loopback endpoint. MCP stays the primary path. A shell that cannot reach loopback (Codex's sandbox with network off) can use only MCP.
+- **Session lineage.** Continue with… records that the new conversation continues the session (`source_lineage`, at most 200 entries, on the device where it was chosen). The new conversation's composer shows "Continues S1: …"; the original session's view shows "Continued with … in …". The new session's own id is filled in when its first turn on this device ends. A session started on another device keeps the entry by conversation, because this device never learns that session's id.
+- **Any authorised Host as the destination.** Continue with… offers this device or any connected device that shares a folder where this device may run Agents (Agent requests on, or Full Access). The grant stays on the requesting device, keyed by the destination device and folder; the turn there carries `sources: true` (protocol `pastey-native-sources-v1`, advertised by Codex and Claude Code). The executing Host gives the turn a token bound to that task, and each tool call is relayed back as a `relay` session query. The requester answers only while that task is its own, on that device, and in flight, and only from the grant, with this device's folder paths shown as `./…`. Detach stops the next read at once. A Host that does not advertise the protocol is refused before anything is sent. The executing Host keeps no grant and reads no session itself.
+- **Stop the original.** Continue with… offers "Stop its running turn first" when the original is this device's own running turn. When something else runs it, the dialog says so; Maris cannot stop another process's turn.
+- **Pointer facts.** The pointer note now gives each local source's prompts, last turn time and outcome, and whether something runs in it now, from the reader's device (a remote turn sees this device's sessions as "on <device>").
+
+Still not offered: moving the workspace as a Continue with… place (Movement stays its own flow), and Continue with… into a folder sent from this device to the other one.
 
 ## Sources
 

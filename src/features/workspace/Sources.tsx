@@ -1,10 +1,10 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useState } from "react";
-import { discoverNativeSessions, type LocalNativeSession } from "../../lib/tauri";
+import { discoverNativeSessions, listRemoteSharedWorkspaces, type LocalNativeSession, type SharedWorkspace } from "../../lib/tauri";
 import { relativeTime } from "../../lib/nativeSessions";
 import {
-  attachConversationSource, detachConversationSource, folderName as folderLabel, listConversationSources, MAX_SOURCES, providerLabel, sourcePlace,
-  type AgentProvider, type Source, type SourceInput,
+  attachConversationSource, continueSessionWith, detachConversationSource, folderName as folderLabel, getConversationLineage, getSessionLineage, listConversationSources, MAX_SOURCES, providerLabel, sourcePlace,
+  type AgentProvider, type ConversationHost, type Lineage, type SessionLineage, type Source, type SourceInput,
 } from "../../lib/runs";
 import { CLAUDE_CODE_AGENT_ID, CODEX_AGENT_ID, type ConversationAgentId } from "./AgentTaskLifecycle";
 import { Dialog, errorText, Icon, ListRow, Notice, Segmented } from "./ui";
@@ -16,24 +16,36 @@ export function agentProvider(agentId: ConversationAgentId): AgentProvider {
 const SOURCE_NOTE = "The Agent gets a short note naming these sessions and five read-only tools, and reads what it decides to, turn by turn. Maris sends no summary and changes nothing in them. Detach to end its access at once.";
 
 /** The sessions this conversation's Agent may read, with Attach and
- * Detach. A conversation is one Agent in one folder on this device. */
-export function SourcesStrip({ provider, workspace, folders, disabled }: {
+ * Detach. A conversation is one Agent in one folder: on this device, or
+ * (`host`) in a folder of a paired device, named by its share reference or
+ * path. Either way the grant is kept here, and a turn there reads through
+ * this device. */
+export function SourcesStrip({ provider, workspace, host = null, folders, disabled }: {
   provider: AgentProvider;
   workspace: string;
+  host?: ConversationHost | null;
   /** This device's folders the user added, to attach sessions from. */
   folders: readonly string[];
   disabled?: boolean;
 }) {
   const [sources, setSources] = useState<Source[]>([]);
+  const [lineage, setLineage] = useState<Lineage | null>(null);
   const [attaching, setAttaching] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const hostRoom = host?.roomId ?? null;
+  const hostRef = host?.hostRef ?? null;
   const load = useCallback(() => {
     setError(null);
-    listConversationSources(provider, workspace).then(setSources).catch((cause) => setError(errorText(cause, "Maris could not read this conversation's sources.")));
-  }, [provider, workspace]);
+    const on = hostRoom && hostRef ? { roomId: hostRoom, hostRef } : null;
+    listConversationSources(provider, workspace, on).then(setSources).catch((cause) => setError(errorText(cause, "Maris could not read this conversation's sources.")));
+    getConversationLineage(provider, workspace, on).then(setLineage).catch(() => setLineage(null));
+  }, [provider, workspace, hostRoom, hostRef]);
   useEffect(load, [load]);
-  const detach = (id: string | null) => void detachConversationSource(provider, workspace, id).then(setSources).catch((cause) => setError(errorText(cause, "It could not be detached.")));
+  const on = hostRoom && hostRef ? { roomId: hostRoom, hostRef } : null;
+  const detach = (id: string | null) => void detachConversationSource(provider, workspace, id, on).then(setSources).catch((cause) => setError(errorText(cause, "It could not be detached.")));
+  const continued = lineage ? sources.find((source) => source.provider === lineage.source.provider && source.sessionId === lineage.source.sessionId) ?? null : null;
   return <div className="sources" aria-label="Sessions this Agent may read">
+    {lineage ? <p className="small muted" style={{ margin: "0 0 4px" }}>Continues {continued ? `${continued.id}: ` : ""}“{lineage.source.title || `${providerLabel(lineage.source.provider)} session`}” ({providerLabel(lineage.source.provider)}, {sourcePlace(lineage.source)}){continued ? "" : ", no longer attached"}.</p> : null}
     <div className="row row-wrap" style={{ gap: 6 }}>
       {sources.map((source) => <span key={source.id} className="badge source-chip" title={`${source.title || "Untitled"}: ${providerLabel(source.provider)} session in ${sourcePlace(source)}. The Agent calls it ${source.id}.`}>
         <strong>{source.id}</strong><span className="source-title">{source.title || `${providerLabel(source.provider)} session`}</span><span>· {sourcePlace(source)}</span>
@@ -44,7 +56,23 @@ export function SourcesStrip({ provider, workspace, folders, disabled }: {
     </div>
     {error ? <p className="error-text" role="alert">{error}</p> : null}
     {attaching ? <AttachSessionDialog folders={folders} attached={sources} onClose={() => setAttaching(false)}
-      onAttach={(input) => attachConversationSource(provider, workspace, input).then((next) => { setSources(next); setAttaching(false); })} /> : null}
+      onAttach={(input) => attachConversationSource(provider, workspace, input, on).then((next) => { setSources(next); setAttaching(false); })} /> : null}
+  </div>;
+}
+
+/** A session's lineage on this device, for its own view: what it
+ * continues, and where it was continued. Nothing when there is none. */
+export function SessionLineageLine({ provider, sessionId }: { provider: AgentProvider; sessionId: string }) {
+  const [lineage, setLineage] = useState<SessionLineage | null>(null);
+  useEffect(() => {
+    setLineage(null);
+    getSessionLineage(provider, sessionId).then(setLineage).catch(() => setLineage(null));
+  }, [provider, sessionId]);
+  if (!lineage || (!lineage.continues.length && !lineage.continuedIn.length)) return null;
+  const when = (at: number) => relativeTime(at * 1000);
+  return <div className="small muted" aria-label="Lineage" style={{ padding: "4px 0" }}>
+    {lineage.continues.map((entry) => <p key={entry.id} style={{ margin: 0 }}>Continues “{entry.source.title || `${providerLabel(entry.source.provider)} session`}” ({providerLabel(entry.source.provider)}, {sourcePlace(entry.source)}), since {when(entry.at)}.</p>)}
+    {lineage.continuedIn.map((entry) => <p key={entry.id} style={{ margin: 0 }}>Continued with {providerLabel(entry.provider)} in {entry.place}, {when(entry.at)}.</p>)}
   </div>;
 }
 
@@ -85,46 +113,110 @@ function AttachSessionDialog({ folders, attached, onClose, onAttach }: {
   </Dialog>;
 }
 
-/** Starts a conversation on this device that may read `source`: the user
- * picks the Agent and the folder it works in. */
-export function ContinueWithDialog({ source, folders, defaultFolder, onClose, onContinue }: {
+/** Where a continuation runs: a folder on this device, or a folder a
+ * paired device shares with this one for running Agents there. */
+export type ContinueDestination =
+  | { kind: "local"; folder: string }
+  | { kind: "shared"; hostRef: string; deviceName: string; scopeRef: string; label: string };
+
+/** The session being continued, as its view knows it now. */
+export interface ContinueOriginal {
+  /** Something runs a turn in it now. */
+  running: boolean;
+  /** Stops Maris's own turn in it, when that is what runs. */
+  stop: (() => Promise<unknown>) | null;
+}
+
+/** Starts a conversation, here or on a paired device that lets this one run
+ * Agents in a folder it shares, whose Agent may read `source`: the user
+ * picks the Agent, the place, and whether to stop the original first. The
+ * conversation records that it continues `source` (lineage). */
+export function ContinueWithDialog({ source, original, folders, defaultFolder, roomId, devices, onClose, onContinue }: {
   source: SourceInput;
+  original: ContinueOriginal;
   folders: readonly string[];
   defaultFolder: string | null;
+  roomId: string;
+  /** Paired devices connected now. */
+  devices: ReadonlyArray<{ hostRef: string; name: string }>;
   onClose: () => void;
-  onContinue: (folder: string, agentId: ConversationAgentId) => void;
+  onContinue: (destination: ContinueDestination, agentId: ConversationAgentId) => void;
 }) {
   const [agentId, setAgentId] = useState<ConversationAgentId>(source.provider === "claude_code" ? CLAUDE_CODE_AGENT_ID : CODEX_AGENT_ID);
+  const [where, setWhere] = useState<string>("local");
   const [folder, setFolder] = useState<string>(defaultFolder ?? folders[0] ?? "");
+  const [shares, setShares] = useState<SharedWorkspace[] | null>(null);
+  const [scopeRef, setScopeRef] = useState<string>("");
+  const [stopFirst, setStopFirst] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const device = devices.find((candidate) => candidate.hostRef === where) ?? null;
   const offered = folder && !folders.includes(folder) ? [folder, ...folders] : folders;
+
+  // A paired device's folders where this device may run Agents.
+  useEffect(() => {
+    setShares(null); setScopeRef(""); setError(null);
+    if (!device) return;
+    let current = true;
+    listRemoteSharedWorkspaces(roomId, device.hostRef).then((response) => {
+      if (!current) return;
+      const runnable = response.scopes.filter((share) => share.agentRequests || share.fullAccess);
+      setShares(runnable);
+      setScopeRef(runnable[0]?.scopeRef ?? "");
+      if (response.outcome !== "ok" && response.outcome !== "not_authorized") setError(`${device.name} could not answer now.`);
+    }).catch((cause) => { if (current) { setShares([]); setError(errorText(cause, `Maris could not ask ${device.name}.`)); } });
+    return () => { current = false; };
+  }, [roomId, device?.hostRef]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const chooseFolder = async () => {
     const chosen = await open({ directory: true, multiple: false });
     if (typeof chosen === "string") setFolder(chosen);
   };
+  const share = shares?.find((candidate) => candidate.scopeRef === scopeRef) ?? null;
+  const destination: ContinueDestination | null = device
+    ? share ? { kind: "shared", hostRef: device.hostRef, deviceName: device.name, scopeRef: share.scopeRef, label: share.label } : null
+    : folder ? { kind: "local", folder } : null;
   const go = async () => {
-    if (!folder) return;
+    if (!destination) return;
     setPending(true); setError(null);
-    try { await attachConversationSource(agentProvider(agentId), folder, source); onContinue(folder, agentId); }
-    catch (cause) { setError(errorText(cause, "It could not be attached.")); }
+    try {
+      if (stopFirst && original.stop) await original.stop();
+      const provider = agentProvider(agentId);
+      if (destination.kind === "local") {
+        await continueSessionWith(provider, destination.folder, null, `folder “${folderLabel(destination.folder)}” on this device`, source);
+      } else {
+        await continueSessionWith(provider, destination.scopeRef, { roomId, hostRef: destination.hostRef }, `folder “${destination.label}” on ${destination.deviceName}`, source);
+      }
+      onContinue(destination, agentId);
+    } catch (cause) { setError(errorText(cause, "It could not be continued.")); }
     finally { setPending(false); }
   };
-  const where = source.location.kind === "local" ? "this device" : source.location.deviceLabel;
+  const from = source.location.kind === "local" ? "this device" : source.location.deviceLabel;
   const name = source.title || `${providerLabel(source.provider)} session`;
+  const places = [{ value: "local", label: "This device" }, ...devices.map((candidate) => ({ value: candidate.hostRef, label: candidate.name }))];
   return <Dialog title={`Continue “${name.length > 60 ? `${name.slice(0, 59)}…` : name}”`} onClose={onClose}
-    description={`A new conversation on this device that may read this session on ${where}, read-only. ${SOURCE_NOTE}`}
+    description={`A new conversation whose Agent may read this session on ${from}, read-only. On another device, its reads come back through this one, which keeps the permission. ${SOURCE_NOTE}`}
     footer={<><button type="button" className="btn btn-sm" onClick={onClose}>Cancel</button>
-      <button type="button" className="btn btn-sm btn-primary" disabled={pending || !folder} onClick={() => void go()}>Continue</button></>}>
+      <button type="button" className="btn btn-sm btn-primary" disabled={pending || !destination} onClick={() => void go()}>Continue</button></>}>
     <div className="stack-lg">
       <Segmented label="Agent" value={agentId} options={[{ value: CODEX_AGENT_ID, label: "Codex" }, { value: CLAUDE_CODE_AGENT_ID, label: "Claude Code" }]} disabled={pending} onChange={setAgentId} />
-      <div className="row" style={{ gap: 6 }}>
-        <select className="select" aria-label="Folder on this device" value={folder} disabled={pending} onChange={(event) => setFolder(event.target.value)}>
-          {offered.length ? null : <option value="">Choose a folder…</option>}
-          {offered.map((path) => <option key={path} value={path}>{folderLabel(path)} · {path}</option>)}
+      {devices.length ? <Segmented label="Where" value={where} options={places} disabled={pending} onChange={setWhere} /> : null}
+      {device ? shares === null ? <p className="small subtle">Asking {device.name} which folders it lets this device run Agents in…</p>
+        : shares.length ? <select className="select" aria-label={`Folder on ${device.name}`} value={scopeRef} disabled={pending} onChange={(event) => setScopeRef(event.target.value)}>
+          {shares.map((candidate) => <option key={candidate.scopeRef} value={candidate.scopeRef}>{candidate.label}{candidate.fullAccess ? " · Full Access" : candidate.agentRequests ? " · waits for Accept there" : ""}</option>)}
         </select>
-        <button type="button" className="btn btn-sm" disabled={pending} onClick={() => void chooseFolder()}><Icon name="folder" small />Choose…</button>
-      </div>
+          : <p className="small muted">{device.name} shares no folder where this device may run Agents. On {device.name}, turn on “Agent requests” for a folder it shares with this device.</p>
+        : <div className="row" style={{ gap: 6 }}>
+          <select className="select" aria-label="Folder on this device" value={folder} disabled={pending} onChange={(event) => setFolder(event.target.value)}>
+            {offered.length ? null : <option value="">Choose a folder…</option>}
+            {offered.map((path) => <option key={path} value={path}>{folderLabel(path)} · {path}</option>)}
+          </select>
+          <button type="button" className="btn btn-sm" disabled={pending} onClick={() => void chooseFolder()}><Icon name="folder" small />Choose…</button>
+        </div>}
+      {original.running ? original.stop
+        ? <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={stopFirst} disabled={pending} onChange={(event) => setStopFirst(event.target.checked)} />Stop its running turn first (otherwise both keep working)</label>
+        : <p className="small muted">Something else is running a turn in it now. Maris cannot stop that; both will work at once unless you stop it there.</p>
+        : null}
       {error ? <Notice tone="bad">{error}</Notice> : null}
     </div>
   </Dialog>;

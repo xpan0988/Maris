@@ -221,6 +221,11 @@ impl PairClaudeFixtureV1 {
         self.0.hold_existing("interactive", "busy");
     }
 
+    /// The Claude Code configuration folder its sessions are in.
+    pub(crate) fn config(&self) -> PathBuf {
+        self.0.config.clone()
+    }
+
     pub(crate) fn release_existing(&self) {
         fs::write(self.0.root.join("registry.json"), "[]").unwrap();
     }
@@ -1001,11 +1006,13 @@ fn bridge_peers_see_it_and_name_its_folder_only_by_a_share_reference() {
     let (mut service, adapter) = fixture.service();
     let facts = service.native_capability_facts();
     assert_eq!(facts.len(), 1, "described to peers");
-    // Generic invocation, and it applies a model or effort its user chose.
+    // Generic invocation, it applies a model or effort its user chose, and
+    // its turns may read the requester's Sources through the requester.
     assert_eq!(
         adapter.supported_protocols(),
-        &crate::native_agent::OPTIONS_INVOKE_PROTOCOLS
+        &crate::native_agent::CONVERSATION_INVOKE_PROTOCOLS
     );
+    assert!(adapter.supported_protocols().contains(&crate::native_agent::SOURCES_PROTOCOL));
     assert_eq!(
         adapter.peer_folder_use(),
         Some(crate::native_agent::PeerFolderUseV1::Run)
@@ -1064,6 +1071,7 @@ fn bridge_peers_see_it_and_name_its_folder_only_by_a_share_reference() {
 
     // A peer's invocation waits for this Host's Review: nothing runs.
     let request = crate::native_agent::NativeInvocationRequestV1 {
+        sources: false,
         task_id: "remote-claude-conversation".into(),
         target_host_ref: "claude-executor".into(),
         agent_capability: CLAUDE_CODE_CONVERSATION_ID.into(),

@@ -1250,6 +1250,7 @@ fn session_binding_with(
 
 fn wire_invoke(task_id: &str, input: OpaqueCapabilityPayloadV1) -> Value {
     serde_json::to_value(NativeAgentInvokeV2 {
+        sources: false,
         schema_version: NATIVE_AGENT_INVOKE_V2_SCHEMA.into(),
         task_id: task_id.into(),
         target_host_ref: PAIR_EXECUTOR.into(),
@@ -2718,6 +2719,7 @@ fn duplicate_preparation_and_landing_keep_one_review_and_one_start() {
     assert_eq!(h.executor.invocation_reviews(crate::storage::now_ts()).len(), 1);
     // A direct invocation cannot reuse the movement's task or its Review.
     let direct = NativeInvocationRequestV1 {
+        sources: false,
         task_id: PAIR_TASK.into(),
         target_host_ref: PAIR_EXECUTOR.into(),
         agent_capability: CODEX_CAPABILITY_ID.into(),

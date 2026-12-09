@@ -323,6 +323,18 @@ pub(crate) const OPTIONS_INVOKE_PROTOCOLS: [&str; 3] = [
     NATIVE_AGENT_INVOKE_V2_SCHEMA,
     NATIVE_SESSION_OPTIONS_PROTOCOL,
 ];
+/// A capability whose turn can read sessions the requesting device holds
+/// (`crate::sources`): it binds the Source tools for that turn and sends
+/// each call back to the requesting device, which checks it. A requesting
+/// device sends `sources` only to a capability that advertises this.
+pub(crate) const SOURCES_PROTOCOL: &str = "pastey-native-sources-v1";
+/// Claude Code conversations: options and sources.
+pub(crate) const CONVERSATION_INVOKE_PROTOCOLS: [&str; 4] = [
+    NATIVE_AGENT_PROTOCOL_SCHEMA,
+    NATIVE_AGENT_INVOKE_V2_SCHEMA,
+    NATIVE_SESSION_OPTIONS_PROTOCOL,
+    SOURCES_PROTOCOL,
+];
 /// A native Agent's own per-session options that its user explicitly chose
 /// for one turn: the model, and the reasoning effort. Pastey keeps
 /// no default of either and never chooses one; absent means the Agent's own
@@ -403,6 +415,14 @@ pub(crate) struct NativeAgentInvokeV2 {
     pub(crate) target_host_ref: String,
     pub(crate) agent_capability: String,
     pub(crate) input: OpaqueCapabilityPayloadV1,
+    /// The requesting device holds sessions this turn's Agent may read:
+    /// sent only to a capability that advertises `SOURCES_PROTOCOL`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) sources: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// One received invocation, whichever schema carried it.
@@ -411,6 +431,9 @@ pub(crate) struct NativeInvocationRequestV1 {
     pub(crate) target_host_ref: String,
     pub(crate) agent_capability: String,
     pub(crate) input: OpaqueCapabilityPayloadV1,
+    /// Its Agent may read sessions the requesting device holds, through it
+    /// (`crate::sources`, relay).
+    pub(crate) sources: bool,
 }
 
 /// Parses `native_agent.invoke` in either schema. The v1 schema is Codex's
@@ -427,6 +450,7 @@ pub(crate) fn parse_invoke(payload: Value) -> AppResult<NativeInvocationRequestV
                 target_host_ref: request.target_host_ref,
                 agent_capability: request.agent_capability,
                 input: request.input,
+                sources: request.sources,
             })
         }
         _ => {
@@ -446,6 +470,7 @@ pub(crate) fn parse_invoke(payload: Value) -> AppResult<NativeInvocationRequestV
                 task_id: request.task_id,
                 target_host_ref: request.target_host_ref,
                 agent_capability: request.agent_capability,
+                sources: request.sources,
             })
         }
     }
@@ -466,6 +491,9 @@ pub(crate) struct NativeAgentInvokeV1 {
     /// `NATIVE_SESSION_OPTIONS_PROTOCOL` (an older one refuses the field).
     #[serde(default, skip_serializing_if = "NativeSessionOptionsV1::is_empty")]
     pub(crate) options: NativeSessionOptionsV1,
+    /// As `NativeAgentInvokeV2::sources`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) sources: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1569,6 +1597,9 @@ pub(crate) struct NativeAgentServiceV1 {
     /// Told when a task's native turn has ended and the task has let go of
     /// its folder (`crate::runs`).
     turn_listener: Option<std::sync::mpsc::Sender<TurnEndedV1>>,
+    /// Where session discovery reads Claude Code's sessions in a test.
+    #[cfg(all(test, unix))]
+    claude_sessions_for_test: Option<PathBuf>,
     /// What each running task's harness reported it doing.
     task_activity: TaskActivitiesV1,
     #[cfg(test)]
@@ -1638,6 +1669,8 @@ impl NativeAgentServiceV1 {
             workspace_movements: HashMap::new(),
             durable_paths: None,
             turn_listener: None,
+            #[cfg(all(test, unix))]
+            claude_sessions_for_test: None,
             task_activity: Arc::default(),
             #[cfg(test)]
             fail_post_start_persist_once: false,
@@ -2409,6 +2442,37 @@ impl NativeAgentServiceV1 {
     /// its Agent confirmed the conversation: what lets this Host's renderer
     /// show one conversation once, beside session discovery. `None` for a
     /// Bridge peer's task, an unconfirmed one, or after a restart.
+    /// The Source tools a peer's turn `task_id` gets when it starts (taken
+    /// at its start; dropped if its Review ends it first).
+    pub(crate) fn set_task_tools(&mut self, task_id: &str, tools: crate::sources::SourceToolsV1) {
+        self.task_tools.insert(task_id.to_owned(), tools);
+    }
+
+    pub(crate) fn clear_task_tools(&mut self, task_id: &str) {
+        self.task_tools.remove(task_id);
+    }
+
+    /// Whether `task_id` runs on this Host now.
+    pub(crate) fn task_is_running(&self, task_id: &str) -> bool {
+        self.tasks
+            .lock()
+            .ok()
+            .and_then(|tasks| tasks.get(task_id).map(|task| task.state == NativeAgentTaskStateV1::Running))
+            .unwrap_or(false)
+    }
+
+    /// Whether `task_id` is a task this device sent to `target_host_ref` on
+    /// `bridge_id` that has not ended, as far as this device knows.
+    pub(crate) fn remote_task_in_flight(&self, task_id: &str, bridge_id: &str, target_host_ref: &str) -> bool {
+        self.remote_targets.get(task_id).map(String::as_str) == Some(target_host_ref)
+            && self.task_bridges.get(task_id).map(String::as_str) == Some(bridge_id)
+            && self.tasks.lock().ok().is_some_and(|tasks| {
+                tasks
+                    .get(task_id)
+                    .is_some_and(|task| matches!(task.state, NativeAgentTaskStateV1::Queued | NativeAgentTaskStateV1::Running))
+            })
+    }
+
     pub(crate) fn local_task_native_session(&self, task_id: &str) -> Option<NativeSessionRefV1> {
         self.local_task_sessions.lock().ok()?.get(task_id).cloned()
     }
@@ -2423,13 +2487,25 @@ impl NativeAgentServiceV1 {
         sessions::ClaudeSessionSourceV1,
         sessions::CodexSessionSourceV1,
     ) {
+        #[cfg(all(test, unix))]
+        let claude = match &self.claude_sessions_for_test {
+            Some(config) => sessions::ClaudeSessionSourceV1::at(config, None),
+            None => sessions::ClaudeSessionSourceV1::installed(),
+        };
+        #[cfg(not(all(test, unix)))]
+        let claude = sessions::ClaudeSessionSourceV1::installed();
         (
-            sessions::ClaudeSessionSourceV1::installed(),
+            claude,
             sessions::CodexSessionSourceV1::new(
                 self.codex.executable(),
                 self.codex.own_thread_holds().observe(),
             ),
         )
+    }
+
+    #[cfg(all(test, unix))]
+    pub(crate) fn read_claude_sessions_at_for_test(&mut self, config: &Path) {
+        self.claude_sessions_for_test = Some(config.to_path_buf());
     }
 
     /// The registered adapters, for observation after the caller has
@@ -2453,6 +2529,11 @@ impl NativeAgentServiceV1 {
 
     pub(crate) fn require_capability(&self, capability_id: &str) -> AppResult<()> {
         self.adapter(capability_id)?.require_available()
+    }
+
+    /// Whether a peer's invocation of `capability_id` may carry `protocol`.
+    pub(crate) fn capability_speaks(&self, capability_id: &str, protocol: &str) -> bool {
+        self.adapter(capability_id).is_ok_and(|adapter| adapter.supported_protocols().contains(&protocol))
     }
 
     /// How a peer's invocation of `capability_id` names a folder this Host
@@ -5213,6 +5294,7 @@ impl NativeAgentServiceV1 {
     /// reconciliation.
     fn end_review(&mut self, task_id: &str, code: &str) -> AppResult<NativeAgentTaskStatusV1> {
         self.review_share_requirements.remove(task_id);
+        self.task_tools.remove(task_id);
         let status = self.finish_unstarted_review(task_id, code)?;
         let movement_id = self
             .workspace_movements
@@ -5612,7 +5694,10 @@ impl NativeAgentServiceV1 {
                     _ => None,
                 },
                 execution: execution.filter(|_| binding.owner == NativeConversationOwnerV1::Local),
-                tools: tools.filter(|_| binding.owner == NativeConversationOwnerV1::Local),
+                // Registered only for a turn this user started here
+                // (`start_*_turn`) or a peer's turn with sources it holds
+                // (`set_task_tools`, after `crate::sources::prepare_relay`).
+                tools,
             }),
             None => None,
         };
@@ -10065,6 +10150,7 @@ done
         // The original v1 invocation carries a choice only when made, and a
         // Host parses it into the adapter's input.
         let mut request = NativeAgentInvokeV1 {
+            sources: false,
             schema_version: NATIVE_AGENT_PROTOCOL_SCHEMA.into(),
             task_id: "native-agent:x".into(),
             target_host_ref: "host:x".into(),
@@ -10984,6 +11070,7 @@ done
             task: &str,
         ) -> AppResult<NativeAgentTaskStatusV1> {
             let request = NativeInvocationRequestV1 {
+                sources: false,
                 task_id: task_id.into(),
                 target_host_ref: self.windows_host.as_str().into(),
                 agent_capability: CODEX_CAPABILITY_ID.into(),
@@ -14004,6 +14091,7 @@ done
     #[test]
     fn native_agent_wire_messages_reject_provider_and_session_fields() {
         let mut request = NativeAgentInvokeV1 {
+            sources: false,
             schema_version: NATIVE_AGENT_PROTOCOL_SCHEMA.into(),
             task_id: "request".into(),
             target_host_ref: "host:remote".into(),

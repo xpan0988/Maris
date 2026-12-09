@@ -87,7 +87,7 @@ use crate::native_agent::sessions::in_workspaces;
 use crate::native_agent::sessions::{now_ms, PROVIDER_CLAUDE_CODE};
 use crate::native_agent::{
     NativeAgentCapabilityStateV1, NativeConversationContinuityV1, NativeSessionOptionsV1,
-    NativeTurnOutcomeV1, MAX_TASK_BYTES, OPTIONS_INVOKE_PROTOCOLS,
+    NativeTurnOutcomeV1, MAX_TASK_BYTES, CONVERSATION_INVOKE_PROTOCOLS,
 };
 
 pub(in crate::native_agent) const CLAUDE_CODE_CONVERSATION_ID: &str =
@@ -783,7 +783,7 @@ impl NativeCapabilityAdapterV1 for ClaudeCodeConversationAdapterV1 {
     /// A peer may ask, naming a folder this Host shares with it; each run
     /// waits for this Host's Review unless the peer holds Full Access.
     fn supported_protocols(&self) -> &'static [&'static str] {
-        &OPTIONS_INVOKE_PROTOCOLS
+        &CONVERSATION_INVOKE_PROTOCOLS
     }
 
     fn peer_folder_use(&self) -> Option<super::super::PeerFolderUseV1> {
@@ -1453,6 +1453,10 @@ impl ConversationRunV1 {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        // The Source tools' shell form, for its commands.
+        for (name, value) in self.tools.as_ref().map(|tools| tools.env()).into_iter().flatten() {
+            command.env(name, value);
+        }
     }
 
     #[cfg(unix)]

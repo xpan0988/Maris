@@ -177,6 +177,13 @@ export function NewConversation({ roomId, agent, agentId, onChooseAgent, peers, 
   }
 
   const showTurns = current && (agent.origin?.kind === "new" || (!agent.origin && (agent.status || agent.movement)));
+  // The conversation sessions are attached to: a folder here, or on the
+  // chosen device a shared folder (or, for Codex, a full path there), as
+  // its turns name it. Not a folder sent from here.
+  const sourcesWorkspace = !place ? null
+    : !targetHostRef ? place.kind === "local" ? place.path : null
+      : place.kind === "shared" ? place.scopeRef
+        : place.kind === "path" && agentId === CODEX_AGENT_ID ? place.path : null;
   const hostLabel = targetHostRef ? targetName : "This device";
   // Reported with a folder's sessions: on another device, only for a
   // folder it shares with “Sessions” on.
@@ -212,7 +219,7 @@ export function NewConversation({ roomId, agent, agentId, onChooseAgent, peers, 
         {onChooseAgent ? <Segmented label="Agent" value={agentId} options={AGENT_CHOICES} disabled={locked} onChange={onChooseAgent} /> : null}
         <p>{kind === "send"
           ? `Maris shows you exactly what it sends to ${targetName}, and sends nothing until you approve. Codex works on the copy there, and the result comes back to be applied here.`
-          : `${agentName} starts fresh in ${label}${targetHostRef ? ` on ${targetName}` : ""}. It does not see your other conversations there; to pick one of those up, open it from the list${targetHostRef ? "" : ", or attach it below so this conversation can read it"}.`}
+          : `${agentName} starts fresh in ${label}${targetHostRef ? ` on ${targetName}` : ""}. It does not see your other conversations there; to pick one of those up, open it from the list, or attach a session below so this conversation can read it.`}
           {targetHostRef && kind !== "send" ? ` ${remoteStartLine(targetName, fullAccess)} No files move.` : ""}
           {agentId === CLAUDE_CODE_AGENT_ID ? " It uses its own sign-in, model and settings, and starts only in folders whose Claude Code project settings it already trusts." : ""}</p>
         <div className="availability" role="status">
@@ -233,9 +240,9 @@ export function NewConversation({ roomId, agent, agentId, onChooseAgent, peers, 
       sending={agent.busy}
       autoFocus
       placeholder={followUp ? "Reply to continue this conversation…" : `What should ${agentName} do?`}
-      above={above || optionsOffered || (!targetHostRef && place?.kind === "local") ? <>
+      above={above || optionsOffered || sourcesWorkspace ? <>
         {above}
-        {!targetHostRef && place?.kind === "local" ? <SourcesStrip provider={provider} workspace={place.path} folders={localFolders} disabled={locked} /> : null}
+        {sourcesWorkspace ? <SourcesStrip provider={provider} workspace={sourcesWorkspace} host={targetHostRef ? { roomId, hostRef: targetHostRef } : null} folders={localFolders} disabled={locked} /> : null}
         {optionsOffered ? <AgentTurnOptionsChoice agent={provider} provider={agentName} hostName={targetHostRef ? targetName : "this device"} choice={turnOptions} catalog={catalog} confirmed={showTurns ? sessionConfig : null} current={(showTurns ? sessionConfig?.model : null) ?? nativeDefault?.model ?? null} disabled={locked} target="conversation" /> : null}
       </> : null}
       bar={<><Icon name="agent" small />{agentName} · {label}{targetHostRef ? ` · ${targetName}` : ""}</>}

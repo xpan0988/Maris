@@ -370,6 +370,14 @@ pub fn init_database(paths: &AppPaths) -> AppResult<()> {
             updated_at INTEGER NOT NULL
         );
 
+        -- That a conversation continues a session (Continue with…), for
+        -- both sessions' views (`crate::sources::LineageV1`).
+        CREATE TABLE IF NOT EXISTS source_lineage (
+            id TEXT PRIMARY KEY,
+            record_json TEXT NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+
         CREATE INDEX IF NOT EXISTS idx_rooms_code_hash ON rooms(room_code_hash);
         CREATE INDEX IF NOT EXISTS idx_rooms_expires_at ON rooms(expires_at);
         CREATE INDEX IF NOT EXISTS idx_room_items_room_id ON room_items(room_id, created_at);
@@ -2184,6 +2192,34 @@ pub(crate) fn save_source_grant(paths: &AppPaths, conversation: &str, record_jso
         }
         None => {
             conn.execute("DELETE FROM source_grants WHERE conversation = ?1", params![conversation])?;
+        }
+    }
+    Ok(())
+}
+
+/// Every recorded continuation's JSON.
+pub(crate) fn load_source_lineage(paths: &AppPaths) -> AppResult<Vec<String>> {
+    let conn = connection(paths)?;
+    let rows = conn
+        .prepare("SELECT record_json FROM source_lineage ORDER BY updated_at")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+/// One continuation, replaced, or (`None`) removed.
+pub(crate) fn save_source_lineage(paths: &AppPaths, id: &str, record_json: Option<&str>) -> AppResult<()> {
+    let conn = connection(paths)?;
+    match record_json {
+        Some(json) => {
+            conn.execute(
+                "INSERT INTO source_lineage (id, record_json, updated_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(id) DO UPDATE SET record_json = excluded.record_json",
+                params![id, json, now_ts()],
+            )?;
+        }
+        None => {
+            conn.execute("DELETE FROM source_lineage WHERE id = ?1", params![id])?;
         }
     }
     Ok(())

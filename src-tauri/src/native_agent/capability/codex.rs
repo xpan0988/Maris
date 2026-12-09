@@ -53,16 +53,18 @@ use crate::native_agent::{
     NativeDecisionReviewV1, NativeDecisionStateV1, NativeDecisionV1, NativeFileChangeV1,
     NativeTurnOutcomeV1, CODEX_CAPABILITY_ID, MAX_LINE_BYTES, MAX_NATIVE_DECISION_CONTENT_BYTES,
     MAX_TASK_BYTES, NATIVE_AGENT_RPC_TIMEOUT, NATIVE_DECISION_REVIEW_TTL_SECONDS,
-    NATIVE_SESSION_OPTIONS_PROTOCOL, WORKSPACE_MOVEMENT_PROTOCOLS,
+    NATIVE_SESSION_OPTIONS_PROTOCOL, SOURCES_PROTOCOL, WORKSPACE_MOVEMENT_PROTOCOLS,
 };
 
-/// Codex's direct and movement protocols, and its own model and effort
-/// chosen per turn (`turn/start`'s `model` and `effort`).
-const CODEX_PROTOCOLS: [&str; 4] = [
+/// Codex's direct and movement protocols, its own model and effort chosen
+/// per turn (`turn/start`'s `model` and `effort`), and Sources a requesting
+/// device holds.
+const CODEX_PROTOCOLS: [&str; 5] = [
     WORKSPACE_MOVEMENT_PROTOCOLS[0],
     WORKSPACE_MOVEMENT_PROTOCOLS[1],
     WORKSPACE_MOVEMENT_PROTOCOLS[2],
     NATIVE_SESSION_OPTIONS_PROTOCOL,
+    SOURCES_PROTOCOL,
 ];
 
 pub(in crate::native_agent) mod own_holds;
@@ -2547,6 +2549,10 @@ impl CodexAppServerV1 {
         // the user's config.toml is untouched).
         for value in tools.map(|tools| tools.codex_overrides()).unwrap_or_default() {
             command.args(["-c", &value]);
+        }
+        // And their shell form, for its commands.
+        for (name, value) in tools.map(|tools| tools.env()).into_iter().flatten() {
+            command.env(name, value);
         }
         command
             .arg("--stdio")

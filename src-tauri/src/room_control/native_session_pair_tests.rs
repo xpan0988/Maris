@@ -142,6 +142,7 @@ fn a_remote_session_query_is_answered_only_under_the_hosts_own_permission() {
             refresh: None,
             tool: None,
             arguments: None,
+            task_id: None,
         };
         pending.register(&query.request_id, "room-pair", windows_host.as_str());
         native_event(
@@ -263,6 +264,7 @@ fn a_remote_session_query_is_answered_only_under_the_hosts_own_permission() {
         let event = native_event(
             "native_agent.invoke",
             serde_json::to_value(crate::native_agent::NativeAgentInvokeV1 {
+                sources: false,
                 schema_version: crate::native_agent::NATIVE_AGENT_PROTOCOL_SCHEMA.into(),
                 task_id: format!("native-agent:{}", uuid::Uuid::new_v4()),
                 target_host_ref: windows_host.as_str().into(),
@@ -281,6 +283,7 @@ fn a_remote_session_query_is_answered_only_under_the_hosts_own_permission() {
         let event = native_event(
             "native_agent.invoke",
             serde_json::to_value(crate::native_agent::NativeAgentInvokeV2 {
+                sources: false,
                 schema_version: crate::native_agent::NATIVE_AGENT_INVOKE_V2_SCHEMA.into(),
                 task_id: format!("native-agent:{}", uuid::Uuid::new_v4()),
                 target_host_ref: windows_host.as_str().into(),
