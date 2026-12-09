@@ -684,7 +684,7 @@ The Task Provider screen is a local Host configuration client, not a provider or
 
 ## Natural-v2 and PM
 
-Natural-v1 remains intact for the v1 compatibility path. Natural-v2 reuses its useful constraints—bounded structured output, strict validation, risk scanning, derived review text, and provider output as proposal-only—without inheriting Search-first, `selected_file`, two-device, or implicit two-party assumptions.
+The Natural-v1 proposal library was removed on 9 December 2026: nothing in the app called it, and its plans are refused as Natural-v2 candidates. Natural-v2 keeps its useful constraints—bounded structured output, strict validation, risk scanning, derived review text, and provider output as proposal-only—without inheriting Search-first, `selected_file`, two-device, or implicit two-party assumptions.
 
 `CandidateSemanticPlanV2` names only Core-provided aliases for Hosts, roots, routes, steps, and object flow. It supports generic roots, Search outputs, explicit dependencies, Transform, explicit Transfer, and Execute. A constrained local interpreter and an explicitly selected proposal provider receive the same bounded facts and produce the same schema.
 

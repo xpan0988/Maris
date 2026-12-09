@@ -44,6 +44,7 @@ The current development changes belong in `Unreleased`. Each release archives th
 
 ### Fixed
 
+- **Settings → About → Updates opens Maris's releases page.** It still pointed at the repository's old Pastey address.
 - **Maris could fail to start after receiving a file** while it moved stored Bridge keys to per-Bridge keys at startup ("invalid nonce size"). Received files keep no payload key, and the migration now skips them.
 - **A Bridge no longer shows a device twice after a restart.** A session a reconnect had replaced was revived at the next launch, so the Bridge read "3 devices" until the other device returned.
 - **Each Inbox item names the device that sent it**, as that device proved itself. Items received before senders were recorded name only the Bridge.

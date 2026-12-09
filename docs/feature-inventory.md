@@ -1,8 +1,8 @@
 # Maris feature inventory
 
-Taken from the code at `02a000c` (version 2.0.0) on 9 December 2026, then updated the same day for the continuity redesign (Collaboration retired; Runs and Sources added). The visual Feature Map in `feature-map.html` is generated from the same data.
+Taken from the code at `02a000c` (version 2.0.0) on 9 December 2026, then updated the same day for the continuity redesign (Collaboration retired; Runs and Sources added) and the removal of unreachable code. The visual Feature Map in `feature-map.html` is generated from the same data.
 
-**141 features in 14 areas: 121 implemented, 8 gated, 1 experimental, 11 incomplete.** The shipped product is the native-Agent path (Codex and Claude Code across two paired devices) plus Share, Inbox and Sources (a conversation reading earlier sessions you attach). What is gated or incomplete sits mostly in two places: the multi-peer Bridge (built, admission off) and the generic managed Plan path (backend complete, no way to draft a Plan from the UI).
+**138 features in 14 areas: 121 implemented, 8 gated, 1 experimental, 8 incomplete.** The shipped product is the native-Agent path (Codex and Claude Code across two paired devices) plus Share, Inbox and Sources (a conversation reading earlier sessions you attach). What is gated or incomplete sits mostly in two places: the multi-peer Bridge (built, admission off) and the generic managed Plan path (backend complete, no way to draft a Plan from the UI).
 
 ## Status definitions
 
@@ -25,7 +25,6 @@ Organised as the product is: device-wide places from the sidebar, what lives ins
       - Design tokens, light and dark
       - Tray icon
       - Global shortcut
-      - Deep link to a view
     - Requests for this device's user
       - Agent request banner
       - Developer Mode request banner
@@ -167,7 +166,7 @@ Organised as the product is: device-wide places from the sidebar, what lives ins
       - Room Control
       - Departure and Burn
       - Multi-peer Bridge · *Gated*
-      - Paired-device display identity · *Incomplete*
+      - Paired-device display identity
       - Remembered device into an existing Bridge · *Incomplete*
     - Paths
       - LAN
@@ -180,7 +179,6 @@ Organised as the product is: device-wide places from the sidebar, what lives ins
       - Remote fixed probes
       - Native capability facts
       - Capability acquisition confirmation · *Incomplete*
-      - Peer link benchmark command · *Incomplete*
   - **Native Agent runtime** · Layer 5, native path
     - Lifecycle
       - Capability-neutral lifecycle
@@ -198,7 +196,6 @@ Organised as the product is: device-wide places from the sidebar, what lives ins
       - Plan v1 Search → Transfer
       - Drafting a Plan in the UI · *Incomplete*
       - Natural-v2 proposals · *Incomplete*
-      - Natural-v1 proposals · *Incomplete*
     - Execution
       - Worker Harness and context contract
       - Search, Transform, Transfer, Execute
@@ -223,7 +220,6 @@ Where: Window, sidebar, tray.
 | Navigation and window | Design tokens, light and dark | Implemented | Warm-neutral token system; follows the system theme unless Appearance overrides it. | `styles.css, appearance.ts` |
 | Navigation and window | Tray icon | Implemented | Show/Hide, Open Maris, Quit; closing the window keeps Maris running in the tray. | `main.rs` |
 | Navigation and window | Global shortcut | Implemented | A fixed shortcut toggles the main window. Shown in Settings, not editable. | `main.rs` |
-| Navigation and window | Deep link to a view | Implemented | ?view= opens a route at start. It does not accept Settings → This device. | `WorkspaceV2.tsx` |
 | Requests for this device's user | Agent request banner | Implemented | Another device asks to run Codex or Claude Code here, naming the shared folder; Accept or Deny. Skipped when that device holds Full Access. | `WorkspaceV2.tsx` |
 | Requests for this device's user | Developer Mode request banner | Implemented | Another device asks to open a terminal here; Accept or Deny. | `WorkspaceV2.tsx` |
 | Process and platform | Single instance guard | Implemented | Refuses to start while Pastey or another Maris uses the same data directory. | `single_instance.rs` |
@@ -401,7 +397,7 @@ Where: Layer 4.
 | Session | Room Control | Implemented | Encrypted typed control events with expiry, replay cache, per-class rate budgets and an event allowlist. | `room_control.rs` |
 | Session | Departure and Burn | Implemented | A typed departure event removes only the leaving peer; Burn cuts local authority first, then cleans up. | `bridge_lifecycle.rs` |
 | Session | Multi-peer Bridge | Gated | Up to six devices with per-peer pins and authority (Stage L). Production admission is off until a three-device physical checklist passes. | `bridge_auth.rs, multi-peer-collaboration-roadmap.md` |
-| Session | Paired-device display identity | Incomplete | Commands to pair, revoke and flag rotation of display identities are registered but no UI calls them; full key rotation is not implemented. | `commands.rs` |
+| Session | Paired-device display identity | Implemented | Display identities that older versions stored still show beside a device; nothing writes new ones, since authenticated pairing pins replaced them. Full key rotation is not implemented. | `storage.rs` |
 | Session | Remembered device into an existing Bridge | Incomplete | Admitting a known device straight into an existing multi-peer Bridge by signed proof is pending. | `multi-peer-collaboration-roadmap.md` |
 | Paths | LAN | Implemented | UDP discovery and TCP room servers; preferred when available. | `discovery.rs` |
 | Paths | Overlay address | Implemented | Unicast pairing and reconnect to a private or overlay address. | `connectivity.rs` |
@@ -418,7 +414,6 @@ Where: Layer 2.
 | Facts | Remote fixed probes | Implemented | Ten runtime ids (Python, Node, Git, Cargo, Docker, ffmpeg, CUDA, PowerShell, zsh, bash): Available, Unavailable or Unsupported. | `peer_capabilities.rs` |
 | Facts | Native capability facts | Implemented | Per Agent: available with its protocols, incompatible, or unavailable. | `native_agent/capability.rs` |
 | Facts | Capability acquisition confirmation | Incomplete | Confirmed or Cancelled for an install intent; the command exists but no UI calls it, and no installation behaviour exists. | `capability_acquisition_confirmation.rs` |
-| Facts | Peer link benchmark command | Incomplete | Registered command with no caller; Test connection uses the diagnostics path instead. | `link_benchmark.rs` |
 
 #### Native Agent runtime
 
@@ -446,7 +441,6 @@ Where: Layer 5, managed path.
 | Plans | Plan v1 Search → Transfer | Implemented | The path behind Get a file. | `bridge_plan.rs` |
 | Plans | Drafting a Plan in the UI | Incomplete | No screen composes a managed Plan; only the Device Check self-test does. Draft discovery, reviewed topology and result projection are pending. | `layer-5-agent.md` |
 | Plans | Natural-v2 proposals | Incomplete | A provider's proposal becomes an unapproved Draft. Backend command, TypeScript library and tests exist; no UI calls them. | `natural_v2.rs, naturalV2Plan.ts` |
-| Plans | Natural-v1 proposals | Incomplete | Deterministic TypeScript proposal kept for compatibility; reachable only from tests. | `naturalV1Plan.ts` |
 | Execution | Worker Harness and context contract | Implemented | Bounded Worker with model-visible context that carries no paths, grants or topology. | `worker_harness.rs` |
 | Execution | Search, Transform, Transfer, Execute | Implemented | Core-validated steps; only Transfer changes an object's location. | `managed_execution.rs` |
 | Execution | Semantic Transform over file sets | Implemented | GST-1 to 3: same-Host lifecycle, cross-Host file-set Transfer, Execute over a read-only mount. | `managed_resources.rs` |
@@ -457,29 +451,23 @@ Where: Layer 5, managed path.
 
 ## Cross-check against the implementation
 
-Method: every one of the 154 commands registered in `src-tauri/src/main.rs` was matched against frontend calls; every wrapper in `src/lib/tauri.ts` and `src/lib/runs.ts` against the screens; every component against its importers; gates were found from compile-time constants, `PASTEY_*` environment variables, config defaults and platform checks; documentation claims were checked against the code. Statuses above follow the code where the two disagree.
+Method: every one of the 146 commands registered in `src-tauri/src/main.rs` was matched against frontend calls; every wrapper in `src/lib/tauri.ts` and `src/lib/runs.ts` against the screens; every component against its importers; gates were found from compile-time constants, `PASTEY_*` environment variables, config defaults and platform checks; documentation claims were checked against the code. Statuses above follow the code where the two disagree.
 
 ### Built but not wired to the UI
 
 | What | Items |
 |---|---|
-| Commands with no frontend caller (6 of 154) | pair_bridge_peer, revoke_bridge_peer_pairing, mark_bridge_peer_pairing_rotation_required, compose_native_v2_plan, start_remote_native_capability_task, run_peer_link_benchmark |
-| Frontend wrappers no screen uses (6 of 148) | composeNaturalV2Candidate, createDirectFileTransferBridgePlan, refreshSelectedPeerCapabilities, getRoomControlSessionContext, writeTempFile, confirmCapabilityAcquisition |
-| Components nothing renders | components/CodeDisplay.tsx, components/OperationTimeline.tsx, components/TrayStatus.tsx |
-| Modules reached only from tests | lib/ai/index.ts (natural-v1 and v2 entry), lib/agentBridge/index.ts, lib/agentBridge/bridgeDetailPolling.ts, lib/bridgeIdentity.ts |
-| Stored setting never read | auto_burn_after_download (removed from view; value kept) |
-| Empty folders | legacy/microduck-gate-b, native/microduck (only a .claude folder) |
+| Commands with no frontend caller (2 of 146) | compose_native_v2_plan (the managed Plan API; the Device Check self-test composes Plans internally), start_remote_native_capability_task (the capability-neutral entry point; the app uses the Codex and Claude Code ones) |
+| Frontend wrappers no screen uses (2 of 144) | composeNaturalV2Candidate (Natural-v2 proposals, deferred), confirmCapabilityAcquisition (a foundation that installs nothing) |
+| Modules reached only from tests | lib/ai (Natural-v2 proposals, deferred until a provider or PM screen exists) |
+| Stored setting never read | auto_burn_after_download: no longer in the app's settings; config.json keeps it as false because Pastey 2.0 requires it |
+| Empty folders | legacy/microduck-gate-b, native/microduck (only a .claude folder; untracked, local only) |
 
 ### Where documentation and code disagree
 
 | Where | Says | Code shows |
 |---|---|---|
-| docs/architecture.md, Native Host capabilities | Says Maris shows an Agent's model and effort read only and never sets them. | The per-turn model and effort picker sets them for one turn (AgentTurnOptions.tsx; Layer 5 → Native model configuration). The link anchor #native-model-configuration-read-only no longer exists. |
-| docs/architecture.md, Current product boundary | Claude Code conversations run locally only and expose no Bridge protocol. | Remote Claude Code runs and continuation exist (start_remote_native_claude_code_task, README, UX doc). |
-| Settings → Agents, Claude Code row | Says “This device only.” | Another device can run or continue Claude Code here in a shared folder after Accept or under Full Access. |
-| docs/layers/layer-4-bridge.md | Adding a Host to an existing Bridge is not implemented; Devices has no add action. | Implemented (Stage L) and hidden behind ADDING_BRIDGE_DEVICES = false; Bridge details renders Add a device when it is on. |
-| docs/layers/layer-4-connectivity.md, Limitations | Large transfers over a relay are not resumable. | Layer 1 resume applies on every path: sending the same file again resumes it. |
-| WorkspaceV2.tsx route whitelist | ?view= accepts eight routes. | Settings → This device is a route but not in the whitelist. |
+| None open | The six disagreements found at 02a000c (architecture.md twice, Settings → Agents, two Layer 4 docs, the ?view= list) were corrected. | Text fixed in fef3144; ?view= removed on 9 December 2026. |
 
 ## Not counted: absent, proposed or out of scope
 

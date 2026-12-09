@@ -44,7 +44,7 @@ Native task completion is separate from result capture, Return, and apply. Maris
 
 ## Install
 
-Download from [Releases](https://github.com/xpan0988/Pastey/releases/latest):
+Download from [Releases](https://github.com/xpan0988/Maris/releases/latest):
 
 | Platform | File | Notes |
 |---|---|---|

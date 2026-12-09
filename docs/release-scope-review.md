@@ -14,17 +14,32 @@ Every gated, experimental, incomplete, unused and inconsistent item from the inv
 | Deferred | 7 | Intentionally unfinished. The code stays and the gate stays closed. It is not part of this release and not removed. |
 | Dead Code Candidate | 9 | Nothing reaches it. Remove it after the release, or keep it for the reason given. Nothing is removed before tagging. |
 
-## Update after the continuity redesign (9 December 2026)
+## Updates since the review (9 December 2026)
 
-Collaboration was retired and removed; Runs and Sources replaced it (see research/continuity-redesign.md). The findings below are kept as reviewed at 02a000c. These items changed:
+The findings below are kept as reviewed at 02a000c. Since then the text corrections were made (fef3144), Collaboration was retired and replaced by Runs and Sources (see research/continuity-redesign.md), and the remaining code findings were resolved. What still blocks tagging is physical: B1's seven checks, B2 and the Sources acceptance, plus K4's Linux job if Linux is to ship.
 
 | # | Item | Now |
 |---|---|---|
 | New blocker | Sources physical acceptance | Must. Local and remote Source reads, Detach, remote revocation (switch off, share stopped or expired, device revoked, Burn), Full Access not implying the switch, and notifications, on a paired Mac and Windows PC. Checklist in development.md → Sources validation and physical acceptance. Deterministic tests pass. |
+| B1 | Rename release gate not run | The release-note text in release-utils.mjs (gate item 6) now names Maris, and the app's Releases link points at the Maris repository. The seven physical checks remain. |
+| B2 | Remote Claude Code and Windows continuation not accepted | Unchanged: physical. |
+| B3, B4, B6–B9, K3, K6 | Text corrections | Done in fef3144. |
 | B5 | Release notes and README omit Collaborations | Superseded. The CHANGELOG and README now describe Sources and the run settings instead; Collaborations no longer ship. |
+| K4 | Linux CI job fails | Unchanged. The job's Rust test step fails on every tag since 1.9.1; its log needs repository admin rights to read, and no Linux machine was available. The macOS and Windows jobs pass. Two timing-sensitive Native Agent tests were fixed (below), which may be among its failures. |
 | X3, X4, X5 | Collaboration tools, attestation, metrics | Removed with Collaboration. The commands, the MCP tools and the experiment hooks are gone; the experiment records are kept. |
 | D2 | Collaboration across a multi-peer Bridge (Stages C and P) | Removed. Stage L (D1) stays deferred and gated, as before. |
-| C7 | ?view= deep link | Collaborations is no longer a route; only Settings → This device is missing from the list. |
+| C1 | Components nothing renders | Removed: CodeDisplay, TrayStatus, OperationTimeline. |
+| C2 | Unreachable command and wrapper pairs | Removed from main.rs, commands.rs, tauri.ts and ui_bridge.rs, with what only they used (write_temp_file in storage, a capture helper, the direct-transfer request type). The direct-transfer revision builder stays for tests of the v1 protocol that still accepts such revisions. |
+| C3 | Peer link benchmark command | Removed, with the unused outer benchmark function. Test connection's diagnostics path is unchanged. |
+| C4 | Display-identity pairing commands | Removed. The readers stay, so rows from older versions still show; the writers remain only as test fixtures. |
+| C5 | Modules reached only from tests | Removed with their tests: lib/agentBridge, bridgeDetailPolling, bridgeIdentity, and controlWindowRuntime.test.ts, which no runner included and which imported functions that no longer exist. The Layer 4 runner and its matrix test were updated. |
+| C6 | Natural-v1 proposal library | Removed: nothing called it, and the backend's v1 Plan path (Find file) does not use it. The Natural-v2 test still refuses a v1-shaped plan. |
+| C7 | ?view= deep link | Removed; nothing wrote it. |
+| C8 | Unread setting auto_burn_after_download | Removed from the app's settings. config.json still writes it as false, because Pastey 2.0 requires the field. |
+| C9 | Empty local folders | Left as they are: untracked and local, not part of the repository. |
+| Found later | Dead Rust code and compiler warnings | The unwired bounded-process runner and Seatbelt profile in host_process.rs (only sandbox-exec's identity and command remain), fields nothing read, and test-only helpers outside cfg(test). cargo check --all-targets now reports no warnings. |
+| Found later | Timing-sensitive tests | an_unavailable_conversation_is_never_replaced_by_a_new_one failed under load because tests gave Codex fixtures 50 ms to acknowledge turn/start; it is now 1 s (the product's stays 30 s), and the late-acknowledgement fixtures answer after 1.5 s. The continuation test's 4 s total moved to a direct test of the lock wait. Both pass 128 and 32 parallel runs. |
+| Found later | Layer 4 matrix test | It looked for prepare_bridge_departure_delivery, renamed to prepare_bridge_departure_deliveries for Stage L; it failed at HEAD and now passes. |
 | Not problems | ui_bridge.rs mentions every command | Moved to src-tauri/src/ui_bridge.rs; the note still holds. |
 
 ## Corrections before release

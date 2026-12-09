@@ -109,7 +109,7 @@ Device-wide, in Settings:
 | Advanced | Developer tools, transfer grouping, transfer window (takes effect with Developer tools), logs and last error |
 | About | Version, application data, updates |
 
-Removed from view because the Host never reads it: "Burn defaults" (`auto_burn_after_download`). Its stored value is untouched. Placeholder rows that only said "Unavailable" or "Not projected" are gone. (An earlier revision of this page also listed "Save received files" and "Save received images" as unread; that was wrong, and both are back under General.)
+Removed because the Host never reads it: "Burn defaults" (`auto_burn_after_download`). It is no longer part of the settings the app reads or saves; `config.json` still holds it as false, because Pastey 2.0 requires the field. Placeholder rows that only said "Unavailable" or "Not projected" are gone. (An earlier revision of this page also listed "Save received files" and "Save received images" as unread; that was wrong, and both are back under General.)
 
 ## Device information: where each kind lives
 
