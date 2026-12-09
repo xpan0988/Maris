@@ -1,5 +1,5 @@
 import { buildCloudSafeAiContextSnapshot } from "./contextSnapshot";
-import { NATURAL_V1_PROVIDER_INSTRUCTIONS, NATURAL_V2_PROVIDER_INSTRUCTIONS } from "./providerInstructionPack";
+import { NATURAL_V2_PROVIDER_INSTRUCTIONS } from "./providerInstructionPack";
 import type {
   AiGenerateRequest,
   AiGenerateResult,
@@ -46,7 +46,7 @@ schemaVersion must be ai-action-plan-v1. confidence must be low, medium, or high
 Model output is an untrusted proposal and never grants execution permission.
 Allowed action kinds are supplied by the host.
 Do not include shell commands, arbitrary code, scripts, paths, secrets, raw logs, file contents, peer filesystem search, hidden transfer, scheduler mutation, or MicroFlowGroup mutation.
-For Ask Bridge, return only the bounded natural-v1 advisory vocabulary supplied by the host. Do not propose capabilities, consent, peer/session binding, execution requests, result objects, or transfer handoffs.
+Do not propose capabilities, consent, peer/session binding, execution requests, result objects, or transfer handoffs.
 Do not include fields outside the action-plan schema.`;
 
 export class CloudOpenAICompatibleProvider implements AiProvider {
@@ -142,11 +142,9 @@ export function buildOpenAICompatibleChatRequest(
     messages: [
       {
         role: "system",
-        content: request.outputSchema === "ask-bridge-natural-v1"
-          ? NATURAL_V1_PROVIDER_INSTRUCTIONS
-          : request.outputSchema === "candidate-semantic-plan-v2"
-            ? NATURAL_V2_PROVIDER_INSTRUCTIONS
-            : ADVISORY_SYSTEM_PROMPT
+        content: request.outputSchema === "candidate-semantic-plan-v2"
+          ? NATURAL_V2_PROVIDER_INSTRUCTIONS
+          : ADVISORY_SYSTEM_PROMPT
       },
       {
         role: "user",

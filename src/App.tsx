@@ -97,7 +97,6 @@ interface FocusPayload {
 const BROWSER_PREVIEW_CONFIG: AppConfig = {
   default_expiry_minutes: 15,
   inbox_dir: null,
-  auto_burn_after_download: false,
   save_received_files_to_inbox: true,
   save_received_images_to_inbox: true,
   transfer_window_override: null,

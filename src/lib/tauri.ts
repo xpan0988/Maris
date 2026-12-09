@@ -562,14 +562,6 @@ export interface DirectFileTransferBridgePlanRequest {
   sourcePath: string;
 }
 
-export function createDirectFileTransferBridgePlan(request: DirectFileTransferBridgePlanRequest): Promise<BridgePlanWorkspace> {
-  return invoke<BridgePlanWorkspace>("create_direct_file_transfer_bridge_plan", { request });
-}
-
-export function refreshSelectedPeerCapabilities(roomId: string, bridgeRoute: ControlBridgeRoutePayload): Promise<RoomControlDeliveryReceipt> {
-  return invoke<RoomControlDeliveryReceipt>("refresh_selected_peer_capabilities", { roomId, bridgeRoute });
-}
-
 export function listBridgePlanWorkspace(roomId: string): Promise<BridgePlanWorkspace> {
   return invoke<BridgePlanWorkspace>("list_bridge_plan_workspace", { roomId });
 }
@@ -593,7 +585,6 @@ export function startBridgePlanAttempt(approvalId: string, attemptId: string, br
 export function selectBridgePlanSearchCandidate(roomId: string, attemptId: string, candidateId: string, bridgeRoute: ControlBridgeRoutePayload): Promise<RoomControlDeliveryReceipt> {
   return invoke<RoomControlDeliveryReceipt>("select_bridge_plan_search_candidate", { roomId, attemptId, candidateId, bridgeRoute });
 }
-
 
 interface SendFileOptions {
   displayName?: string;
@@ -1191,12 +1182,6 @@ export async function sendTextToRoom(
   });
 }
 
-export async function getRoomControlSessionContext(
-  roomId: string,
-): Promise<RoomControlSessionContext> {
-  return invoke("get_room_control_session_context", { roomId });
-}
-
 export type ControlClass = "capability_query" | "capability_answer" | "native_agent" | "bridge_plan" | "membership";
 
 export interface ControlRefusal { class: ControlClass; reason: string; at: number }
@@ -1340,10 +1325,6 @@ export async function updateTransferWindow(
   requestedWindow: number
 ): Promise<UpdateTransferWindowResult> {
   return invoke("update_transfer_window", { transferId, requestedWindow });
-}
-
-export async function writeTempFile(fileName: string, bytes: number[]): Promise<string> {
-  return invoke("write_temp_file", { fileName, bytes });
 }
 
 export async function getFileTransferMetadata(path: string): Promise<FileTransferMetadata> {

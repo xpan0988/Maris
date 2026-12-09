@@ -170,9 +170,16 @@ test("Natural-v2 cloud request contains only the bounded proposal projection", (
   assert.equal(JSON.stringify(body).includes("apiKey"), false);
 });
 
-test("Natural-v1 schema remains isolated from Natural-v2", async () => {
-  const v1 = await import("../src/lib/ai/naturalV1Plan");
-  const plan = v1.buildDeterministicAskBridgeNaturalV1Plan("Find report.pdf and send it to me.");
-  assert.equal(v1.validateAskBridgeNaturalV1Plan(plan).valid, true);
+test("A plan in the retired Natural-v1 schema is not a Natural-v2 candidate", () => {
+  const plan = {
+    schemaVersion: "ask-bridge-natural-v1",
+    title: "Search → Transfer",
+    status: "supported",
+    requiresUserConfirmation: true,
+    steps: [
+      { primitive: "Search", filenameHint: "report.pdf", extensions: ["pdf"], safeScopes: ["authorized_folders"] },
+      { primitive: "Transfer", destination: "requesting_device", object: "selected_file" },
+    ],
+  };
   assert.equal(validateCandidateSemanticPlanV2(plan, context).valid, false);
 });

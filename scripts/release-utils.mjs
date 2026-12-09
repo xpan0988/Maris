@@ -135,7 +135,7 @@ export function releaseNotesContent(version, title, date) {
   const { prerelease } = parseSemver(version);
   const heading = releaseHeading(version, title, date).replace(/^##[ \t]+/, "# ");
   if (prerelease[0] === "beta") {
-    return `${heading}\n\nPastey 2.0 unstable/beta validation release. Physical Mac ↔ Windows Native Agent acceptance remains pending; RC and stable readiness are not claimed.\n`;
+    return `${heading}\n\nMaris unstable/beta validation release. Physical Mac ↔ Windows acceptance remains pending; RC and stable readiness are not claimed.\n`;
   }
   return `${heading}\n\nRelease version v${version}.\n`;
 }

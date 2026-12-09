@@ -559,7 +559,6 @@ impl NativeCapabilityAdapterV1 for ClaudeCodeNativeAdapterV1 {
         Ok(StartedInvocationV1 {
             session_reused: true,
             conversation: None,
-            host_workspace,
             recovery: Some(recovery_payload),
             run,
         })

@@ -12,7 +12,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Finds authority-bearing provider fields so natural-v1 validation can fail closed. */
+/** Finds authority-bearing provider fields so proposal validation can fail closed. */
 export function findUnsafeFieldPaths(value: unknown): string[] {
   const found: string[] = [];
   visit(value, "$", found);

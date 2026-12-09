@@ -878,16 +878,12 @@ pub(crate) struct NativeAgentRecoveryProjectionV1 {
 }
 
 /// A task's native turn ended and the task let go of its folder: what the
-/// observer tells a turn listener (`set_turn_listener`). `output` is still
-/// opaque.
+/// observer tells a turn listener (`set_turn_listener`).
 #[derive(Clone, Debug)]
 pub(crate) struct TurnEndedV1 {
     pub(crate) task_id: String,
-    pub(crate) capability_id: String,
-    pub(crate) workspace: Option<PathBuf>,
     pub(crate) state: NativeAgentTaskStateV1,
     pub(crate) code: Option<String>,
-    pub(crate) output: Option<OpaqueCapabilityPayloadV1>,
     /// What the turn did, as its harness reported it (Host-private).
     pub(crate) activity: Option<TaskActivityV1>,
 }
@@ -923,7 +919,7 @@ pub(crate) enum NativeAgentTaskStateV1 {
 /// Host-private terminal classification. It deliberately contains no native
 /// session, provider, or process detail and is not a generic Agent framework.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum NativeTurnOutcomeV1 {
+pub(crate) enum NativeTurnOutcomeV1 {
     Completed,
     Failed,
     Interrupted,
@@ -5715,7 +5711,6 @@ impl NativeAgentServiceV1 {
         let active_exclusivity = self.active_exclusivity.clone();
         let observed_tasks = self.observed_tasks.clone();
         let turn_listener = self.turn_listener.clone();
-        let task_workspace = self.task_workspaces.get(&task_id).cloned();
         let task_activity = self.task_activity.clone();
         thread::spawn(move || {
             let NativeInvocationOutcomeV1 {
@@ -5811,11 +5806,8 @@ impl NativeAgentServiceV1 {
             if let (Some(listener), Some(status)) = (turn_listener, persisted_status) {
                 let _ = listener.send(TurnEndedV1 {
                     task_id: task_id.clone(),
-                    capability_id: status.agent_id.clone(),
-                    workspace: task_workspace,
                     state: status.state.clone(),
                     code: status.code.clone(),
-                    output: status.output.clone(),
                     activity,
                 });
             }
@@ -10281,7 +10273,7 @@ done
             // the one later tasks continue.
             let _ = fs::remove_file(root.join("resume-mode"));
             let fresh = run_local(&mut restarted, &agent, &workspace, "fresh", false);
-            assert_eq!(fresh.state, NativeAgentTaskStateV1::Completed);
+            assert_eq!(fresh.state, NativeAgentTaskStateV1::Completed, "{mode} {:?} {:?} {:?}", fresh.code, fresh.result, native_log(&root));
             assert_eq!(
                 fresh.conversation,
                 Some(NativeConversationContinuityV1::New)
@@ -10291,6 +10283,7 @@ done
             drop(restarted);
             let mut again = NativeAgentServiceV1::with_paths(paths).unwrap();
             let continued = run_local(&mut again, &agent, &workspace, "next", true);
+            assert_eq!(continued.state, NativeAgentTaskStateV1::Completed, "{mode} {:?} {:?} {:?}", continued.code, continued.result, native_log(&root));
             assert_eq!(text_output(&continued).unwrap().0, "next on thread-2");
             again.shutdown();
             let _ = fs::remove_dir_all(root);
@@ -13462,7 +13455,7 @@ done
         // turn's own end; until then the folder is held.
         let completed = r#"{"method":"turn/completed","params":{"threadId":"native-thread","turn":{"id":"native-turn","items":[{"type":"agentMessage","id":"m","text":"Done late."}],"status":"completed","error":null}}}"#;
         let (root, workspace, agent) = fixture_with_turn_start_behavior(&format!(
-            "sleep 0.3; echo '{{\"id\":3,\"result\":{{\"turn\":{{\"id\":\"native-turn\"}}}}}}'; sleep 0.3; echo '{completed}'"
+            "sleep 1.5; echo '{{\"id\":3,\"result\":{{\"turn\":{{\"id\":\"native-turn\"}}}}}}'; sleep 0.3; echo '{completed}'"
         ));
         let mut service = NativeAgentServiceV1::default();
         let started = service.start_codex_task_with_executable(&agent, &workspace, "slow ack").unwrap();
@@ -13499,7 +13492,7 @@ done
         // app-server exits, the outcome stays unknown and the folder is
         // released only then.
         let (root, workspace, agent) = fixture_with_turn_start_behavior(
-            "sleep 0.3; echo '{\"id\":3,\"result\":{\"turn\":{\"id\":\"native-turn\"}}}'; sleep 0.5; exit 0",
+            "sleep 1.5; echo '{\"id\":3,\"result\":{\"turn\":{\"id\":\"native-turn\"}}}'; sleep 0.5; exit 0",
         );
         let mut service = NativeAgentServiceV1::default();
         let started = service.start_codex_task_with_executable(&agent, &workspace, "never ends").unwrap();

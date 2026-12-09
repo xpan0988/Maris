@@ -342,12 +342,9 @@ fn a_turns_end_reaches_the_turn_listener_once_its_folder_is_free() {
         .recv_timeout(std::time::Duration::from_secs(30))
         .expect("the turn ended");
     assert_eq!(ended.task_id, started.task_id);
-    assert_eq!(ended.capability_id, CLAUDE_CODE_CONVERSATION_ID);
-    assert_eq!(ended.workspace.as_deref(), Some(fixture.workspace.as_path()));
     assert_eq!(ended.state, NativeAgentTaskStateV1::Completed);
     // The listener hears only once the folder is free for the next turn.
     assert!(!service.workspace_in_use(&fixture.workspace));
-    assert!(ended.output.is_some(), "the reply stays opaque to the listener");
 }
 
 #[test]

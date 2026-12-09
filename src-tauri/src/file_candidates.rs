@@ -1135,57 +1135,6 @@ pub(crate) fn revalidate_bridge_plan_private_file(file: &BridgePlanPrivateFile) 
     Ok(())
 }
 
-/// Captures a requester-selected local file for a direct Bridge Plan Transfer.
-/// The path is immediately canonicalized and remains Rust-private; callers
-/// retain only the immutable plan revision and a process-local binding.
-pub(crate) fn capture_bridge_plan_requester_file(
-    path: PathBuf,
-) -> AppResult<BridgePlanPrivateFile> {
-    let metadata = fs::symlink_metadata(&path)
-        .map_err(|_| AppError::NotFound("The selected file is unavailable.".into()))?;
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return Err(AppError::InvalidInput(
-            "Choose a regular local file for this Transfer plan.".into(),
-        ));
-    }
-    let canonical = path
-        .canonicalize()
-        .map_err(|_| AppError::InvalidInput("The selected file is unavailable.".into()))?;
-    let scope_root = canonical
-        .parent()
-        .ok_or_else(|| {
-            AppError::InvalidInput("The selected file has no safe local parent.".into())
-        })?
-        .to_path_buf();
-    let display_name = canonical
-        .file_name()
-        .and_then(|name| name.to_str())
-        .filter(|name| !name.is_empty())
-        .ok_or_else(|| AppError::InvalidInput("The selected file has an invalid name.".into()))?
-        .to_owned();
-    let extension = canonical
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .unwrap_or_default()
-        .to_owned();
-    let identity = safe_file_identity::capture_source_identity(
-        &canonical,
-        &scope_root,
-        crate::storage::MAX_FILE_SIZE_BYTES,
-    )?;
-    Ok(BridgePlanPrivateFile {
-        path: canonical,
-        scope_root,
-        display_name,
-        mime_type: bridge_plan_file_mime_type(&extension),
-        size_bytes: metadata.len(),
-        logical_object_id: "selected_file".into(),
-        revision: 1,
-        identity,
-        app_owned_temporary: false,
-    })
-}
-
 pub(crate) fn resolve_bridge_plan_selected_file(
     paths: &AppPaths,
     store: &mut BridgePlanCandidateStore,

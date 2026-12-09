@@ -35,7 +35,6 @@ test("Layer 4 validation runner keeps matrix evidence grouped by invariant", () 
   }
 
   assert.match(runner, /bridgeRoutingRuntime\.test\.ts/);
-  assert.match(runner, /bridgeDetailPolling\.test\.ts/);
   assert.match(runner, /transferSchedulerExecution\.test\.ts/);
   assert.match(runner, /developerTerminalFrontend\.test\.ts/);
   assert.match(runner, /room_control::tests::/);
@@ -51,7 +50,7 @@ test("explicit Bridge departure is authenticated membership convergence, not rem
   assert.match(roomControl, /"bridge_membership\.departure"/);
   assert.match(roomControl, /remove_departed_bridge_peer/);
   assert.match(roomControl, /purge_bridge_runtime_authority/);
-  assert.match(commands, /prepare_bridge_departure_delivery/);
+  assert.match(commands, /prepare_bridge_departure_deliveries/);
   assert.match(commands, /deliver_prepared_room_control_event/);
   assert.doesNotMatch(transfer, /rooms\/:room_id\/burn/);
   assert.doesNotMatch(transfer, /rooms\/:room_id\/leave/);

@@ -136,7 +136,7 @@ test("tag classification and beta release notes preserve the release boundary", 
   assert.deepEqual(releaseTagMetadata("v2.0.0-rc.1", "2.0.0-rc.1"), { prerelease: "true", makeLatest: "false" });
   assert.deepEqual(releaseTagMetadata("v2.0.0", "2.0.0"), { prerelease: "false", makeLatest: "true" });
   assert.throws(() => releaseTagMetadata("v2.0.0-beta.1", "2.0.0"), /does not match/);
-  assert.match(releaseNotesContent("2.0.0-beta.1", "Pastey 2.0 Beta 1", "2026-09-24"), /unstable\/beta validation release[^]*?Physical Mac ↔ Windows Native Agent acceptance remains pending/);
+  assert.match(releaseNotesContent("2.0.0-beta.1", "Maris Beta 1", "2026-09-24"), /^# .*\n\nMaris unstable\/beta validation release[^]*?Physical Mac ↔ Windows acceptance remains pending/);
   assert.doesNotMatch(releaseNotesContent("2.0.0", "Pastey 2.0", "2026-09-24"), /unstable\/beta/);
 });
 

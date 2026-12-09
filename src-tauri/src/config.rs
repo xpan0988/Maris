@@ -15,6 +15,10 @@ pub struct StoredConfig {
     pub version: u32,
     pub default_expiry_minutes: u64,
     pub inbox_dir: Option<String>,
+    /// Never read: nothing burns after a download. Still written (false)
+    /// because Pastey 2.0 requires the field, so this file stays readable
+    /// if the device goes back to it.
+    #[serde(default)]
     pub auto_burn_after_download: bool,
     #[serde(default = "default_save_received_to_inbox")]
     pub save_received_files_to_inbox: bool,
@@ -172,7 +176,6 @@ fn public_config_with_dev_tools(
     AppConfig {
         default_expiry_minutes: clamp_expiry(config.default_expiry_minutes),
         inbox_dir: Some(effective_inbox_dir(paths, config).display().to_string()),
-        auto_burn_after_download: config.auto_burn_after_download,
         save_received_files_to_inbox: config.save_received_files_to_inbox,
         save_received_images_to_inbox: config.save_received_images_to_inbox,
         transfer_window_override: if dev_tools_enabled {
@@ -220,7 +223,6 @@ fn update_with_dev_tools_enabled(
     was_dev_tools_enabled: bool,
 ) -> AppResult<AppConfig> {
     current.default_expiry_minutes = clamp_expiry(incoming.default_expiry_minutes);
-    current.auto_burn_after_download = incoming.auto_burn_after_download;
     current.save_received_files_to_inbox = incoming.save_received_files_to_inbox;
     current.save_received_images_to_inbox = incoming.save_received_images_to_inbox;
     current.micro_flow_group_mode =

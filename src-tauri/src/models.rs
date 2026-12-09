@@ -149,6 +149,7 @@ pub enum BridgePairingMethod {
 }
 
 impl BridgePairingMethod {
+    #[cfg(test)]
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::ManualIdentityCode => "manual_identity_code",
@@ -175,6 +176,7 @@ pub enum BridgePairingRotationState {
 }
 
 impl BridgePairingRotationState {
+    #[cfg(test)]
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Current => "current",
@@ -259,7 +261,6 @@ impl RoomItemStatus {
 pub struct AppConfig {
     pub default_expiry_minutes: u64,
     pub inbox_dir: Option<String>,
-    pub auto_burn_after_download: bool,
     #[serde(default = "default_save_received_to_inbox")]
     pub save_received_files_to_inbox: bool,
     #[serde(default = "default_save_received_to_inbox")]

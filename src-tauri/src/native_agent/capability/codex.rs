@@ -860,7 +860,6 @@ impl NativeCapabilityAdapterV1 for CodexNativeAdapterV1 {
         Ok(StartedInvocationV1 {
             session_reused: reused,
             conversation: reused.then_some(NativeConversationContinuityV1::Continued),
-            host_workspace: Some(workspace.clone()),
             recovery: None,
             run: Box::new(CodexInvocationRunV1 {
                 executable: self.executable(),
@@ -1373,11 +1372,14 @@ fn turn_start_ack_timeout() -> Duration {
     // A controlled test-only RPC bound proves acknowledgement ambiguity
     // without turning a unit test into a 30-second wait. It is not an
     // execution-duration limit, and never applies where installed Agents
-    // run (`product_bounds`).
+    // run (`product_bounds`). It leaves the shell fixtures room to answer
+    // while the whole suite runs: at 50 ms, a loaded machine turned their
+    // ordinary acknowledgements into unknown outcomes. Fixtures that test a
+    // late acknowledgement answer after 1.5 s.
     if crate::native_agent::product_bounds() {
         NATIVE_AGENT_RPC_TIMEOUT
     } else {
-        Duration::from_millis(50)
+        Duration::from_secs(1)
     }
 }
 

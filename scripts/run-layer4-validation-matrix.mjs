@@ -15,7 +15,6 @@ const matrixAreas = [
       "selected-peers ordinary text per-target outcomes",
       "broadcast ordinary data route resolution",
       "stale/unknown/mismatched/no-fallback route failures",
-      "active Bridge detail polling lifecycle",
     ],
   },
   {
@@ -98,8 +97,6 @@ try {
     "tests/bridgePeers.test.ts",
     "tests/bridgeRoomAdapter.test.ts",
     "tests/bridgeRoutingRuntime.test.ts",
-    "tests/bridgeDetailPolling.test.ts",
-    "tests/bridgeIdentity.test.ts",
     "tests/layer4ValidationMatrix.test.ts",
   ]);
   await bundleAndRun("queue-children-and-terminal-state", [

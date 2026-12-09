@@ -576,6 +576,7 @@ pub(crate) fn build_file_search_revision(
 /// Builds a direct requester-to-selected-device file Transfer. The user picks
 /// the local source outside the revision; only this bounded future-selection
 /// contract is durable, while the Host keeps the canonical path ephemeral.
+#[cfg(test)]
 pub(crate) fn build_direct_file_transfer_revision(
     bridge_id: String,
     requesting_device_ref: String,

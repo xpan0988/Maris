@@ -874,7 +874,6 @@ impl NativeCapabilityAdapterV1 for ClaudeCodeConversationAdapterV1 {
             session_reused: false,
             // Confirmed once Claude Code reports the session.
             conversation: None,
-            host_workspace: Some(workspace.clone()),
             recovery: Some(recovery_payload),
             run: Box::new(ConversationRunV1 {
                 task_id: task_id.to_owned(),

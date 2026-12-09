@@ -232,6 +232,7 @@ pub(crate) fn grant_full_access(
 
 /// Ends Full Access over one Bridge. Requests from then on wait for Accept
 /// again; what it already started keeps running until stopped.
+#[cfg(test)]
 pub(crate) fn revoke_full_access(paths: &AppPaths, room_id: &str) -> AppResult<()> {
     revoke_full_access_of(paths, room_id, None)
 }

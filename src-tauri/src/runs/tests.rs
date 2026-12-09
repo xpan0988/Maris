@@ -31,11 +31,8 @@ fn a_local_run_end_is_told_with_its_leftover_commands_and_other_runs_are_not() {
     let runs = RunsV1::default();
     let ended = |task: &str, state, code: Option<&str>| TurnEndedV1 {
         task_id: task.into(),
-        capability_id: "codex".into(),
-        workspace: None,
         state,
         code: code.map(str::to_owned),
-        output: None,
         activity: None,
     };
     assert!(runs.ended(&ended("peer-task", NativeAgentTaskStateV1::Completed, None)).is_empty(), "only runs this user started here");

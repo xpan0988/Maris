@@ -48,7 +48,7 @@ use crate::{
     },
 };
 
-const RELEASES_URL: &str = "https://github.com/xpan0988/Pastey/releases";
+const RELEASES_URL: &str = "https://github.com/xpan0988/Maris/releases";
 const DIAGNOSTICS_CACHE_TTL_SECONDS: i64 = 60;
 const TEXT_BRIDGE_ROUTE_SCHEMA_VERSION: &str = "pastey-bridge-text-route-v1";
 const FILE_BRIDGE_ROUTE_SCHEMA_VERSION: &str = "pastey-bridge-file-route-v1";
@@ -750,50 +750,6 @@ pub fn revoke_authorized_search_folder(
     file_candidates::revoke_authorized_search_folder(&state.paths, &folder_id)
         .and_then(|()| file_candidates::list_authorized_search_folders(&state.paths))
         .map_err(|error| error.message())
-}
-
-/// Requests a fresh, selected-peer capability observation over the existing
-/// current-session Room Control channel. Delivery is not availability: the
-/// response remains a separate non-authorizing fact.
-#[tauri::command]
-pub async fn refresh_selected_peer_capabilities(
-    room_id: String,
-    bridge_route: Option<Value>,
-    capability_ids: Option<Vec<String>>,
-    state: State<'_, Arc<AppState>>,
-) -> Result<RoomControlDeliveryReceipt, String> {
-    let state = state.inner().clone();
-    let capability_ids = crate::peer_capabilities::normalize_system_probe_request(
-        &capability_ids.unwrap_or_default(),
-    )
-    .map_err(|error| error.message())?;
-    let context = crate::room_control::room_control_session_context(&state, &room_id)
-        .map_err(|error| error.message())?;
-    let event = crate::room_control::peer_capability_event(
-        "peer_capability.query",
-        serde_json::json!({
-            "schemaVersion": crate::peer_capabilities::PEER_CAPABILITY_SCHEMA,
-            "peerSessionId": context.peer_route_ref,
-            "capabilityIds": capability_ids,
-        }),
-        &context,
-    )
-    .map_err(|error| error.message())?;
-    crate::room_control::log_peer_capability("query_dispatch", None, None);
-    match crate::room_control::send_room_control_event(state, &room_id, event, bridge_route).await {
-        Ok(receipt) => {
-            crate::room_control::log_peer_capability("query_delivered", None, None);
-            Ok(receipt)
-        }
-        Err(error) => {
-            crate::room_control::log_peer_capability(
-                "query_rejected",
-                None,
-                Some("delivery_failed"),
-            );
-            Err(error.message())
-        }
-    }
 }
 
 /// Deterministically seals an explicitly authored native-v2 Plan. This command
@@ -1777,6 +1733,7 @@ pub fn revoke_full_access(
 /// every Native Agent task the grant admitted is asked to stop, as Stop
 /// does. A stop is a request; each task's status says whether its interrupt
 /// was delivered, and the requester is told through that task's status.
+#[cfg(test)]
 pub(crate) fn end_full_access_operations(state: &AppState, room_id: &str) {
     end_full_access_operations_of(state, room_id, None);
 }
@@ -3277,14 +3234,6 @@ pub enum ComposedFileBlockRequest {
     },
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct DirectFileTransferBridgePlanRequest {
-    pub room_id: String,
-    pub original_user_goal: String,
-    pub source_path: String,
-}
-
 #[derive(Serialize)]
 pub struct FileTransferMetadata {
     path: String,
@@ -4779,72 +4728,6 @@ pub async fn get_room(
 }
 
 #[tauri::command]
-pub async fn pair_bridge_peer(
-    room_id: String,
-    peer_session_id: String,
-    display_label: Option<String>,
-    state: State<'_, Arc<AppState>>,
-) -> Result<RoomInfo, String> {
-    run_async(async move {
-        let master_key = {
-            let config = state.config.read();
-            config::master_key(&config)?
-        };
-        let room = storage::get_room_by_id(&state.paths, &room_id)?;
-        let _ = storage::sync_legacy_bridge_peer_endpoint(&state.paths, &room)?;
-        storage::pair_bridge_peer(
-            &state.paths,
-            &room_id,
-            &peer_session_id,
-            display_label.as_deref(),
-        )?;
-        let room = storage::get_room_by_id(&state.paths, &room_id)?;
-        storage::room_to_info_with_bridge_peers(&state.paths, room, &master_key)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn revoke_bridge_peer_pairing(
-    room_id: String,
-    peer_session_id: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<RoomInfo, String> {
-    run_async(async move {
-        let master_key = {
-            let config = state.config.read();
-            config::master_key(&config)?
-        };
-        storage::revoke_bridge_peer_pairing(&state.paths, &room_id, &peer_session_id)?;
-        let room = storage::get_room_by_id(&state.paths, &room_id)?;
-        storage::room_to_info_with_bridge_peers(&state.paths, room, &master_key)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn mark_bridge_peer_pairing_rotation_required(
-    room_id: String,
-    peer_session_id: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<RoomInfo, String> {
-    run_async(async move {
-        let master_key = {
-            let config = state.config.read();
-            config::master_key(&config)?
-        };
-        storage::mark_bridge_peer_pairing_rotation_required(
-            &state.paths,
-            &room_id,
-            &peer_session_id,
-        )?;
-        let room = storage::get_room_by_id(&state.paths, &room_id)?;
-        storage::room_to_info_with_bridge_peers(&state.paths, room, &master_key)
-    })
-    .await
-}
-
-#[tauri::command]
 pub async fn list_room_items(
     room_id: String,
     state: State<'_, Arc<AppState>>,
@@ -5340,44 +5223,6 @@ pub fn withdraw_bridge_plan_revision(
         .withdraw_unapproved_revision(&revision_id)
         .map_err(|error| error.message())?;
     store.list_bridge(&room_id).map_err(|error| error.message())
-}
-
-/// Creates a requester-originated Transfer revision. The path received from
-/// the file picker is captured into process-local Rust state and is never
-/// stored in, serialized with, or returned from the immutable Plan.
-#[tauri::command]
-pub fn create_direct_file_transfer_bridge_plan(
-    request: DirectFileTransferBridgePlanRequest,
-    state: State<'_, Arc<AppState>>,
-) -> Result<BridgePlanRecords, String> {
-    let room_id = request.room_id.clone();
-    let context = crate::room_control::room_control_session_context(&state, &room_id)
-        .map_err(|error| error.message())?;
-    let source = file_candidates::capture_bridge_plan_requester_file(request.source_path.into())
-        .map_err(|error| error.message())?;
-    let revision = bridge_plan::build_direct_file_transfer_revision(
-        room_id.clone(),
-        context.local_session_ref,
-        context.peer_session_ref,
-        request.original_user_goal,
-    )
-    .map_err(|error| error.message())?;
-    let revision_id = revision.revision_id.clone();
-    let source = bind_legacy_v1_managed_object(
-        state.inner(),
-        &room_id,
-        &revision_id,
-        &revision_id,
-        ManagedObjectAcquisitionKind::LocalSelection,
-        source,
-    )
-    .map_err(|error| error.message())?;
-    let records = create_bridge_plan(revision, state.clone())?;
-    state
-        .bridge_plan_requester_sources
-        .lock()
-        .insert(revision_id, source);
-    Ok(records)
 }
 
 /// Compatibility adapter from current v1 private-file inputs into the generic
@@ -6837,15 +6682,6 @@ pub(crate) async fn execute_bridge_plan_transfer_attempt_inner(
     Ok(true)
 }
 
-#[tauri::command]
-pub fn get_room_control_session_context(
-    room_id: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<RoomControlSessionContext, String> {
-    crate::room_control::room_control_session_context(&state, &room_id)
-        .map_err(|error| error.message())
-}
-
 /// Room Control on one Bridge, for diagnostics: queue depth, traffic and
 /// refusals by class, backpressure, outbound failures and Review counts.
 /// No event, payload or identifier.
@@ -7305,17 +7141,6 @@ pub async fn close_developer_terminal(
         .await
         .map(|_| true)
         .map_err(|error| error.message())
-}
-
-#[tauri::command]
-pub fn write_temp_file(
-    file_name: String,
-    bytes: Vec<u8>,
-    state: State<'_, Arc<AppState>>,
-) -> Result<String, String> {
-    let path = storage::write_temp_file(&state.paths, &file_name, &bytes)
-        .map_err(|error| error.message())?;
-    Ok(path.display().to_string())
 }
 
 #[tauri::command]
@@ -7892,34 +7717,6 @@ pub async fn run_loopback_benchmark(
             .latest_benchmark_results
             .lock()
             .insert("loopback".into(), result.clone());
-        Ok(result)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn run_peer_link_benchmark(
-    room_id: String,
-    mode: Option<String>,
-    duration_seconds: Option<u64>,
-    window_size: Option<usize>,
-    state: State<'_, Arc<AppState>>,
-) -> Result<diagnostics::LinkBenchmarkResult, String> {
-    run_async(async move {
-        let mode = diagnostics::BenchmarkMode::from_option(mode.as_deref());
-        let result = link_benchmark::run_peer_link_benchmark(
-            state.inner().clone(),
-            room_id.clone(),
-            mode,
-            duration_seconds,
-            window_size,
-            link_benchmark::cpu_hint(),
-        )
-        .await?;
-        state
-            .latest_benchmark_results
-            .lock()
-            .insert(room_id, result.clone());
         Ok(result)
     })
     .await

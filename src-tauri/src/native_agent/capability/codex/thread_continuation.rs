@@ -358,7 +358,6 @@ impl NativeCapabilityAdapterV1 for CodexThreadAdapterV1 {
         Ok(StartedInvocationV1 {
             session_reused: false,
             conversation: None,
-            host_workspace: Some(workspace.clone()),
             recovery: None,
             run: Box::new(CodexThreadRunV1 {
                 executable: self.executable(),
@@ -1400,7 +1399,6 @@ exec /usr/bin/perl -e 'use Fcntl qw(:flock); $| = 1; open(my $f, ">>", $ARGV[0])
         let (holds, holder) = pastey_session(&fixture, &canonical, false);
         let held = holds.observe();
         assert_eq!((held.len(), held[0].running), (1, false));
-        let started = Instant::now();
         let outcome = continue_with(&sharing(&fixture, holds.clone()), &fixture);
         assert_eq!(
             outcome.kind,
@@ -1409,10 +1407,9 @@ exec /usr/bin/perl -e 'use Fcntl qw(:flock); $| = 1; open(my $f, ">>", $ARGV[0])
             outcome.summary
         );
         assert!(!alive(holder), "Pastey's idle app-server was closed");
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(4),
-            "the released lock is seen at once, not waited out"
-        );
+        // That the released lock is seen at once, not waited out, is
+        // own_holds::a_released_lock_left_behind_is_not_waited_out: timing
+        // the whole continuation here measures the fixture's processes.
         assert!(holds.observe().is_empty());
         let log = received(&fixture);
         assert!(log.find("thread/list").unwrap() < log.find("thread/resume").unwrap());

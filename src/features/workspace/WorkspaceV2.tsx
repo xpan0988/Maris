@@ -12,18 +12,8 @@ import { InboxScreen, NewBridgeScreen } from "./WorkspaceScreens";
 import { type WorkspaceRoute, type WorkspaceV2Props } from "./workspaceTypes";
 import { bridgeCode, roomMembers } from "./workspaceViewModel";
 
-const ROUTES: WorkspaceRoute[] = [
-  "bridge", "new-bridge", "inbox", "settings",
-  "settings-devices", "settings-permissions", "settings-agents", "settings-advanced", "settings-about",
-];
-
-function initialRoute(): WorkspaceRoute {
-  const requested = new URLSearchParams(window.location.search).get("view") as WorkspaceRoute | null;
-  return requested && ROUTES.includes(requested) ? requested : "bridge";
-}
-
 export function WorkspaceV2(props: WorkspaceV2Props) {
-  const [route, setRoute] = useState<WorkspaceRoute>(initialRoute);
+  const [route, setRoute] = useState<WorkspaceRoute>("bridge");
   const [bridgeMode, setBridgeMode] = useState<"normal" | "developer">("normal");
   const [message, setMessage] = useState<string | null>(null);
   const [navOpen, setNavOpen] = useState(false);

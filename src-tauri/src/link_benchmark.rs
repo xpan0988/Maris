@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
 use futures_util::{stream::FuturesUnordered, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -13,7 +13,6 @@ use crate::{
     crypto,
     diagnostics::{quality_label, BenchmarkMode, LinkBenchmarkResult},
     error::{AppError, AppResult},
-    host_runtime::HostRuntime as AppState,
     logging, storage,
     transfer::BridgePeerTransferEndpoint,
     transfer_tuning,
@@ -105,37 +104,6 @@ pub async fn run_loopback_benchmark(
         link_quality: quality_label(average_mbps, latency_ms),
         timestamp: storage::now_ts(),
     })
-}
-
-pub async fn run_peer_link_benchmark(
-    state: Arc<AppState>,
-    room_id: String,
-    mode: BenchmarkMode,
-    duration_seconds: Option<u64>,
-    window_size: Option<usize>,
-    sender_cpu_hint: Option<String>,
-) -> AppResult<LinkBenchmarkResult> {
-    let room = storage::get_room_by_id(&state.paths, &room_id)?;
-    let (peer_host, peer_port) = room
-        .peer_host
-        .zip(room.peer_port)
-        .ok_or_else(|| AppError::NotFound("Peer is not connected.".into()))?;
-    let peer_key = room
-        .peer_transport_public_key
-        .as_deref()
-        .ok_or_else(|| AppError::NotFound("Peer is not connected.".into()))?;
-    let signer = crate::bridge_auth::PeerRequestSigner::for_room(&state, &room_id, peer_key)?;
-    run_peer_link_benchmark_at(
-        signer,
-        format!("http://{peer_host}:{peer_port}/rooms/{room_id}/diagnostics"),
-        Some(room_id),
-        room.peer_device_name,
-        mode,
-        duration_seconds,
-        window_size,
-        sender_cpu_hint,
-    )
-    .await
 }
 
 pub(crate) async fn run_peer_link_benchmark_for_endpoint(

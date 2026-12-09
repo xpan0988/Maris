@@ -322,4 +322,21 @@ mod tests {
         assert!(holds.observe().is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    /// A lock file nobody holds (Pastey killed its app-server, which leaves
+    /// the file behind) is seen as free at once; it is not waited out.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_released_lock_left_behind_is_not_waited_out() {
+        let home =
+            std::env::temp_dir().join(format!("pastey-own-lock-{}", uuid::Uuid::new_v4()));
+        let locks = home.join("thread-writer-locks");
+        std::fs::create_dir_all(&locks).unwrap();
+        std::fs::write(locks.join("t-1.lock"), b"").unwrap();
+        let started = Instant::now();
+        wait_for_lock_release(Some(&home), "t-1");
+        // The bounded wait lasts 5 s; a free lock returns from the first check.
+        assert!(started.elapsed() < Duration::from_secs(2));
+        let _ = std::fs::remove_dir_all(&home);
+    }
 }

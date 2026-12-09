@@ -735,6 +735,7 @@ pub(crate) fn insert_full_access_grant(
     Ok(grant.clone())
 }
 
+#[cfg(test)]
 pub(crate) fn list_full_access_grants(paths: &AppPaths) -> AppResult<Vec<StoredFullAccessGrant>> {
     let conn = connection(paths)?;
     let mut statement = conn.prepare(&format!(
@@ -3000,6 +3001,7 @@ fn same_bridge_peer_projection(
         && stored.durable_identity_id == desired.durable_identity_id
 }
 
+#[cfg(test)]
 pub fn pair_bridge_peer(
     paths: &AppPaths,
     room_id: &str,
@@ -3085,6 +3087,7 @@ pub fn pair_bridge_peer(
     get_bridge_durable_identity(paths, &identity.durable_identity_id)
 }
 
+#[cfg(test)]
 pub fn revoke_bridge_peer_pairing(
     paths: &AppPaths,
     room_id: &str,
@@ -3110,6 +3113,7 @@ pub fn revoke_bridge_peer_pairing(
     get_bridge_durable_identity(paths, &identity_id)
 }
 
+#[cfg(test)]
 pub fn mark_bridge_peer_pairing_rotation_required(
     paths: &AppPaths,
     room_id: &str,
@@ -3475,22 +3479,6 @@ pub fn validate_file_size(size_bytes: u64) -> AppResult<()> {
     }
 
     Ok(())
-}
-
-pub fn write_temp_file(paths: &AppPaths, file_name: &str, bytes: &[u8]) -> AppResult<PathBuf> {
-    validate_file_size(bytes.len() as u64)?;
-
-    let sanitized_name = sanitize(file_name);
-    let fallback_name = if sanitized_name.is_empty() {
-        "clipboard_image.png".to_string()
-    } else {
-        sanitized_name
-    };
-    let temp_path = paths
-        .temp_dir
-        .join(format!("{}_{}", Uuid::new_v4(), fallback_name));
-    fs::write(&temp_path, bytes)?;
-    Ok(temp_path)
 }
 
 pub fn delete_temp_file(paths: &AppPaths, file_path: &Path) -> AppResult<bool> {
