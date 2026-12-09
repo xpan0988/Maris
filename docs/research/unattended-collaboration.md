@@ -1,5 +1,7 @@
 # Unattended collaboration: assessment after E01 (2026-11-25)
 
+> **Retired 2026-12-09.** The Collaboration roadmap this assessment set (R0–R6) ended with the [continuity redesign](continuity-redesign.md). Execution profiles, Codex network by folder and notifications were kept and now apply to every run the user starts; auto grants, scheduling, preferences and plans were removed. This document is kept unchanged as the historical record, with E01's evidence.
+
 Status: assessment written on 2026-11-25; the user's decisions on it are recorded the same day in [Decisions](#decisions-2026-11-25), which supersede the assessment where they differ, and implementation is authorised in the order of the [revised roadmap](#revised-roadmap-and-experiments). The assessment reviews seven design intentions the user wrote after E01 against the E01 evidence, Pastey's code at `cf77405`, the installed native runtimes and their current official documentation, and standard coordination mechanisms.
 
 ## Decisions (2026-11-25)

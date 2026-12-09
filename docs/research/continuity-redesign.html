@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Continuity redesign proposal</title>
+<meta name="claude:search" content="A design proposal for Maris that rethinks its Agent collaboration area from first principles and recommends replacing it with authorised read-only access to earlier Agent sessions, so work can continue across providers, sessions and devices. It weighs alternatives, lists which mechanisms to keep or remove, and sets out a migration and experiments. Reads like an engineering design review with hand-drawn system and sequence diagrams.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a design review for the people who will build and maintain it; decision first
+   IDEA an engineering design review document, the same planning-office system as the feature map and release review
+   PICTURE before and after: Agents talking through a Journal, against the next Agent reading the source itself
+   COLOUR stone ground, black ink, white panels, brick for what is new or recommended
+   TYPE Schibsted Grotesk 800 titles, Schibsted Grotesk text
+   LAYOUT title, recommendation and the before/after figure first; then a readable column with wide tables and diagrams; phones stack tables */
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#ffffff,#211e1b);--ink:light-dark(#141210,#ece7e0);--soft:light-dark(#5c5750,#a7a097);--rule:light-dark(#cfc9c1,#37322d);--brick:light-dark(#c8371e,#ec6a4f);--wash:light-dark(#f4f1ec,#1b1917)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,3.5vw,52px);padding-inline:max(4vw,16px)}
+.wrap{max-width:1100px;margin:0 auto}
+h1,h2,h3{font-weight:800;letter-spacing:-.02em;line-height:1.1;text-wrap:balance}
+h1{font-size:clamp(32px,4.6vw,50px);margin:0 0 14px}
+h2{font-size:clamp(24px,3vw,32px);margin:56px 0 12px;padding-top:14px;border-top:3px solid var(--ink)}
+h3{font-size:20px;margin:32px 0 8px}
+p,li{max-width:76ch}
+header p:first-of-type{color:var(--soft);font-size:14.5px}
+header p strong:first-child{color:var(--brick)}
+span.ref{border-bottom:1px dotted var(--soft)}
+a{color:inherit;text-decoration-color:var(--brick);text-underline-offset:2px}
+code{font-family:ui-monospace,Menlo,monospace;font-size:.86em;background:var(--wash);padding:1px 4px;border-radius:3px;overflow-wrap:anywhere}
+pre{background:var(--panel);border:1px solid var(--rule);padding:12px 14px;overflow-x:auto;font-size:13px;line-height:1.5}
+pre code{background:none;padding:0;overflow-wrap:normal}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:var(--panel);margin:12px 0 18px;font-size:14.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--rule)}
+thead th{border-bottom:2px solid var(--ink);font-size:13.5px}
+td strong{font-weight:700}
+.fig-wrap{margin:22px 0 26px}
+.fig-wrap figcaption{font-size:14px;color:var(--soft);margin-top:8px;max-width:80ch}
+svg.dia{display:block;width:100%;min-width:760px;height:auto;background:var(--panel);border:1px solid var(--rule);color:var(--ink)}
+svg .box{fill:var(--panel);stroke:currentColor;stroke-width:1.5}
+svg .accb{stroke:var(--brick);stroke-width:2.5}
+svg .ghost{fill:var(--wash);stroke:var(--soft);stroke-dasharray:4 4}
+svg .note{fill:var(--wash);stroke:var(--rule)}
+svg .ln{stroke:currentColor;stroke-width:1.5}
+svg .acc{stroke:var(--brick);stroke-width:2.2}
+svg .accf{fill:var(--brick)}
+svg .dash{stroke-dasharray:6 5}
+svg .life{stroke:var(--rule);stroke-width:1.5;stroke-dasharray:3 4}
+svg .rule{stroke:var(--rule);stroke-width:1.5}
+svg .t{fill:currentColor;font-family:"Schibsted Grotesk",system-ui,sans-serif;font-size:13px;paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+svg .b{font-weight:700;font-size:15px}
+svg .h{font-weight:800;font-size:16px}
+svg .s{font-size:12.5px}
+svg .m{fill:var(--soft)}
+svg .a{fill:var(--brick);font-weight:700}
+nav.toc{display:flex;gap:18px;overflow-x:auto;padding:10px max(4vw,16px);border-block:1.5px solid var(--ink);background:var(--bg);font-weight:500;white-space:nowrap;font-size:14.5px}
+@media(min-width:900px){nav.toc{position:sticky;top:0;z-index:5}}
+nav.toc a{text-decoration:none;flex:none}
+nav.toc a:hover{color:var(--brick)}
+footer{border-top:1.5px solid var(--ink);font-size:14px;color:var(--soft)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 10px;padding-inline-start:7.6em}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7em;color:var(--soft);font-size:12px}.stack td:empty{display:none}}
+</style></head><body>
+<header class="band"><div class="wrap"><h1>Collaboration from first principles: a continuity design for Maris (2026-12-09)</h1>
+<p>Status: <strong>approved for implementation on 2026-12-09 and implemented the same day</strong> (see <a href="#implementation-2026-12-09">Implementation</a>). The proposal below is kept as reviewed. It reverses two recorded decisions, and says so where it does: &quot;Pre-plan stays Maris's core&quot; (2026-11-29) and the Journal as Maris's record of what Agents publish (2026-11-21). The source baseline was <code>e989068</code>.</p>
+<p><strong>Recommendation.</strong> Retire Collaboration as a product abstraction. In its place, Maris adds one primitive to the infrastructure it already has: <strong>authorised, read-only, structured access to prior work (a Source), which the Agent doing the next piece of work reads as much or as little of as it decides.</strong> Maris does not build, compress or summarise handoff context. It writes only a short deterministic pointer: which sources this run may read, and Maris's own facts about them. Relay, review, parallel attempts and decomposition then become ways of using three things: a <strong>Place</strong> (where a run happens), a <strong>Run</strong> (a native session started or continued there) and a <strong>Source</strong>. Agent-to-Agent messaging, automatic turns, the Journal and Pre-plan leave the product. They stay as research instruments until the experiments below confirm the change.</p>
+<figure class="fig-wrap"><div class="scroll"><svg viewBox="0 0 1000 330" role="img" aria-label="Today, Agents exchange messages through a Journal that Maris compiles into every turn and uses to schedule automatic turns. Proposed, the next Agent reads the earlier session itself, as much as it needs, through read-only tools; Maris writes only a short pointer." class="dia"><defs><marker id="heron" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker><marker id="heroa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="accf"/></marker></defs><text x="20" y="28" text-anchor="start" class="t h">Today: Agents talk through Maris</text><rect x="20" y="60" width="150" height="54" rx="6" class="box"/><text x="95" y="84" text-anchor="middle" class="t b">Codex</text><text x="95" y="102" text-anchor="middle" class="t s">member</text><rect x="20" y="226" width="150" height="54" rx="6" class="box"/><text x="95" y="250" text-anchor="middle" class="t b">Claude Code</text><text x="95" y="268" text-anchor="middle" class="t s">member</text><rect x="310" y="60" width="170" height="220" rx="6" class="box"/><text x="395" y="167" text-anchor="middle" class="t b">Journal + scheduler</text><text x="395" y="185" text-anchor="middle" class="t s">Maris</text><line x1="170" y1="76" x2="308" y2="76" class="ln" marker-end="url(#heron)"/><text x="240" y="69" text-anchor="middle" class="t s">message blocks</text><line x1="310" y1="100" x2="172" y2="100" class="ln dash" marker-end="url(#heron)"/><text x="240" y="116" text-anchor="middle" class="t s">automatic turns</text><line x1="310" y1="242" x2="172" y2="242" class="ln" marker-end="url(#heron)"/><text x="240" y="235" text-anchor="middle" class="t s">note, digest, briefing</text><line x1="170" y1="266" x2="308" y2="266" class="ln dash" marker-end="url(#heron)"/><text x="240" y="282" text-anchor="middle" class="t s">blocks</text><text x="20" y="316" text-anchor="start" class="t s m">about 14,400 lines · 10–14 % of each call's input</text><line x1="505" y1="20" x2="505" y2="310" class="rule"/><text x="530" y="28" text-anchor="start" class="t h">Proposed: the next Agent reads the source</text><rect x="540" y="60" width="220" height="54" rx="6" class="box"/><text x="650" y="84" text-anchor="middle" class="t b">Codex session S</text><text x="650" y="102" text-anchor="middle" class="t s">native history, unchanged</text><rect x="540" y="226" width="220" height="54" rx="6" class="box"/><text x="650" y="250" text-anchor="middle" class="t b">Claude Code run R</text><text x="650" y="268" text-anchor="middle" class="t s">another provider or device</text><rect x="810" y="226" width="170" height="54" rx="6" class="box accb"/><text x="895" y="250" text-anchor="middle" class="t b">Maris</text><text x="895" y="268" text-anchor="middle" class="t s">pointer + read grant</text><line x1="810" y1="253" x2="762" y2="253" class="ln" marker-end="url(#heron)"/><text x="786" y="216" text-anchor="middle" class="t s">pointer, brief</text><line x1="610" y1="226" x2="610" y2="116" class="acc" marker-end="url(#heroa)"/><text x="600" y="176" text-anchor="end" class="t s a">reads what it needs</text><line x1="690" y1="116" x2="690" y2="224" class="ln dash" marker-end="url(#heron)"/><text x="700" y="176" text-anchor="start" class="t s">turns, replies, changes</text><text x="530" y="316" text-anchor="start" class="t s m">pointer under 1 KiB · no model call in Maris</text></svg></div><figcaption>Today, Agents exchange messages through a Journal that Maris compiles into every turn and uses to schedule automatic turns. Proposed, the next Agent reads the earlier session itself, as much as it needs, through read-only tools; Maris writes only a short pointer.</figcaption></figure>
+<p>Collaborations has never been in a release: it was built after 2.0.0. Hiding it behind Developer tools before the first Maris release costs no user migration, and is the first decision this proposal asks for.</p>
+</div></header>
+<nav class="toc" aria-label="Sections"><a href="#evidence-labels">Evidence labels</a><a href="#1-the-problem-this-area-should-solve">The problem this area should solve</a><a href="#2-what-the-evidence-says">What the evidence says</a><a href="#3-what-the-current-collaboration-costs">What the current Collaboration costs</a><a href="#4-alternatives">Alternatives</a><a href="#5-recommended-design">Recommended design</a><a href="#6-the-future-of-the-existing-collaboration">The future of the existing Collaboration</a><a href="#7-migration-and-experiments">Migration and experiments</a><a href="#implementation-2026-12-09">Implementation (2026-12-09)</a><a href="#sources">Sources</a></nav>
+<main class="band"><div class="wrap"><h2 id="evidence-labels">Evidence labels</h2>
+<ul>
+<li><strong>[verified]</strong>: measured in Maris's own experiments or read in its code, cited by commit, run or file.</li>
+<li><strong>[external]</strong>: documented by another product or its public repository. Not measured here.</li>
+<li><strong>[inferred]</strong>: follows from verified facts, but nothing isolated it.</li>
+<li><strong>[hypothesis]</strong>: untested. Each one names the experiment that would test it.</li>
+</ul>
+<h2 id="1-the-problem-this-area-should-solve">1. The problem this area should solve</h2>
+<p><strong>Work done by a native Agent is locked to the session, provider, device and folder where it happened.</strong> Work stops at these boundaries:</p>
+<ul>
+<li><strong>provider:</strong> a usage limit, a model better suited to the next step, cost;</li>
+<li><strong>session:</strong> context exhaustion, a stale or compacted history, a session another client holds;</li>
+<li><strong>device:</strong> where the hardware, the files, the credentials or the user are;</li>
+<li><strong>time:</strong> the user comes back tomorrow, or on another device.</li>
+</ul>
+<p>When work has to continue across one of these boundaries, the user becomes the channel. They copy, paste and re-explain, and context is lost or distorted on the way. The same lock applies when the user wants a second, independent attempt, or a check of what an Agent did.</p>
+<p>Maris already removes the device and place boundary for one provider at a time. It discovers sessions, reads them across devices under a share, continues the same session on another device, and moves a workspace and returns the result [verified, Layer 5]. <strong>What it cannot do is let the next run, on another provider or in a fresh session, use the earlier work.</strong> Sessions are readable by the user in Maris's UI, as bounded excerpts, but never by an Agent.</p>
+<p>The existing Collaboration area answered a different question: how native Agents should <em>talk to each other</em> while working. That question assumes interaction is where the value is. The evidence does not support the assumption (§2), and the mechanisms it needed are most of the area's cost (§3).</p>
+<p><strong>What this area should do:</strong> make prior work addressable and readable, under the user's authority, wherever and by whichever Agent the work continues. Leave every decision about how much of it to read, and what to do with it, to that Agent.</p>
+<h2 id="2-what-the-evidence-says">2. What the evidence says</h2>
+<h3 id="what-was-measured">What was measured</h3>
+<div class="scroll"><table class="stack">
+<thead>
+<tr>
+<th>Finding</th>
+<th>Label</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A second Agent pays only when the best member leaves headroom that the second does not share. Where outputs combine by a rule (union of claims, best by an objective), the rule captured all of the measured coverage gain</td>
+<td>[verified]</td>
+<td><span class="ref" title="docs/research/collaboration-advantage.md">Collaboration advantage</span>, summary and §What predicts a gain</td>
+</tr>
+<tr>
+<td>Plain sequential review anchors: 5 of 28 defects inherited. Committing to one's own result first removed it (0 of 28)</td>
+<td>[verified] p = 0.031 over defects; p = 0.0625 over drafts, the pre-registered unit</td>
+<td>same, §3</td>
+</tr>
+<tr>
+<td>A fresh session beats continuing the same one: <code>self</code> found 0 of a draft's misses; a fork cost 1.6–2.4× the output tokens of a fresh turn for Codex models</td>
+<td>[verified]</td>
+<td>same, §5 and §7</td>
+</tr>
+<tr>
+<td>A strong integrator adds precision (filters wrong claims), not recall</td>
+<td>[verified, post-hoc]</td>
+<td>same, §4</td>
+</tr>
+<tr>
+<td>The collaboration protocol (Maris's framing plus the Agents' blocks) took 10–14 % of every model call's input in P01–P03; most of the framing was repeated</td>
+<td>[verified]</td>
+<td><span class="ref" title="docs/research/unattended-collaboration.md#x0-follow-up-the-note-once-per-version-2026-11-28">X0</span></td>
+</tr>
+<tr>
+<td>An artifact became usable by a peer in 24–56 s when the Agent read the peer's folder directly, against 84–201 s (P02) and 124–166 s (P03) when it arrived through Maris messages</td>
+<td>[verified]</td>
+<td>in-flight communication report, v2 baseline</td>
+</tr>
+<tr>
+<td>The most productive transfer in P01–P03 was a prose method description, not code. The receiver re-implemented it, which was itself a check</td>
+<td>[verified, observed]</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Reuse happened only when the result was published before the receiver needed it</td>
+<td>[verified]</td>
+<td>same, 8-episode matrix; X3</td>
+</tr>
+<tr>
+<td>E01 stalled on governance (a native approval shown as &quot;Working&quot; for 47 min), not on Agent ability. Both members made the same crate split before any exchange</td>
+<td>[verified]</td>
+<td><span class="ref" title="docs/research/unattended-collaboration.md#what-e01-actually-demonstrated">E01</span> D1, D8</td>
+</tr>
+<tr>
+<td>X4's quality was identical with and without the independence budget, at ceiling</td>
+<td>[verified]</td>
+<td>X4, 2026-12-01</td>
+</tr>
+<tr>
+<td>Block protocols depend on compliance: Codex labelled 12 of 20 needed changes <code>info</code>; with blocks 3 of 6 acts were refused at turn end, with tools 1 of 6</td>
+<td>[verified]</td>
+<td>M0, X1</td>
+</tr>
+<tr>
+<td>Amp replaced compaction with Handoff, a model-written prompt for a new thread. It then made reading other threads a pull tool, and rewrote it from one-shot extraction to search-and-read, because large threads no longer fit one extraction call</td>
+<td>[external]</td>
+<td><a href="https://ampcode.com/news/handoff">Handoff</a>, <a href="https://ampcode.com/news/read-threads">read threads</a>, <a href="https://ampcode.com/news/read-bigger-threads">read bigger threads</a></td>
+</tr>
+<tr>
+<td>Orca's Hand off to agent starts another provider in the same worktree with either a &quot;latest status&quot; or the full saved transcript, built by host string templates, not a model. Its CLI lets an Agent write its own brief and lets the receiver read the source later (<code>agent read</code>). A request for a model-sized portable context layer was closed as not planned</td>
+<td>[external]</td>
+<td>stablyai/orca <a href="https://github.com/stablyai/orca/pull/46124">#46124</a>, <a href="https://github.com/stablyai/orca/pull/31782">#31782</a>, <a href="https://github.com/stablyai/orca/issues/50071">#50071</a>, <a href="https://github.com/stablyai/orca/blob/main/skill-guides/orca-cli.md">CLI guide</a></td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="what-was-never-shown">What was never shown</h3>
+<ul>
+<li><strong>That interaction between Agents beats one Agent, or beats independent runs with a rule combining them.</strong> P01–P06 measured mechanics: delivery, framing, hop limits, refusals. None had a single-agent baseline. The advantage study tested one-shot interactions only, at effort <code>low</code>, with small n. Multi-round exchange and divided long-horizon work are <strong>untested in either direction</strong>.</li>
+<li><strong>That Pre-plan prevents duplicated work in practice.</strong> E01's duplication (D8) motivated it. It was built and tested deterministically, and in same-machine acceptance it ran as specified. No run compared outcomes with and without it.</li>
+<li><strong>That automatic turns produce useful work a user-started turn would not.</strong> Their bounds, throttling and liveness checks were verified. Their value was not measured.</li>
+</ul>
+<h3 id="what-follows">What follows</h3>
+<ul>
+<li>[inferred] Where value was measured, it came from <strong>independence and access</strong>: independent attempts combined by a rule, a reviewer that commits first, a receiver reading the source directly. It did not come from conversation.</li>
+<li>[inferred] The costs measured were all costs of the <strong>channel</strong>: framing share, delivery latency, block compliance, anchoring from content pushed before the receiver had worked.</li>
+<li>[hypothesis, E-A] A receiver that pulls what it needs from the source loses less than one given a compiled briefing, and spends fewer tokens than one given the whole transcript.</li>
+</ul>
+<h2 id="3-what-the-current-collaboration-costs">3. What the current Collaboration costs</h2>
+<div class="scroll"><table class="stack">
+<thead>
+<tr>
+<th></th>
+<th>Size or count</th>
+<th>Label</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Rust (<code>collaboration.rs</code>, <code>collaboration/</code>)</td>
+<td>about 14,400 lines, 2,750 of them tests</td>
+<td>[verified] <code>wc -l</code> at <code>e989068</code></td>
+</tr>
+<tr>
+<td>TypeScript (screens, profiles, client)</td>
+<td>about 1,900 lines</td>
+<td>[verified]</td>
+</tr>
+<tr>
+<td>Tauri commands</td>
+<td>about 40</td>
+<td>[verified] <code>main.rs</code></td>
+</tr>
+<tr>
+<td>Stored admissions it added</td>
+<td>2 of Maris's 3 (auto grant, execution profile)</td>
+<td>[verified] Layer 5</td>
+</tr>
+<tr>
+<td>Principles it amended</td>
+<td>5: Maris reads reply text, stores Agent-published content, queues data for unreachable devices, passes more than the folder, keeps a task board</td>
+<td>[verified] design doc and E01 assessment</td>
+</tr>
+<tr>
+<td>Wire protocols it added</td>
+<td><code>native_agent.collab_member</code>, <code>native_agent.collab_entries</code>, outbox and receipts</td>
+<td>[verified] reference</td>
+</tr>
+<tr>
+<td>Multi-peer stages that exist mainly for it</td>
+<td>Stage C and Stage P</td>
+<td>[verified] roadmap</td>
+</tr>
+</tbody>
+</table></div>
+<p>Engineering necessities and cooperation assumptions are mixed together in it:</p>
+<div class="scroll"><table class="stack">
+<thead>
+<tr>
+<th>Mechanism</th>
+<th>Engineering necessity, or assumption about cooperation?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Lifecycle: Stop, unknown outcomes, approval-wait visibility, leftover-command reports</td>
+<td><strong>Necessity.</strong> Any unattended native run needs it. E01 D1–D3</td>
+</tr>
+<tr>
+<td>Execution profile passed to native permissions</td>
+<td><strong>Necessity</strong> for any unattended run, not only collaborations</td>
+</tr>
+<tr>
+<td>Notifications</td>
+<td><strong>Necessity</strong> for any unattended run</td>
+</tr>
+<tr>
+<td>Readiness facts (configured, probed, measured, unknown)</td>
+<td><strong>Necessity</strong> before starting work somewhere unfamiliar</td>
+</tr>
+<tr>
+<td>Folder scans at turn boundaries</td>
+<td><strong>Useful fact</strong> about any run: what changed</td>
+</tr>
+<tr>
+<td>Message and summary blocks, note, digest, briefing</td>
+<td><strong>Assumption:</strong> Agents should exchange messages, and Maris should compile what each one reads</td>
+</tr>
+<tr>
+<td>Auto grant, scheduler, hop limit, waits, cycle detection, progress pause</td>
+<td><strong>Assumption:</strong> Agents should drive each other's turns. The liveness machinery exists only because of it</td>
+</tr>
+<tr>
+<td>Journal</td>
+<td><strong>Assumption:</strong> a second record of what Agents say, beside the native sessions that already hold it</td>
+</tr>
+<tr>
+<td>Pre-plan, plan validation, commitments</td>
+<td><strong>Assumption:</strong> members should negotiate a plan through Maris before working</td>
+</tr>
+<tr>
+<td>Preferences delivered once per version</td>
+<td><strong>Assumption:</strong> Maris should carry user preferences. Native instruction files (<code>CLAUDE.md</code>, <code>AGENTS.md</code>) already do</td>
+</tr>
+<tr>
+<td>Attestation, independence budget, metrics</td>
+<td><strong>Research instruments.</strong> Useful to measure; not product needs</td>
+</tr>
+<tr>
+<td>M4 replication, invitations, outbox</td>
+<td><strong>Consequence</strong> of the Journal: a replicated store needs them</td>
+</tr>
+</tbody>
+</table></div>
+<p>By file, the necessities are small: <code>notify.rs</code>, <code>readiness.rs</code> and <code>manifest.rs</code> are about 800 of the 14,400 Rust lines, plus the profile and lifecycle code inside <code>collaboration.rs</code> [verified]. Most of the rest serves the conversation model [inferred].</p>
+<h2 id="4-alternatives">4. Alternatives</h2>
+<div class="scroll"><table class="stack">
+<thead>
+<tr>
+<th></th>
+<th>What it is</th>
+<th>Strength</th>
+<th>Weakness</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>A. Keep Collaboration</strong></td>
+<td>Journal, messages at turn boundaries, automatic turns, Pre-plan</td>
+<td>Built and tested; unattended multi-member work</td>
+<td>No demonstrated value over one Agent; channel costs measured; compliance-dependent; the largest share of Maris's authority exceptions</td>
+</tr>
+<tr>
+<td><strong>B. Push handoff</strong></td>
+<td>Maris (or a model it calls) compiles the source into the new run's first prompt, as Amp's Handoff or Orca's &quot;latest status&quot;</td>
+<td>Simple for the receiver; works without tool use</td>
+<td>Lossy by construction; Maris chooses information density; a model call makes Maris a third reasoner, which its principles forbid; a template either truncates or floods</td>
+</tr>
+<tr>
+<td><strong>C. Pull handoff</strong></td>
+<td>Maris gives the new run a pointer and authorised read access; the receiver decides what to read</td>
+<td>Lossless source available; the receiver sets density; no model in Maris; provider-neutral</td>
+<td>Depends on tool use; the receiver may read too little or too much; new read authority to design</td>
+</tr>
+<tr>
+<td><strong>D. Parallel independent runs</strong></td>
+<td>The same brief to several runs in separate places, combined by a rule or the user</td>
+<td>The one interaction pattern with measured gains; no channel; no anchoring</td>
+<td>Needs separate folders; combining needs tests, an objective or a person</td>
+</tr>
+<tr>
+<td><strong>E. Maris-managed decomposition</strong></td>
+<td>A task graph with dependencies, ownership and dependency satisfaction in Maris</td>
+<td>Explicit structure for divided work</td>
+<td>Maris becomes an orchestrator; the graph is Agent-authored but Maris-enforced; none of its value is measured</td>
+</tr>
+<tr>
+<td><strong>F. Shared context store</strong></td>
+<td>A memory or knowledge base all Agents read and write</td>
+<td>One place to look</td>
+<td>Unauthenticated writes, injection, provenance loss; the design already rejected it</td>
+</tr>
+</tbody>
+</table></div>
+<p>Against the brief's criteria:</p>
+<div class="scroll"><table class="stack">
+<thead>
+<tr>
+<th>Criterion</th>
+<th>A</th>
+<th>B</th>
+<th><strong>C</strong></th>
+<th>D</th>
+<th>E</th>
+<th>F</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>User value, general applicability</td>
+<td>Narrow (multi-member)</td>
+<td>Broad (relay)</td>
+<td><strong>Broad (relay, review, reference)</strong></td>
+<td>Medium</td>
+<td>Narrow</td>
+<td>Medium</td>
+</tr>
+<tr>
+<td>Continuity across Agent, session, provider, Host</td>
+<td>Within one collaboration</td>
+<td>Yes, once</td>
+<td><strong>Yes, repeatable</strong></td>
+<td>No</td>
+<td>Within a graph</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Agent autonomy</td>
+<td>Constrained by protocol</td>
+<td>Receiver gets what Maris chose</td>
+<td><strong>Receiver chooses</strong></td>
+<td>Full</td>
+<td>Constrained</td>
+<td>Full</td>
+</tr>
+<tr>
+<td>Information preservation</td>
+<td>Published blocks only</td>
+<td>Lossy</td>
+<td><strong>Full source available</strong></td>
+<td>n/a</td>
+<td>Published only</td>
+<td>Written only</td>
+</tr>
+<tr>
+<td>Anchoring and error propagation</td>
+<td>Push before work</td>
+<td>Push before work</td>
+<td><strong>Controllable by when access is given</strong></td>
+<td>None</td>
+<td>Push</td>
+<td>Push</td>
+</tr>
+<tr>
+<td>Tokens, latency, coordination</td>
+<td>Framing 10–14 %, turn-boundary delays</td>
+<td>One prompt</td>
+<td><strong>Pointer under 1 KiB plus what is read</strong></td>
+<td>×n runs, parallel</td>
+<td>High</td>
+<td>Medium</td>
+</tr>
+<tr>
+<td>Simplicity</td>
+<td>Lowest</td>
+<td>High</td>
+<td><strong>High</strong></td>
+<td>Highest</td>
+<td>Low</td>
+<td>Medium</td>
+</tr>
+<tr>
+<td>Reliability, privacy, authority</td>
+<td>Many exceptions</td>
+<td>Copies content into a prompt</td>
+<td><strong>Read-only, scoped, revocable; no new execution authority</strong></td>
+<td>Existing</td>
+<td>New authority</td>
+<td>Weak</td>
+</tr>
+<tr>
+<td>Model or protocol dependence</td>
+<td>Block compliance</td>
+<td>Low</td>
+<td><strong>Tool use (MCP or CLI)</strong></td>
+<td>Low</td>
+<td>Block compliance</td>
+<td>Tool use</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>C plus D, on top of the existing run and place machinery, covers every pattern the brief names.</strong> E and F are rejected. B is rejected <em>as something Maris does</em>. An Agent can still write its own handoff note in an ordinary turn, which is Agent HOW. A is retired.</p>
+<h2 id="5-recommended-design">5. Recommended design</h2>
+<h3 id="responsibility">Responsibility</h3>
+<div class="scroll"><table class="stack">
+<thead>
+<tr>
+<th>Owner</th>
+<th>Owns</th>
+<th>In this design</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>User</td>
+<td>WHAT and WHY: the objective, which Agent works where, what it may read, what it may do</td>
+<td>Writes the brief, picks the Agent and the place, attaches sources, sets the execution profile</td>
+</tr>
+<tr>
+<td>Native Agent</td>
+<td>HOW: reasoning, planning, tools, strategy, how much of a source to read</td>
+<td>Reads its sources as it decides, works, ends its turn</td>
+</tr>
+<tr>
+<td>Maris</td>
+<td>WHERE and continuity: place, authority, transfer, lifecycle, facts</td>
+<td>Places the run, admits it, scopes and serves the sources, observes the run, records lineage, notifies</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="three-primitives">Three primitives</h3>
+<figure class="fig-wrap"><div class="scroll"><svg viewBox="0 0 1000 300" role="img" aria-label="Three primitives: a Run (exists) starts or continues a native session in a Place (exists), and may read Sources (new) through a grant that ends with the run." class="dia"><defs><marker id="primitivesn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker><marker id="primitivesa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="accf"/></marker></defs><rect x="300" y="40" width="400" height="76" rx="6" class="box"/><text x="500" y="75" text-anchor="middle" class="t b">Run</text><text x="500" y="93" text-anchor="middle" class="t s">a native session started or continued · profile · Stop · notify</text><text x="150" y="72" text-anchor="middle" class="t s">user brief, sources</text><line x1="70" y1="78" x2="298" y2="78" class="ln" marker-end="url(#primitivesn)"/><line x1="702" y1="78" x2="930" y2="78" class="ln" marker-end="url(#primitivesn)"/><text x="816" y="70" text-anchor="middle" class="t s">outcome, lineage</text><rect x="80" y="190" width="330" height="76" rx="6" class="box"/><text x="245" y="225" text-anchor="middle" class="t b">Place</text><text x="245" y="243" text-anchor="middle" class="t s">Host + folder: share, Review, Full Access, Movement</text><rect x="590" y="190" width="330" height="76" rx="6" class="box accb"/><text x="755" y="225" text-anchor="middle" class="t b">Source</text><text x="755" y="243" text-anchor="middle" class="t s">turns, replies, tool events, changed paths, facts</text><line x1="400" y1="116" x2="280" y2="188" class="ln" marker-end="url(#primitivesn)"/><text x="318" y="148" text-anchor="end" class="t s">runs in</text><line x1="600" y1="116" x2="720" y2="188" class="acc" marker-end="url(#primitivesa)"/><text x="682" y="148" text-anchor="start" class="t s a">reads on demand</text><text x="245" y="290" text-anchor="middle" class="t s m">exists</text><text x="755" y="290" text-anchor="middle" class="t s a">new: Agent-facing, read only</text></svg></div><figcaption>Three primitives: a Run (exists) starts or continues a native session in a Place (exists), and may read Sources (new) through a grant that ends with the run.</figcaption></figure>
+<ol>
+<li><strong>Place</strong> (exists). Where a run happens: a Host and a folder, reached through a share, Review or Full Access, or by Movement and Return.</li>
+<li><strong>Run</strong> (exists). One native session started or continued in a place, with the ordinary lifecycle. Two things move here from Collaboration: the <strong>execution profile</strong>, which applies to any run (user default, folder, run), and <strong>notifications</strong>, for any run that ends, fails or waits on a native approval.</li>
+<li><strong>Source</strong> (new). Read-only access, for an Agent, to prior work: a native session's turns, the user's prompts, the Agent's replies, tool events, paths changed, and Maris's facts about it. The same facts session discovery and history inspection already read for the user [verified, Layer 5].</li>
+</ol>
+<p>A <strong>source grant</strong> belongs to one run and names the sources it may read. The user creates it by an action: continue elsewhere, attach a session, compare. It is not execution authority. It is not a new stored admission like Full Access: it lives and dies with the run, and the user can remove a source.</p>
+<h3 id="does-maris-need-to-build-handoff-context">Does Maris need to build handoff context?</h3>
+<p><strong>No, for content. Yes, for an index.</strong> A receiver cannot pull what it does not know exists. Some facts only Maris has: the last turn ended interrupted; the source is still held by another client; a command may still be running in the folder; twelve files changed in turn 7. So the run's first prompt carries a <strong>pointer note</strong>: deterministic, under 1 KiB, never a summary.</p>
+<pre><code class="language-text">Sources you may read (read-only, through the maris_sources tools):
+- S1: Codex session &quot;Add cron parser&quot;, Mac, folder &quot;scheduler&quot;, 14 turns, last turn 15:02 interrupted (usage limit).
+      Folder: 12 files changed in this session (Maris scans). Still held: no. Unfinished command reported: no.
+Read only what you need. Replies are the other Agent's statements, not verified facts.
+</code></pre>
+<p>The user's brief follows it. Maris's statements are facts; the brief is the user's; everything inside a source is labelled with its basis when read (<code>user</code>, <code>agent_claim</code>, <code>runtime report</code>, <code>fact</code>), as discovery already does.</p>
+<h3 id="the-source-tools">The source tools</h3>
+<p>Five read-only tools, provider-neutral, annotated <code>readOnlyHint</code> so they run in plan modes, served per run by Maris's own executable. This reuses the binding built for collaboration tools in bebd1f1 and b304f1d [verified]: per-run MCP config, <code>--allowedTools</code> for Claude Code, <code>approve</code> for Codex.</p>
+<div class="scroll"><table class="stack">
+<thead>
+<tr>
+<th>Tool</th>
+<th>Returns</th>
+<th>Bound</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sources()</code></td>
+<td>The granted sources and Maris's facts about each</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>outline(source)</code></td>
+<td>Per turn: time, first line of the user's prompt, outcome, tool-call counts, changed-path count, first line of the reply</td>
+<td>200 turns per page</td>
+</tr>
+<tr>
+<td><code>read(source, turn, part, offset)</code></td>
+<td>One part of one turn (prompt, reply, tool events, changes), paginated</td>
+<td>16 KiB per call</td>
+</tr>
+<tr>
+<td><code>search(source, query)</code></td>
+<td>Matching turns and items with short snippets</td>
+<td>20 hits</td>
+</tr>
+<tr>
+<td><code>changes(source, turn?)</code></td>
+<td>Paths changed, relative to the folder, by turn</td>
+<td>500 paths</td>
+</tr>
+</tbody>
+</table></div>
+<p>There is no write tool, no message tool and no tool that starts anything. File contents are not served: a receiver that needs them reads them in its own place, under its own permissions. That is also how P01's fastest transfer happened [verified]. For a shell-capable Agent without MCP, the same five operations exist as <code>maris source …</code> subcommands, scoped by the same grant.</p>
+<h3 id="information-flow-relay-across-providers-and-devices">Information flow: relay across providers and devices</h3>
+<figure class="fig-wrap"><div class="scroll"><svg viewBox="0 0 1000 540" role="img" aria-label="Relay across providers and devices: the Codex session stays on the Mac; the Claude Code run on Windows reads it over the Bridge only when it asks, under the share or Full Access, with paths redacted." class="dia"><defs><marker id="relayn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker><marker id="relaya" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="accf"/></marker></defs><rect x="5" y="16" width="150" height="46" rx="6" class="box"/><text x="80" y="36" text-anchor="middle" class="t b">User</text><text x="80" y="54" text-anchor="middle" class="t s">Mac</text><line x1="80" y1="62" x2="80" y2="525" class="life"/><rect x="215" y="16" width="150" height="46" rx="6" class="box"/><text x="290" y="36" text-anchor="middle" class="t b">Maris</text><text x="290" y="54" text-anchor="middle" class="t s">Mac</text><line x1="290" y1="62" x2="290" y2="525" class="life"/><rect x="425" y="16" width="150" height="46" rx="6" class="box"/><text x="500" y="36" text-anchor="middle" class="t b">Maris</text><text x="500" y="54" text-anchor="middle" class="t s">Windows</text><line x1="500" y1="62" x2="500" y2="525" class="life"/><rect x="635" y="16" width="150" height="46" rx="6" class="box"/><text x="710" y="36" text-anchor="middle" class="t b">Claude Code</text><text x="710" y="54" text-anchor="middle" class="t s">Windows</text><line x1="710" y1="62" x2="710" y2="525" class="life"/><rect x="835" y="16" width="150" height="46" rx="6" class="box"/><text x="910" y="36" text-anchor="middle" class="t b">Codex history S</text><text x="910" y="54" text-anchor="middle" class="t s">Mac</text><line x1="910" y1="62" x2="910" y2="525" class="life"/><line x1="80" y1="100" x2="288" y2="100" class="ln" marker-end="url(#relayn)"/><text x="185" y="93" text-anchor="middle" class="t s">Continue S with Claude Code</text><rect x="298" y="125" width="150" height="24" rx="4" class="note"/><text x="373" y="142" text-anchor="middle" class="t s">S held? folder busy?</text><line x1="290" y1="180" x2="498" y2="180" class="ln" marker-end="url(#relayn)"/><text x="395" y="173" text-anchor="middle" class="t s">invoke + grant(S)</text><rect x="508" y="205" width="150" height="24" rx="4" class="note"/><text x="583" y="222" text-anchor="middle" class="t s">Review or Full Access</text><line x1="500" y1="260" x2="708" y2="260" class="ln" marker-end="url(#relayn)"/><text x="605" y="253" text-anchor="middle" class="t s">start: pointer + brief</text><line x1="710" y1="300" x2="502" y2="300" class="acc" marker-end="url(#relaya)"/><text x="605" y="293" text-anchor="middle" class="t s a">outline(S), read(S, 12)</text><line x1="500" y1="340" x2="292" y2="340" class="acc" marker-end="url(#relaya)"/><text x="395" y="333" text-anchor="middle" class="t s a">source query over the Bridge</text><line x1="290" y1="380" x2="908" y2="380" class="acc" marker-end="url(#relaya)"/><text x="600" y="373" text-anchor="middle" class="t s a">read locally</text><line x1="290" y1="420" x2="708" y2="420" class="acc dash" marker-end="url(#relaya)"/><text x="500" y="413" text-anchor="middle" class="t s a">answer, paths redacted</text><line x1="710" y1="460" x2="502" y2="460" class="ln" marker-end="url(#relayn)"/><text x="605" y="453" text-anchor="middle" class="t s">outcome</text><line x1="500" y1="500" x2="82" y2="500" class="ln" marker-end="url(#relayn)"/><text x="290" y="493" text-anchor="middle" class="t s">notify · lineage S → R</text></svg></div><figcaption>Relay across providers and devices: the Codex session stays on the Mac; the Claude Code run on Windows reads it over the Bridge only when it asks, under the share or Full Access, with paths redacted.</figcaption></figure>
+<p>The source stays where it is. Nothing is copied ahead of need. Every read crosses the same authority that reading sessions uses today: the share, with a new switch, or Full Access.</p>
+<h3 id="lifecycle-of-a-continuation">Lifecycle of a continuation</h3>
+<figure class="fig-wrap"><div class="scroll"><svg viewBox="0 0 1000 250" role="img" aria-label="A continuation moves through five steps. Any check can refuse it with a reason, and then nothing runs. The source session is left as it is, or stopped first if the user chose that." class="dia"><defs><marker id="lifecyclen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker><marker id="lifecyclea" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="accf"/></marker></defs><rect x="20" y="40" width="160" height="64" rx="6" class="box"/><text x="100" y="69" text-anchor="middle" class="t b">choose</text><text x="100" y="87" text-anchor="middle" class="t s">Agent, place, brief</text><line x1="180" y1="72" x2="214" y2="72" class="ln" marker-end="url(#lifecyclen)"/><rect x="216" y="40" width="160" height="64" rx="6" class="box"/><text x="296" y="69" text-anchor="middle" class="t b">check</text><text x="296" y="87" text-anchor="middle" class="t s">held? busy? authority</text><line x1="376" y1="72" x2="410" y2="72" class="ln" marker-end="url(#lifecyclen)"/><rect x="412" y="40" width="160" height="64" rx="6" class="box"/><text x="492" y="69" text-anchor="middle" class="t b">place</text><text x="492" y="87" text-anchor="middle" class="t s">same, shared, moved</text><line x1="572" y1="72" x2="606" y2="72" class="ln" marker-end="url(#lifecyclen)"/><rect x="608" y="40" width="160" height="64" rx="6" class="box accb"/><text x="688" y="69" text-anchor="middle" class="t b">run</text><text x="688" y="87" text-anchor="middle" class="t s">reads on demand</text><line x1="768" y1="72" x2="802" y2="72" class="ln" marker-end="url(#lifecyclen)"/><rect x="804" y="40" width="160" height="64" rx="6" class="box"/><text x="884" y="69" text-anchor="middle" class="t b">ended</text><text x="884" y="87" text-anchor="middle" class="t s">outcome, lineage</text><rect x="216" y="170" width="356" height="46" rx="6" class="box ghost"/><text x="394" y="190" text-anchor="middle" class="t b">refused with a reason</text><text x="394" y="208" text-anchor="middle" class="t s">nothing runs</text><line x1="296" y1="104" x2="296" y2="168" class="ln dash" marker-end="url(#lifecyclen)"/><line x1="492" y1="104" x2="492" y2="168" class="ln dash" marker-end="url(#lifecyclen)"/><text x="804" y="150" text-anchor="middle" class="t s m">source session: left as it is,</text><text x="804" y="168" text-anchor="middle" class="t s m">or stopped first (user's choice)</text><text x="804" y="196" text-anchor="middle" class="t s m">source grant ends with the run</text></svg></div><figcaption>A continuation moves through five steps. Any check can refuse it with a reason, and then nothing runs. The source session is left as it is, or stopped first if the user chose that.</figcaption></figure>
+<ul>
+<li><strong>Check</strong> uses facts Maris already has. The source session's hold state comes from discovery. An open unfinished-command attention means the folder is possibly busy: X4's gate for handing over a folder [verified]. Authority comes from the share, Review or Full Access.</li>
+<li><strong>Place</strong> is the user's choice: the same folder (same device), a folder the other device shares, or a Movement. The run holds its folder as every Maris task does.</li>
+<li><strong>Lineage</strong> is a Maris fact on the new run (&quot;continues S1&quot;), shown on both sessions. It is what Amp calls a thread map [external]. It is data, not a new object.</li>
+</ul>
+<h3 id="the-patterns-as-compositions">The patterns as compositions</h3>
+<div class="scroll"><table class="stack">
+<thead>
+<tr>
+<th>Pattern</th>
+<th>Composition</th>
+<th>Maris adds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Relay</strong> (continue elsewhere)</td>
+<td>Run(place′, brief, sources = [S]); optionally stop S first</td>
+<td>Pointer note; lineage</td>
+</tr>
+<tr>
+<td><strong>Downstream acquisition</strong></td>
+<td>Any run with sources</td>
+<td>Nothing more: the receiver reads</td>
+</tr>
+<tr>
+<td><strong>Second opinion, independent first</strong></td>
+<td>Run(place, brief) with no sources; when it has a result, the user (or the brief) adds S to its grant for the next turn</td>
+<td>Adding a source to a running conversation</td>
+</tr>
+<tr>
+<td><strong>Parallel independent attempts</strong></td>
+<td>k × Run(place_i, same brief), no sources</td>
+<td>A side-by-side view of Maris facts: outcome, changed paths, duration</td>
+</tr>
+<tr>
+<td><strong>Combination</strong></td>
+<td>A run whose sources are the k attempts, or the user, or tests</td>
+<td>Nothing: a rule or a person decides</td>
+</tr>
+<tr>
+<td><strong>Decomposition</strong></td>
+<td>The user starts runs per part, or a lead native Agent uses its own sub-agents inside its place</td>
+<td>Nothing: no task graph in Maris</td>
+</tr>
+<tr>
+<td><strong>Dependency</strong></td>
+<td>A later run lists the earlier one as a source</td>
+<td>Nothing more</td>
+</tr>
+<tr>
+<td><strong>Interactive exchange</strong></td>
+<td>The user relays: &quot;read what Claude found&quot; is a turn with a source added</td>
+<td>No Agent-to-Agent channel</td>
+</tr>
+</tbody>
+</table></div>
+<p>Two properties come from the shape, not from rules:</p>
+<ul>
+<li><strong>Anchoring is controlled by timing.</strong> A relay wants the receiver anchored on the source, so the source is attached at start. A review wants independence, so the source is attached after the reviewer's own result, which is the &quot;independent first&quot; protocol [verified effective, §2].</li>
+<li><strong>Reuse needs no publication step.</strong> A source is readable as soon as the native session has written it to its own history. Maris neither waits for an Agent to publish nor relies on it doing so.</li>
+</ul>
+<h3 id="user-experience">User experience</h3>
+<ul>
+<li><strong>On any session or conversation</strong> (Agents sidebar, this device or a shared folder on another): <strong>Continue with…</strong>. Pick the Agent and model, the place (here, a device that shares the folder, or move the workspace), and whether to stop the original. Write the brief; the source is attached. The new conversation opens with its pointer note visible and a &quot;continues S1&quot; link.</li>
+<li><strong>In any composer</strong>: <strong>Attach a session…</strong> adds a source to the next turn. This covers reference, review and dependency.</li>
+<li><strong>New conversation → Run in parallel</strong>: the same brief to up to four places. A compare row shows each run's outcome, files changed and duration. Maris never picks a winner.</li>
+<li><strong>Settings → Agents</strong>: the execution profile and notifications, now for every run.</li>
+<li><strong>On a share</strong> (Bridge details → Workspaces): a third switch, <strong>Agents may read sessions</strong>, beside Sessions and Agent requests. Full Access includes it.</li>
+</ul>
+<h3 id="authority-privacy-and-failure">Authority, privacy and failure</h3>
+<ul>
+<li><strong>Read only, scoped to one run, and gone when the run ends.</strong> It never grants execution and never widens a share. Removing a source, stopping the share, revoking the device, Burn or Full Access ending stops further reads at once. A read already answered stays in the receiver's context, as with any file it read.</li>
+<li><strong>Remote reads</strong> use <code>native_agent.session_query</code> with a new <code>read</code> operation, admitted only under the new switch or Full Access. Paths are redacted as today, and bounds are per call and per run.</li>
+<li><strong>Source content is data.</strong> Replies are labelled <code>agent_claim</code> and the pointer note says so. A source can carry injected instructions; it is the same risk as reading a file, and the receiver's native permissions still bound what it can do. Maris passes the text faithfully and interprets none of it.</li>
+<li><strong>Secrets in transcripts.</strong> Local reads stay on the device. Remote reads go only under the explicit switch; the switch's description says transcripts can contain anything the Agent saw.</li>
+<li><strong>Failure.</strong> An unreadable history returns a stated error; the run continues. A source that changes while being read is read as of the call. Nothing is retried on the receiver's behalf.</li>
+</ul>
+<h2 id="6-the-future-of-the-existing-collaboration">6. The future of the existing Collaboration</h2>
+<ol>
+<li><strong>Before the first Maris release: hide Collaborations behind Developer tools</strong> and remove its CHANGELOG and README entries. It has never shipped, so nobody loses work, and Maris avoids shipping an abstraction it may remove. <strong>This needs the user's decision.</strong></li>
+<li><strong>Keep it running for research</strong> while the experiments run. Attestation, independence and metrics stay as instruments.</li>
+<li><strong>Remove it</strong> once E-A and E-C pass, keeping the pieces in the table below. Existing collaborations' member conversations are ordinary native sessions and survive. Their Journals stay readable until deleted.</li>
+</ol>
+<h3 id="mechanism-by-mechanism">Mechanism by mechanism</h3>
+<div class="scroll"><table class="stack">
+<thead>
+<tr>
+<th>Mechanism</th>
+<th>Fate</th>
+<th>Becomes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Native lifecycle, Stop, <code>outcome_unknown</code>, leftover-command report</td>
+<td><strong>Retain</strong></td>
+<td>Unchanged; already Layer 5</td>
+</tr>
+<tr>
+<td>Approval-wait visibility and watchdog (R0, R3)</td>
+<td><strong>Retain, simplify</strong></td>
+<td>For every run: &quot;waiting on a native approval&quot; and silence reported, never treated as failure</td>
+</tr>
+<tr>
+<td>Execution profile (R1)</td>
+<td><strong>Retain, generalise</strong></td>
+<td>Every run: user default, folder, run</td>
+</tr>
+<tr>
+<td>Notifications (R6)</td>
+<td><strong>Retain, generalise</strong></td>
+<td>Every run: ended, failed, waiting on approval</td>
+</tr>
+<tr>
+<td>Readiness facts (R2)</td>
+<td><strong>Simplify</strong></td>
+<td>Capability facts shown when choosing the Agent and place</td>
+</tr>
+<tr>
+<td>Folder scans (M3)</td>
+<td><strong>Retain</strong></td>
+<td>Source facts: paths changed per turn</td>
+</tr>
+<tr>
+<td>Collaboration MCP binding (bebd1f1, b304f1d)</td>
+<td><strong>Replace</strong></td>
+<td>Serves the five source tools instead</td>
+</tr>
+<tr>
+<td>Journal</td>
+<td><strong>Replace</strong></td>
+<td>Native sessions plus Maris's run records</td>
+</tr>
+<tr>
+<td>Note, digest, briefing</td>
+<td><strong>Replace</strong></td>
+<td>The pointer note</td>
+</tr>
+<tr>
+<td>Message, summary, wait and plan blocks</td>
+<td><strong>Remove</strong></td>
+<td>—</td>
+</tr>
+<tr>
+<td>Auto grant, scheduler, hop limit, waits, cycles, progress pause</td>
+<td><strong>Remove</strong></td>
+<td>— (a follow-on run is a hypothesis, E-D)</td>
+</tr>
+<tr>
+<td>Pre-plan, plan validation, commitments (R5)</td>
+<td><strong>Remove</strong></td>
+<td>Agents plan natively; decomposition stays with the user or a lead Agent</td>
+</tr>
+<tr>
+<td>Preferences (R4)</td>
+<td><strong>Remove</strong></td>
+<td>Native instruction files; the user's brief</td>
+</tr>
+<tr>
+<td>Attestation, independence budget, metrics</td>
+<td><strong>Research only</strong></td>
+<td>Kept in <code>tools/</code> while studies need them</td>
+</tr>
+<tr>
+<td>M4 replication, invitations, outbox</td>
+<td><strong>Remove</strong></td>
+<td>Remote sources through <code>session_query</code></td>
+</tr>
+<tr>
+<td>Multi-peer Stages C and P</td>
+<td><strong>Drop</strong></td>
+<td>Stage L stays a Layer 4 question of its own</td>
+</tr>
+<tr>
+<td>Session discovery, inspection, remote reading</td>
+<td><strong>Retain, extend</strong></td>
+<td>Agent-facing read and a share switch</td>
+</tr>
+<tr>
+<td>Continuation, Movement, Return, Review, Full Access</td>
+<td><strong>Retain</strong></td>
+<td>Unchanged: the places</td>
+</tr>
+</tbody>
+</table></div>
+<p>Principles this restores: Maris no longer reads reply text for blocks; stores no Agent-published content of its own; queues nothing for unreachable devices; keeps no task board. One amendment stays: the execution profile passes more than the folder. One is new: Agents may read sessions the user grants them.</p>
+<h2 id="7-migration-and-experiments">7. Migration and experiments</h2>
+<h3 id="order">Order</h3>
+<div class="scroll"><table class="stack">
+<thead>
+<tr>
+<th>Step</th>
+<th>Scope</th>
+<th>Gate</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>Hide Collaborations behind Developer tools; drop its release-note entries</td>
+<td>User decision</td>
+</tr>
+<tr>
+<td>1</td>
+<td>Generalise execution profile and notifications to every run</td>
+<td>Deterministic tests</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Local sources: the five tools, the pointer note, Continue with…, Attach a session…, lineage</td>
+<td>Deterministic tests; E-C</td>
+</tr>
+<tr>
+<td>3</td>
+<td>E-A relay experiment</td>
+<td>Results reviewed</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Remote sources: share switch, <code>session_query</code> read, redaction</td>
+<td>Mac ↔ Windows acceptance (E-E)</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Run in parallel and the compare row</td>
+<td>Deterministic tests</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Remove the Collaboration stack and the dropped multi-peer stages</td>
+<td>E-A and E-C pass</td>
+</tr>
+</tbody>
+</table></div>
+<p>Steps 1, 2 and 5 reuse existing code paths: the native start and continuation adapters, discovery and inspection readers, the per-run MCP binding.</p>
+<h3 id="the-minimum-experiments">The minimum experiments</h3>
+<div class="scroll"><table class="stack">
+<thead>
+<tr>
+<th></th>
+<th>Question</th>
+<th>Design</th>
+<th>Decides</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>E-A Relay</strong></td>
+<td>Does pull beat push for continuing work across providers?</td>
+<td>Tasks with headroom and a natural cut (a turn budget standing in for a usage limit). The source run stops part way; a different provider continues. Four arms: (1) pointer plus source tools; (2) Maris's deterministic briefing, as today's 12 KiB; (3) a handoff note the source Agent writes in its own turn; (4) brief and folder only. Both directions, Codex ↔ Claude Code, effort <code>low</code>. One planted wrong conclusion in each source's replies. Measure completion by tests, redone steps, planted-error adoption, tokens read, wall time</td>
+<td>Whether the pointer note needs a deterministic excerpt of recent turns. If arm 1 trails arm 2 on completion, the pointer gains &quot;last two replies, verbatim&quot;, never a summary</td>
+</tr>
+<tr>
+<td><strong>E-B Timing</strong></td>
+<td>Does attaching the source after the reviewer's own result keep the &quot;independent first&quot; gain when the reviewer pulls instead of being pushed?</td>
+<td>The drafted confirmatory anchoring rerun (Amendment 8), with arms &quot;source at start&quot; and &quot;source after own result&quot;</td>
+<td>The default for Attach a session… in review</td>
+</tr>
+<tr>
+<td><strong>E-C Compliance</strong></td>
+<td>Do both providers read granted sources when the task needs them, and not when it doesn't?</td>
+<td>10 runs per provider × (needed, not needed), including Claude Code's plan mode and deferred tool loading</td>
+<td>Whether the CLI fallback must ship first. Pass: reads in ≥ 18 of 20 needed, ≤ 2 of 20 not needed</td>
+</tr>
+<tr>
+<td><strong>E-D Follow-on</strong> (only if users ask)</td>
+<td>Does starting B automatically when A ends add value over a notification?</td>
+<td>Long divided tasks, with and against user-started turns</td>
+<td>Whether any automatic start returns</td>
+</tr>
+<tr>
+<td><strong>E-E Remote</strong></td>
+<td>Are remote reads correct, redacted and revocable mid-run?</td>
+<td>Engineering acceptance on a Mac and a Windows PC; no model quota beyond one run</td>
+<td>Step 4</td>
+</tr>
+</tbody>
+</table></div>
+<p>Quota: E-A at 6 tasks × 2 directions × 4 arms is about 48 source and 48 receiver runs. Check the Codex window first; about 10 episodes fit one window.</p>
+<h3 id="what-would-change-this-recommendation">What would change this recommendation</h3>
+<ul>
+<li><strong>E-A arm 2 or 3 clearly beats arm 1</strong> on completion at similar cost: Maris should ship a richer deterministic pointer. If arm 3 wins, Continue with… should offer &quot;ask the source Agent for a handoff note first&quot; as an ordinary turn. Maris still writes no summary.</li>
+<li><strong>E-C compliance fails</strong> for a provider: ship the CLI fallback for it, or include the outline in the pointer for that provider.</li>
+<li><strong>E-D shows real gains</strong> from automatic follow-on: add one bounded &quot;when R ends, start R′&quot; rule. It would not bring back messaging or the Journal.</li>
+</ul>
+<h2 id="implementation-2026-12-09">Implementation (2026-12-09)</h2>
+<p>The approval (&quot;Continuity Redesign — Approved for Implementation&quot;) changed the plan in section 7 in two ways: Collaboration is removed now, not after E-A and E-C, and <strong>E-A to E-D are cancelled</strong>, with no model quota spent on them. The deterministic tests, regression and security checks, and the physical-device acceptance (including remote Source access and revocation) stay; see <span class="ref" title="docs/development.md#sources-validation-and-physical-acceptance">development</span>.</p>
+<p>What was built, against section 5:</p>
+<ul>
+<li><strong>Removed:</strong> the Collaboration modules, commands, screens and storage (its tables are dropped at startup), published reply blocks, collaboration tools, the Journal, briefing and digest, auto grants and scheduling, plans, readiness checks, metrics, attestation and command evidence, user preferences, and the two Collaboration Room Control kinds. Stages C and P go with them; Stage L stays.</li>
+<li><strong>Generalised:</strong> the execution default, Codex network by folder and notifications now apply to every turn the user starts on this device (<code>runs.rs</code>), never to a peer's request.</li>
+<li><strong>Added:</strong> Sources (<code>sources.rs</code>): per-conversation grants of at most 8 sessions, the pointer note, and five read-only tools served by Maris's own executable over MCP, each call checked against the grant with a per-turn token. Remote Sources use a <code>read</code> operation on the existing session query. UI: the Sources strip in a conversation's composer, Attach a session…, and Continue with… on a session.</li>
+</ul>
+<p>Deviations from the proposal, and why:</p>
+<ul>
+<li><strong>Full Access does not imply &quot;Agents may read sessions&quot;.</strong> The approval requires that existing permissions not silently expand to whole-transcript disclosure. Section 5 had Full Access lift the switch like the others; it does not.</li>
+<li><strong>Changed files come from the session's own record</strong> (the files its edit tools named), not from Maris scanning the folder, which the removed manifest did. The tool says that shell commands may have changed others.</li>
+<li><strong>No separate readiness view.</strong> A Source's state is what <code>sources</code> reports; Agent availability stays the existing capability badges.</li>
+<li><strong>No Codex-to-Claude conversion or summary of any kind</strong>, as proposed; the receiving Agent reads the source in the shape its own record has.</li>
+</ul>
+<h2 id="sources">Sources</h2>
+<ul>
+<li>Maris: <span class="ref" title="docs/research/agent-collaboration-links.md">agent collaboration design</span>, <span class="ref" title="docs/research/unattended-collaboration.md">unattended collaboration</span>, <span class="ref" title="docs/research/collaboration-advantage.md">collaboration advantage</span>, <span class="ref" title="docs/research/multi-peer-collaboration-roadmap.md">multi-peer roadmap</span>, <span class="ref" title="docs/research/remote-office.md">Remote Office</span> and its <span class="ref" title="docs/research/remote-office-independent-review.md">independent review</span>, <span class="ref" title="docs/layers/layer-5-agent.md">Layer 5</span>; the in-flight communication report (2026-11-26, outside the repository).</li>
+<li>Amp: <a href="https://ampcode.com/news/handoff">Handoff</a>, <a href="https://ampcode.com/news/read-threads">read threads</a>, <a href="https://ampcode.com/news/read-bigger-threads">read bigger threads</a>, <a href="https://ampcode.com/guides/context-management">context management</a>.</li>
+<li>Orca (stablyai): <a href="https://github.com/stablyai/orca/pull/31782">hand off from chat tabs</a>, <a href="https://github.com/stablyai/orca/pull/46124">hand off from session history</a>, <a href="https://github.com/stablyai/orca/issues/50071">portable context request</a>, <a href="https://github.com/stablyai/orca/issues/57774">automatic handoff request</a>, <a href="https://github.com/stablyai/orca/blob/main/skill-guides/orca-cli.md">CLI guide</a>.</li>
+</ul>
+</div></main>
+<footer class="band"><div class="wrap">Markdown source: <code>docs/research/continuity-redesign.md</code> in the Maris repository. Companion to the feature map and the release scope review.</div></footer>
+<script>
+{
+for(const t of document.querySelectorAll('table.stack')){const heads=[...t.querySelectorAll('thead th')].map(h=>h.textContent);for(const r of t.querySelectorAll('tbody tr'))[...r.cells].forEach((c,i)=>c.dataset.l=heads[i]||'')}
+}
+</script>
+</body></html>

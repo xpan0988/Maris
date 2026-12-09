@@ -14,6 +14,19 @@ Every gated, experimental, incomplete, unused and inconsistent item from the inv
 | Deferred | 7 | Intentionally unfinished. The code stays and the gate stays closed. It is not part of this release and not removed. |
 | Dead Code Candidate | 9 | Nothing reaches it. Remove it after the release, or keep it for the reason given. Nothing is removed before tagging. |
 
+## Update after the continuity redesign (9 December 2026)
+
+Collaboration was retired and removed; Runs and Sources replaced it (see research/continuity-redesign.md). The findings below are kept as reviewed at 02a000c. These items changed:
+
+| # | Item | Now |
+|---|---|---|
+| New blocker | Sources physical acceptance | Must. Local and remote Source reads, Detach, remote revocation (switch off, share stopped or expired, device revoked, Burn), Full Access not implying the switch, and notifications, on a paired Mac and Windows PC. Checklist in development.md → Sources validation and physical acceptance. Deterministic tests pass. |
+| B5 | Release notes and README omit Collaborations | Superseded. The CHANGELOG and README now describe Sources and the run settings instead; Collaborations no longer ship. |
+| X3, X4, X5 | Collaboration tools, attestation, metrics | Removed with Collaboration. The commands, the MCP tools and the experiment hooks are gone; the experiment records are kept. |
+| D2 | Collaboration across a multi-peer Bridge (Stages C and P) | Removed. Stage L (D1) stays deferred and gated, as before. |
+| C7 | ?view= deep link | Collaborations is no longer a route; only Settings → This device is missing from the list. |
+| Not problems | ui_bridge.rs mentions every command | Moved to src-tauri/src/ui_bridge.rs; the note still holds. |
+
 ## Corrections before release
 
 | # | Item | Priority | Action |

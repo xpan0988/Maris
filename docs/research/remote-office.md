@@ -1,5 +1,7 @@
 # Remote Office architecture proposal
 
+> **Not pursued (2026-12-09).** The Collaboration Core this proposal builds on was retired by the [continuity redesign](continuity-redesign.md). Kept unchanged as the historical record.
+
 **Status:** Proposed for review. Source baseline `17f0d59822401ecce8b9b7e451fdd4639ec01c67`.
 
 Remote Office runs the frozen Collaboration Core on each participating Host. Members keep their own conversations, workspaces, native permissions and execution policies. They participate in one Pre-plan and exchange published Journal entries over the existing Bridge. Each receiving Host turns eligible entries into local inputs through the same approval, grant, turn and publication paths used by members on one Host.

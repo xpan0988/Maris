@@ -1,5 +1,7 @@
 # When does a second Agent pay? Multi-agent collaboration against single-agent execution (2026-12-08)
 
+> **Context 2026-12-09.** This study's evidence informed the [continuity redesign](continuity-redesign.md), which retired Collaboration. The report and its raw evidence are kept unchanged.
+
 Status: research report, written 2026-12-08 after the last run (2026-12-06 to 2026-12-08). The production architecture was frozen throughout. The study ran outside Pastey, with headless native CLIs and its own harness, and changed no product code. The evidence package is in [`artifacts/experiments/2026-12-06-collab-advantage/`](../../artifacts/experiments/2026-12-06-collab-advantage/README.md).
 
 ## Evidence labels

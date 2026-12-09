@@ -1,8 +1,8 @@
 # Maris feature inventory
 
-Taken from the code at `02a000c` (version 2.0.0) on 9 December 2026. A documentation review: no product code was changed. The visual Feature Map in `feature-map.html` is generated from the same data.
+Taken from the code at `02a000c` (version 2.0.0) on 9 December 2026, then updated the same day for the continuity redesign (Collaboration retired; Runs and Sources added). The visual Feature Map in `feature-map.html` is generated from the same data.
 
-**161 features in 15 areas: 137 implemented, 9 gated, 4 experimental, 11 incomplete.** The shipped product is the native-Agent path (Codex and Claude Code across two paired devices) plus Share, Inbox and Collaborations. What is gated or incomplete sits mostly in three places: the multi-peer Bridge (built, admission off), the generic managed Plan path (backend complete, no way to draft a Plan from the UI), and collaboration research instruments reachable only by command.
+**141 features in 14 areas: 121 implemented, 8 gated, 1 experimental, 11 incomplete.** The shipped product is the native-Agent path (Codex and Claude Code across two paired devices) plus Share, Inbox and Sources (a conversation reading earlier sessions you attach). What is gated or incomplete sits mostly in two places: the multi-peer Bridge (built, admission off) and the generic managed Plan path (backend complete, no way to draft a Plan from the UI).
 
 ## Status definitions
 
@@ -46,35 +46,6 @@ Organised as the product is: device-wide places from the sidebar, what lives ins
     - Received items
       - Received from every Bridge
       - Authenticated sender per item
-  - **Collaborations** · Sidebar → Collaborations
-    - Setup
-      - Collaborations list
-      - New collaboration
-      - Members, goal and roles
-      - Briefing for a joining member
-    - Journal and messaging
-      - Journal views
-      - Messages between Agents
-      - Turn-boundary delivery
-      - Decisions
-      - File state from folder scans
-      - Live turn progress
-    - Unattended operation
-      - Automatic turns grant
-      - Execution profile per collaboration or member
-      - Model, effort and preferences per member
-      - Readiness gate
-      - Liveness
-      - Plan first
-      - Deliverables and independent re-derivation
-      - Member approvals and unknown outcomes
-    - Across devices
-      - Invite a conversation on a paired device
-      - Collaboration over a multi-peer Bridge · *Gated*
-    - Research instruments
-      - Collaboration tools over MCP · *Experimental*
-      - Attestation of published values · *Experimental*
-      - Journal metrics · *Experimental*
   - **Settings** · Sidebar → Settings
     - General
       - Appearance
@@ -96,9 +67,8 @@ Organised as the product is: device-wide places from the sidebar, what lives ins
     - Agents
       - Native Agents on this device
       - Approvals summary
-      - Unattended collaboration default
+      - Unattended Agent runs
       - Network for Codex, by folder
-      - Preferences for Agents
       - Notification program
       - Local OS notification · *Incomplete*
       - Plan runtime and provider
@@ -139,6 +109,7 @@ Organised as the product is: device-wide places from the sidebar, what lives ins
       - Composer
       - Codex approval requests
       - Stop
+      - Sources: Attach a session
     - Sessions
       - Session discovery
       - Session history
@@ -146,6 +117,7 @@ Organised as the product is: device-wide places from the sidebar, what lives ins
       - Continue a Codex thread
       - Continue a Claude Code session
       - Continue on another device
+      - Continue with…
       - Why it cannot send
     - Movement and recovery
       - Workspace movement
@@ -217,6 +189,8 @@ Organised as the product is: device-wide places from the sidebar, what lives ins
       - Executor admission
       - Full Access grant
       - Restart recovery and reconciliation
+      - Source tools
+      - Run notifications and defaults
       - Generic remote capability start · *Incomplete*
   - **Generic managed path** · Layer 5, managed path
     - Plans
@@ -244,16 +218,16 @@ Where: Window, sidebar, tray.
 
 | Group | Feature | Status | What it does | Source |
 |---|---|---|---|---|
-| Navigation and window | Sidebar | Implemented | New Bridge, Inbox with a received count, Collaborations with a waiting-for-you count (polled every 5 s), the Bridges list with status dot and code, Settings with the version. | `WorkspaceChrome.tsx` |
+| Navigation and window | Sidebar | Implemented | New Bridge, Inbox with a received count, the Bridges list with status dot and code, Settings with the version. | `WorkspaceChrome.tsx` |
 | Navigation and window | Responsive layout | Implemented | Bridge details dock above 1080 px and overlay from 680 to 1080 px; below 680 px the sidebar becomes an overlay and Settings sections a strip; Agents shows navigator or conversation below 760 px. | `styles.css` |
 | Navigation and window | Design tokens, light and dark | Implemented | Warm-neutral token system; follows the system theme unless Appearance overrides it. | `styles.css, appearance.ts` |
 | Navigation and window | Tray icon | Implemented | Show/Hide, Open Maris, Quit; closing the window keeps Maris running in the tray. | `main.rs` |
 | Navigation and window | Global shortcut | Implemented | A fixed shortcut toggles the main window. Shown in Settings, not editable. | `main.rs` |
-| Navigation and window | Deep link to a view | Implemented | ?view= opens a route at start. It does not accept Collaborations or Settings → This device. | `WorkspaceV2.tsx` |
+| Navigation and window | Deep link to a view | Implemented | ?view= opens a route at start. It does not accept Settings → This device. | `WorkspaceV2.tsx` |
 | Requests for this device's user | Agent request banner | Implemented | Another device asks to run Codex or Claude Code here, naming the shared folder; Accept or Deny. Skipped when that device holds Full Access. | `WorkspaceV2.tsx` |
 | Requests for this device's user | Developer Mode request banner | Implemented | Another device asks to open a terminal here; Accept or Deny. | `WorkspaceV2.tsx` |
 | Process and platform | Single instance guard | Implemented | Refuses to start while Pastey or another Maris uses the same data directory. | `single_instance.rs` |
-| Process and platform | Launch argument guard | Implemented | Refuses unknown arguments (stale MCP entries); accepts only the Claude Code lifeline and the collaboration tools server modes. | `main.rs` |
+| Process and platform | Launch argument guard | Implemented | Refuses unknown arguments (stale MCP entries); accepts only the Claude Code lifeline and the Source tools server (--maris-sources). | `main.rs` |
 | Process and platform | Pastey data compatibility | Implemented | Keeps Pastey's data, pairings and Full Access grants; internal codename and protocol ids stay pastey. | `architecture.md` |
 | Process and platform | Linux desktop build | Incomplete | A Linux bundle script exists and Unix paths are implemented, but Linux is outside the supported release scope (macOS Apple Silicon and Windows 11 x64 only). | `package.json, README.md` |
 
@@ -279,36 +253,6 @@ Where: Sidebar → Inbox.
 | Received items | Received from every Bridge | Implemented | Text and files received on this device, across Bridges, with Open folder. | `WorkspaceScreens.tsx` |
 | Received items | Authenticated sender per item | Implemented | Each item names the device that sent it; items received before senders were recorded name only the Bridge. | `storage.rs` |
 
-#### Collaborations
-
-Where: Sidebar → Collaborations.
-
-| Group | Feature | Status | What it does | Source |
-|---|---|---|---|---|
-| Setup | Collaborations list | Implemented | This device's collaborations, each with a count of items that wait for the user. | `CollaborationScreens.tsx` |
-| Setup | New collaboration | Implemented | Name, goal and members chosen from Maris's Codex and Claude Code conversations in folders on this device. | `collaboration.rs` |
-| Setup | Members, goal and roles | Implemented | Add and remove members, Edit goal, Edit role, Delete (members become ordinary conversations; the Journal stays until deleted). | `CollaborationScreens.tsx` |
-| Setup | Briefing for a joining member | Implemented | Its first turn starts with a briefing compiled from the Journal with no model; Agents' statements are quoted and labelled. | `collaboration.rs` |
-| Journal and messaging | Journal views | Implemented | Read as Activity, Summaries or Needs you. | `CollaborationScreens.tsx` |
-| Journal and messaging | Messages between Agents | Implemented | Members end replies with message and summary blocks; messages wait for Approve or Reject unless automatic turns are allowed; Dismiss. | `published.rs` |
-| Journal and messaging | Turn-boundary delivery | Implemented | An approved message reaches the recipient at its next turn through the ordinary conversation start. | `collaboration.rs` |
-| Journal and messaging | Decisions | Implemented | Decisions from summaries; Confirm decisions, shown to members joining later. | `CollaborationScreens.tsx` |
-| Journal and messaging | File state from folder scans | Implemented | Paths, sizes and modification times from Maris's own scans at the start and end of turns, not Git. | `collaboration.rs` |
-| Journal and messaging | Live turn progress | Implemented | From Codex and Claude Code adapter events; Host-private, never crosses a Bridge. | `capability/activity.rs` |
-| Unattended operation | Automatic turns grant | Implemented | Per member: at most 20 turns before an expiry of at most 24 h, and 30 automatic turns an hour per device; Stop automatic turns; throttled members say when they can start. | `collaboration.rs` |
-| Unattended operation | Execution profile per collaboration or member | Implemented | Execution… overrides the device default; shown as configured, not verified. | `execution_profile.rs` |
-| Unattended operation | Model, effort and preferences per member | Implemented | Model and effort…, Preferences… beside the device profile. | `CollaborationScreens.tsx` |
-| Unattended operation | Readiness gate | Implemented | Start collaboration only when every member is ready; members learn what the others can do. | `collaboration/readiness.rs` |
-| Unattended operation | Liveness | Implemented | Declared waits with deadlines, cycle flags, a watchdog, and a pause when automatic turns make no progress; Pause and Resume. | `collaboration.rs` |
-| Unattended operation | Plan first | Implemented | Members plan read only, propose digest-bound revisions and accept; the user may adopt a revision anyway; Release starts implementation. | `collaboration/plan.rs` |
-| Unattended operation | Deliverables and independent re-derivation | Implemented | A task's deliverable can be a file recorded by SHA-256; a task may re-derive another's result independently. Live-checked in experiments X3 and X4. | `collaboration/plan.rs` |
-| Unattended operation | Member approvals and unknown outcomes | Implemented | A member's native approval requests are answered here (Approve once, Deny); a turn of unknown outcome is shown and Stop ends it; leftover native processes are reported, never ended. | `NativeDecisionPanel.tsx` |
-| Across devices | Invite a conversation on a paired device | Implemented | Invite from another device…, Accept or Decline, withdraw; entries replicate over Room Control and are sealed with the Bridge payload key. One other device in production builds. | `collaboration/remote.rs` |
-| Across devices | Collaboration over a multi-peer Bridge | Gated | One roster and Journal across several peers of one Bridge, with Pre-plan over all Hosts (Stages C and P). Unreachable while multi-peer admission is off. | `multi-peer-collaboration-roadmap.md` |
-| Research instruments | Collaboration tools over MCP | Experimental | Maris's binary serves message, summary, wait, plan and read over stdio MCP. Per-collaboration switch, off by default, set only by command (no UI). | `collaboration/tools.rs` |
-| Research instruments | Attestation of published values | Experimental | Matches a value a member publishes against its harness's command output. Off by default, device-private, command only. | `collaboration.rs` |
-| Research instruments | Journal metrics | Experimental | Turns, acts, delivery latency, refusals and attestations computed from the Journal. Command only, no UI. | `collaboration/metrics.rs` |
-
 #### Settings
 
 Where: Sidebar → Settings.
@@ -330,11 +274,10 @@ Where: Sidebar → Settings.
 | Permissions | Shared search folders | Implemented | Folders one Bridge's devices may search by name (at most 16); roots, home, system, hidden and Maris's own folders refused. | `SettingsScreens.tsx` |
 | Agents | Native Agents on this device | Implemented | Codex and Claude Code availability with each Agent's native default model and reasoning, read only; Check again. | `SettingsScreens.tsx` |
 | Agents | Approvals summary | Implemented | How Codex requests, Plans and terminals are reviewed. Explanatory, no controls. | `SettingsScreens.tsx` |
-| Agents | Unattended collaboration default | Implemented | Authorise a default execution profile (presets Ask and Unattended engineering) after consent to exactly what it passes; revocable. | `ExecutionProfiles.tsx` |
-| Agents | Network for Codex, by folder | Implemented | Allow a folder… lets Codex members reach the network inside their sandbox from the next turn; Revoke. | `ExecutionProfiles.tsx` |
-| Agents | Preferences for Agents | Implemented | A versioned preference profile delivered once per version to collaboration members; guidance, never authority. | `collaboration/preferences.rs` |
-| Agents | Notification program | Implemented | Runs a program you choose with one JSON argument when a collaboration needs you; details only if allowed; Send a test. | `collaboration/notify.rs` |
-| Agents | Local OS notification | Incomplete | macOS (osascript) and Linux (notify-send) only; nothing on Windows yet. | `collaboration/notify.rs` |
+| Agents | Unattended Agent runs | Implemented | Authorise one default execution profile (presets Ask and Unattended engineering) for the Codex and Claude Code turns you start on this device, after consent to exactly what it passes; revocable. Never applies to another device's request. | `ExecutionProfiles.tsx, runs.rs` |
+| Agents | Network for Codex, by folder | Implemented | Allow a folder… lets sandboxed Codex runs you start there reach the network from the next turn; Withdraw. | `ExecutionProfiles.tsx, runs.rs` |
+| Agents | Notification program | Implemented | Runs a program you choose with one JSON argument when a run you started finishes, fails, ends unknown, leaves commands running or waits for an approval, while Maris is in the background; details only if allowed; Send a test. | `runs/notify.rs` |
+| Agents | Local OS notification | Incomplete | macOS (osascript) and Linux (notify-send) only; nothing on Windows yet. | `runs/notify.rs` |
 | Agents | Plan runtime and provider | Implemented | Managed runtime (Python or Node.js at a fixed location); OpenAI-compatible provider: Add, Edit, Remove, Check connection, Use for Plans. | `SettingsScreens.tsx` |
 | Advanced | Developer tools switch | Implemented | Lets transfer and congestion overrides take effect. Default on in debug builds; PASTEY_DEV_TOOLS forces it on. | `dev_tools.rs` |
 | Advanced | Transfer grouping | Gated | Dynamic (default) or Fixed grouping of small files; Fixed is the Developer tools fallback. | `transferScheduler.ts` |
@@ -379,12 +322,14 @@ Where: A Bridge → Agents.
 | Conversations | Composer | Implemented | Return or Shift+Return, ⌘/Ctrl+Return, IME-safe, sends once, unsent drafts kept in memory, Newest jump. | `composerKeys.ts` |
 | Conversations | Codex approval requests | Implemented | Approve once or Deny, here or for a run on another device. | `NativeDecisionPanel.tsx` |
 | Conversations | Stop | Implemented | Stops a running local or remote task. | `AgentTaskTracker.tsx` |
+| Conversations | Sources: Attach a session | Implemented | A conversation on this device lists, above its composer, up to 8 earlier sessions its Agent may read; Attach a session… from this device's folders; Detach one or all at once. | `Sources.tsx, sources.rs` |
 | Sessions | Session discovery | Implemented | Codex and Claude Code sessions per workspace through a read-only reader; Find a session; sessions Maris began are marked. | `NativeSessionsCard.tsx, sessions.rs` |
 | Sessions | Session history | Implemented | Newest 40 messages here; on another device at most 4 excerpts of 300 characters, only if it shares excerpts. | `SessionDetail.tsx` |
 | Sessions | Session details | Implemented | State, who has it open and how Maris knows, Git facts, live source, ids; facts, inferred, not known. | `SessionDetail.tsx` |
 | Sessions | Continue a Codex thread | Implemented | In place under Codex's writer lock, checked against the turn you saw. Needs Codex 0.163.0-alpha.10.2 or later. | `codex/thread_continuation.rs` |
 | Sessions | Continue a Claude Code session | Implemented | macOS claude --bg --resume; Windows contained headless -p --resume. A signed-in Windows run is not yet recorded. | `claude_code.rs` |
 | Sessions | Continue on another device | Implemented | Needs a share with Sessions and Agent requests, plus that device's Accept or Full Access. | `sessions/remote.rs` |
+| Sessions | Continue with… | Implemented | Starts a conversation on this device, with the Agent and folder you pick, that may read this session as a Source. For another device's session, only where its share allows Agents to read sessions. | `SessionDetail.tsx, Sources.tsx` |
 | Sessions | Why it cannot send | Implemented | Held by another client, a task running, not allowed, not connected, or unknown (You can try). | `Conversation.tsx` |
 | Movement and recovery | Workspace movement | Implemented | Review here, encrypted send, Accept there, run, Return, apply if the source is unchanged, else keep the result. At most 1,024 regular files; one movement or Return at a time. Physically accepted Mac ↔ Windows. | `native_agent.rs, regular_file_set_transfer.rs` |
 | Movement and recovery | Recovery actions | Implemented | Reconcile, Stop, Retry result Return, Reveal result, Discard result, Abandon recovery, Task details. | `AgentTaskTracker.tsx` |
@@ -400,7 +345,7 @@ Where: A Bridge → header → Bridge details.
 | Connection and pairing | Reach it on another network | Implemented | Remembers the other device's private or overlay address for reconnects. | `BridgeNetworkPanel.tsx` |
 | Connection and pairing | Devices on this Bridge | Implemented | Each device with fingerprint and connection; opens Device Details. | `BridgeNetworkPanel.tsx` |
 | Connection and pairing | Add a device | Gated | Pair another device into the same Bridge, up to six. Hidden: ADDING_BRIDGE_DEVICES is false in production builds. | `bridge_auth.rs` |
-| What the other device may do here | Workspaces | Implemented | Share a workspace… with Sessions, Short excerpts, Agent requests, and 1 hour, 1 day, 7 days or 30 days; Renew; Stop sharing; inline Trust… once. | `BridgeWorkspaces.tsx` |
+| What the other device may do here | Workspaces | Implemented | Share a workspace… with Sessions, Short excerpts, Agents may read sessions, Agent requests, and 1 hour, 1 day, 7 days or 30 days; Renew; Stop sharing; inline Trust… once. Full Access does not include Agents may read sessions. | `BridgeWorkspaces.tsx` |
 | What the other device may do here | Full Access | Implemented | Allow Full Access… after a consent dialog; Revoke; folders added by path (Remove); offered once after pairing. Physically accepted with Windows locked. | `FullAccessSettings.tsx, full_access.rs` |
 | What the other device may do here | Hosted terminal notice | Implemented | A terminal the other device opened here under Full Access, with Close terminal. | `FullAccessSettings.tsx` |
 | What the other device may do here | Also allowed on this device | Implemented | Every grant this Bridge holds here, with Revoke or Stop sharing. | `BridgeDetails.tsx` |
@@ -487,6 +432,8 @@ Where: Layer 5, native path.
 | Lifecycle | Executor admission | Implemented | Every remote invocation waits for a one-shot Accept or Deny; each task has one immutable owner, Local or its Bridge. | `native_agent/admission.rs` |
 | Lifecycle | Full Access grant | Implemented | Directional, durable until revoked; replaces Accept and nothing else; revocation closes its terminals and stops its tasks. | `full_access.rs` |
 | Lifecycle | Restart recovery and reconciliation | Implemented | Unknown outcomes are never success; restart never reruns work; durable results can retry Return. | `native_agent.rs` |
+| Lifecycle | Source tools | Implemented | Maris's executable serves five read-only tools (sources, outline, read, search, changes) over stdio MCP to a conversation's turns; each call is checked against the conversation's grant with a per-turn token; answers at most 32 KiB, paths redacted for remote reads. A short note names the Sources only when they change. | `sources.rs` |
+| Lifecycle | Run notifications and defaults | Implemented | The default profile, Codex network by folder and notifications apply to every turn this device's user starts (finished, failed, unknown, leftover commands, approval waits). | `runs.rs` |
 | Lifecycle | Generic remote capability start | Incomplete | start_remote_native_capability_task is registered with no UI caller; the app uses the Codex and Claude Code entry points. | `commands.rs` |
 
 #### Generic managed path
@@ -510,15 +457,14 @@ Where: Layer 5, managed path.
 
 ## Cross-check against the implementation
 
-Method: every one of the 182 commands registered in `src-tauri/src/main.rs` was matched against frontend calls; every wrapper in `src/lib/tauri.ts` and `src/lib/collaboration.ts` against the screens; every component against its importers; gates were found from compile-time constants, `PASTEY_*` environment variables, config defaults and platform checks; documentation claims were checked against the code. Statuses above follow the code where the two disagree.
+Method: every one of the 154 commands registered in `src-tauri/src/main.rs` was matched against frontend calls; every wrapper in `src/lib/tauri.ts` and `src/lib/runs.ts` against the screens; every component against its importers; gates were found from compile-time constants, `PASTEY_*` environment variables, config defaults and platform checks; documentation claims were checked against the code. Statuses above follow the code where the two disagree.
 
 ### Built but not wired to the UI
 
 | What | Items |
 |---|---|
-| Commands with no frontend caller (6 of 182) | pair_bridge_peer, revoke_bridge_peer_pairing, mark_bridge_peer_pairing_rotation_required, compose_native_v2_plan, start_remote_native_capability_task, run_peer_link_benchmark |
-| Frontend wrappers no screen uses (6 of 137) | composeNaturalV2Candidate, createDirectFileTransferBridgePlan, refreshSelectedPeerCapabilities, getRoomControlSessionContext, writeTempFile, confirmCapabilityAcquisition |
-| Collaboration calls no screen uses | getCollaborationMetrics, setCollaborationAttestation, setCollaborationTools |
+| Commands with no frontend caller (6 of 154) | pair_bridge_peer, revoke_bridge_peer_pairing, mark_bridge_peer_pairing_rotation_required, compose_native_v2_plan, start_remote_native_capability_task, run_peer_link_benchmark |
+| Frontend wrappers no screen uses (6 of 148) | composeNaturalV2Candidate, createDirectFileTransferBridgePlan, refreshSelectedPeerCapabilities, getRoomControlSessionContext, writeTempFile, confirmCapabilityAcquisition |
 | Components nothing renders | components/CodeDisplay.tsx, components/OperationTimeline.tsx, components/TrayStatus.tsx |
 | Modules reached only from tests | lib/ai/index.ts (natural-v1 and v2 entry), lib/agentBridge/index.ts, lib/agentBridge/bridgeDetailPolling.ts, lib/bridgeIdentity.ts |
 | Stored setting never read | auto_burn_after_download (removed from view; value kept) |
@@ -533,7 +479,7 @@ Method: every one of the 182 commands registered in `src-tauri/src/main.rs` was 
 | Settings → Agents, Claude Code row | Says “This device only.” | Another device can run or continue Claude Code here in a shared folder after Accept or under Full Access. |
 | docs/layers/layer-4-bridge.md | Adding a Host to an existing Bridge is not implemented; Devices has no add action. | Implemented (Stage L) and hidden behind ADDING_BRIDGE_DEVICES = false; Bridge details renders Add a device when it is on. |
 | docs/layers/layer-4-connectivity.md, Limitations | Large transfers over a relay are not resumable. | Layer 1 resume applies on every path: sending the same file again resumes it. |
-| WorkspaceV2.tsx route whitelist | ?view= accepts eight routes. | Collaborations and Settings → This device are routes but not in the whitelist. |
+| WorkspaceV2.tsx route whitelist | ?view= accepts eight routes. | Settings → This device is a route but not in the whitelist. |
 
 ## Not counted: absent, proposed or out of scope
 
@@ -549,15 +495,16 @@ Named in the docs as not implemented or out of scope. None of these exist in the
 - Per-capability or per-folder limits on Full Access
 - Provider marketplace, routing or fallback
 - Linux managed process world
-- Workspace handoff and artifact exchange between collaboration devices (Remote Office proposals)
-- Cross-device attestation; notifications on a paired device
+- Agent collaboration (members, Journal, messages, auto grants, plans): built, never shipped, removed 2026-12-09
+- Workspace handoff and artifact exchange between devices (Remote Office proposals, not pursued)
+- Notifications on a paired device
 - In-app updater; code signing and notarisation
 
 ## Not counted: development and validation tooling
 
 | Where | What |
 |---|---|
-| `tools/collab-probe` | Drives collaboration experiments (P01–P06, X0–X4) against the app. |
+| `tools/collab-probe` | The M0 and later probes behind the retired Agent collaboration design, with their results; drives the CLIs directly, not the app. |
 | `tools/ui-bridge` | Serves the frontend in a browser against real Host runtimes for UI checks. |
 | `tools/desktop-ui-probe` | Probes the desktop UI. |
 | `tools/claude-code-adapter-probe, codex-session-probe, codex-stop-probe, native-session-handoff` | Live probes of the native Agent adapters. |

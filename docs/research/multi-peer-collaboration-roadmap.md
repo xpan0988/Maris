@@ -1,5 +1,7 @@
 # Multi-peer Bridge, then M4 and R5 over it: minimal roadmap (2026-12-01)
 
+> **Partly retired 2026-12-09.** Stage L (Multi-peer Bridge) is kept as independent infrastructure, with production admission still off until its physical checklist passes. Stages C and P and the M4/R5 work over them were for Collaboration and were removed with it under the [continuity redesign](continuity-redesign.md). The rest of this roadmap is kept unchanged as the historical record.
+
 Stages L, C and P are implemented. Production multi-peer admission is disabled. A [same-machine two-instance run](#same-machine-two-instance-acceptance-2026-12-0304-first-segment) fixed four defects. The [consolidated physical-device checklist](#physical-device-acceptance-for-stages-l-c-and-p) remains open. Original audit baseline `17f0d59`.
 
 This roadmap reconciles the two Remote Office proposals:

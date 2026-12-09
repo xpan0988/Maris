@@ -1,5 +1,7 @@
 # Agent collaboration: design (2026-11-18)
 
+> **Retired 2026-12-09.** Agent collaboration (M1–M4) never shipped and was removed from the product when the [continuity redesign](continuity-redesign.md) was approved; Sources replace it. This document is kept unchanged as the historical design and evidence record (including M0).
+
 Status: design, revised after M0. The direction was approved on 2026-11-18 as "Collaboration Links", and M0 was measured on macOS the same day ([M0 results](#m0-results-macos-2026-11-18)). This revision, also from 2026-11-18, keeps that direction and its measurements, and changes the design in four ways:
 - Pairwise links become one **collaboration** of members.
 - Messages, turn facts and Agent summaries go into one **Journal**.

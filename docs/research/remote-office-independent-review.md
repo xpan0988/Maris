@@ -1,5 +1,7 @@
 # Multi-device collaboration: what the original architecture left unfinished (independent review, 2026-12-01, revision 2)
 
+> **Not pursued (2026-12-09).** The Collaboration Core this review assesses was retired by the [continuity redesign](continuity-redesign.md). Kept unchanged as the historical record.
+
 > Superseded by [the multi-peer collaboration roadmap](multi-peer-collaboration-roadmap.md), which finishes the multi-peer Bridge first instead of a mesh of separate Bridges.
 
 Status: design only. No product code changed, no model experiment run.
