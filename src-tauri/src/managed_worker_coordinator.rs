@@ -1761,8 +1761,9 @@ mod tests {
                     Some(WorkerProviderResponseV1::ToolCall {
                         call: WorkerToolCallV1::Read {
                             resource: WorkerResourceAliasV1::Input,
+                            relative_selector,
                         },
-                    })
+                    }) if relative_selector == "."
                 ) {
                     println!("STAGE5_RESOURCE_VERB=read");
                     println!("STAGE5_RESOURCE_SELECTOR=.");
@@ -3717,6 +3718,7 @@ mod tests {
                 Ok(WorkerProviderResponseV1::ToolCall {
                     call: WorkerToolCallV1::Read {
                         resource: WorkerResourceAliasV1::Input,
+                        relative_selector: ".".into(),
                     },
                 }),
                 Ok(WorkerProviderResponseV1::ToolCall {

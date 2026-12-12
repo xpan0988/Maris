@@ -6341,7 +6341,7 @@ mod tests {
 
 #[cfg(all(test, unix))]
 mod full_access_pair_tests;
-#[cfg(all(test, unix))]
+#[cfg(test)]
 pub(crate) mod multi_peer_tests;
 #[cfg(all(test, unix))]
 mod native_session_pair_tests;

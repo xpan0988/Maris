@@ -1894,7 +1894,10 @@ impl ConversationRunV1 {
             thread::sleep(EVENT_POLL);
         }
         #[cfg(windows)]
-        let own = self.with_process(|process| process.job.process_ids());
+        let own = self
+            .with_process(|process| process.job.process_ids())
+            .transpose()
+            .map_err(|why| format!("Cannot identify session processes ({why}); nothing was sent."))?;
         #[cfg(not(windows))]
         let own: Option<Vec<u32>> = None;
         let holders = live_holders(&self.cli, &self.session_id).map_err(|why| {

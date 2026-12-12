@@ -1735,9 +1735,10 @@ impl NativeAgentServiceV1 {
     /// adapter, which the product registers and tests otherwise leave out,
     /// with `helper` as its lifeline (the built `pastey`).
     #[cfg(test)]
-    pub(crate) fn add_installed_claude_code_conversation_for_test(&mut self, helper: &Path) {
+    pub(crate) fn add_installed_claude_code_conversation_for_test(&mut self, _helper: &Path) {
         let adapter = capability::claude_code::conversation::ClaudeCodeConversationAdapterV1::default();
-        adapter.use_lifeline_helper(helper);
+        #[cfg(unix)]
+        adapter.use_lifeline_helper(_helper);
         self.adapters.push(Arc::new(adapter));
     }
 

@@ -100,6 +100,7 @@ fn wait_for_images(job: &ContainedJobV1, wanted: &[&str]) -> Vec<(u32, String)> 
     for _ in 0..500 {
         let found: Vec<_> = job
             .process_ids()
+            .unwrap()
             .into_iter()
             .filter_map(|id| Some((id, image_name(id)?)))
             .collect();
@@ -280,7 +281,7 @@ fn nothing_started_inside_the_job_can_leave_it() {
     // It left the nested job silently, and stayed in this one.
     assert_eq!(marker(&mut lines, "SILENT_CHILD_IN_NESTED"), "false");
     assert!(watched.in_job(job.raw()));
-    assert!(job.process_ids().contains(&child));
+    assert!(job.process_ids().unwrap().contains(&child));
 
     assert!(job.end_remaining(Duration::from_secs(5)).is_ok());
     assert!(watched.ended_within(Duration::from_secs(2)));

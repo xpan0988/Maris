@@ -102,7 +102,7 @@ impl ClaudeSessionSourceV1 {
         }
     }
 
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     pub(crate) fn at(config_dir: &Path, cli: Option<&Path>) -> Self {
         Self {
             config_dir: Some(config_dir.to_path_buf()),

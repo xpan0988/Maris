@@ -180,9 +180,8 @@ impl ContainedJobV1 {
         }
     }
 
-    /// The ids of the processes the job holds (tests).
-    #[cfg(test)]
-    pub(in crate::native_agent) fn process_ids(&self) -> Vec<u32> {
+    /// The IDs of the processes the job holds.
+    pub(in crate::native_agent) fn process_ids(&self) -> io::Result<Vec<u32>> {
         use windows_sys::Win32::System::JobObjects::JobObjectBasicProcessIdList;
         #[repr(C)]
         struct List {
@@ -202,11 +201,13 @@ impl ContainedJobV1 {
                 std::ptr::null_mut(),
             )
         };
-        assert_ne!(queried, 0, "{}", io::Error::last_os_error());
-        list.ids[..list.listed as usize]
+        if queried == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(list.ids[..list.listed as usize]
             .iter()
             .map(|id| *id as u32)
-            .collect()
+            .collect())
     }
 
     #[cfg(test)]
