@@ -604,11 +604,45 @@ struct RoomControlRoomState {
     seen_envelope_id_set: HashSet<String>,
     seen_request_ids: VecDeque<String>,
     seen_request_id_set: HashSet<String>,
-    received_at_seconds: HashMap<ControlClassV1, VecDeque<i64>>,
+    /// Each peer's own budget per class, keyed by its authenticated session
+    /// reference: one peer of a multi-peer Bridge never spends another's.
+    received_at_seconds: HashMap<(String, ControlClassV1), VecDeque<i64>>,
     stats: RoomControlStatsV1,
     terminal_seen_event_ids: VecDeque<String>,
     terminal_seen_event_id_set: HashSet<String>,
-    terminal_received_at_seconds: VecDeque<i64>,
+    /// Each peer's own Developer Terminal budget, as above.
+    terminal_received_at_seconds: HashMap<String, VecDeque<i64>>,
+}
+
+/// Peers' windows kept per Bridge before idle ones are dropped: a Bridge
+/// has at most five peers, each reconnect a fresh session reference.
+const MAX_RATE_WINDOWS: usize = 32;
+
+/// Drops windows with nothing in their last minute once there are many.
+fn prune_rate_windows<K: Eq + std::hash::Hash>(windows: &mut HashMap<K, VecDeque<i64>>, now_seconds: i64) {
+    if windows.len() > MAX_RATE_WINDOWS {
+        windows.retain(|_, window| window.back().is_some_and(|last| *last > now_seconds - 60));
+    }
+}
+
+/// Admits one event into a sliding one-minute window with a two-second
+/// burst bound.
+fn admit_into_window(window: &mut VecDeque<i64>, per_minute: usize, burst: usize, now_seconds: i64) -> bool {
+    while window
+        .front()
+        .is_some_and(|timestamp| *timestamp <= now_seconds - 60)
+    {
+        window.pop_front();
+    }
+    let burst_count = window
+        .iter()
+        .filter(|timestamp| **timestamp > now_seconds - 2)
+        .count();
+    if window.len() >= per_minute || burst_count >= burst {
+        return false;
+    }
+    window.push_back(now_seconds);
+    true
 }
 
 /// What one Bridge's Room Control did, for diagnostics. Counts, classes,
@@ -1442,9 +1476,12 @@ pub(crate) fn room_control_diagnostics(
                     class: *class,
                     accepted: stats.accepted.get(class).copied().unwrap_or(0),
                     refused,
-                    last_minute: room.received_at_seconds.get(class).map_or(0, |window| {
-                        window.iter().filter(|at| **at > limiter_now - 60).count()
-                    }),
+                    last_minute: room
+                        .received_at_seconds
+                        .iter()
+                        .filter(|((_, window_class), _)| window_class == class)
+                        .map(|(_, window)| window.iter().filter(|at| **at > limiter_now - 60).count())
+                        .sum(),
                     per_minute,
                     burst,
                     backpressure_since: backpressure.map(|(since, _)| since),
@@ -1786,12 +1823,22 @@ pub async fn receive_room_control_event_handler(
             .map(|pins| !pins.is_empty())
             .unwrap_or(false);
         let purged = match departed_host_ref.as_deref() {
-            Some(host_ref) if others_pinned => crate::commands::purge_bridge_peer_runtime_authority(
-                &ctx.state,
-                &room_id,
-                host_ref,
-                departed_key.as_ref(),
-            ),
+            Some(host_ref) if others_pinned => {
+                let _ = crate::transfer::cancel_peer_transfers(
+                    ctx.state.clone(),
+                    &room_id,
+                    host_ref,
+                    "Peer left the Bridge.",
+                    Some("peer_disconnected"),
+                )
+                .await;
+                crate::commands::purge_bridge_peer_runtime_authority(
+                    &ctx.state,
+                    &room_id,
+                    host_ref,
+                    departed_key.as_ref(),
+                )
+            }
             _ => {
                 let _ = crate::transfer::cancel_room_transfers(
                     ctx.state.clone(),
@@ -1876,7 +1923,7 @@ pub async fn receive_room_control_event_handler(
                     "Room control event was already received.",
                 );
             }
-            if !accept_terminal_rate_limited_event(room_state, limiter_now) {
+            if !accept_terminal_rate_limited_event(room_state, &validated.source_device_ref, limiter_now) {
                 return control_error(
                     StatusCode::TOO_MANY_REQUESTS,
                     "terminal_rate_limited",
@@ -2189,7 +2236,7 @@ pub async fn receive_room_control_event_handler(
                         }
                         // As many Reviews from this Bridge as allowed are
                         // waiting: nothing was queued, and none was dropped.
-                        Err(_) if agents.review_capacity_reached(&binding.bridge_id) => {
+                        Err(_) if agents.review_capacity_reached(&binding.bridge_id, binding.peer_host_ref.as_str()) => {
                             if request.sources && !agents.task_is_running(&request.task_id) {
                                 agents.clear_task_tools(&request.task_id);
                                 ctx.state.sources.task_ended(&request.task_id);
@@ -2345,7 +2392,9 @@ pub async fn receive_room_control_event_handler(
                             )
                         }
                     };
-                if ctx
+                let confirmed = remote.status.conversation.is_some();
+                let task_id = remote.task_id.clone();
+                let recorded = ctx
                     .state
                     .native_agents
                     .lock()
@@ -2357,8 +2406,16 @@ pub async fn receive_room_control_event_handler(
                         .and_then(|peer| peer.logical_host_ref.clone())
                         .unwrap_or_default(),
                         remote,
-                    )
-                    .is_err()
+                    );
+                // Once that Host's Agent confirmed the conversation, this
+                // device asks once which session it is (lineage, Sources).
+                if recorded.is_ok() && confirmed && ctx.state.sources.should_ask_session(&task_id) {
+                    let asking = ctx.state.clone();
+                    ctx.state.spawn(async move {
+                        let _ = crate::commands::learn_remote_task_session(&asking, &task_id).await;
+                    });
+                }
+                if recorded.is_err()
                 {
                     return control_error(
                         StatusCode::FORBIDDEN,
@@ -2763,6 +2820,27 @@ pub async fn receive_room_control_event_handler(
                             drop(guard);
                             remote::relay_answer(&query, &local_host_ref, text)
                         }
+                        // The session of a conversation task that device
+                        // started here: told to it alone, for its own task.
+                        (None, Some(guard))
+                            if query.operation == remote::RemoteSessionOperationV1::TaskSession =>
+                        {
+                            let session = answer_state
+                                .native_agents
+                                .lock()
+                                .peer_task_native_session(
+                                    query.task_id.as_deref().unwrap_or_default(),
+                                    &answer_room,
+                                    &asking_host,
+                                )
+                                .map(|session| remote::RemoteTaskSessionV1 {
+                                    provider: session.provider.into(),
+                                    session_id: session.session_id,
+                                })
+                                .filter(remote::RemoteTaskSessionV1::is_valid);
+                            drop(guard);
+                            remote::task_session_answer(&query, &local_host_ref, session)
+                        }
                         (None, None) => remote::busy(&query, &local_host_ref),
                         (None, Some(guard)) => {
                             let (claude, codex) =
@@ -2939,17 +3017,59 @@ pub async fn receive_room_control_event_handler(
                     );
                 }
                 let movement_id = request.movement_id.clone();
+                // Sessions the requesting device holds, for the moved run's
+                // Agent: tools bound to exactly this task, every call sent
+                // back to that device, which checks its own grant.
+                let relayed = if request.sources {
+                    if !ctx
+                        .state
+                        .native_agents
+                        .lock()
+                        .capability_speaks(&request.agent_capability, crate::native_agent::SOURCES_PROTOCOL)
+                    {
+                        return control_error(
+                            StatusCode::BAD_REQUEST,
+                            "native_agent_incompatible",
+                            "This Agent here cannot read sessions from another device.",
+                        );
+                    }
+                    match ctx.state.sources.prepare_relay(
+                        &ctx.state,
+                        &room_id,
+                        binding.peer_host_ref.as_str(),
+                        &request.task_id,
+                    ) {
+                        Ok(tools) => Some((request.task_id.clone(), tools)),
+                        Err(_) => {
+                            return control_error(
+                                StatusCode::SERVICE_UNAVAILABLE,
+                                "native_agent_unavailable",
+                                "This Host could not prepare reading sessions for the run.",
+                            )
+                        }
+                    }
+                } else {
+                    None
+                };
                 {
                     let mut agents = ctx.state.native_agents.lock();
+                    let relayed_task = relayed.as_ref().map(|(task_id, _)| task_id.clone());
                     if agents
                         .accept_bridge_workspace_prepare(&binding, request)
                         .is_err()
                     {
+                        if let Some(task_id) = relayed_task {
+                            ctx.state.sources.task_ended(&task_id);
+                        }
                         return control_error(
                             StatusCode::BAD_REQUEST,
                             "native_agent_workspace_rejected",
                             "Native Agent workspace preparation was rejected by this Host.",
                         );
+                    }
+                    // Taken when the landed workspace's run starts.
+                    if let Some((task_id, tools)) = relayed {
+                        agents.set_task_tools(&task_id, tools);
                     }
                     // Whether that device's Full Access admits the landed
                     // workspace is decided when it lands.
@@ -4266,26 +4386,14 @@ fn is_replayed(room: &RoomControlRoomState, event: &ValidatedControlEvent) -> bo
 
 fn accept_rate_limited_event(
     room: &mut RoomControlRoomState,
+    source: &str,
     class: ControlClassV1,
     now_seconds: i64,
 ) -> bool {
     let (per_minute, burst) = class.budget();
-    let window = room.received_at_seconds.entry(class).or_default();
-    while window
-        .front()
-        .is_some_and(|timestamp| *timestamp <= now_seconds - 60)
-    {
-        window.pop_front();
-    }
-    let burst_count = window
-        .iter()
-        .filter(|timestamp| **timestamp > now_seconds - 2)
-        .count();
-    if window.len() >= per_minute || burst_count >= burst {
-        return false;
-    }
-    window.push_back(now_seconds);
-    true
+    prune_rate_windows(&mut room.received_at_seconds, now_seconds);
+    let window = room.received_at_seconds.entry((source.to_owned(), class)).or_default();
+    admit_into_window(window, per_minute, burst, now_seconds)
 }
 
 /// Admits one received event before anything acts on it: it must be new to
@@ -4307,7 +4415,7 @@ fn admit_received_event(
             "Room control event was already received.",
         ));
     }
-    if !accept_rate_limited_event(room, class, limiter_now) {
+    if !accept_rate_limited_event(room, &validated.source_device_ref, class, limiter_now) {
         note_refusal(room, class, "rate_limited", room_id);
         return Err(control_error(
             StatusCode::TOO_MANY_REQUESTS,
@@ -4468,26 +4576,10 @@ impl Drop for AdmittedEventV1 {
     }
 }
 
-fn accept_terminal_rate_limited_event(room: &mut RoomControlRoomState, now_seconds: i64) -> bool {
-    while room
-        .terminal_received_at_seconds
-        .front()
-        .is_some_and(|timestamp| *timestamp <= now_seconds - 60)
-    {
-        room.terminal_received_at_seconds.pop_front();
-    }
-    let burst_count = room
-        .terminal_received_at_seconds
-        .iter()
-        .filter(|timestamp| **timestamp > now_seconds - 2)
-        .count();
-    if room.terminal_received_at_seconds.len() >= MAX_TERMINAL_EVENTS_PER_MINUTE
-        || burst_count >= MAX_TERMINAL_BURST_EVENTS
-    {
-        return false;
-    }
-    room.terminal_received_at_seconds.push_back(now_seconds);
-    true
+fn accept_terminal_rate_limited_event(room: &mut RoomControlRoomState, source: &str, now_seconds: i64) -> bool {
+    prune_rate_windows(&mut room.terminal_received_at_seconds, now_seconds);
+    let window = room.terminal_received_at_seconds.entry(source.to_owned()).or_default();
+    admit_into_window(window, MAX_TERMINAL_EVENTS_PER_MINUTE, MAX_TERMINAL_BURST_EVENTS, now_seconds)
 }
 
 fn require_exact_fields(object: &Map<String, Value>, fields: &[&str]) -> AppResult<()> {
@@ -4648,7 +4740,7 @@ mod tests {
     #[test]
     fn terminal_stream_rate_and_replay_state_is_separate_from_room_inbox() {
         let mut room = RoomControlRoomState::default();
-        assert!(accept_terminal_rate_limited_event(&mut room, 10));
+        assert!(accept_terminal_rate_limited_event(&mut room, "peer-a", 10));
         record_replay_id(
             &mut room.terminal_seen_event_ids,
             &mut room.terminal_seen_event_id_set,
@@ -4715,10 +4807,12 @@ mod tests {
     fn terminal_stream_rate_limit_allows_bounded_bursts_and_rejects_excess() {
         let mut room = RoomControlRoomState::default();
         for _ in 0..MAX_TERMINAL_BURST_EVENTS {
-            assert!(accept_terminal_rate_limited_event(&mut room, 10));
+            assert!(accept_terminal_rate_limited_event(&mut room, "peer-a", 10));
         }
-        assert!(!accept_terminal_rate_limited_event(&mut room, 10));
-        assert!(accept_terminal_rate_limited_event(&mut room, 13));
+        assert!(!accept_terminal_rate_limited_event(&mut room, "peer-a", 10));
+        // Another peer of the Bridge keeps its own budget.
+        assert!(accept_terminal_rate_limited_event(&mut room, "peer-b", 10));
+        assert!(accept_terminal_rate_limited_event(&mut room, "peer-a", 13));
         assert!(room.received_at_seconds.is_empty());
     }
 
@@ -5063,21 +5157,23 @@ mod tests {
             assert!(burst <= per_minute && per_minute <= 120, "{class:?}");
             let mut room = RoomControlRoomState::default();
             for _ in 0..burst {
-                assert!(accept_rate_limited_event(&mut room, class, 100));
+                assert!(accept_rate_limited_event(&mut room, "peer-a", class, 100));
             }
-            assert!(!accept_rate_limited_event(&mut room, class, 100));
+            assert!(!accept_rate_limited_event(&mut room, "peer-a", class, 100));
+            // One peer's flood never spends another peer's budget.
+            assert!(accept_rate_limited_event(&mut room, "peer-b", class, 100), "{class:?}");
             // Spread over one minute, below the burst: the minute's budget.
             let mut room = RoomControlRoomState::default();
             for index in 0..per_minute as i64 {
                 let at = 1_000 + index * 59 / per_minute as i64;
                 assert!(
-                    accept_rate_limited_event(&mut room, class, at),
+                    accept_rate_limited_event(&mut room, "peer-a", class, at),
                     "{class:?} {index}"
                 );
             }
-            assert!(!accept_rate_limited_event(&mut room, class, 1_059));
+            assert!(!accept_rate_limited_event(&mut room, "peer-a", class, 1_059));
             // A minute after the first, the budget is back.
-            assert!(accept_rate_limited_event(&mut room, class, 1_061));
+            assert!(accept_rate_limited_event(&mut room, "peer-a", class, 1_061));
         }
     }
 
@@ -5086,29 +5182,34 @@ mod tests {
     #[test]
     fn each_class_has_its_own_rate_budget() {
         let mut room = RoomControlRoomState::default();
-        while accept_rate_limited_event(&mut room, ControlClassV1::CapabilityQuery, 500) {}
+        while accept_rate_limited_event(&mut room, "peer-a", ControlClassV1::CapabilityQuery, 500) {}
         assert!(!accept_rate_limited_event(
             &mut room,
+            "peer-a",
             ControlClassV1::CapabilityQuery,
             500
         ));
         assert!(accept_rate_limited_event(
             &mut room,
+            "peer-a",
             ControlClassV1::CapabilityAnswer,
             500
         ));
         assert!(accept_rate_limited_event(
             &mut room,
+            "peer-a",
             ControlClassV1::NativeAgent,
             500
         ));
         assert!(accept_rate_limited_event(
             &mut room,
+            "peer-a",
             ControlClassV1::BridgePlan,
             500
         ));
         assert!(accept_rate_limited_event(
             &mut room,
+            "peer-a",
             ControlClassV1::Membership,
             500
         ));
@@ -5310,7 +5411,7 @@ mod tests {
             "request".into(),
         );
         room.received_at_seconds
-            .entry(ControlClassV1::CapabilityQuery)
+            .entry(("peer-a".into(), ControlClassV1::CapabilityQuery))
             .or_default()
             .push_back(1);
         runtime.rooms.insert("room".into(), room);
@@ -6274,6 +6375,7 @@ mod tests {
             detail: None,
             models: None,
             text: None,
+            task_session: None,
         }
     }
 

@@ -349,7 +349,17 @@ A second approval ("Complete the remaining implementation") dropped **Run in par
 - **Stop the original.** Continue with… offers "Stop its running turn first" when the original is this device's own running turn. When something else runs it, the dialog says so; Maris cannot stop another process's turn.
 - **Pointer facts.** The pointer note now gives each local source's prompts, last turn time and outcome, and whether something runs in it now, from the reader's device (a remote turn sees this device's sessions as "on <device>").
 
-Still not offered: moving the workspace as a Continue with… place (Movement stays its own flow), and Continue with… into a folder sent from this device to the other one.
+~~Still not offered: moving the workspace as a Continue with… place (Movement stays its own flow), and Continue with… into a folder sent from this device to the other one.~~ Closed by the desktop closure below.
+
+### Desktop closure (2026-12-13)
+
+The "Final Desktop Architecture Closure" approval closed the remaining gaps. Each reuses what exists; no subsystem, service or dependency was added.
+- **One Handoff moves the workspace and access to its Sources.** Continue with… → another device has a Folder choice: a folder that device shares, or **Send this folder** (Codex), which is the existing workspace Movement, proposed with the conversation's Sources. The movement's one Review on the destination admits both the files and the turn's relayed Source access (`sources: true` on the movement's prepare, only to a capability that advertises the Sources protocol); the moved run gets a relay token bound to its task. Nothing new is granted and nothing else is relayed.
+- **Exact remote sessions.** The requester asks the executing Host which native session its own task runs in (`task_session` on the existing session query), so lineage names the exact session on the device it lives on, and a conversation's grant can be bound to it. Only the requester that owns the task is answered.
+- **Sources bound to one conversation.** Grants are keyed by a conversation id the renderer creates, and bind on first use to that conversation's Agent, place and native session. A new conversation in the same folder, another Agent, another device or another session inherits nothing. Earlier grants keyed by Agent and folder are dropped on upgrade, not carried over.
+- The multi-peer Bridge and first pairing across the internet were closed in [Layer 4](../layers/layer-4-connectivity.md) and the [multi-peer roadmap](multi-peer-collaboration-roadmap.md#stage-l-limits-and-release-gate). Only the [physical acceptance](../development.md#physical-acceptance-for-the-desktop-closure) remains.
+
+Remaining limitations: Send this folder is Codex only, because workspace Movement is Codex's. A Host on an older version refuses Send-with-Sources and `task_session` before anything runs, so lineage for its sessions stays by conversation. A session id is learnt once per task: a turn that ends before reporting one leaves the lineage without it.
 
 ## Sources
 

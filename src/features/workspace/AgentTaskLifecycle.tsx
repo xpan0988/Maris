@@ -35,6 +35,7 @@ import {
 import { ownAsyncDisposer } from "../../lib/subscriptionLifecycle";
 import { sameNativeSession, type NativeSessionIdentity } from "../../lib/sessionList";
 import { STOP_PENDING } from "../../lib/nativeTaskOutcome";
+import { newConversationId } from "../../lib/runs";
 
 const ONE_DAY_SECONDS = 24 * 60 * 60;
 
@@ -575,6 +576,10 @@ export function useNativeAgentTask(roomId: string) {
   const [origin, setOrigin] = useState<TaskOrigin | null>(null);
   const [prompt, setPrompt] = useState<string | null>(null);
   const [pastTurns, setPastTurns] = useState<PastTurn[]>([]);
+  /** The id of the next new conversation, made before its first message so
+   * sessions attached to the draft are that conversation's alone (Source
+   * authority). Replaced once that conversation begins. */
+  const [draftConversationId, setDraftConversationId] = useState<string>(() => newConversationId());
   const continues = origin?.kind === "session" ? origin.session : null;
   const restoreOrigin = useCallback((remembered: RememberedNativeTask | null, taskId: string) => {
     const known = remembered?.taskId === taskId ? remembered : null;
@@ -743,14 +748,15 @@ export function useNativeAgentTask(roomId: string) {
     return () => { cancelled = true; };
   }, [returnRetryObservation, roomId]);
 
-  // Once this device's Agent confirms a new conversation's native session,
-  // remember which one it is (this device only, never over a Bridge), so the
-  // conversation and its discovered session are shown as one.
+  // Once the Agent confirms a new conversation's native session, remember
+  // which one it is, so the conversation and its discovered session are
+  // shown as one. On a paired device, that device tells this one (and only
+  // this one, for its own task) which session it is.
   const askedSessionOf = useRef<string | null>(null);
   const conversationConfirmed = !!status?.conversation;
   useEffect(() => {
     const taskId = status?.taskId;
-    if (!taskId || !conversationConfirmed || taskHostRef !== null || origin?.kind !== "new" || askedSessionOf.current === taskId) return;
+    if (!taskId || !conversationConfirmed || origin?.kind !== "new" || askedSessionOf.current === taskId) return;
     askedSessionOf.current = taskId;
     const conversationId = origin.conversationId;
     void getNativeAgentTaskSession(taskId).then((session) => {
@@ -763,14 +769,15 @@ export function useNativeAgentTask(roomId: string) {
         return next;
       });
     }).catch(() => { if (askedSessionOf.current === taskId) askedSessionOf.current = null; });
-  }, [conversationConfirmed, origin, roomId, status?.taskId, taskHostRef]);
+  }, [conversationConfirmed, origin, roomId, status?.taskId]);
 
   /** Records a turn this device just started. A follow-up stays in the
    * new conversation the shown task belongs to, after its earlier turns;
    * anything else begins a new conversation. */
-  const beginTurn = useCallback((taskId: string, hostRef: string | null, place: ConversationPlace, followUp: boolean, sent: string, movementId: string | null = null, agentId: ConversationAgentId = CODEX_AGENT_ID) => {
-    const sameConversation = followUp && origin?.kind === "new" && conversationAgent(origin) === agentId ? origin : null;
-    const conversationId = sameConversation?.conversationId ?? crypto.randomUUID();
+  const beginTurn = useCallback((taskId: string, hostRef: string | null, place: ConversationPlace, followUp: boolean, sent: string, movementId: string | null = null, agentId: ConversationAgentId = CODEX_AGENT_ID, conversationId: string = newConversationId()) => {
+    const sameConversation = followUp && origin?.kind === "new" && conversationAgent(origin) === agentId && origin.conversationId === conversationId ? origin : null;
+    // The draft became this conversation: the next draft is a new one.
+    if (!sameConversation) setDraftConversationId((current) => current === conversationId ? newConversationId() : current);
     const turns = sameConversation && status && prompt !== null ? [...pastTurns, { taskId: status.taskId, prompt, status }] : [];
     // A follow-up runs in the same native session; a new conversation's is
     // learned once its Agent confirms it.
@@ -783,6 +790,12 @@ export function useNativeAgentTask(roomId: string) {
     rememberStartedNativeTask(roomId, { taskId, hostRef, movementId, origin: nextOrigin, prompt: sent });
   }, [origin, pastTurns, prompt, roomId, status]);
 
+  /** The conversation a turn belongs to: the shown one it continues, or the
+   * draft it begins. Its id keys the sessions attached to it. */
+  const turnConversation = useCallback((followUp: boolean, agentId: ConversationAgentId): string => (
+    followUp && origin?.kind === "new" && conversationAgent(origin) === agentId ? origin.conversationId : draftConversationId
+  ), [draftConversationId, origin]);
+
   /** Starts an Agent on this device: `chosen` for a new conversation, or,
    * with `followUp`, the Agent of the conversation the shown task belongs
    * to, which it continues. `options` are the Agent's own model and effort
@@ -791,18 +804,19 @@ export function useNativeAgentTask(roomId: string) {
     const sent = taskText.trim();
     if (!workspace.trim() || !sent || busy) return false;
     const agentId = followUp && origin?.kind === "new" ? conversationAgent(origin) : chosen;
+    const conversationId = turnConversation(followUp, agentId);
     setBusy(true); setMessage(null);
     try {
       const started = agentId === CLAUDE_CODE_AGENT_ID
-        ? await startNativeClaudeCodeTask(workspace.trim(), sent, !followUp, options)
-        : await startNativeCodexTask(workspace.trim(), sent, !followUp, options);
+        ? await startNativeClaudeCodeTask(workspace.trim(), sent, !followUp, options, conversationId)
+        : await startNativeCodexTask(workspace.trim(), sent, !followUp, options, conversationId);
       setStatus(started); setTaskHostRef(null);
-      beginTurn(started.taskId, null, place, followUp, sent, null, agentId);
+      beginTurn(started.taskId, null, place, followUp, sent, null, agentId, conversationId);
       return true;
     }
     catch (error) { setMessage(error instanceof Error ? error.message : `Maris could not start ${nativeAgentDisplayName(agentId)}.`); return false; }
     finally { setBusy(false); }
-  }, [beginTurn, busy, origin, taskText, workspace]);
+  }, [beginTurn, busy, origin, taskText, turnConversation, workspace]);
 
   /** A shared place names a folder that Host shares with this device by its
    * reference, which that Host resolves itself; otherwise the typed path
@@ -818,14 +832,15 @@ export function useNativeAgentTask(roomId: string) {
       setMessage("Claude Code runs on another device only in a folder that device shares with this one.");
       return false;
     }
+    const conversationId = turnConversation(followUp, agentId);
     setBusy(true); setMessage(null);
     try {
       const started = agentId === CLAUDE_CODE_AGENT_ID && shared
-        ? await startRemoteNativeClaudeCodeTask(roomId, peerSessionId, hostRef, shared.scopeRef, sent, followUp, options)
-        : await startRemoteNativeCodexTask(roomId, peerSessionId, hostRef, target, sent, followUp, shared?.label ?? null, options);
+        ? await startRemoteNativeClaudeCodeTask(roomId, peerSessionId, hostRef, shared.scopeRef, sent, followUp, options, conversationId)
+        : await startRemoteNativeCodexTask(roomId, peerSessionId, hostRef, target, sent, followUp, shared?.label ?? null, options, conversationId);
       rememberStartedNativeTask(roomId, { taskId: started.taskId, hostRef });
       setTaskHostRef(hostRef);
-      beginTurn(started.taskId, hostRef, place, followUp, sent, null, agentId);
+      beginTurn(started.taskId, hostRef, place, followUp, sent, null, agentId, conversationId);
       try {
         const projection = await loadRecoveryProjection();
         // A drained projection clears the shown task; the task just started
@@ -840,24 +855,27 @@ export function useNativeAgentTask(roomId: string) {
     }
     catch (error) { setMessage(error instanceof Error ? error.message : `Maris could not start ${nativeAgentDisplayName(agentId)} there.`); return false; }
     finally { setBusy(false); }
-  }, [beginTurn, busy, loadRecoveryProjection, origin, restoreOrigin, taskText, workspace]);
+  }, [beginTurn, busy, loadRecoveryProjection, origin, restoreOrigin, taskText, turnConversation, workspace]);
 
-  /** Sending a folder from this device is always its own new conversation. */
+  /** Sending a folder from this device is always its own new conversation:
+   * one Handoff that moves the folder and, when sessions are attached to
+   * the draft, lets the run there read them through this device. */
   const proposeRemoteMovement = useCallback(async (roomId: string, hostRef: string, place: ConversationPlace) => {
     const sent = taskText.trim();
     if (!roomId || !hostRef || !workspace.trim() || !sent || busy) return;
     setBusy(true); setMessage(null);
     try {
-      const proposed = await proposeRemoteNativeCodexWorkspaceMovement(hostRef, workspace.trim(), sent, roomId);
+      const conversationId = draftConversationId;
+      const proposed = await proposeRemoteNativeCodexWorkspaceMovement(hostRef, workspace.trim(), sent, roomId, conversationId);
       setMovement(proposed);
       setStatus(null);
       setTaskHostRef(hostRef);
       rememberStartedNativeTask(roomId, { taskId: proposed.taskId, hostRef, movementId: proposed.movementId });
-      beginTurn(proposed.taskId, hostRef, place, false, sent, proposed.movementId);
+      beginTurn(proposed.taskId, hostRef, place, false, sent, proposed.movementId, CODEX_AGENT_ID, conversationId);
     }
     catch (error) { setMessage(error instanceof Error ? error.message : "Maris could not prepare the workspace review."); }
     finally { setBusy(false); }
-  }, [beginTurn, busy, taskText, workspace]);
+  }, [beginTurn, busy, draftConversationId, taskText, workspace]);
 
   const approveRemoteMovement = useCallback(async (roomId: string, peerSessionId: string) => {
     if (!movement || movement.state !== "awaiting_approval" || busy) return;
@@ -993,7 +1011,7 @@ export function useNativeAgentTask(roomId: string) {
 
   const retryingResultReturn = returnRetryObservation?.roomId === roomId
     && returnRetryObservation.movement.movementId === movement?.movementId;
-  return { adoptTask, origin, prompt, pastTurns, continues, canDismiss, dismiss, capabilities, workspace, setWorkspace, taskText, setTaskText, status, movement, taskHostRef, recoveryTargetHostRef: recoveryCorrelation?.targetHostRef ?? null, recoveryTaskId: recoveryCorrelation?.taskId ?? null, message, busy, canCancel: !!cancellableTaskId, retryingResultReturn, start, startRemote, proposeRemoteMovement, approveRemoteMovement, cancel, cancelRemote, stopRecovery, reconcileRemote, retryResultReturn, revealConflictResult, discardConflictResult, refreshCapabilities, refreshRecoveryProjection };
+  return { adoptTask, origin, prompt, pastTurns, continues, draftConversationId, setDraftConversationId, canDismiss, dismiss, capabilities, workspace, setWorkspace, taskText, setTaskText, status, movement, taskHostRef, recoveryTargetHostRef: recoveryCorrelation?.targetHostRef ?? null, recoveryTaskId: recoveryCorrelation?.taskId ?? null, message, busy, canCancel: !!cancellableTaskId, retryingResultReturn, start, startRemote, proposeRemoteMovement, approveRemoteMovement, cancel, cancelRemote, stopRecovery, reconcileRemote, retryResultReturn, revealConflictResult, discardConflictResult, refreshCapabilities, refreshRecoveryProjection };
 }
 
 const BADGE_TONE: Record<LifecycleTone, string> = { neutral: "", pending: "warn", live: "live", danger: "bad", complete: "ok" };

@@ -227,7 +227,7 @@ fn a_shell_call_names_the_same_tool_and_arguments() {
 fn grants_are_per_conversation_bounded_durable_and_detached_at_once() {
     let fixture = FixtureV1::new();
     let sources = SourcesV1::with_paths(fixture.paths.clone()).unwrap();
-    let key = conversation_key(PROVIDER_CODEX, &fixture.workspace);
+    let key = conversation_key("c-1").unwrap();
     let local = |session: &str| SourceInputV1 {
         provider: PROVIDER_CLAUDE_CODE.into(),
         session_id: session.into(),
@@ -249,7 +249,7 @@ fn grants_are_per_conversation_bounded_durable_and_detached_at_once() {
     }
     assert!(sources.attach(&fixture.paths, &key, local("ffffffff-0000-0000-0000-000000000000")).is_err());
     // Another conversation has none of them.
-    assert!(sources.list(&conversation_key(PROVIDER_CLAUDE_CODE, &fixture.workspace)).is_empty());
+    assert!(sources.list(&conversation_key("c-2").unwrap()).is_empty());
     // Kept across a restart.
     let again = SourcesV1::with_paths(fixture.paths.clone()).unwrap();
     assert_eq!(again.list(&key).len(), MAX_SOURCES);
@@ -279,10 +279,14 @@ fn a_relayed_turns_token_and_record_end_with_their_task_and_device() {
     assert!(sources.token_use("relay").is_none());
     // On the device that asked: reads come back only from where it sent
     // the task, and only to that conversation's grant.
-    let key = remote_conversation_key(PROVIDER_CLAUDE_CODE, "room", "host:pc", "scope:0123456789abcdef");
-    assert_eq!(key, "claude_code@room/host:pc:scope:0123456789abcdef");
+    let key = conversation_key("remote-1").unwrap();
+    assert_eq!(key, "conv:remote-1");
     let turn = RemoteTurnSourcesV1 { key: key.clone(), note: None, digest: String::new() };
-    sources.remote_started(&turn, "task-9", "room", "host:pc");
+    sources.remote_started(&key, Some(&turn), "task-9", "room", "host:pc");
+    // Asked which session it is once, not again.
+    assert!(sources.should_ask_session("task-9"));
+    assert!(!sources.should_ask_session("task-9"));
+    assert!(!sources.should_ask_session("task-8"), "not a turn sent from here");
     assert_eq!(sources.remote_run("task-9", "room", "host:pc").as_deref(), Some(key.as_str()));
     assert!(sources.remote_run("task-9", "room", "host:other").is_none());
     assert!(sources.remote_run("task-9", "other-room", "host:pc").is_none());
@@ -303,26 +307,43 @@ fn continue_with_records_lineage_for_both_sessions_durably_and_bounded() {
         title: "Add cron parser".into(),
         location: SourceLocationV1::Local { folder: folder.clone() },
     };
-    let here = conversation_key(PROVIDER_CLAUDE_CODE, &fixture.workspace);
+    let here = conversation_key("here").unwrap();
     assert!(sources.continue_with(&fixture.paths, &here, source.clone(), "gemini", "x").is_err(), "a known Agent");
     let attached = sources.continue_with(&fixture.paths, &here, source.clone(), PROVIDER_CLAUDE_CODE, "folder \"api\" on this device").unwrap();
     assert_eq!(attached[0].id, "S1", "the source is attached too");
     // The conversation's first turn names its session.
-    sources.name_session(&here, SESSION);
-    sources.name_session(&here, "another-session");
-    // A conversation on another device continues the same session.
-    let there = remote_conversation_key(PROVIDER_CODEX, "room", "host:pc", "scope:0123456789abcdef");
+    sources.bind_turn(&here, PROVIDER_CLAUDE_CODE, &ConversationPlaceV1::Local { folder: folder.clone() }, true).unwrap();
+    assert!(sources.continue_with(&fixture.paths, &here, source.clone(), PROVIDER_CLAUDE_CODE, "again").is_err(), "a conversation that ran");
+    sources.name_session(&here, SESSION, None);
+    sources.name_session(&here, "another-session", None);
+    // A conversation on another device continues the same session, and
+    // that device names its exact session (`TaskSession`).
+    let there = conversation_key("there").unwrap();
     sources.continue_with(&fixture.paths, &there, source.clone(), PROVIDER_CODEX, "folder \"web\" on Windows PC").unwrap();
+    let remote_place = ConversationPlaceV1::Remote { room_id: "room".into(), host_ref: "host:pc".into(), workspace: "scope:0123456789abcdef".into() };
+    sources.bind_turn(&there, PROVIDER_CODEX, &remote_place, true).unwrap();
+    sources.remote_started(&there, None, "task-r", "room", "host:pc");
+    sources.remote_session("task-r", "room", "host:other", "thread-elsewhere");
+    sources.remote_session("task-r", "room", "host:pc", "thread-r");
 
     let again = SourcesV1::with_paths(fixture.paths.clone()).unwrap();
-    let of_source = again.session_lineage(PROVIDER_CODEX, "thread-1");
+    let of_source = again.session_lineage(PROVIDER_CODEX, "thread-1", None);
     assert!(of_source.continues.is_empty());
     let places: Vec<&str> = of_source.continued_in.iter().map(|entry| entry.place.as_str()).collect();
     assert_eq!(places, ["folder \"api\" on this device", "folder \"web\" on Windows PC"]);
-    let of_new = again.session_lineage(PROVIDER_CLAUDE_CODE, SESSION);
+    let of_new = again.session_lineage(PROVIDER_CLAUDE_CODE, SESSION, None);
     assert_eq!(of_new.continues.len(), 1, "named once, by the first turn");
     assert_eq!(of_new.continues[0].source.title, "Add cron parser");
-    assert!(again.session_lineage(PROVIDER_CLAUDE_CODE, "another-session").continues.is_empty());
+    assert!(again.session_lineage(PROVIDER_CLAUDE_CODE, "another-session", None).continues.is_empty());
+    // The remote conversation's own session, on that device only.
+    let of_remote = again.session_lineage(PROVIDER_CODEX, "thread-r", Some("host:pc"));
+    assert_eq!(of_remote.continues.len(), 1);
+    assert_eq!(of_remote.continues[0].session_host.as_deref(), Some("host:pc"));
+    assert!(again.session_lineage(PROVIDER_CODEX, "thread-r", None).continues.is_empty(), "not a session of this device");
+    assert!(again.session_lineage(PROVIDER_CODEX, "thread-elsewhere", Some("host:other")).continues.is_empty(), "only the device it was sent to");
+    assert!(again.session_matches(&there, "thread-r", Some("host:pc")));
+    assert!(!again.session_matches(&there, "thread-other", Some("host:pc")));
+    assert!(!again.session_matches(&there, "thread-r", None));
     assert_eq!(again.conversation_lineage(&there).unwrap().place, "folder \"web\" on Windows PC");
     // What the renderer gets carries no conversation key.
     let shown = serde_json::to_value(&of_source).unwrap();
@@ -332,14 +353,14 @@ fn continue_with_records_lineage_for_both_sessions_durably_and_bounded() {
     again.forget_remote("room", None).unwrap();
     assert!(again.conversation_lineage(&there).is_none());
     assert!(again.list(&there).is_empty());
-    assert_eq!(SourcesV1::with_paths(fixture.paths.clone()).unwrap().session_lineage(PROVIDER_CODEX, "thread-1").continued_in.len(), 1);
+    assert_eq!(SourcesV1::with_paths(fixture.paths.clone()).unwrap().session_lineage(PROVIDER_CODEX, "thread-1", None).continued_in.len(), 1);
 
     // At most MAX_LINEAGE are kept, the oldest going first.
     for n in 0..MAX_LINEAGE {
-        let key = conversation_key(PROVIDER_CODEX, &fixture.workspace.join(format!("{n}")));
+        let key = conversation_key(&format!("n{n}")).unwrap();
         again.continue_with(&fixture.paths, &key, source.clone(), PROVIDER_CODEX, &format!("place {n}")).unwrap();
     }
-    let kept = SourcesV1::with_paths(fixture.paths.clone()).unwrap().session_lineage(PROVIDER_CODEX, "thread-1").continued_in;
+    let kept = SourcesV1::with_paths(fixture.paths.clone()).unwrap().session_lineage(PROVIDER_CODEX, "thread-1", None).continued_in;
     assert_eq!(kept.len(), MAX_LINEAGE);
     assert_eq!(kept[0].place, "place 0");
 }
@@ -360,7 +381,7 @@ fn the_tools_give_an_agents_shell_the_same_calls() {
 fn a_bridge_that_ends_takes_its_remote_sources_with_it() {
     let fixture = FixtureV1::new();
     let sources = SourcesV1::with_paths(fixture.paths.clone()).unwrap();
-    let key = conversation_key(PROVIDER_CODEX, &fixture.workspace);
+    let key = conversation_key("here").unwrap();
     let remote = |host: &str| SourceInputV1 {
         provider: PROVIDER_CODEX.into(),
         session_id: format!("thread-{}", host.trim_start_matches("host:")),
@@ -382,8 +403,9 @@ fn a_bridge_that_ends_takes_its_remote_sources_with_it() {
     sources.forget_remote("room", None).unwrap();
     assert!(sources.list(&key).is_empty());
     // A conversation on a device of that Bridge goes with it.
-    let there = remote_conversation_key(PROVIDER_CODEX, "room", "host:a", "scope:0123456789abcdef");
-    let elsewhere = remote_conversation_key(PROVIDER_CODEX, "room-2", "host:a", "scope:0123456789abcdef");
+    let there = conversation_key("there").unwrap();
+    let elsewhere = conversation_key("elsewhere").unwrap();
+    let on = |room: &str| ConversationPlaceV1::Remote { room_id: room.into(), host_ref: "host:a".into(), workspace: "scope:0123456789abcdef".into() };
     let local = SourceInputV1 {
         provider: PROVIDER_CODEX.into(),
         session_id: "thread-1".into(),
@@ -392,6 +414,8 @@ fn a_bridge_that_ends_takes_its_remote_sources_with_it() {
     };
     sources.attach(&fixture.paths, &there, local.clone()).unwrap();
     sources.attach(&fixture.paths, &elsewhere, local).unwrap();
+    sources.bind_turn(&there, PROVIDER_CODEX, &on("room"), true).unwrap();
+    sources.bind_turn(&elsewhere, PROVIDER_CODEX, &on("room-2"), true).unwrap();
     sources.forget_remote("room", Some("host:b")).unwrap();
     assert_eq!(sources.list(&there).len(), 1);
     sources.forget_remote("room", Some("host:a")).unwrap();
@@ -446,4 +470,97 @@ fn the_tools_are_bound_to_each_harness_for_this_process_only() {
     );
     let codex = tools.codex_overrides();
     assert!(codex.contains(&r#"mcp_servers.maris.default_tools_approval_mode="approve""#.to_owned()));
+}
+
+#[test]
+fn a_grant_belongs_to_one_conversation_its_agent_place_and_session() {
+    let fixture = FixtureV1::new();
+    let sources = SourcesV1::with_paths(fixture.paths.clone()).unwrap();
+    let folder = fixture.workspace.to_string_lossy().into_owned();
+    let here = ConversationPlaceV1::Local { folder: folder.clone() };
+    let input = SourceInputV1 {
+        provider: PROVIDER_CLAUDE_CODE.into(),
+        session_id: SESSION.into(),
+        title: String::new(),
+        location: SourceLocationV1::Local { folder: folder.clone() },
+    };
+    for wrong in ["", " ", "a/b", "a b", "x\ny", &"x".repeat(201)] {
+        assert!(conversation_key(wrong).is_err(), "{wrong:?}");
+    }
+    let first = conversation_key("first").unwrap();
+    let second = conversation_key("second").unwrap();
+    sources.attach(&fixture.paths, &first, input).unwrap();
+    // Another conversation of the same Agent in the same folder inherits
+    // nothing.
+    sources.bind_turn(&second, PROVIDER_CODEX, &here, true).unwrap();
+    assert!(sources.list(&second).is_empty());
+    // Bound by its first turn: another Agent or place is refused.
+    sources.bind_turn(&first, PROVIDER_CODEX, &here, true).unwrap();
+    assert!(sources.bind_turn(&first, PROVIDER_CLAUDE_CODE, &here, false).is_err(), "another Agent");
+    let moved = ConversationPlaceV1::Moved { room_id: "room".into(), host_ref: "host:pc".into(), folder: folder.clone() };
+    assert!(sources.bind_turn(&first, PROVIDER_CODEX, &moved, false).is_err(), "another place");
+    let elsewhere = ConversationPlaceV1::Local { folder: "/elsewhere".into() };
+    assert!(sources.bind_turn(&first, PROVIDER_CODEX, &elsewhere, false).is_err(), "another folder");
+    sources.bind_turn(&first, PROVIDER_CODEX, &here, false).unwrap();
+    // Then to its session: a new conversation reusing it is refused, and a
+    // run in another session reads nothing.
+    sources.name_session(&first, "thread-1", None);
+    sources.name_session(&first, "thread-2", None);
+    assert!(sources.bind_turn(&first, PROVIDER_CODEX, &here, true).is_err(), "a new conversation");
+    sources.bind_turn(&first, PROVIDER_CODEX, &here, false).unwrap();
+    assert!(sources.session_matches(&first, "thread-1", None));
+    assert!(!sources.session_matches(&first, "thread-2", None));
+    assert!(!sources.session_matches(&first, "thread-1", Some("host:pc")));
+    // A session reported from a device does not bind a local conversation.
+    sources.name_session(&second, "thread-9", Some(("room", "host:pc")));
+    assert!(sources.session_matches(&second, "anything", None), "nothing to bind: no sources");
+    // Detaching everything and attaching again keeps it that conversation's.
+    sources.detach(&first, None).unwrap();
+    assert!(sources.list(&first).is_empty());
+    let input = SourceInputV1 {
+        provider: PROVIDER_CLAUDE_CODE.into(),
+        session_id: SESSION.into(),
+        title: String::new(),
+        location: SourceLocationV1::Local { folder: folder.clone() },
+    };
+    sources.attach(&fixture.paths, &first, input).unwrap();
+    assert!(!sources.session_matches(&first, "thread-2", None));
+    // The binding is kept across a restart.
+    let again = SourcesV1::with_paths(fixture.paths.clone()).unwrap();
+    assert!(again.session_matches(&first, "thread-1", None));
+    assert!(!again.session_matches(&first, "thread-2", None));
+    assert!(again.bind_turn(&first, PROVIDER_CLAUDE_CODE, &here, false).is_err());
+}
+
+#[test]
+fn a_grant_keyed_by_agent_and_folder_is_dropped_not_inherited() {
+    let fixture = FixtureV1::new();
+    let old = json!({"sources": [{"id": "S1", "provider": "codex", "sessionId": "thread-1", "title": "", "location": {"kind": "local", "folder": "/work"}, "attachedAt": 1}]});
+    storage::save_source_grant(&fixture.paths, "codex:/work/api", Some(&old.to_string())).unwrap();
+    let sources = SourcesV1::with_paths(fixture.paths.clone()).unwrap();
+    assert!(sources.grants.lock().is_empty());
+    assert!(storage::load_source_grants(&fixture.paths).unwrap().is_empty(), "deleted, not kept");
+}
+
+#[test]
+fn drafts_that_never_ran_are_evicted_before_conversations_that_did() {
+    let fixture = FixtureV1::new();
+    let sources = SourcesV1::with_paths(fixture.paths.clone()).unwrap();
+    let folder = fixture.workspace.to_string_lossy().into_owned();
+    let input = SourceInputV1 {
+        provider: PROVIDER_CLAUDE_CODE.into(),
+        session_id: SESSION.into(),
+        title: String::new(),
+        location: SourceLocationV1::Local { folder: folder.clone() },
+    };
+    let ran = conversation_key("ran").unwrap();
+    sources.attach(&fixture.paths, &ran, input.clone()).unwrap();
+    sources.bind_turn(&ran, PROVIDER_CODEX, &ConversationPlaceV1::Local { folder }, true).unwrap();
+    for n in 1..MAX_CONVERSATIONS {
+        sources.attach(&fixture.paths, &conversation_key(&format!("draft-{n}")).unwrap(), input.clone()).unwrap();
+    }
+    sources.attach(&fixture.paths, &conversation_key("one-more").unwrap(), input).unwrap();
+    assert_eq!(sources.grants.lock().len(), MAX_CONVERSATIONS);
+    assert_eq!(sources.list(&ran).len(), 1, "the conversation that ran is kept");
+    assert_eq!(storage::load_source_grants(&fixture.paths).unwrap().len(), MAX_CONVERSATIONS);
 }

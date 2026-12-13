@@ -41,13 +41,13 @@ fn a_local_run_end_is_told_with_its_leftover_commands_and_other_runs_are_not() {
         ("b", NativeAgentTaskStateV1::Failed, None, "failed"),
         ("c", NativeAgentTaskStateV1::Interrupted, Some("native_agent_outcome_unknown"), "unknown"),
     ] {
-        runs.local.lock().insert(task.into(), LocalRunV1 { provider: ProviderV1::Codex, workspace: PathBuf::from("/work/api") });
+        runs.local.lock().insert(task.into(), LocalRunV1 { provider: ProviderV1::Codex, workspace: PathBuf::from("/work/api"), conversation: None });
         let items = runs.ended(&ended(task, state, code));
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].kind, kind);
         assert_eq!(items[0].place, "api");
         assert!(runs.local.lock().get(task).is_none(), "told once");
     }
-    runs.local.lock().insert("d".into(), LocalRunV1 { provider: ProviderV1::ClaudeCode, workspace: PathBuf::from("/work/web") });
+    runs.local.lock().insert("d".into(), LocalRunV1 { provider: ProviderV1::ClaudeCode, workspace: PathBuf::from("/work/web"), conversation: None });
     assert!(runs.ended(&ended("d", NativeAgentTaskStateV1::Cancelled, None)).is_empty(), "the user stopped it");
 }

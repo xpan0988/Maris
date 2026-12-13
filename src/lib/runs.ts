@@ -121,23 +121,28 @@ export interface SourceInput {
 /** At most this many sessions per conversation. */
 export const MAX_SOURCES = 8;
 
-/** A conversation the grant belongs to: one Agent in one folder, on this
- * device (`host` absent) or on a paired device, where `workspace` is the
- * folder's share reference (or its full path there). The grant is kept on
- * this device either way; a turn there reads through this device. */
-export interface ConversationHost { roomId: string; hostRef: string }
-
-export function listConversationSources(provider: AgentProvider, workspace: string, host: ConversationHost | null = null): Promise<Source[]> {
-  return invoke("list_conversation_sources", { provider, workspace, host });
+/** A conversation's grant is keyed by the id this device's view made for
+ * that one conversation (`newConversationId`), never by its Agent, folder or
+ * device: a new conversation in the same place inherits nothing. Its first
+ * turn with sources binds it to that Agent and place, and the session the
+ * turn ran in (on this device or the paired one) binds it for good. The
+ * grant is kept on this device either way; a turn elsewhere reads through
+ * this device. */
+export function newConversationId(): string {
+  return crypto.randomUUID();
 }
 
-export function attachConversationSource(provider: AgentProvider, workspace: string, source: SourceInput, host: ConversationHost | null = null): Promise<Source[]> {
-  return invoke("attach_conversation_source", { provider, workspace, host, source });
+export function listConversationSources(conversationId: string): Promise<Source[]> {
+  return invoke("list_conversation_sources", { conversationId });
+}
+
+export function attachConversationSource(conversationId: string, source: SourceInput): Promise<Source[]> {
+  return invoke("attach_conversation_source", { conversationId, source });
 }
 
 /** Detaches one source (`id`), or every source of the conversation. */
-export function detachConversationSource(provider: AgentProvider, workspace: string, id: string | null, host: ConversationHost | null = null): Promise<Source[]> {
-  return invoke("detach_conversation_source", { provider, workspace, host, id });
+export function detachConversationSource(conversationId: string, id: string | null): Promise<Source[]> {
+  return invoke("detach_conversation_source", { conversationId, id });
 }
 
 /** That a conversation continues a session (Continue with…), as this
@@ -149,26 +154,31 @@ export interface Lineage {
   provider: AgentProvider;
   /** Where it runs, as the user chose it. */
   place: string;
-  /** Its native session, once a turn on this device named it. */
+  /** Its native session, once its first turn named it: on this device, or
+   * (`sessionHost`) on the paired device it ran on, which told this device. */
   sessionId: string | null;
+  sessionRoom?: string | null;
+  sessionHost?: string | null;
   /** The session it continues. */
   source: Source;
 }
 
 export interface SessionLineage { continues: Lineage[]; continuedIn: Lineage[] }
 
-/** Continue with…: attaches `source` to the chosen conversation and records
- * that it continues it. `place` names where, for the lineage shown. */
-export function continueSessionWith(provider: AgentProvider, workspace: string, host: ConversationHost | null, place: string, source: SourceInput): Promise<Source[]> {
-  return invoke("continue_session_with", { provider, workspace, host, place, source });
+/** Continue with…: attaches `source` to the new conversation
+ * `conversationId` (with `provider`) and records that it continues it.
+ * `place` names where, for the lineage shown. */
+export function continueSessionWith(conversationId: string, provider: AgentProvider, place: string, source: SourceInput): Promise<Source[]> {
+  return invoke("continue_session_with", { conversationId, provider, place, source });
 }
 
-export function getSessionLineage(provider: AgentProvider, sessionId: string): Promise<SessionLineage> {
-  return invoke("get_session_lineage", { provider, sessionId });
+/** `hostRef`: the paired device the session is on; null for this device. */
+export function getSessionLineage(provider: AgentProvider, sessionId: string, hostRef: string | null = null): Promise<SessionLineage> {
+  return invoke("get_session_lineage", { provider, sessionId, hostRef });
 }
 
-export function getConversationLineage(provider: AgentProvider, workspace: string, host: ConversationHost | null = null): Promise<Lineage | null> {
-  return invoke("get_conversation_lineage", { provider, workspace, host });
+export function getConversationLineage(conversationId: string): Promise<Lineage | null> {
+  return invoke("get_conversation_lineage", { conversationId });
 }
 
 /** Where a source is, in words. */

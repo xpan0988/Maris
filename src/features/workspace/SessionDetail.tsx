@@ -189,7 +189,7 @@ export function SessionConversation({ roomId, agent, peers, members, target, ses
     {view ? <AgentConfigSummary strip config={view.agentConfig} agentName={providerLabel(view.provider)} hostName={hostName === "this device" ? "This device" : hostName} label="this session" unreported={`${hostName === "this device" ? "This device" : hostName} reported no model for it.`} /> : null}
     {details && snapshot ? <SessionDetails snapshot={snapshot} hostName={hostName} /> : null}
     <ConversationThread follow={`${shown?.recent.length}:${agent.pastTurns.length}:${agent.status?.state}:${ours}`}>
-      {view ? <SessionLineageLine provider={view.provider} sessionId={view.sessionId} /> : null}
+      {view ? <SessionLineageLine provider={view.provider} sessionId={view.sessionId} hostRef={target === "local" ? null : target} /> : null}
       {shown ? <SessionHistory snapshot={shown} hostName={hostName} /> : message ? <SystemLine tone="bad">{message}</SystemLine> : <SystemLine>Reading the session on {hostName}…</SystemLine>}
       {ours ? <>
         {agent.pastTurns.map((turn) => <PastTurnView key={turn.taskId} turn={turn} hostName={hostName} />)}

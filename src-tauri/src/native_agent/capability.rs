@@ -473,9 +473,11 @@ pub(crate) trait NativeCapabilityAdapterV1: Send + Sync {
 }
 
 /// One native session as session discovery names it: its provider
-/// (`claude_code`, `codex`) and the provider's own id. Host-private: given
-/// only to this Host's own renderer, for tasks this Host's user started,
-/// never over a Bridge.
+/// (`claude_code`, `codex`) and the provider's own id. Given only to the
+/// owner of the conversation it belongs to: this Host's own renderer, for
+/// tasks this Host's user started, or the one paired device that started
+/// that conversation here, for its own task (`TaskSession`). It reads and
+/// grants nothing.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct NativeSessionRefV1 {
@@ -484,6 +486,18 @@ pub(crate) struct NativeSessionRefV1 {
 }
 
 impl NativeSessionRefV1 {
+    /// A session another Host named, when it is one session discovery
+    /// could name.
+    pub(crate) fn named(provider: &str, session_id: &str) -> Option<Self> {
+        let provider = match provider {
+            crate::native_agent::sessions::PROVIDER_CODEX => crate::native_agent::sessions::PROVIDER_CODEX,
+            crate::native_agent::sessions::PROVIDER_CLAUDE_CODE => crate::native_agent::sessions::PROVIDER_CLAUDE_CODE,
+            _ => return None,
+        };
+        (!session_id.is_empty() && session_id.len() <= 64 && session_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+            .then(|| Self { provider, session_id: session_id.to_owned() })
+    }
+
     /// The id under `field` of a continuation, when it is one an id can be.
     pub(super) fn from_continuation(
         provider: &'static str,

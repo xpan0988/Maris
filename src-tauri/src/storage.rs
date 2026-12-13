@@ -1376,6 +1376,18 @@ pub(crate) enum PinModeV1 {
     Add,
 }
 
+/// Withdraws an invitation into a Bridge that its device never joined:
+/// the pin goes only if no session of that device was ever recorded there.
+pub(crate) fn withdraw_unjoined_bridge_peer_pin(paths: &AppPaths, room_id: &str, peer_host_ref: &str) -> AppResult<bool> {
+    let conn = connection(paths)?;
+    let removed = conn.execute(
+        "DELETE FROM bridge_peer_pins WHERE room_id = ?1 AND peer_host_ref = ?2
+            AND NOT EXISTS(SELECT 1 FROM bridge_peers WHERE room_id = ?1 AND logical_host_ref = ?2)",
+        params![room_id, peer_host_ref],
+    )?;
+    Ok(removed > 0)
+}
+
 /// A Bridge contains this Host and up to five pinned peers.
 const MAX_BRIDGE_PEERS: i64 = 5;
 

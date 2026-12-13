@@ -1,3 +1,4 @@
+import { isPairTicket } from "./lib/bridgeAddress";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useEffect, useRef, useState } from "react";
@@ -16,6 +17,7 @@ import {
   getRoom,
   joinRoom,
   joinRoomAt,
+  joinRoomAcrossInternet,
   listNearbyDevices,
   listRoomItems,
   listRooms,
@@ -1413,7 +1415,9 @@ function App() {
   }
 
   async function handleJoinBridge(code: string, address?: string) {
-    const room = address ? await joinRoomAt(code, address) : await joinRoom(code);
+    const room = address && isPairTicket(address)
+      ? await joinRoomAcrossInternet(code, address.trim())
+      : address ? await joinRoomAt(code, address) : await joinRoom(code);
     await openRoom(room);
   }
 

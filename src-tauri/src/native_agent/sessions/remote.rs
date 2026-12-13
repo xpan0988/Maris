@@ -79,6 +79,11 @@ pub(crate) enum RemoteSessionOperationV1 {
     /// asking one (`task_id`), on the sessions it granted that turn: only
     /// while that task runs on exactly that device (`crate::sources`).
     Relay,
+    /// The native session (provider and id) of a conversation task the
+    /// asking device started here (`task_id`), once its Agent confirmed it:
+    /// answered only to that device, for its own task. It lets that device
+    /// tie its conversation to the session (lineage); it reads nothing.
+    TaskSession,
 }
 
 /// Longest folder a requester may name.
@@ -326,6 +331,36 @@ pub(crate) struct RemoteSessionResponseV1 {
     /// `Read`: the tool's answer, or why it could not answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) text: Option<String>,
+    /// `TaskSession`: the task's native session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) task_session: Option<RemoteTaskSessionV1>,
+}
+
+/// The native session a task runs in, as `TaskSession` answers it.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct RemoteTaskSessionV1 {
+    pub(crate) provider: String,
+    pub(crate) session_id: String,
+}
+
+impl RemoteTaskSessionV1 {
+    pub(crate) fn is_valid(&self) -> bool {
+        valid_provider(&self.provider) && valid_session_id(&self.session_id)
+    }
+}
+
+/// The answer to `TaskSession`: the session, or `NotFound` (not that
+/// device's task here, or no session confirmed yet).
+pub(crate) fn task_session_answer(
+    query: &RemoteSessionQueryV1,
+    local_host_ref: &str,
+    session: Option<RemoteTaskSessionV1>,
+) -> RemoteSessionResponseV1 {
+    let outcome = if session.is_some() { RemoteSessionOutcomeV1::Ok } else { RemoteSessionOutcomeV1::NotFound };
+    let mut answer = response(query, local_host_ref, outcome, &[]);
+    answer.task_session = session;
+    answer
 }
 
 fn invalid<T>(message: &str) -> AppResult<T> {
@@ -412,8 +447,21 @@ pub(crate) fn validate_query(query: &RemoteSessionQueryV1) -> AppResult<()> {
     }
     let relaying = query.operation == RemoteSessionOperationV1::Relay;
     let reading = query.operation == RemoteSessionOperationV1::Read;
-    if (reading || relaying) != query.tool.is_some() || (reading || relaying) != query.arguments.is_some() || relaying != query.task_id.is_some() {
+    let task_session = query.operation == RemoteSessionOperationV1::TaskSession;
+    if (reading || relaying) != query.tool.is_some()
+        || (reading || relaying) != query.arguments.is_some()
+        || (relaying || task_session) != query.task_id.is_some()
+    {
         return invalid("Invalid native session query.");
+    }
+    if task_session
+        && (query.task_id.as_deref().is_none_or(|task| task.is_empty() || task.len() > 128 || task.chars().any(char::is_control))
+            || query.provider.is_some()
+            || query.session_id.is_some()
+            || query.scope_ref.is_some()
+            || query.text.is_some())
+    {
+        return invalid("Asking for a task's session names only the task.");
     }
     if relaying {
         let arguments = query.arguments.as_ref().expect("checked");
@@ -511,6 +559,7 @@ pub(crate) fn validate_response(response: &RemoteSessionResponseV1) -> AppResult
             .text
             .as_deref()
             .is_some_and(|text| text.len() > crate::sources::MAX_ANSWER_BYTES)
+        || response.task_session.as_ref().is_some_and(|session| !session.is_valid())
     {
         return invalid("Invalid native session answer.");
     }
@@ -801,6 +850,7 @@ fn response(
         detail: None,
         models: None,
         text: None,
+        task_session: None,
     }
 }
 
@@ -877,8 +927,9 @@ pub(crate) fn answer(
     if query.operation == RemoteSessionOperationV1::Read {
         return read_source(query, scopes, claude, codex, local_host_ref);
     }
-    if query.operation == RemoteSessionOperationV1::Relay {
-        // Answered with this device's grants (`relay_answer`), never here.
+    if matches!(query.operation, RemoteSessionOperationV1::Relay | RemoteSessionOperationV1::TaskSession) {
+        // Answered from this device's own records of the asking device's
+        // runs (`relay_answer`, `task_session_answer`), never here.
         return response(query, local_host_ref, RemoteSessionOutcomeV1::NotAuthorized, scopes);
     }
     let selected: Vec<SessionReadScopeV1> = scopes
@@ -946,7 +997,8 @@ pub(crate) fn answer(
         | RemoteSessionOperationV1::OpenFolder
         | RemoteSessionOperationV1::Models
         | RemoteSessionOperationV1::Read
-        | RemoteSessionOperationV1::Relay => {}
+        | RemoteSessionOperationV1::Relay
+        | RemoteSessionOperationV1::TaskSession => {}
         RemoteSessionOperationV1::Inspect => {
             let provider = query.provider.as_deref().unwrap_or_default();
             let session_id = query.session_id.as_deref().unwrap_or_default();

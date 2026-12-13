@@ -571,6 +571,11 @@ pub(crate) struct NativeAgentWorkspacePrepareV1 {
     pub(crate) source_object: crate::bridge_plan_v2::ManagedObjectRevisionV2,
     pub(crate) source_digest: String,
     pub(crate) source_bytes: u64,
+    /// The requesting device holds sessions this run's Agent may read
+    /// (`crate::sources`, relay): sent only to a Host whose Codex
+    /// advertises `SOURCES_PROTOCOL`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) sources: bool,
 }
 
 /// Transfer metadata for the existing encrypted file transport.  The two
@@ -762,6 +767,9 @@ struct LocalMovementSourceV1 {
     object: crate::bridge_plan_v2::ManagedObjectRevisionV2,
     task: String,
     resume: bool,
+    /// Its run's Agent may read sessions this device holds (relay).
+    #[serde(default)]
+    sources: bool,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -1588,6 +1596,13 @@ pub(crate) struct NativeAgentServiceV1 {
     /// The native session of each conversation task this Host's own user
     /// started, for this Host's renderer only.
     local_task_sessions: LocalTaskSessionsV1,
+    /// The native session of each conversation task a paired device asked
+    /// this Host to run: told only to that device, for its own task
+    /// (`TaskSession`). Process-local.
+    peer_task_sessions: LocalTaskSessionsV1,
+    /// The native session each task this device sent to a paired Host runs
+    /// in, as that Host answered (`TaskSession`). Process-local.
+    remote_task_sessions: HashMap<String, NativeSessionRefV1>,
     /// The device, proven in its session, that requested each Bridge task:
     /// the only one whose user may decide that task's native requests.
     /// Process-local; a restart never resumes a native turn.
@@ -1665,6 +1680,8 @@ impl NativeAgentServiceV1 {
             full_access_tasks: HashSet::new(),
             task_conversations: HashMap::new(),
             local_task_sessions: Arc::default(),
+            peer_task_sessions: Arc::default(),
+            remote_task_sessions: HashMap::new(),
             task_requesters: HashMap::new(),
             workspace_movements: HashMap::new(),
             durable_paths: None,
@@ -2478,6 +2495,50 @@ impl NativeAgentServiceV1 {
         self.local_task_sessions.lock().ok()?.get(task_id).cloned()
     }
 
+    /// The session of a conversation task `peer_host_ref` on `bridge_id`
+    /// asked this Host to run: for exactly that device, nothing else.
+    pub(crate) fn peer_task_native_session(&self, task_id: &str, bridge_id: &str, peer_host_ref: &str) -> Option<NativeSessionRefV1> {
+        let requester = self.task_requesters.get(task_id)?;
+        if requester.bridge_id != bridge_id || requester.peer_host_ref != peer_host_ref {
+            return None;
+        }
+        self.peer_task_sessions.lock().ok()?.get(task_id).cloned()
+    }
+
+    /// The session a task this device sent to `target_host_ref` runs in, as
+    /// that Host answered.
+    pub(crate) fn remote_task_native_session(&self, task_id: &str) -> Option<NativeSessionRefV1> {
+        self.remote_task_sessions.get(task_id).cloned()
+    }
+
+    /// The Host a task this device sent runs on: (Bridge, HostRef).
+    pub(crate) fn remote_task_host(&self, task_id: &str) -> Option<(String, String)> {
+        Some((self.task_bridges.get(task_id)?.clone(), self.remote_targets.get(task_id)?.clone()))
+    }
+
+    /// Records what `target_host_ref` answered about the session of a task
+    /// this device sent it; only for that task on that Host, and only once.
+    pub(crate) fn record_remote_task_session(&mut self, task_id: &str, bridge_id: &str, target_host_ref: &str, session: NativeSessionRefV1) -> bool {
+        if self.remote_task_host(task_id).as_ref().map(|(bridge, host)| (bridge.as_str(), host.as_str())) != Some((bridge_id, target_host_ref)) {
+            return false;
+        }
+        if self.remote_task_sessions.len() >= 512 && !self.remote_task_sessions.contains_key(task_id) {
+            let tasks = self.tasks.lock().ok();
+            let ended: Vec<String> = self
+                .remote_task_sessions
+                .keys()
+                .filter(|task| tasks.as_ref().is_none_or(|tasks| tasks.get(*task).is_none_or(|status| !matches!(status.state, NativeAgentTaskStateV1::Queued | NativeAgentTaskStateV1::Running))))
+                .cloned()
+                .collect();
+            drop(tasks);
+            for task in ended {
+                self.remote_task_sessions.remove(&task);
+            }
+        }
+        self.remote_task_sessions.entry(task_id.to_owned()).or_insert(session);
+        true
+    }
+
     /// Session discovery's sources, taken under the service lock and used
     /// after the caller releases it: discovery launches bounded read-only
     /// processes. The threads Pastey's own app-servers have open are named,
@@ -2624,6 +2685,7 @@ impl NativeAgentServiceV1 {
                     object: source_object,
                     task: task.into(),
                     resume,
+                    sources: false,
                 }),
                 prepared_remote: None,
                 task_workspace: None,
@@ -2691,6 +2753,24 @@ impl NativeAgentServiceV1 {
             service.persist_envelope(task_id, None)?;
             Ok(status)
         })
+    }
+
+    /// The run of a movement still awaiting its Review may read sessions
+    /// this device holds (`crate::sources`): its prepare says so, and the
+    /// Host binds the relayed tools to exactly that task.
+    pub(crate) fn mark_movement_sources(&mut self, movement_id: &str) -> AppResult<()> {
+        let record = self.workspace_movements.get_mut(movement_id).ok_or_else(|| {
+            AppError::InvalidInput("Native Agent workspace movement is unavailable.".into())
+        })?;
+        if record.status.state != NativeAgentWorkspaceMovementStateV1::AwaitingApproval {
+            return invalid("Native Agent workspace movement is not awaiting Review approval.");
+        }
+        let source = record.source.as_mut().ok_or_else(|| {
+            AppError::InvalidInput("Native Agent movement source is unavailable on this Host.".into())
+        })?;
+        source.sources = true;
+        let task_id = record.status.task_id.clone();
+        self.persist_envelope(&task_id, None)
     }
 
     /// Revalidates the approved source and frames it with the established
@@ -2771,6 +2851,7 @@ impl NativeAgentServiceV1 {
             source_object: source.object.clone(),
             source_digest: source.baseline.digest.clone(),
             source_bytes: source.baseline.byte_count,
+            sources: source.sources,
         };
         let metadata = NativeAgentWorkspaceTransferV1 {
             schema_version: NATIVE_AGENT_WORKSPACE_MOVEMENT_SCHEMA.into(),
@@ -5192,13 +5273,7 @@ impl NativeAgentServiceV1 {
         if expires_at <= now {
             return invalid("Native Agent Bridge session has expired.");
         }
-        if self
-            .pending_reviews
-            .values()
-            .filter(|pending| pending.binding.bridge_id == binding.bridge_id)
-            .count()
-            >= admission::MAX_PENDING_REVIEWS_PER_BRIDGE
-        {
+        if self.review_capacity_reached(&binding.bridge_id, binding.peer_host_ref.as_str()) {
             return invalid("Too many native capability invocations are awaiting Review.");
         }
         let status = match &continuation {
@@ -5509,13 +5584,14 @@ impl NativeAgentServiceV1 {
         }
     }
 
-    /// Whether `bridge_id` holds as many Reviews as it may.
-    pub(crate) fn review_capacity_reached(&self, bridge_id: &str) -> bool {
+    /// Whether `peer_host_ref` on `bridge_id` holds as many Reviews as it
+    /// may. Other devices of that Bridge keep their own.
+    pub(crate) fn review_capacity_reached(&self, bridge_id: &str, peer_host_ref: &str) -> bool {
         self.pending_reviews
             .values()
-            .filter(|pending| pending.binding.bridge_id == bridge_id)
+            .filter(|pending| pending.binding.bridge_id == bridge_id && pending.binding.peer_host_ref.as_str() == peer_host_ref)
             .count()
-            >= admission::MAX_PENDING_REVIEWS_PER_BRIDGE
+            >= admission::MAX_PENDING_REVIEWS_PER_PEER
     }
 
     /// Reviews of invocations `bridge_id`'s peers asked of this Host, by
@@ -5527,7 +5603,7 @@ impl NativeAgentServiceV1 {
                 .values()
                 .filter(|pending| pending.binding.bridge_id == bridge_id)
                 .count(),
-            limit: admission::MAX_PENDING_REVIEWS_PER_BRIDGE,
+            limit: admission::MAX_PENDING_REVIEWS_PER_PEER,
             ..NativeReviewCountsV1::default()
         };
         let Ok(tasks) = self.tasks.lock() else {
@@ -5700,7 +5776,19 @@ impl NativeAgentServiceV1 {
                 // (`set_task_tools`, after `crate::sources::prepare_relay`).
                 tools,
             }),
-            None => None,
+            // A received workspace keeps no conversation past its movement,
+            // but its run may still read the sessions its requester holds:
+            // the run's own key, never saved, carries only those tools.
+            None => match (movement_id, tools, prepared.conversation.as_ref()) {
+                (Some(movement_id), Some(tools), Some(prepared_conversation)) => Some(NativeConversationV1 {
+                    key: format!("movement\n{movement_id}"),
+                    continue_existing: prepared_conversation.continue_existing,
+                    continuation: None,
+                    execution: None,
+                    tools: Some(tools),
+                }),
+                _ => None,
+            },
         };
         let started = adapter.start(task_id, input, native_conversation)?;
         log_native_lifecycle(
@@ -5749,10 +5837,15 @@ impl NativeAgentServiceV1 {
             self.task_recoveries.insert(task_id.clone(), recovery);
         }
         self.persist_envelope(&task_id, Some(&prepared.identity_digest))?;
-        let local_session = conversation
-            .as_ref()
-            .filter(|(binding, _)| binding.owner == NativeConversationOwnerV1::Local)
-            .map(|_| (adapter.clone(), self.local_task_sessions.clone()));
+        // The session a conversation runs in is kept for its owner: this
+        // Host's renderer, or the one paired device that asked for it.
+        let local_session = conversation.as_ref().map(|(binding, _)| {
+            let sessions = match binding.owner {
+                NativeConversationOwnerV1::Local => self.local_task_sessions.clone(),
+                NativeConversationOwnerV1::Peer { .. } => self.peer_task_sessions.clone(),
+            };
+            (adapter.clone(), sessions)
+        });
         let progress = ObservedTaskProgressV1 {
             tasks: self.tasks.clone(),
             task_id: task_id.clone(),
@@ -11425,6 +11518,7 @@ done
                         source_object: movement_object(),
                         source_digest: identity.digest.clone(),
                         source_bytes: identity.byte_count,
+                        sources: false,
                     },
                 )
                 .unwrap();
@@ -12398,6 +12492,147 @@ done
         assert!(launch.contains(r#"-c mcp_servers.maris.args=["--maris-sources","/data/source-tools/abc.json"]"#), "{launch}");
         assert!(launch.contains(r#"-c mcp_servers.maris.default_tools_approval_mode="approve""#), "{launch}");
         assert!(launch.ends_with("--stdio"), "{launch}");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /// Review capacity is each paired device's own: one device of a
+    /// multi-peer Bridge filling its Reviews never refuses another's.
+    #[test]
+    fn review_capacity_is_per_device_of_a_bridge() {
+        let mut service = NativeAgentServiceV1::default();
+        let binding = |peer: &str| {
+            HostSessionBinding::new(
+                "bridge-trio",
+                crate::host_identity::HostRef::from_device_id("this-host").unwrap(),
+                crate::host_identity::HostRef::from_device_id(peer).unwrap(),
+                "local-session",
+                &format!("{peer}-session"),
+                &format!("{peer}-route"),
+                crate::storage::now_ts() + 3_600,
+            )
+            .unwrap()
+        };
+        let (a, b) = (binding("device-a"), binding("device-b"));
+        let root = std::env::temp_dir().join(format!("pastey-review-capacity-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let input = capability::codex::codex_input(&root.canonicalize().unwrap(), "x", false).unwrap();
+        let now = crate::storage::now_ts();
+        for n in 0..admission::MAX_PENDING_REVIEWS_PER_PEER {
+            service
+                .hold_for_review(&a, CODEX_CAPABILITY_ID, &format!("task-a-{n}"), &input, NativeInvocationContinuationV1::Direct, now)
+                .unwrap();
+        }
+        assert!(service.review_capacity_reached("bridge-trio", a.peer_host_ref.as_str()));
+        assert!(service
+            .hold_for_review(&a, CODEX_CAPABILITY_ID, "task-a-more", &input, NativeInvocationContinuationV1::Direct, now)
+            .is_err());
+        assert!(!service.review_capacity_reached("bridge-trio", b.peer_host_ref.as_str()));
+        service
+            .hold_for_review(&b, CODEX_CAPABILITY_ID, "task-b-0", &input, NativeInvocationContinuationV1::Direct, now)
+            .unwrap();
+        let counts = service.review_counts("bridge-trio");
+        assert_eq!((counts.pending, counts.limit), (admission::MAX_PENDING_REVIEWS_PER_PEER + 1, admission::MAX_PENDING_REVIEWS_PER_PEER));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /// One Handoff moves a folder and lets the run there read the sessions
+    /// its requester attached: the relayed tools bound to that task reach
+    /// the app-server its landed workspace opens, and only when the
+    /// prepare said so.
+    #[test]
+    fn a_moved_workspaces_run_takes_the_source_tools_bound_to_its_task() {
+        for carries in [true, false] {
+            let (root, workspace, agent) = scripted_codex(&format!(
+                r#"{SCRIPTED_OPEN}    *'"id":3,'*) {{ACK}}; {{COMPLETED}} ;;
+"#
+            ));
+            let mut service = NativeAgentServiceV1::default();
+            let (movement_id, task_id) = ("movement-sources", "task-sources");
+            service
+                .accept_bridge_workspace_prepare_from(
+                    "room-sources",
+                    "host:source",
+                    NativeAgentWorkspacePrepareV1 {
+                        schema_version: NATIVE_AGENT_WORKSPACE_MOVEMENT_SCHEMA.into(),
+                        movement_id: movement_id.into(),
+                        task_id: task_id.into(),
+                        source_host_ref: "host:source".into(),
+                        target_host_ref: "host:target".into(),
+                        agent_capability: CODEX_CAPABILITY_ID.into(),
+                        task: "work".into(),
+                        resume: false,
+                        source_object: movement_object(),
+                        source_digest: "b".repeat(64),
+                        source_bytes: 13,
+                        sources: carries,
+                    },
+                )
+                .unwrap();
+            if carries {
+                // As the prepare handler does, after `prepare_relay`.
+                service.set_task_tools(
+                    task_id,
+                    crate::sources::SourceToolsV1 {
+                        program: PathBuf::from("/opt/Maris"),
+                        config: PathBuf::from("/data/source-tools/relay.json"),
+                        claude_config: PathBuf::from("/data/source-tools/relay.mcp.json"),
+                    },
+                );
+            }
+            let started = land_and_accept(&mut service, &agent, movement_id, &workspace).unwrap();
+            assert_eq!(wait_for_terminal(&service, &started.task_id).state, NativeAgentTaskStateV1::Completed);
+            assert!(service.task_tools.is_empty(), "taken at start");
+            let launch = fs::read_to_string(root.join("invocations"))
+                .unwrap()
+                .lines()
+                .find(|line| line.contains("app-server") && line.contains("--stdio"))
+                .expect("an app-server was launched")
+                .to_owned();
+            assert_eq!(
+                launch.contains(r#"-c mcp_servers.maris.args=["--maris-sources","/data/source-tools/relay.json"]"#),
+                carries,
+                "{launch}"
+            );
+            // Its session is the movement's own, never saved as anyone's
+            // conversation.
+            assert!(service.local_task_native_session(task_id).is_none());
+            assert!(service.peer_task_native_session(task_id, "room-sources", "host:source").is_none());
+            let _ = fs::remove_dir_all(root);
+        }
+    }
+
+    /// The requester marks a movement it proposes as carrying sessions; the
+    /// approved prepare then says so, and only while it awaits Review.
+    #[test]
+    fn a_proposed_movement_carries_sources_only_when_marked_before_approval() {
+        let (root, source, _) = fixture();
+        fs::write(source.join("note.txt"), b"baseline").unwrap();
+        let paths = durable_paths(&root);
+        let mut service = NativeAgentServiceV1::with_paths(paths.clone()).unwrap();
+        service
+            .propose_bridge_workspace_movement("room", "movement-marked", "task-marked", &source, "host:remote", movement_object(), "edit", false)
+            .unwrap();
+        assert!(service.mark_movement_sources("movement-unknown").is_err());
+        service.mark_movement_sources("movement-marked").unwrap();
+        // Kept across a restart.
+        let mut service = NativeAgentServiceV1::with_paths(paths.clone()).unwrap();
+        let (prepare, _, _) = service
+            .approve_workspace_movement("movement-marked", "room", "host:local", &paths.temp_dir)
+            .unwrap();
+        assert!(prepare.sources);
+        assert_eq!(serde_json::to_value(&prepare).unwrap()["sources"], json!(true));
+        assert!(service.mark_movement_sources("movement-marked").is_err(), "already sent");
+        // Unmarked: the field is not sent at all, as before.
+        let other = root.join("other");
+        fs::create_dir(&other).unwrap();
+        fs::write(other.join("note.txt"), b"baseline").unwrap();
+        service
+            .propose_bridge_workspace_movement("room", "movement-plain", "task-plain", &other, "host:remote", movement_object(), "edit", false)
+            .unwrap();
+        let (plain, _, _) = service
+            .approve_workspace_movement("movement-plain", "room", "host:local", &paths.temp_dir)
+            .unwrap();
+        assert!(serde_json::to_value(&plain).unwrap().get("sources").is_none());
         let _ = fs::remove_dir_all(root);
     }
 
@@ -13662,6 +13897,7 @@ done
                     source_object: movement_object(),
                     source_digest: "b".repeat(64),
                     source_bytes: 13,
+                    sources: false,
                 },
             )
             .unwrap();
@@ -14921,6 +15157,7 @@ done
                     source_object: movement_object(),
                     source_digest: "b".repeat(64),
                     source_bytes: 1,
+                    sources: false,
                 },
             )
             .unwrap();
@@ -15327,6 +15564,7 @@ done
             source_object: movement_object(),
             source_digest: "a".repeat(64),
             source_bytes: 1,
+            sources: false,
         };
         let mut before = NativeAgentServiceV1::with_paths(paths.clone()).unwrap();
         before.accept_workspace_prepare(request.clone()).unwrap();
@@ -15360,6 +15598,7 @@ done
             source_object: movement_object(),
             source_digest: source_identity.digest.clone(),
             source_bytes: source_identity.byte_count,
+            sources: false,
         };
         let mut service = NativeAgentServiceV1::with_paths(paths.clone()).unwrap();
         service
@@ -15765,6 +16004,7 @@ done
             source_object: movement_object(),
             source_digest: "b".repeat(64),
             source_bytes: 1,
+            sources: false,
         };
         let runtime = crate::host_runtime::HostRuntime::new(
             paths.clone(),
@@ -15954,6 +16194,7 @@ done
                     source_object: movement_object(),
                     source_digest: "b".repeat(64),
                     source_bytes: 1,
+                    sources: false,
                 },
             )
             .unwrap();
@@ -16063,6 +16304,7 @@ done
                     source_object: movement_object(),
                     source_digest: "b".repeat(64),
                     source_bytes: 1,
+                    sources: false,
                 },
             )
             .unwrap();
@@ -16305,6 +16547,7 @@ done
             source_object: movement_object(),
             source_digest: "b".repeat(64),
             source_bytes: 1,
+            sources: false,
         };
         let attach_private_artifacts =
             |service: &mut NativeAgentServiceV1, movement_id: &str, task_id: &str, unique: &str| {
@@ -16683,6 +16926,7 @@ done
             source_object: movement_object(),
             source_digest: "b".repeat(64),
             source_bytes: 13,
+            sources: false,
         };
         let mut before = NativeAgentServiceV1::with_paths(paths.clone()).unwrap();
         before.accept_workspace_prepare(request).unwrap();
@@ -16738,6 +16982,7 @@ done
                     source_object: movement_object(),
                     source_digest: "b".repeat(64),
                     source_bytes: 1,
+                    sources: false,
                 },
             )
             .unwrap();
@@ -16818,6 +17063,7 @@ done
                     source_object: movement_object(),
                     source_digest: "b".repeat(64),
                     source_bytes: 1,
+                    sources: false,
                 },
             )
             .unwrap();
@@ -17204,6 +17450,7 @@ done
             source_object: movement_object(),
             source_digest: "a".repeat(64),
             source_bytes: 0,
+            sources: false,
         }
     }
 
@@ -17351,6 +17598,7 @@ done
                     source_object: movement_object(),
                     source_digest: "a".repeat(64),
                     source_bytes: 0,
+                    sources: false,
                 },
             )
             .unwrap();
@@ -17415,6 +17663,7 @@ done
                     source_object: movement_object(),
                     source_digest: "a".repeat(64),
                     source_bytes: 0,
+                    sources: false,
                 },
             )
             .unwrap();
@@ -18416,6 +18665,7 @@ done
                     source_object: movement_object(),
                     source_digest: "b".repeat(64),
                     source_bytes: 1,
+                    sources: false,
                 },
             )
             .unwrap();

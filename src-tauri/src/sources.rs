@@ -77,6 +77,8 @@ const CACHE_TTL: Duration = Duration::from_secs(15);
 const CACHE_ENTRIES: usize = 6;
 /// How long the tools' server waits for Maris to answer one call.
 const CALL_TIMEOUT: Duration = Duration::from_secs(90);
+/// Most conversations with sources remembered.
+const MAX_CONVERSATIONS: usize = 256;
 /// Most continuations remembered.
 const MAX_LINEAGE: usize = 200;
 /// How long a run on another device is remembered for its reads.
@@ -133,27 +135,71 @@ struct ConversationSourcesV1 {
     /// The digest of the sources the last pointer note carried.
     #[serde(default)]
     noted: String,
+    /// Set by the conversation's first turn with sources, then its session.
+    #[serde(default)]
+    bound: Option<BoundConversationV1>,
 }
 
-/// The conversation a grant belongs to: the receiving Agent and its folder.
-pub(crate) fn conversation_key(provider: &str, workspace: &Path) -> String {
-    format!("{provider}:{}", workspace.to_string_lossy())
-}
-
-/// The conversation of `provider` in a folder of a paired device:
-/// `workspace` is the folder's share reference, or its full path there.
-pub(crate) fn remote_conversation_key(provider: &str, room_id: &str, host_ref: &str, workspace: &str) -> String {
-    format!("{provider}@{room_id}/{host_ref}:{workspace}")
-}
-
-/// Whether `key` is a conversation on a device of `room` (and, when named,
-/// that device).
-fn on_remote(key: &str, room: &str, host: Option<&str>) -> bool {
-    let Some((_, rest)) = key.split_once('@') else { return false };
-    match host {
-        Some(host) => rest.starts_with(&format!("{room}/{host}:")),
-        None => rest.starts_with(&format!("{room}/")),
+/// The key of a conversation's grant: the id this device's view made for
+/// that one conversation (a new conversation, or a draft about to begin
+/// one). Never derived from its Agent, folder or device, so a new
+/// conversation in the same place inherits nothing (Source authority).
+pub(crate) fn conversation_key(conversation_id: &str) -> AppResult<String> {
+    let id = conversation_id.trim();
+    if id.is_empty() || id.len() > MAX_CONVERSATION_ID || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | '.')) {
+        return Err(AppError::InvalidInput("That conversation cannot read sessions.".into()));
     }
+    Ok(format!("{CONVERSATION_PREFIX}{id}"))
+}
+
+const CONVERSATION_PREFIX: &str = "conv:";
+const MAX_CONVERSATION_ID: usize = 200;
+
+/// Where a conversation runs. Fixed by its first turn with sources: a later
+/// turn elsewhere does not get them.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind", deny_unknown_fields)]
+pub(crate) enum ConversationPlaceV1 {
+    /// A folder on this device (canonical path).
+    Local { folder: String },
+    /// A folder of a paired device: its share reference, or its full path
+    /// there (Codex under Full Access).
+    #[serde(rename_all = "camelCase")]
+    Remote { room_id: String, host_ref: String, workspace: String },
+    /// A folder of this device sent to a paired device for the turn
+    /// (workspace Movement): the canonical path here.
+    #[serde(rename_all = "camelCase")]
+    Moved { room_id: String, host_ref: String, folder: String },
+}
+
+impl ConversationPlaceV1 {
+    fn on(&self, room: &str, host: Option<&str>) -> bool {
+        match self {
+            Self::Local { .. } => false,
+            Self::Remote { room_id, host_ref, .. } | Self::Moved { room_id, host_ref, .. } => {
+                room_id == room && host.is_none_or(|host| host == host_ref)
+            }
+        }
+    }
+
+    /// The paired device it runs on.
+    fn host(&self) -> Option<(&str, &str)> {
+        match self {
+            Self::Local { .. } => None,
+            Self::Remote { room_id, host_ref, .. } | Self::Moved { room_id, host_ref, .. } => Some((room_id, host_ref)),
+        }
+    }
+}
+
+/// What a grant is bound to once its conversation ran: the Agent, the
+/// place and, once known, the native session (on that place's device).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BoundConversationV1 {
+    provider: String,
+    place: ConversationPlaceV1,
+    #[serde(default)]
+    session_id: Option<String>,
 }
 
 fn valid_provider(provider: &str) -> bool {
@@ -213,9 +259,15 @@ pub(crate) struct LineageV1 {
     pub(crate) provider: String,
     /// Where it runs, as the user chose it: `folder "app" on Windows PC`.
     pub(crate) place: String,
-    /// Its native session, once a turn on this device named it.
+    /// Its native session, once a turn named it.
     #[serde(default)]
     pub(crate) session_id: Option<String>,
+    /// The paired device that session is on (Bridge, HostRef); absent for
+    /// this device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) session_room: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) session_host: Option<String>,
     /// The session it continues, as it was attached.
     pub(crate) source: SourceV1,
 }
@@ -245,6 +297,8 @@ pub(crate) struct SourcesV1 {
     tokens: Mutex<HashMap<String, TokenUseV1>>,
     /// Turns started on paired devices, by task: whose reads come back here.
     remote_runs: Mutex<HashMap<String, RemoteRunV1>>,
+    /// Remote turns whose session this device already asked for.
+    asked_sessions: Mutex<std::collections::HashSet<String>>,
     lineage: Mutex<Vec<LineageV1>>,
     server: Mutex<Option<u16>>,
     /// The executable that serves the tools, where a test binary cannot.
@@ -254,10 +308,18 @@ pub(crate) struct SourcesV1 {
 
 impl SourcesV1 {
     pub(crate) fn with_paths(paths: AppPaths) -> AppResult<Self> {
-        let grants = storage::load_source_grants(&paths)?
-            .into_iter()
-            .filter_map(|(key, json)| serde_json::from_str(&json).ok().map(|sources| (key, sources)))
-            .collect();
+        // A grant from before grants were bound to one conversation was
+        // keyed by its Agent and folder, so any new conversation there would
+        // inherit it: it is dropped, never carried over.
+        let mut grants = HashMap::new();
+        for (key, json) in storage::load_source_grants(&paths)? {
+            match serde_json::from_str::<ConversationSourcesV1>(&json) {
+                Ok(sources) if key.starts_with(CONVERSATION_PREFIX) => {
+                    grants.insert(key, sources);
+                }
+                _ => storage::save_source_grant(&paths, &key, None)?,
+            }
+        }
         let mut lineage: Vec<LineageV1> = storage::load_source_lineage(&paths)?
             .into_iter()
             .filter_map(|json| serde_json::from_str::<StoredLineageV1>(&json).ok())
@@ -269,7 +331,12 @@ impl SourcesV1 {
 
     fn save(&self, key: &str, sources: Option<&ConversationSourcesV1>) -> AppResult<()> {
         if let Some(paths) = &self.paths {
-            let json = sources.filter(|sources| !sources.sources.is_empty()).map(serde_json::to_string).transpose()?;
+            // A conversation that ran keeps its binding with no sources, so
+            // sessions attached later are still only its own.
+            let json = sources
+                .filter(|sources| !sources.sources.is_empty() || sources.bound.is_some())
+                .map(serde_json::to_string)
+                .transpose()?;
             storage::save_source_grant(paths, key, json.as_deref())?;
         }
         Ok(())
@@ -312,6 +379,19 @@ impl SourcesV1 {
             }
         };
         let mut grants = self.grants.lock();
+        // Drafts that never ran leave grants behind: past the bound, the
+        // conversation attached to least recently goes, a draft before one
+        // that ran.
+        let mut evicted = None;
+        if !grants.contains_key(key) && grants.len() >= MAX_CONVERSATIONS {
+            evicted = grants
+                .iter()
+                .min_by_key(|(_, entry)| (entry.bound.is_some(), entry.sources.iter().map(|source| source.attached_at).max().unwrap_or(0)))
+                .map(|(key, _)| key.clone());
+            if let Some(evicted) = &evicted {
+                grants.remove(evicted);
+            }
+        }
         let entry = grants.entry(key.to_owned()).or_default();
         if entry.sources.iter().any(|source| source.provider == input.provider && source.session_id == input.session_id && source.location == location) {
             return Ok(entry.sources.clone());
@@ -330,6 +410,9 @@ impl SourcesV1 {
         });
         let sources = entry.clone();
         drop(grants);
+        if let Some(evicted) = evicted {
+            self.save(&evicted, None)?;
+        }
         self.save(key, Some(&sources))?;
         Ok(sources.sources)
     }
@@ -344,7 +427,7 @@ impl SourcesV1 {
             }
             None => ConversationSourcesV1::default(),
         };
-        if remaining.sources.is_empty() {
+        if remaining.sources.is_empty() && remaining.bound.is_none() {
             grants.remove(key);
         }
         drop(grants);
@@ -360,21 +443,31 @@ impl SourcesV1 {
             SourceLocationV1::Remote { room_id, host_ref, .. } => room_id == room && host.is_none_or(|host| host == host_ref),
             SourceLocationV1::Local { .. } => false,
         };
+        let bound_there: Vec<String> = self
+            .grants
+            .lock()
+            .iter()
+            .filter(|(_, entry)| entry.bound.as_ref().is_some_and(|bound| bound.place.on(room, host)))
+            .map(|(key, _)| key.clone())
+            .collect();
         let changed: Vec<(String, ConversationSourcesV1)> = {
             let mut grants = self.grants.lock();
             let mut changed = Vec::new();
             for (key, entry) in grants.iter_mut() {
                 let before = entry.sources.len();
-                if on_remote(key, room, host) {
+                if bound_there.contains(key) {
+                    // The conversation is gone with its device.
                     entry.sources.clear();
-                } else {
-                    entry.sources.retain(|source| !on_it(source));
+                    entry.bound = None;
+                    changed.push((key.clone(), entry.clone()));
+                    continue;
                 }
+                entry.sources.retain(|source| !on_it(source));
                 if entry.sources.len() != before {
                     changed.push((key.clone(), entry.clone()));
                 }
             }
-            grants.retain(|_, entry| !entry.sources.is_empty());
+            grants.retain(|_, entry| !entry.sources.is_empty() || entry.bound.is_some());
             changed
         };
         for (key, entry) in changed {
@@ -385,7 +478,11 @@ impl SourcesV1 {
             .lineage
             .lock()
             .iter()
-            .filter(|entry| on_it(&entry.source) || on_remote(&entry.conversation, room, host))
+            .filter(|entry| {
+                on_it(&entry.source)
+                    || bound_there.contains(&entry.conversation)
+                    || entry.session_room.as_deref() == Some(room) && host.is_none_or(|host| entry.session_host.as_deref() == Some(host))
+            })
             .map(|entry| entry.id.clone())
             .collect();
         if !gone.is_empty() {
@@ -448,11 +545,19 @@ impl SourcesV1 {
     /// binding, and the pointer note when its set of sources is new to the
     /// conversation (or the turn begins a new one). Nothing when it has no
     /// sources.
-    pub(crate) fn prepare_turn(&self, runtime: &Arc<HostRuntime>, key: &str, new_conversation: bool) -> AppResult<Option<PreparedSourcesV1>> {
+    pub(crate) fn prepare_turn(
+        &self,
+        runtime: &Arc<HostRuntime>,
+        key: &str,
+        provider: &str,
+        place: &ConversationPlaceV1,
+        new_conversation: bool,
+    ) -> AppResult<Option<PreparedSourcesV1>> {
         let sources = self.list(key);
         if sources.is_empty() {
             return Ok(None);
         }
+        self.bind_turn(key, provider, place, new_conversation)?;
         let token = hex::encode(rand::random::<[u8; 32]>());
         let tools = self.bind(runtime, key, &token)?;
         self.tokens.lock().insert(token.clone(), TokenUseV1::Conversation { key: key.to_owned(), task: None });
@@ -487,30 +592,111 @@ impl SourcesV1 {
     /// For a turn this device's user is about to start in `key`, a
     /// conversation on the paired device `host_ref`: the pointer note when
     /// due, as that device's Agent reads it. Nothing when it has no sources.
-    pub(crate) fn prepare_remote_turn(&self, runtime: &Arc<HostRuntime>, key: &str, host_ref: &str, new_conversation: bool) -> AppResult<Option<RemoteTurnSourcesV1>> {
+    pub(crate) fn prepare_remote_turn(
+        &self,
+        runtime: &Arc<HostRuntime>,
+        key: &str,
+        provider: &str,
+        place: &ConversationPlaceV1,
+        new_conversation: bool,
+    ) -> AppResult<Option<RemoteTurnSourcesV1>> {
         let sources = self.list(key);
         if sources.is_empty() {
             return Ok(None);
         }
+        let host_ref = place
+            .host()
+            .map(|(_, host)| host.to_owned())
+            .ok_or_else(|| AppError::InvalidInput("That conversation is not on a paired device.".into()))?;
+        let host_ref = host_ref.as_str();
+        self.bind_turn(key, provider, place, new_conversation)?;
         let this_device = crate::device_profile::device_name();
         let view = NoteViewV1 { reader_host_ref: Some(host_ref), this_device: &this_device };
         let (note, digest) = self.note_for(runtime, key, &sources, new_conversation, &view)?;
         Ok(Some(RemoteTurnSourcesV1 { key: key.to_owned(), note, digest }))
     }
 
-    /// That turn was sent as `task_id`: reads that device sends back for it
-    /// are answered from `key`'s grant while the task runs.
-    pub(crate) fn remote_started(&self, prepared: &RemoteTurnSourcesV1, task_id: &str, room_id: &str, host_ref: &str) {
+    /// A turn of conversation `key` was sent to `host_ref` as `task_id`:
+    /// reads that device sends back for it are answered from `key`'s grant
+    /// while the task runs, and the session it reports is the
+    /// conversation's. `prepared`: what the turn carried from the grant.
+    pub(crate) fn remote_started(&self, key: &str, prepared: Option<&RemoteTurnSourcesV1>, task_id: &str, room_id: &str, host_ref: &str) {
         let mut runs = self.remote_runs.lock();
         runs.retain(|_, run| run.at.elapsed() < REMOTE_RUN_TTL);
         runs.insert(
             task_id.to_owned(),
-            RemoteRunV1 { key: prepared.key.clone(), room_id: room_id.to_owned(), host_ref: host_ref.to_owned(), at: Instant::now() },
+            RemoteRunV1 { key: key.to_owned(), room_id: room_id.to_owned(), host_ref: host_ref.to_owned(), at: Instant::now() },
         );
         drop(runs);
-        if prepared.note.is_some() {
+        if let Some(prepared) = prepared.filter(|prepared| prepared.note.is_some()) {
             self.mark_noted(&prepared.key, &prepared.digest);
         }
+    }
+
+    /// The device that ran `task_id` (a turn sent from here) reported its
+    /// native session: the conversation's grant and lineage are bound to it.
+    pub(crate) fn remote_session(&self, task_id: &str, room_id: &str, host_ref: &str, session_id: &str) {
+        if let Some(key) = self.remote_run(task_id, room_id, host_ref) {
+            self.name_session(&key, session_id, Some((room_id, host_ref)));
+        }
+    }
+
+    /// Whether to ask the device that runs `task_id` which session it is:
+    /// a turn of a conversation started from here, asked for at most once.
+    pub(crate) fn should_ask_session(&self, task_id: &str) -> bool {
+        if !self.remote_runs.lock().contains_key(task_id) {
+            return false;
+        }
+        let mut asked = self.asked_sessions.lock();
+        if asked.len() >= 1024 {
+            asked.clear();
+        }
+        asked.insert(task_id.to_owned())
+    }
+
+    /// Fixes where a conversation with sources runs, at its first turn with
+    /// them, and refuses a turn anywhere else, with another Agent, or a new
+    /// conversation reusing a grant already bound to a session.
+    fn bind_turn(&self, key: &str, provider: &str, place: &ConversationPlaceV1, new_conversation: bool) -> AppResult<()> {
+        if !valid_provider(provider) {
+            return Err(AppError::InvalidInput("Unknown native Agent provider.".into()));
+        }
+        let saved = {
+            let mut grants = self.grants.lock();
+            let Some(entry) = grants.get_mut(key) else { return Ok(()) };
+            match &entry.bound {
+                None => {
+                    entry.bound = Some(BoundConversationV1 { provider: provider.to_owned(), place: place.clone(), session_id: None });
+                    Some(entry.clone())
+                }
+                Some(bound) if bound.provider == provider && &bound.place == place => {
+                    if new_conversation && bound.session_id.is_some() {
+                        return Err(AppError::InvalidInput(
+                            "These sessions belong to an earlier conversation. Start the new conversation from its own view to attach sessions to it.".into(),
+                        ));
+                    }
+                    None
+                }
+                Some(_) => {
+                    return Err(AppError::InvalidInput(
+                        "These sessions were attached for this conversation with another Agent or in another place, so nothing was sent. Detach them, or continue the conversation where it began.".into(),
+                    ))
+                }
+            }
+        };
+        if let Some(saved) = saved {
+            self.save(key, Some(&saved))?;
+        }
+        Ok(())
+    }
+
+    /// Whether `session_id` (on `host`, or this device) is the session the
+    /// conversation's grant is bound to, or it is bound to none yet.
+    pub(crate) fn session_matches(&self, key: &str, session_id: &str, host: Option<&str>) -> bool {
+        self.grants.lock().get(key).and_then(|entry| entry.bound.as_ref()).is_none_or(|bound| {
+            bound.session_id.as_deref().is_none_or(|bound_id| bound_id == session_id)
+                && bound.place.host().map(|(_, bound_host)| bound_host) == host
+        })
     }
 
     /// On the device asked to run a turn with sources: the tools' binding
@@ -539,6 +725,9 @@ impl SourcesV1 {
     /// Continue with…: attaches `input` to `key` and records that the
     /// conversation continues it.
     pub(crate) fn continue_with(&self, paths: &AppPaths, key: &str, input: SourceInputV1, provider: &str, place: &str) -> AppResult<Vec<SourceV1>> {
+        if self.grants.lock().get(key).is_some_and(|entry| entry.bound.is_some()) {
+            return Err(AppError::InvalidInput("Continue with… begins a new conversation.".into()));
+        }
         if !valid_provider(provider) {
             return Err(AppError::InvalidInput("Unknown native Agent provider.".into()));
         }
@@ -556,6 +745,8 @@ impl SourcesV1 {
             provider: provider.to_owned(),
             place: plain(place, 160),
             session_id: None,
+            session_room: None,
+            session_host: None,
             source,
         };
         let removed = {
@@ -574,10 +765,25 @@ impl SourcesV1 {
         Ok(sources)
     }
 
-    /// A turn of `key` on this device ran in `session_id`: the latest
-    /// continuation recorded for that conversation that names no session
-    /// yet is that session's.
-    pub(crate) fn name_session(&self, key: &str, session_id: &str) {
+    /// A turn of `key` ran in `session_id`, on this device or (`on`:
+    /// Bridge, HostRef) a paired one: the conversation's grant is bound to
+    /// that session, and the latest continuation recorded for it that names
+    /// no session yet is that session's.
+    pub(crate) fn name_session(&self, key: &str, session_id: &str, on: Option<(&str, &str)>) {
+        let bound = {
+            let mut grants = self.grants.lock();
+            grants.get_mut(key).and_then(|entry| {
+                let bound = entry.bound.as_mut()?;
+                if bound.session_id.is_some() || bound.place.host() != on {
+                    return None;
+                }
+                bound.session_id = Some(session_id.to_owned());
+                Some(entry.clone())
+            })
+        };
+        if let Some(bound) = bound {
+            let _ = self.save(key, Some(&bound));
+        }
         let named = {
             let mut lineage = self.lineage.lock();
             let Some(entry) = lineage.iter_mut().rev().find(|entry| entry.conversation == key) else { return };
@@ -585,6 +791,8 @@ impl SourcesV1 {
                 return;
             }
             entry.session_id = Some(session_id.to_owned());
+            entry.session_room = on.map(|(room, _)| room.to_owned());
+            entry.session_host = on.map(|(_, host)| host.to_owned());
             entry.clone()
         };
         if let Some(paths) = &self.paths {
@@ -595,18 +803,25 @@ impl SourcesV1 {
         }
     }
 
-    /// What this device recorded about `session_id` of `provider`.
-    pub(crate) fn session_lineage(&self, provider: &str, session_id: &str) -> SessionLineageV1 {
+    /// What this device recorded about `session_id` of `provider`, a
+    /// session on this device or (`host`) on that paired device.
+    pub(crate) fn session_lineage(&self, provider: &str, session_id: &str, host: Option<&str>) -> SessionLineageV1 {
         let lineage = self.lineage.lock();
+        let source_host = |source: &SourceV1| match &source.location {
+            SourceLocationV1::Local { .. } => None,
+            SourceLocationV1::Remote { host_ref, .. } => Some(host_ref.clone()),
+        };
         SessionLineageV1 {
             continues: lineage
                 .iter()
-                .filter(|entry| entry.provider == provider && entry.session_id.as_deref() == Some(session_id))
+                .filter(|entry| entry.provider == provider && entry.session_id.as_deref() == Some(session_id) && entry.session_host.as_deref() == host)
                 .cloned()
                 .collect(),
             continued_in: lineage
                 .iter()
-                .filter(|entry| entry.source.provider == provider && entry.source.session_id == session_id)
+                .filter(|entry| {
+                    entry.source.provider == provider && entry.source.session_id == session_id && source_host(&entry.source).as_deref() == host
+                })
                 .cloned()
                 .collect(),
         }
@@ -1034,7 +1249,15 @@ async fn call(
         return ended();
     };
     let answer = match used {
-        TokenUseV1::Conversation { key, .. } => answer_call(&state, &key, &request.tool, request.arguments, false).await,
+        TokenUseV1::Conversation { key, task } => {
+            // A turn that runs in another session than the one its
+            // conversation's grant is bound to reads nothing.
+            let session = task.and_then(|task| state.native_agents.lock().local_task_native_session(&task));
+            if session.is_some_and(|session| !state.sources.session_matches(&key, &session.session_id, None)) {
+                return ended();
+            }
+            answer_call(&state, &key, &request.tool, request.arguments, false).await
+        }
         TokenUseV1::Relay { room_id, requester, task_id } => {
             if !state.native_agents.lock().task_is_running(&task_id) {
                 return ended();
@@ -1069,7 +1292,14 @@ pub(crate) async fn answer_relay(
     args: ToolArgsV1,
 ) -> Result<String, RelayRefusalV1> {
     let key = state.sources.remote_run(task_id, room_id, asking_host_ref).ok_or(RelayRefusalV1::NotAuthorized)?;
-    if !state.native_agents.lock().remote_task_in_flight(task_id, room_id, asking_host_ref) {
+    let reported = {
+        let agents = state.native_agents.lock();
+        if !agents.remote_task_in_flight(task_id, room_id, asking_host_ref) {
+            return Err(RelayRefusalV1::NotAuthorized);
+        }
+        agents.remote_task_native_session(task_id)
+    };
+    if reported.is_some_and(|session| !state.sources.session_matches(&key, &session.session_id, Some(asking_host_ref))) {
         return Err(RelayRefusalV1::NotAuthorized);
     }
     Ok(match answer_parsed(state, &key, tool, args, true).await {

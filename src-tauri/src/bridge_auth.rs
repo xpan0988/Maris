@@ -107,6 +107,13 @@ pub struct PairOffer {
     pub host_ref: String,
     pub device_public_key: String,
     pub confirm: String,
+    /// For pairing through an internet carrier: the carrier keys at both
+    /// ends of the stream that carried the query, `"{host}|{joiner}"`,
+    /// under the code's key confirmation. A joiner that reached a stand-in
+    /// for the Host (a substituted ticket) sees another key here and stops.
+    /// Absent on a LAN, so LAN pairing is unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carrier: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -149,6 +156,11 @@ pub struct KnownConnectProof {
     pub issued_at: i64,
     pub nonce: String,
     pub signature: String,
+    /// An invitation into this existing Bridge (Stage L), signed with it:
+    /// the request carries that Bridge's signed offer, and the receiver
+    /// joins it. Absent for a known-device connect that opens a new Bridge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_to: Option<String>,
 }
 
 /// Proof carried by `/join`. There is no unauthenticated join.
@@ -314,22 +326,26 @@ fn pair_offer_digest(
     device_name: &str,
     host_ref: &str,
     device_public_key: &[u8; 32],
+    carrier: Option<&str>,
 ) -> [u8; 32] {
-    transcript(
-        "pair-offer",
-        &[
-            request_id.as_bytes(),
-            msg_a,
-            msg_b,
-            room_id.as_bytes(),
-            &port.to_be_bytes(),
-            &expires_at.to_be_bytes(),
-            transport_public_key.as_bytes(),
-            device_name.as_bytes(),
-            host_ref.as_bytes(),
-            device_public_key,
-        ],
-    )
+    let port = port.to_be_bytes();
+    let expires_at = expires_at.to_be_bytes();
+    let mut fields: Vec<&[u8]> = vec![
+        request_id.as_bytes(),
+        msg_a,
+        msg_b,
+        room_id.as_bytes(),
+        &port,
+        &expires_at,
+        transport_public_key.as_bytes(),
+        device_name.as_bytes(),
+        host_ref.as_bytes(),
+        device_public_key,
+    ];
+    if let Some(carrier) = carrier {
+        fields.push(carrier.as_bytes());
+    }
+    transcript("pair-offer", &fields)
 }
 
 fn pair_join_digest(
@@ -424,6 +440,7 @@ pub(crate) fn answer_pair_query(state: &AppState, query: &PairQuery) -> Vec<Pair
             port,
             expires_at,
             &transport_public_key,
+            None,
         ) {
             offers.push(offer);
         }
@@ -431,6 +448,29 @@ pub(crate) fn answer_pair_query(state: &AppState, query: &PairQuery) -> Vec<Pair
     offers
 }
 
+/// Answers a pairing query that arrived through an internet carrier for
+/// one Bridge's internet pairing window: only that Bridge, and the offer is
+/// bound to `carrier` (`"{host}|{joiner}"` carrier keys). Each first answer
+/// spends one guess of the code, exactly as on a LAN.
+pub(crate) fn answer_pair_query_over_carrier(
+    state: &AppState,
+    query: &PairQuery,
+    room_id: &str,
+    carrier: &str,
+) -> Option<PairOffer> {
+    if query.kind != "pair_query" || query.protocol != PROTOCOL || !valid_request_id(&query.request_id) {
+        return None;
+    }
+    let msg_a = STANDARD.decode(&query.pake).ok().filter(|msg| msg.len() == 33)?;
+    let (port, expires_at, transport_public_key) = {
+        let servers = state.active_servers.lock();
+        let server = servers.get(room_id)?;
+        (server.port, server.expires_at, server.transport_public_key())
+    };
+    answer_pair_query_for_room(state, query, &msg_a, room_id, port, expires_at, &transport_public_key, Some(carrier))
+}
+
+#[allow(clippy::too_many_arguments)]
 fn answer_pair_query_for_room(
     state: &AppState,
     query: &PairQuery,
@@ -439,6 +479,7 @@ fn answer_pair_query_for_room(
     port: u16,
     expires_at: i64,
     transport_public_key: &str,
+    carrier: Option<&str>,
 ) -> Option<PairOffer> {
     let _pairing = state.bridge_pairing.lock();
     let now = storage::now_ts();
@@ -447,7 +488,8 @@ fn answer_pair_query_for_room(
         let mut auth = state.bridge_auth.lock();
         auth.purge_expired(now);
         if let Some(pending) = auth.pending_pairings.get(&key) {
-            return Some(pending.offer.clone());
+            // A repeated query gets the same answer, only on the same path.
+            return (pending.offer.carrier.as_deref() == carrier).then(|| pending.offer.clone());
         }
     }
     if !storage::spend_pairing_attempt(&state.paths, room_id, PAIRING_MAX_ANSWERS).ok()? {
@@ -478,6 +520,7 @@ fn answer_pair_query_for_room(
         },
         &identity,
         now,
+        carrier,
     )?;
     state
         .bridge_auth
@@ -504,6 +547,7 @@ fn build_pair_offer(
     room: OfferedRoom<'_>,
     identity: &DeviceIdentity,
     now: i64,
+    carrier: Option<&str>,
 ) -> Option<(PairOffer, PendingPairing)> {
     let (id_a, id_b) = spake_ids();
     let (spake, msg_b) =
@@ -522,6 +566,7 @@ fn build_pair_offer(
         room.device_name,
         room.host_ref,
         &device_public_key,
+        carrier,
     );
     let offer = PairOffer {
         kind: "pair_offer".into(),
@@ -536,6 +581,7 @@ fn build_pair_offer(
         host_ref: room.host_ref.to_string(),
         device_public_key: STANDARD.encode(device_public_key),
         confirm: mac(&keys.host, &offer_digest).to_hex().to_string(),
+        carrier: carrier.map(str::to_owned),
     };
     let pending = PendingPairing {
         offer: offer.clone(),
@@ -556,7 +602,7 @@ pub(crate) fn offer_for_test(
     identity: &DeviceIdentity,
 ) -> Option<PairOffer> {
     let msg_a = STANDARD.decode(&query.pake).ok()?;
-    build_pair_offer(query, &msg_a, code, room, identity, storage::now_ts()).map(|(offer, _)| offer)
+    build_pair_offer(query, &msg_a, code, room, identity, storage::now_ts(), None).map(|(offer, _)| offer)
 }
 
 /// Answers a signed liveness request the way a room server does, without the
@@ -608,11 +654,15 @@ impl AdmittedPairing {
 /// Verifies a pairing `/join` against the exact offer this Host answered.
 /// A wrong tag or signature consumes the pending offer: the joiner must start
 /// over, which spends another guess.
+/// `carrier`: the `"{host}|{joiner}"` carrier keys of the tunnel the join
+/// came through, or `None` for one that did not. A pairing offered through
+/// a carrier is completed only through the same two carrier keys.
 pub(crate) fn accept_pair_join(
     state: &AppState,
     room_id: &str,
     current_transport_key: &str,
     request: &JoinRoomRequest,
+    carrier: Option<&str>,
 ) -> AppResult<AdmittedPairing> {
     let Some(JoinAuth::Pair {
         request_id,
@@ -642,6 +692,13 @@ pub(crate) fn accept_pair_join(
         } else {
             Err(refused())
         };
+    }
+    if auth
+        .pending_pairings
+        .get(&key)
+        .is_some_and(|pending| pending.offer.carrier.is_some() && pending.offer.carrier.as_deref() != carrier)
+    {
+        return Err(refused());
     }
     let pending = auth.pending_pairings.remove(&key).ok_or_else(refused)?;
     if pending.offer.transport_public_key != current_transport_key
@@ -722,6 +779,9 @@ pub(crate) struct PairAttempt {
     msg_a: Vec<u8>,
     request_id: String,
     evaluated: usize,
+    /// Through an internet carrier: the `"{host}|{joiner}"` carrier keys
+    /// the offer must be bound to.
+    carrier: Option<String>,
 }
 
 /// An offer whose key confirmation proved knowledge of the same code.
@@ -751,6 +811,16 @@ impl PairAttempt {
             msg_a,
             request_id: uuid::Uuid::new_v4().to_string(),
             evaluated: 0,
+            carrier: None,
+        }
+    }
+
+    /// An attempt through an internet carrier, from carrier key `joiner` to
+    /// the Host carrier key `host` it dialled.
+    pub(crate) fn over_carrier(code: &str, host: &str, joiner: &str) -> Self {
+        Self {
+            carrier: Some(format!("{host}|{joiner}")),
+            ..Self::new(code)
         }
     }
 
@@ -773,6 +843,7 @@ impl PairAttempt {
         if offer.kind != "pair_offer"
             || offer.protocol != PROTOCOL
             || offer.request_id != self.request_id
+            || offer.carrier != self.carrier
             || self.evaluated >= MAX_OFFERS_PER_ATTEMPT
         {
             return None;
@@ -808,6 +879,7 @@ impl PairAttempt {
             &offer.device_name,
             &offer.host_ref,
             &device_public_key,
+            offer.carrier.as_deref(),
         );
         if !mac_matches(&keys.host, &offer_digest, &offer.confirm) {
             return None;
@@ -1238,18 +1310,26 @@ fn known_connect_digest(
     device_public_key: &str,
     issued_at: i64,
     nonce: &str,
+    add_to: Option<&str>,
 ) -> [u8; 32] {
-    transcript(
-        "known-connect-request",
-        &[
-            request_id.as_bytes(),
-            requester_host_ref.as_bytes(),
-            target_host_ref.as_bytes(),
-            device_public_key.as_bytes(),
-            &issued_at.to_be_bytes(),
-            nonce.as_bytes(),
-        ],
-    )
+    let fields: [&[u8]; 6] = [
+        request_id.as_bytes(),
+        requester_host_ref.as_bytes(),
+        target_host_ref.as_bytes(),
+        device_public_key.as_bytes(),
+        &issued_at.to_be_bytes(),
+        nonce.as_bytes(),
+    ];
+    match add_to {
+        // Its own transcript: an invitation never verifies as a plain
+        // connect, nor one Bridge's invitation as another's.
+        Some(bridge_id) => {
+            let mut with_bridge = fields.to_vec();
+            with_bridge.push(bridge_id.as_bytes());
+            transcript("known-connect-add", &with_bridge)
+        }
+        None => transcript("known-connect-request", &fields),
+    }
 }
 
 /// This device's request to a device it remembers. Returns the proof and
@@ -1259,6 +1339,18 @@ pub(crate) fn sign_known_connect(
     request_id: &str,
     local_host_ref: &HostRef,
     target_host_ref: &str,
+) -> (KnownConnectProof, [u8; 32]) {
+    sign_known_connect_to(identity, request_id, local_host_ref, target_host_ref, None)
+}
+
+/// As `sign_known_connect`; `add_to` invites the device into that existing
+/// Bridge of this one instead of opening a new Bridge.
+pub(crate) fn sign_known_connect_to(
+    identity: &DeviceIdentity,
+    request_id: &str,
+    local_host_ref: &HostRef,
+    target_host_ref: &str,
+    add_to: Option<&str>,
 ) -> (KnownConnectProof, [u8; 32]) {
     let nonce = random_32();
     let encoded_nonce = STANDARD.encode(nonce);
@@ -1271,6 +1363,7 @@ pub(crate) fn sign_known_connect(
         &device_public_key,
         issued_at,
         &encoded_nonce,
+        add_to,
     );
     (
         KnownConnectProof {
@@ -1280,6 +1373,7 @@ pub(crate) fn sign_known_connect(
             nonce: encoded_nonce,
             signature: STANDARD
                 .encode(identity.sign_bridge_transcript(SIGN_KNOWN_CONNECT, &digest)),
+            add_to: add_to.map(str::to_owned),
         },
         nonce,
     )
@@ -1313,10 +1407,16 @@ pub(crate) fn verify_known_connect(
         &proof.device_public_key,
         proof.issued_at,
         &proof.nonce,
+        proof.add_to.as_deref(),
     );
     let signature = STANDARD.decode(&proof.signature).ok()?;
     device_identity::verify_bridge_transcript(&key, SIGN_KNOWN_CONNECT, &digest, &signature)
         .then_some(known)
+}
+
+/// A known-device request's nonce, which the completing handshake reuses.
+pub(crate) fn decode_nonce(nonce: &str) -> Option<[u8; 32]> {
+    decode_32(nonce)
 }
 
 /// The reconnect query a known-device request stands for, so the receiver
@@ -1666,6 +1766,7 @@ mod tests {
             host_ref: HostRef::from_device_id("x").unwrap().as_str().into(),
             device_public_key: STANDARD.encode([2u8; 32]),
             confirm: "00".repeat(32),
+            carrier: None,
         };
         for _ in 0..MAX_OFFERS_PER_ATTEMPT + 4 {
             assert!(attempt.verify_offer(&forged).is_none());

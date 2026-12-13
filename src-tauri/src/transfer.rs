@@ -103,6 +103,10 @@ pub(crate) fn expire_resumable_partials(state: &AppState) {
 
 pub struct ActiveFileTransfer {
     room_id: String,
+    /// The paired device at the other end, as its authenticated session
+    /// named it when the transfer began: when one of several devices leaves
+    /// a Bridge, only its transfers end. `None` when it was not known.
+    peer_host_ref: Option<String>,
     item_id: String,
     queue_item_id: Option<String>,
     file_name: String,
@@ -973,6 +977,8 @@ async fn send_room_file_to_bridge_peer_endpoint_with_orchestration(
         cancel_token.clone(),
         runtime_window.clone(),
         transfer_tuning.override_source,
+        storage::authenticated_item_sender(&state.paths, room_id, &endpoint.transport_public_key)
+            .map(|peer| peer.host_ref),
     )?;
     emit_progress(
         &state,
@@ -3031,14 +3037,45 @@ pub async fn cancel_room_transfers(
     notify_peer: bool,
     receiver_reason: Option<&str>,
 ) -> AppResult<()> {
-    let transfer_ids = {
-        let transfers = state.active_file_transfers.lock();
-        transfers
-            .iter()
-            .filter(|(_, transfer)| transfer.room_id == room_id)
-            .map(|(id, _)| id.clone())
-            .collect::<Vec<_>>()
-    };
+    cancel_transfers_of(state, room_id, None, message, notify_peer, receiver_reason).await
+}
+
+/// Ends the transfers of one paired device of a Bridge that keeps others:
+/// its departure, forgetting it, or fresh trust for it. Other devices'
+/// transfers continue.
+pub async fn cancel_peer_transfers(
+    state: Arc<AppState>,
+    room_id: &str,
+    peer_host_ref: &str,
+    message: &str,
+    receiver_reason: Option<&str>,
+) -> AppResult<()> {
+    cancel_transfers_of(state, room_id, Some(peer_host_ref), message, false, receiver_reason).await
+}
+
+/// The transfers of `room_id` (of `peer_host_ref` only, when given).
+pub(crate) fn transfers_of(state: &Arc<AppState>, room_id: &str, peer_host_ref: Option<&str>) -> Vec<String> {
+    state
+        .active_file_transfers
+        .lock()
+        .iter()
+        .filter(|(_, transfer)| {
+            transfer.room_id == room_id
+                && peer_host_ref.is_none_or(|peer| transfer.peer_host_ref.as_deref() == Some(peer))
+        })
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
+async fn cancel_transfers_of(
+    state: Arc<AppState>,
+    room_id: &str,
+    peer_host_ref: Option<&str>,
+    message: &str,
+    notify_peer: bool,
+    receiver_reason: Option<&str>,
+) -> AppResult<()> {
+    let transfer_ids = transfers_of(&state, room_id, peer_host_ref);
 
     let mut cleanup_failed = false;
     for transfer_id in transfer_ids {
@@ -3203,6 +3240,14 @@ async fn join_handler(
     )
     .await
     .map_err(|_| StatusCode::FORBIDDEN)?;
+    let tunnel_carrier = tunnel_endpoint.as_ref().map(|tunnel| tunnel.carrier.clone());
+    let mut tunnel_back = tunnel_endpoint.as_ref().map(|tunnel| tunnel.endpoint.clone());
+    // A device still pairing through an internet pairing window may only
+    // complete that pairing.
+    let tunnel_pairing = tunnel_endpoint.as_ref().and_then(|tunnel| tunnel.pairing.clone());
+    if tunnel_pairing.is_some() && !matches!(request.auth, Some(crate::bridge_auth::JoinAuth::Pair { .. })) {
+        return Err(StatusCode::FORBIDDEN);
+    }
     // How the joining peer's session is recorded: as a pairing window says,
     // or, for a pinned peer reconnecting, beside the Bridge's other peers.
     let _pairing = ctx.state.bridge_pairing.lock();
@@ -3217,6 +3262,7 @@ async fn join_handler(
                 &room_id,
                 &snapshot.transport_public_key,
                 &request,
+                tunnel_carrier.as_deref(),
             )
             .map_err(|_| StatusCode::FORBIDDEN)?;
             if admitted.retry {
@@ -3258,6 +3304,19 @@ async fn join_handler(
                 mode,
             )
             .map_err(|_| StatusCode::GONE)?;
+            // Paired across the internet: the code proved the device whose
+            // carrier key carried the pairing, so that key is pinned now,
+            // and the window's other askers are no longer reached.
+            if let Some(card) = &tunnel_pairing {
+                storage::pin_bridge_carrier(&ctx.state.paths, &room_id, request_host_ref.as_str(), card)
+                    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+                crate::connectivity::close_internet_pairing(&ctx.state, &room_id);
+                // Fresh trust stopped the Bridge's tunnels: reach the newly
+                // pinned device through a tunnel of its own.
+                let port = crate::connectivity::forwarder_now(&ctx.state, &room_id, card)
+                    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+                tunnel_back = Some(("127.0.0.1".to_string(), port));
+            }
             // The code proved this device's key: remember it, so it can start
             // another Bridge with this one without a code.
             storage::remember_known_device(
@@ -3296,7 +3355,7 @@ async fn join_handler(
         crate::room_control::clear_room_control_state(&ctx.state, &room_id);
     }
     let (peer_host, peer_port) =
-        tunnel_endpoint.unwrap_or_else(|| (source.ip().to_string(), request.port));
+        tunnel_back.unwrap_or_else(|| (source.ip().to_string(), request.port));
     let current = storage::record_joined_bridge_peer(
         &ctx.state.paths,
         &room_id,
@@ -3938,8 +3997,10 @@ async fn start_file_transfer_handler(
         }
         None => (0, 0, vec![false; start.total_chunks as usize], resume_state),
     };
+    let sender = storage::authenticated_item_sender(&ctx.state.paths, &room_id, &start.sender_public_key);
     let transfer = ActiveFileTransfer {
         room_id: room_id.clone(),
+        peer_host_ref: sender.as_ref().map(|sender| sender.host_ref.clone()),
         item_id: start.item_id.clone(),
         queue_item_id: None,
         file_name,
@@ -3964,11 +4025,7 @@ async fn start_file_transfer_handler(
             received_chunks,
             timing: ReceiverTimingSummary::default(),
             resume: resume_state,
-            sender: storage::authenticated_item_sender(
-                &ctx.state.paths,
-                &room_id,
-                &start.sender_public_key,
-            ),
+            sender,
         },
     };
     emit_event(
@@ -5360,6 +5417,7 @@ fn register_sender_transfer(
     cancel_token: CancellationToken,
     runtime_window: Arc<AtomicUsize>,
     override_source: transfer_tuning::TransferWindowOverrideSource,
+    peer_host_ref: Option<String>,
 ) -> AppResult<()> {
     let now = Instant::now();
     let mut transfers = state.active_file_transfers.lock();
@@ -5372,6 +5430,7 @@ fn register_sender_transfer(
         transfer_id.to_string(),
         ActiveFileTransfer {
             room_id: room_id.to_string(),
+            peer_host_ref,
             item_id: item_id.to_string(),
             queue_item_id,
             file_name: file_name.to_string(),
@@ -6309,6 +6368,7 @@ mod tests {
         let now = Instant::now();
         ActiveFileTransfer {
             room_id: "room-1".into(),
+            peer_host_ref: None,
             item_id: "item-1".into(),
             queue_item_id: Some("queue-1".into()),
             file_name: "file.bin".into(),
@@ -6331,6 +6391,7 @@ mod tests {
         let now = Instant::now();
         ActiveFileTransfer {
             room_id: "room-1".into(),
+            peer_host_ref: None,
             item_id: "item-1".into(),
             queue_item_id: None,
             file_name: "file.bin".into(),
@@ -8809,6 +8870,7 @@ mod join_authentication {
             app_version: env!("CARGO_PKG_VERSION").into(),
             response_port: None,
             known: proof,
+            add_offer: None,
         }
     }
 
@@ -9112,5 +9174,121 @@ mod join_authentication {
         assert!(storage::known_device(&paths, &[2u8; 32]).unwrap().is_some());
         assert_eq!(storage::list_known_devices(&paths).unwrap().len(), 2);
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// A remembered device joins an existing Bridge by signed invitation,
+    /// with no code (Stage L): the inviter pins it beside the Bridge's other
+    /// device, the invitation is bound to that Bridge, and the invited
+    /// device completes the pinned-key handshake. The first device keeps
+    /// its session; an invitation never completed is withdrawn.
+    #[tokio::test]
+    async fn a_remembered_device_joins_an_existing_bridge_by_signed_invitation() {
+        let host = HostFixture::new("known-add").await;
+        let first = Joiner::new("first-device");
+        first.pair(&host, CODE).await.expect("the first device pairs by code");
+        let invited = Joiner::new("invited-device");
+        let invited_ref = crate::host_identity::HostRef::parse(invited.host_ref.clone()).unwrap();
+        // As `add_known_device` does, under the pairing lock.
+        crate::commands::establish_fresh_peer_trust(&host.state, ROOM_ID, &invited.host_ref, &invited.identity.public_key(), storage::PinModeV1::Add).unwrap();
+        storage::pin_bridge_peer_as(&host.state.paths, ROOM_ID, &invited.host_ref, &invited.identity.public_key(), storage::PinModeV1::Add).unwrap();
+        assert_eq!(storage::bridge_peer_pins(&host.state.paths, ROOM_ID).unwrap().len(), 2, "the first device stays pinned");
+        let host_identity = crate::device_identity::load_or_create(&host.state.paths, &[41u8; 32]).unwrap();
+        let (proof, _) = bridge_auth::sign_known_connect_to(&host_identity, "add-1", &host.state.local_host_ref, &invited.host_ref, Some(ROOM_ID));
+        let query = bridge_auth::known_connect_query("add-1", ROOM_ID, &invited.host_ref, &proof);
+        let offer = bridge_auth::answer_reconnect_query(&host.state, &query).expect("offered to the pinned device");
+
+        // The invited device remembers the inviter and checks the invitation.
+        let invitee = HostFixture::new("known-add-invitee").await;
+        storage::remember_known_device(&invitee.state.paths, &host_device_key(&host), host.state.local_host_ref.as_str(), "inviter").unwrap();
+        let mut aimed = proof.clone();
+        aimed.target_host_ref = invitee.state.local_host_ref.as_str().into();
+        // (Signed for the invited device's HostRef: verify as it would.)
+        let (for_invitee, _) = bridge_auth::sign_known_connect_to(&host_identity, "add-1", &host.state.local_host_ref, invitee.state.local_host_ref.as_str(), Some(ROOM_ID));
+        assert!(bridge_auth::verify_known_connect(&invitee.state, "add-1", "host-known-add", &for_invitee).is_some());
+        assert!(bridge_auth::verify_known_connect(&invitee.state, "add-1", "host-known-add", &aimed).is_none(), "not signed for it");
+        let mut other_bridge = for_invitee.clone();
+        other_bridge.add_to = Some("another-bridge".into());
+        assert!(bridge_auth::verify_known_connect(&invitee.state, "add-1", "host-known-add", &other_bridge).is_none(), "bound to its Bridge");
+        let mut plain = for_invitee.clone();
+        plain.add_to = None;
+        assert!(bridge_auth::verify_known_connect(&invitee.state, "add-1", "host-known-add", &plain).is_none(), "an invitation is not a plain connect");
+
+        // It joins with its own key over the offer, as a reconnect.
+        let nonce = bridge_auth::decode_nonce(&proof.nonce).unwrap();
+        let attempt = ReconnectAttempt::for_known_connect(
+            "add-1",
+            ROOM_ID,
+            nonce,
+            &invited_ref,
+            storage::BridgePeerPin { peer_host_ref: host.state.local_host_ref.as_str().into(), peer_device_public_key: host_device_key(&host) },
+        );
+        let offered = attempt.verify_offer(&offer).unwrap();
+        let mut request = invited.request();
+        let digest = attempt.authenticate_join(&invited.identity, &offered, &mut request);
+        let response = host.post_join(&request).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let response: JoinRoomResponse = response.json().await.unwrap();
+        attempt.verify_ack(&offered, &digest, &response).unwrap();
+        let mut connected: Vec<_> = host.connected_peers().into_iter().filter_map(|peer| peer.logical_host_ref).collect();
+        connected.sort();
+        let mut expected = vec![first.host_ref.clone(), invited.host_ref.clone()];
+        expected.sort();
+        assert_eq!(connected, expected, "both devices have sessions");
+        // Joined: not withdrawn. Never joined: withdrawn.
+        assert!(!storage::withdraw_unjoined_bridge_peer_pin(&host.state.paths, ROOM_ID, &invited.host_ref).unwrap());
+        let absent = Joiner::new("absent-device");
+        storage::pin_bridge_peer_as(&host.state.paths, ROOM_ID, &absent.host_ref, &absent.identity.public_key(), storage::PinModeV1::Add).unwrap();
+        assert!(storage::withdraw_unjoined_bridge_peer_pin(&host.state.paths, ROOM_ID, &absent.host_ref).unwrap());
+        assert_eq!(storage::bridge_peer_pins(&host.state.paths, ROOM_ID).unwrap().len(), 2);
+    }
+
+    /// When one of several devices leaves a Bridge, only its transfers end:
+    /// each transfer names the device at its other end.
+    #[tokio::test]
+    async fn a_departing_device_ends_only_its_own_transfers() {
+        let host = HostFixture::new("peer-transfers").await;
+        let transfer = |peer: Option<&str>| {
+            let now = Instant::now();
+            ActiveFileTransfer {
+                room_id: ROOM_ID.into(),
+                peer_host_ref: peer.map(str::to_owned),
+                item_id: "item".into(),
+                queue_item_id: None,
+                file_name: "file.bin".into(),
+                file_size: 1024,
+                chunk_size: 256,
+                total_chunks: 4,
+                started_at: now,
+                last_report_at: now,
+                last_report_bytes: 0,
+                cancel_token: CancellationToken::new(),
+                kind: ActiveFileTransferKind::Sender {
+                    runtime_window: Arc::new(AtomicUsize::new(4)),
+                    override_source: transfer_tuning::TransferWindowOverrideSource::Default,
+                    protocol: SenderTransferProtocol::BinaryV1,
+                },
+            }
+        };
+        {
+            let mut transfers = host.state.active_file_transfers.lock();
+            transfers.insert("to-b".into(), transfer(Some("host:b")));
+            transfers.insert("to-c".into(), transfer(Some("host:c")));
+            transfers.insert("unknown".into(), transfer(None));
+        }
+        let to_b = host.state.active_file_transfers.lock()["to-b"].cancel_token.clone();
+        let to_c = host.state.active_file_transfers.lock()["to-c"].cancel_token.clone();
+        assert_eq!(transfers_of(&host.state, ROOM_ID, Some("host:b")), ["to-b"]);
+        cancel_peer_transfers(host.state.clone(), ROOM_ID, "host:b", "Peer left the Bridge.", Some("peer_disconnected"))
+            .await
+            .unwrap();
+        assert!(to_b.is_cancelled());
+        assert!(!to_c.is_cancelled());
+        let mut left = transfers_of(&host.state, ROOM_ID, None);
+        left.sort();
+        assert_eq!(left, ["to-c", "unknown"], "a transfer of no known device is not another's to end");
+        // The whole Bridge ending ends them all.
+        cancel_room_transfers(host.state.clone(), ROOM_ID, "Room burned", false, None).await.unwrap();
+        assert!(to_c.is_cancelled());
+        assert!(transfers_of(&host.state, ROOM_ID, None).is_empty());
     }
 }

@@ -302,15 +302,15 @@ export function listRemoteNativeAgentCapabilities(roomId: string, targetHostRef:
  * one); `newConversation` explicitly begins a new one instead. `options`
  * are Codex's own model and effort for this turn, only as the user chose
  * them; this device's Codex must list them. */
-export function startNativeCodexTask(workspace: string, task: string, newConversation = false, options: NativeSessionOptions | null = null): Promise<NativeAgentTaskStatus> {
-  return invoke("start_native_codex_task", { workspace, task, newConversation, options });
+export function startNativeCodexTask(workspace: string, task: string, newConversation = false, options: NativeSessionOptions | null = null, conversationId: string | null = null): Promise<NativeAgentTaskStatus> {
+  return invoke("start_native_codex_task", { workspace, task, newConversation, options, conversationId });
 }
 
 /** Runs Claude Code in a folder of this device: continuing this device's
  * Claude Code conversation there, or beginning one. `options` are Claude
  * Code's own model and effort for this turn, only as the user chose them. */
-export function startNativeClaudeCodeTask(workspace: string, task: string, newConversation = false, options: NativeSessionOptions | null = null): Promise<NativeAgentTaskStatus> {
-  return invoke("start_native_claude_code_task", { workspace, task, newConversation, options });
+export function startNativeClaudeCodeTask(workspace: string, task: string, newConversation = false, options: NativeSessionOptions | null = null, conversationId: string | null = null): Promise<NativeAgentTaskStatus> {
+  return invoke("start_native_claude_code_task", { workspace, task, newConversation, options, conversationId });
 }
 
 /** Runs Claude Code in a folder another Bridge Host shares with this
@@ -319,9 +319,9 @@ export function startNativeClaudeCodeTask(workspace: string, task: string, newCo
  * That Host resolves the folder itself, waits for its user's Accept unless
  * this device has Full Access there, and runs its own Claude Code. */
 export function startRemoteNativeClaudeCodeTask(
-  roomId: string, peerSessionId: string, targetHostRef: string, scopeRef: string, task: string, resume: boolean, options: NativeSessionOptions | null = null,
+  roomId: string, peerSessionId: string, targetHostRef: string, scopeRef: string, task: string, resume: boolean, options: NativeSessionOptions | null = null, conversationId: string | null = null,
 ): Promise<NativeAgentTaskStatus> {
-  return invoke("start_remote_native_claude_code_task", { roomId, peerSessionId, targetHostRef, scopeRef, task, resume, options });
+  return invoke("start_remote_native_claude_code_task", { roomId, peerSessionId, targetHostRef, scopeRef, task, resume, options, conversationId });
 }
 
 /** A native Agent's own model and reasoning effort, chosen explicitly by the
@@ -336,7 +336,8 @@ export interface NativeSessionOptions {
 
 /** The native session (as session discovery names it) a conversation task
  * this device's user started runs in, once its Agent confirmed it; null
- * otherwise. This device only: it never travels over a Bridge. */
+ * otherwise. For a task sent to a paired device, that device tells this
+ * one (and no other) which session it ran in. */
 export function getNativeAgentTaskSession(taskId: string): Promise<{ provider: NativeSessionProvider; sessionId: string } | null> {
   return invoke("get_native_agent_task_session", { taskId });
 }
@@ -377,15 +378,18 @@ export function denyNativeInvocationReview(taskId: string): Promise<NativeAgentT
  * shares with this device (`SharedWorkspace.scopeRef`), which that Host
  * resolves itself; `workspaceLabel` names such a folder until it answers. */
 export function startRemoteNativeCodexTask(
-  roomId: string, peerSessionId: string, targetHostRef: string, workspace: string, task: string, resume: boolean, workspaceLabel: string | null = null, options: NativeSessionOptions | null = null,
+  roomId: string, peerSessionId: string, targetHostRef: string, workspace: string, task: string, resume: boolean, workspaceLabel: string | null = null, options: NativeSessionOptions | null = null, conversationId: string | null = null,
 ): Promise<NativeAgentTaskStatus> {
-  return invoke("start_remote_native_codex_task", { roomId, peerSessionId, targetHostRef, workspace, task, resume, workspaceLabel, options });
+  return invoke("start_remote_native_codex_task", { roomId, peerSessionId, targetHostRef, workspace, task, resume, workspaceLabel, options, conversationId });
 }
 
+/** One Handoff: sends the folder for one Codex run on that device and, when
+ * the conversation `conversationId` has sessions attached, lets that run
+ * read them through this device. */
 export function proposeRemoteNativeCodexWorkspaceMovement(
-  targetHostRef: string, sourceWorkspace: string, task: string, roomId: string,
+  targetHostRef: string, sourceWorkspace: string, task: string, roomId: string, conversationId: string | null = null,
 ): Promise<NativeAgentWorkspaceMovement> {
-  return invoke("propose_remote_native_codex_workspace_movement", { targetHostRef, sourceWorkspace, task, roomId });
+  return invoke("propose_remote_native_codex_workspace_movement", { targetHostRef, sourceWorkspace, task, roomId, conversationId });
 }
 
 export function approveRemoteNativeCodexWorkspaceMovement(
@@ -634,6 +638,14 @@ export async function requestNearbyJoin(deviceId: string): Promise<NearbyJoinOut
   return invoke("request_nearby_join", { deviceId });
 }
 
+/** Adds a nearby device this one paired with before to this Bridge, with
+ * no code: this device invites it with its identity key, bound to this
+ * Bridge, and the other device joins by proving its own. The devices
+ * already here keep what they hold; the new one starts without access. */
+export function addKnownDeviceToBridge(deviceId: string, roomId: string): Promise<RoomInfo> {
+  return invoke("add_known_device_to_bridge", { deviceId, roomId });
+}
+
 export function listKnownDevices(): Promise<KnownDevice[]> {
   return invoke("list_known_devices");
 }
@@ -696,6 +708,23 @@ export async function markJoinPromptRendered(): Promise<boolean> {
 /** Joins a Bridge whose device is on another network, reached at its
  * private or overlay (Tailscale/WireGuard) address or name. The address only
  * says where to look; the Bridge code and session keys decide the join. */
+/** Opens an internet pairing window beside this Bridge's open code and
+ * returns its ticket (`maris-pair:…`). The ticket says how to reach this
+ * device across the internet and is not secret; the code still pairs. */
+export function openInternetPairing(roomId: string): Promise<string> {
+  return invoke("open_internet_pairing", { roomId });
+}
+
+export function closeInternetPairing(roomId: string): Promise<void> {
+  return invoke("close_internet_pairing", { roomId });
+}
+
+/** Joins with the other device's ticket and code, through the internet
+ * carrier alone: no shared network, Tailscale or WireGuard is needed. */
+export function joinRoomAcrossInternet(code: string, ticket: string): Promise<RoomInfo> {
+  return invoke("join_room_across_internet", { code, ticket });
+}
+
 export function joinRoomAt(code: string, address: string): Promise<RoomInfo> {
   return invoke("join_room_at", { code, address });
 }

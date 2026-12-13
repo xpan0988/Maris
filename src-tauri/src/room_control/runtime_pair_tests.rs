@@ -143,6 +143,22 @@ pub(crate) async fn start_host(root: &Path, name: &'static str) -> PairHostV1 {
     host
 }
 
+/// A Host with no Bridge yet, as a device about to pair with one.
+pub(crate) fn bare_host(root: &Path, name: &'static str) -> Arc<HostRuntime> {
+    let paths = AppPaths::new(root.join(name), root.join(format!("{name}-logs")));
+    paths.ensure_directories().unwrap();
+    storage::init_database(&paths).unwrap();
+    Arc::new(
+        HostRuntime::new(
+            paths,
+            config(name),
+            Arc::new(PairEvents::default()),
+            Arc::new(TokioSpawner(tokio::runtime::Handle::current())),
+        )
+        .unwrap(),
+    )
+}
+
 /// (Re)starts this Host's room server: a new port and transport key, as
 /// after a restart of Pastey or a Room Repair.
 pub(crate) async fn serve(host: &mut PairHostV1) {
@@ -1564,7 +1580,7 @@ async fn a_turn_on_windows_reads_a_mac_session_only_through_the_macs_grant() {
     pair.mac.runtime.native_agents.lock().read_claude_sessions_at_for_test(&config);
     let mac_host = pair.mac.host_ref();
     let windows_host = pair.windows.host_ref();
-    let key = crate::sources::remote_conversation_key(PROVIDER_CLAUDE_CODE, ROOM, windows_host.as_str(), &scope);
+    let key = crate::sources::conversation_key("continued-on-windows").unwrap();
     let source = SourceInputV1 {
         provider: PROVIDER_CLAUDE_CODE.into(),
         session_id: session.into(),
@@ -1586,6 +1602,7 @@ async fn a_turn_on_windows_reads_a_mac_session_only_through_the_macs_grant() {
         "Finish the parser".into(),
         false,
         None,
+        Some("continued-on-windows".into()),
     )
     .await
     .unwrap();
@@ -1643,9 +1660,23 @@ async fn a_turn_on_windows_reads_a_mac_session_only_through_the_macs_grant() {
     let after = read(queued.task_id.clone(), "outline", Some("S1")).await;
     assert!(after.is_err(), "{after:?}");
     // The lineage stays on the Mac, for both sessions' views.
-    let lineage = pair.mac.runtime.sources.session_lineage(PROVIDER_CLAUDE_CODE, session);
+    let lineage = pair.mac.runtime.sources.session_lineage(PROVIDER_CLAUDE_CODE, session, None);
     assert_eq!(lineage.continued_in.len(), 1);
     assert_eq!(lineage.continued_in[0].place, "folder \"PasteySessionTest\" on Windows");
+    // Windows tells the Mac, and only the Mac, which session it ran in.
+    let named = crate::commands::learn_remote_task_session(&pair.mac.runtime, &queued.task_id).await.expect("named");
+    assert_eq!(named.provider, PROVIDER_CLAUDE_CODE);
+    let windows_lineage = pair.mac.runtime.sources.session_lineage(PROVIDER_CLAUDE_CODE, &named.session_id, Some(windows_host.as_str()));
+    assert_eq!(windows_lineage.continues.len(), 1, "the conversation on Windows continues the Mac's session");
+    assert_eq!(windows_lineage.continues[0].source.session_id, session);
+    assert!(pair.mac.runtime.sources.session_lineage(PROVIDER_CLAUDE_CODE, &named.session_id, None).continues.is_empty());
+    assert!(pair.mac.runtime.sources.session_matches(&key, &named.session_id, Some(windows_host.as_str())));
+    assert!(!pair.mac.runtime.sources.session_matches(&key, "another-session", Some(windows_host.as_str())));
+    // Windows answers no other task, and no device for the Mac's task.
+    assert!(pair.windows.runtime.native_agents.lock().peer_task_native_session(&queued.task_id, ROOM, mac_host.as_str()).is_some());
+    assert!(pair.windows.runtime.native_agents.lock().peer_task_native_session(&queued.task_id, ROOM, "host:someone-else").is_none());
+    assert!(pair.windows.runtime.native_agents.lock().peer_task_native_session(&queued.task_id, "another-bridge", mac_host.as_str()).is_none());
+    assert!(pair.windows.runtime.native_agents.lock().local_task_native_session(&queued.task_id).is_none(), "not Windows's own renderer's");
 }
 
 /// A Source on another device: a turn on the Mac reads a Windows session

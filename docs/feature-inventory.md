@@ -1,8 +1,8 @@
 # Maris feature inventory
 
-Taken from the code at `02a000c` (version 2.0.0) on 9 December 2026, then updated the same day for the continuity redesign (Collaboration retired; Runs and Sources added; Sources from the shell, lineage and Continue with… on another device) and the removal of unreachable code. The visual Feature Map in `feature-map.html` is generated from the same data.
+Taken from the code at `02a000c` (version 2.0.0) on 9 December 2026, then updated the same day for the continuity redesign (Collaboration retired; Runs and Sources added; Sources from the shell, lineage and Continue with… on another device) and the removal of unreachable code, and on 13 December 2026 for the desktop closure (pairing across the internet, Send this folder with Sources, exact remote sessions, Sources bound to one conversation, the remaining multi-peer work). The visual Feature Map in `feature-map.html` is generated from the same data.
 
-**140 features in 14 areas: 123 implemented, 8 gated, 1 experimental, 8 incomplete.** The shipped product is the native-Agent path (Codex and Claude Code across two paired devices) plus Share, Inbox and Sources (a conversation reading earlier sessions you attach). What is gated or incomplete sits mostly in two places: the multi-peer Bridge (built, admission off) and the generic managed Plan path (backend complete, no way to draft a Plan from the UI).
+**141 features in 14 areas: 124 implemented, 9 gated, 1 experimental, 7 incomplete.** The shipped product is the native-Agent path (Codex and Claude Code across two paired devices) plus Share, Inbox and Sources (a conversation reading earlier sessions you attach). What is gated or incomplete sits mostly in two places: the multi-peer Bridge (built, admission off) and the generic managed Plan path (backend complete, no way to draft a Plan from the UI).
 
 ## Status definitions
 
@@ -127,6 +127,7 @@ Organised as the product is: device-wide places from the sidebar, what lives ins
     - Connection and pairing
       - Connection state
       - Show a new code
+      - Pair across the internet
       - Reach it on another network
       - Devices on this Bridge
       - Add a device · *Gated*
@@ -169,7 +170,7 @@ Organised as the product is: device-wide places from the sidebar, what lives ins
       - Departure and Burn
       - Multi-peer Bridge · *Gated*
       - Paired-device display identity
-      - Remembered device into an existing Bridge · *Incomplete*
+      - Remembered device into an existing Bridge · *Gated*
     - Paths
       - LAN
       - Overlay address
@@ -328,8 +329,8 @@ Where: A Bridge → Agents.
 | Sessions | Continue a Codex thread | Implemented | In place under Codex's writer lock, checked against the turn you saw. Needs Codex 0.163.0-alpha.10.2 or later. | `codex/thread_continuation.rs` |
 | Sessions | Continue a Claude Code session | Implemented | macOS claude --bg --resume; Windows contained headless -p --resume. A signed-in Windows run is not yet recorded. | `claude_code.rs` |
 | Sessions | Continue on another device | Implemented | Needs a share with Sessions and Agent requests, plus that device's Accept or Full Access. | `sessions/remote.rs` |
-| Sessions | Continue with… | Implemented | Starts a conversation that may read this session as a Source, with the Agent you pick, in a folder here or one a connected device shares for Agent requests; can stop this device's own running turn first. For another device's session, only where its share allows Agents to read sessions. | `SessionDetail.tsx, Sources.tsx, sources.rs` |
-| Sessions | Session lineage | Implemented | Continue with… records that the new conversation continues the session: "Continues S1" in its composer, "Continued with … in …" on the original. Kept on the device where it was chosen. | `Sources.tsx, sources.rs` |
+| Sessions | Continue with… | Implemented | Starts a conversation that may read this session as a Source, with the Agent you pick, in a folder here, one a connected device shares for Agent requests, or this folder sent there (Codex; one Review covers the files and the Sources); can stop this device's own running turn first. For another device's session, only where its share allows Agents to read sessions. | `SessionDetail.tsx, Sources.tsx, sources.rs` |
+| Sessions | Session lineage | Implemented | Continue with… records that the new conversation continues the session: "Continues S1" in its composer, "Continued with … in …" on the original. Kept on the device where it was chosen; a conversation on another device names that device's exact session. | `Sources.tsx, sources.rs` |
 | Sessions | Why it cannot send | Implemented | Held by another client, a task running, not allowed, not connected, or unknown (You can try). | `Conversation.tsx` |
 | Movement and recovery | Workspace movement | Implemented | Review here, encrypted send, Accept there, run, Return, apply if the source is unchanged, else keep the result. At most 1,024 regular files; one movement or Return at a time. Physically accepted Mac ↔ Windows. | `native_agent.rs, regular_file_set_transfer.rs` |
 | Movement and recovery | Recovery actions | Implemented | Reconcile, Stop, Retry result Return, Reveal result, Discard result, Abandon recovery, Task details. | `AgentTaskTracker.tsx` |
@@ -342,6 +343,7 @@ Where: A Bridge → header → Bridge details.
 |---|---|---|---|---|
 | Connection and pairing | Connection state | Implemented | Connected, reconnecting or waiting; whether the internet path is direct or relayed. | `BridgeNetworkPanel.tsx` |
 | Connection and pairing | Show a new code | Implemented | Pairs or re-pairs the open Bridge. | `BridgeNetworkPanel.tsx` |
+| Connection and pairing | Pair across the internet | Implemented | Beside an open code, shows a ticket; the other device pastes it with the code under Join with a code → on another network, with no LAN or overlay in common. Needs Connect across the internet on both. Not yet tried on real networks. | `BridgeNetworkPanel.tsx, connectivity.rs` |
 | Connection and pairing | Reach it on another network | Implemented | Remembers the other device's private or overlay address for reconnects. | `BridgeNetworkPanel.tsx` |
 | Connection and pairing | Devices on this Bridge | Implemented | Each device with fingerprint and connection; opens Device Details. | `BridgeNetworkPanel.tsx` |
 | Connection and pairing | Add a device | Gated | Pair another device into the same Bridge, up to six. Hidden: ADDING_BRIDGE_DEVICES is false in production builds. | `bridge_auth.rs` |
@@ -402,7 +404,7 @@ Where: Layer 4.
 | Session | Departure and Burn | Implemented | A typed departure event removes only the leaving peer; Burn cuts local authority first, then cleans up. | `bridge_lifecycle.rs` |
 | Session | Multi-peer Bridge | Gated | Up to six devices with per-peer pins and authority (Stage L). Production admission is off until a three-device physical checklist passes. | `bridge_auth.rs, multi-peer-collaboration-roadmap.md` |
 | Session | Paired-device display identity | Implemented | Display identities that older versions stored still show beside a device; nothing writes new ones, since authenticated pairing pins replaced them. Full key rotation is not implemented. | `storage.rs` |
-| Session | Remembered device into an existing Bridge | Incomplete | Admitting a known device straight into an existing multi-peer Bridge by signed proof is pending. | `multi-peer-collaboration-roadmap.md` |
+| Session | Remembered device into an existing Bridge | Gated | A device this one paired with before joins an existing Bridge by a signed invitation bound to that Bridge, without a code; behind the same admission gate as Add a device. | `bridge_auth.rs, commands.rs` |
 | Paths | LAN | Implemented | UDP discovery and TCP room servers; preferred when available. | `discovery.rs` |
 | Paths | Overlay address | Implemented | Unicast pairing and reconnect to a private or overlay address. | `connectivity.rs` |
 | Paths | Internet carrier | Gated | iroh QUIC with hole punching and relay fallback, carrier keys pinned through the session. Off by default; first pairing still needs LAN or overlay. | `connectivity/iroh_carrier.rs` |
@@ -477,7 +479,6 @@ Method: every one of the 146 commands registered in `src-tauri/src/main.rs` was 
 
 Named in the docs as not implemented or out of scope. None of these exist in the code.
 
-- Pairing across the internet (first pairing needs LAN or an overlay)
 - Mobile apps, push wake-up and offline delivery queues
 - Headless Host or background service; no start-at-sign-in setting
 - Observing or steering a turn the Codex app is running

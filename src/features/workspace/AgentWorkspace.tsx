@@ -21,7 +21,7 @@ import {
   type NativeAgentTargetAvailability,
 } from "./AgentTaskLifecycle";
 import { TaskBanner } from "./AgentTaskTracker";
-import { availabilityCopy, folderLabel, NewConversation, type NativeAgentController, type PlaceChoice } from "./NativeAgentPanel";
+import { availabilityCopy, folderLabel, NewConversation, rememberWorkspace, type NativeAgentController, type PlaceChoice } from "./NativeAgentPanel";
 import { SessionListView, useSessionList, type SessionList, type SessionRef } from "./NativeSessionsCard";
 import { SessionConversation } from "./SessionDetail";
 import { ContinueWithDialog, type ContinueDestination, type ContinueOriginal } from "./Sources";
@@ -151,17 +151,22 @@ export function AgentWorkspace({ room, agent, peers, members, onOpenDevice, onOp
     choose({ kind: "local", path: chosen });
   }
 
-  // A new conversation with `agentId` at `destination` (a folder here, or
-  // one a paired device shares for running Agents), whose Agent may read the
-  // session just attached to it.
-  function continueTo(destination: ContinueDestination, agentId: ConversationAgentId) {
-    const place: PlaceChoice = destination.kind === "local" ? { kind: "local", path: destination.folder } : { kind: "shared", scopeRef: destination.scopeRef };
+  // A new conversation (`conversationId`) with `agentId` at `destination`
+  // (a folder here, one a paired device shares for running Agents, or a
+  // folder of this device sent there for one Codex run), whose Agent may
+  // read the session just attached to it.
+  function continueTo(destination: ContinueDestination, agentId: ConversationAgentId, conversationId: string) {
+    const place: PlaceChoice = destination.kind === "local" ? { kind: "local", path: destination.folder }
+      : destination.kind === "send" ? { kind: "send" } : { kind: "shared", scopeRef: destination.scopeRef };
     const device = destination.kind === "local" ? "local" : destination.hostRef;
     if (destination.kind === "local") rememberLocalFolder(destination.folder);
+    // The folder to send is the one the draft opens with.
+    if (destination.kind === "send") rememberWorkspace(`${destination.hostRef}:send_from_here`, destination.folder);
     setTarget(device);
     setChoice(place);
     writeStored(PLACE_KEY, { ...readStored<Record<string, PlaceChoice>>(PLACE_KEY, {}), [`${room.id}:${device}`]: place });
     chooseLocalAgent(agentId);
+    agent.setDraftConversationId(conversationId);
     setView({ kind: "new" });
     setContinuing(null);
   }
@@ -200,10 +205,11 @@ export function AgentWorkspace({ room, agent, peers, members, onOpenDevice, onOp
   const ownsCurrent = agent.origin?.kind === "new" && taskTarget === target && placeKey(choiceOf(agent.origin.place)) === placeKey(choice);
   const taskActive = !!agent.status && ["queued", "running"].includes(agent.status.state);
   const liveKey = agent.origin?.kind === "session" && taskTarget === target ? continuedSessionKey(agent.origin.session) : null;
-  // The native session the followed conversation runs in, once this
-  // device's Agent confirmed it: that session is this conversation, shown
-  // once, as it. Never known for another device's task.
-  const currentSession: NativeSessionIdentity | null = ownsCurrent && taskTarget === "local" && agent.origin?.kind === "new" ? agent.origin.nativeSession ?? null : null;
+  // The native session the followed conversation runs in, once its Agent
+  // confirmed it (on another device, as that device told this one): that
+  // session is this conversation, shown once, as it, in the list of the
+  // device it runs on.
+  const currentSession: NativeSessionIdentity | null = ownsCurrent && agent.origin?.kind === "new" ? agent.origin.nativeSession ?? null : null;
 
   // Its session, opened from anywhere, is this conversation.
   const shownView: AgentView | null = view?.kind === "session" && sameNativeSession(view.session, currentSession)
@@ -320,7 +326,7 @@ export function AgentWorkspace({ room, agent, peers, members, onOpenDevice, onOp
           <PlaceItem label={`A folder by path on ${targetName}`} grants={<span>{fullAccess ? "Type its path · add it above for sessions" : "Type its path · no sessions"}</span>} selected={choice?.kind === "path"} onSelect={() => choose({ kind: "path" })}>
             {placeBody(true, null)}
           </PlaceItem>
-          <PlaceItem label="A folder from this device" grants={<span>Sent after your review · no sessions</span>} selected={choice?.kind === "send"} onSelect={() => choose({ kind: "send" })}>
+          <PlaceItem label="A folder from this device" grants={<span>Sent after your review · reads attached sessions through here</span>} selected={choice?.kind === "send"} onSelect={() => choose({ kind: "send" })}>
             {placeBody(true, null)}
           </PlaceItem>
         </ul>

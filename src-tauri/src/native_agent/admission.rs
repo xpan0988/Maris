@@ -18,8 +18,10 @@ use crate::host_identity::HostSessionBinding;
 /// How long a remote invocation may wait for Review, also bounded by the
 /// Bridge's own expiry.
 pub(super) const INVOCATION_REVIEW_TTL_SECONDS: i64 = 2 * 60;
-/// Unresolved Reviews one Bridge may hold at once.
-pub(super) const MAX_PENDING_REVIEWS_PER_BRIDGE: usize = 8;
+/// Unresolved Reviews one paired device may hold at once on this Host: per
+/// device of a Bridge, so one device of a multi-peer Bridge never fills
+/// another's (a Bridge has at most five).
+pub(super) const MAX_PENDING_REVIEWS_PER_PEER: usize = 8;
 
 pub(super) const REVIEW_REQUIRED_CODE: &str = "native_agent_review_required";
 pub(super) const ADMISSION_DENIED_CODE: &str = "native_agent_admission_denied";

@@ -108,6 +108,11 @@ pub struct NearbyJoinRequest {
     /// Present when the requester paired with this device before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub known: Option<bridge_auth::KnownConnectProof>,
+    /// With a `known` proof that names a Bridge (`add_to`): that Bridge's
+    /// offer, signed by the requester's identity key, which the receiver
+    /// completes with its own to join it. Never a code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_offer: Option<bridge_auth::ReconnectOffer>,
 }
 
 /// The answer to a nearby join request. It says only whether the other
@@ -395,6 +400,7 @@ pub async fn request_nearby_join(
     device_id: &str,
     request_id: String,
     known: Option<bridge_auth::KnownConnectProof>,
+    add_offer: Option<bridge_auth::ReconnectOffer>,
 ) -> AppResult<(SocketAddr, NearbyJoinResponse)> {
     expire_nearby_devices(&state);
     let record = state
@@ -426,6 +432,7 @@ pub async fn request_nearby_join(
         app_version: env!("CARGO_PKG_VERSION").into(),
         response_port: Some(response_port),
         known,
+        add_offer,
     };
     state
         .outgoing_join_requests
@@ -1795,6 +1802,7 @@ mod tests {
             app_version: env!("CARGO_PKG_VERSION").into(),
             response_port: None,
             known: None,
+            add_offer: None,
         };
         let from = |last: u8| SocketAddr::from(([192, 168, 1, last], 5000));
         surface_join_request(state.clone(), request("a"), from(2));

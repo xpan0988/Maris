@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { bridgeReachability, peerAddressProblem } from "../../lib/bridgeAddress";
 import { bridgeInternetLine } from "../../lib/internetStatus";
-import { addBridgeDevice, getBridgeInternetStatus, getBridgePeerAddress, openBridgeDevicePairing, openBridgePairing, presentDeviceIdentity, repairBridge, setBridgePeerAddress, type BridgeInternetStatus } from "../../lib/tauri";
+import { addBridgeDevice, addKnownDeviceToBridge, getBridgeInternetStatus, listNearbyDevices, openInternetPairing, getBridgePeerAddress, openBridgeDevicePairing, openBridgePairing, presentDeviceIdentity, repairBridge, setBridgePeerAddress, type BridgeInternetStatus } from "../../lib/tauri";
 import { deviceConnectionLabel, openCodeCopy, pairedDevices, showsDeviceList } from "../../lib/bridgeDevices";
 import { bridgeCode, roomPeers } from "./workspaceViewModel";
-import type { RoomInfo } from "../../lib/types";
+import type { NearbyDevice, RoomInfo } from "../../lib/types";
 import { Badge, Dot, Field, Icon, ListRow, Notice, errorText, type Tone } from "./ui";
 
 const REACHABILITY_COPY = {
@@ -66,6 +66,14 @@ export function BridgeConnectionSection({ room, onPairingChanged }: { room: Room
     return "Paired with the device that showed this code.";
   }, "Maris could not pair with that code.");
 
+  // An internet pairing ticket for the open code, shown until it closes.
+  const [ticket, setTicket] = useState<string | null>(null);
+  useEffect(() => { if (pairing !== "awaiting_peer") setTicket(null); }, [pairing]);
+  const pairAcrossInternet = () => act(async () => {
+    setTicket(await openInternetPairing(room.id));
+    return "Send the ticket and the code to your other device. Both need Connect across the internet on.";
+  }, "Maris could not open internet pairing.");
+
   const showNewCode = () => act(async () => {
     await openBridgePairing(room.id);
     await onPairingChanged();
@@ -106,6 +114,14 @@ export function BridgeConnectionSection({ room, onPairingChanged }: { room: Room
         : pairing === "awaiting_peer"
           ? openCodeCopy(room, room.add_device_code_display ?? bridgeCode(room))
           : "This Bridge has no verified device, so it cannot reconnect or receive anything. Pair it again: show a new code here and enter it in this panel on the other device, or enter the code the other device shows. Only the code decides which device is trusted; give it only to your own device. Folders shared with this Bridge and earlier Agent tasks and conversations are removed when it pairs."}</p>
+      {pairing === "awaiting_peer" ? ticket ? <div className="stack">
+        <Field label="Pairing ticket" hint="Not secret: it only says how to reach this device across the internet. On the other device, choose New Bridge › Join with a code › “on another network”, paste it, and type the code. It stops working when the code does.">
+          <div className="row">
+            <input className="input input-mono" readOnly value={ticket} aria-label="Pairing ticket" onFocus={(event) => event.currentTarget.select()} />
+            <button type="button" className="btn btn-sm" onClick={() => void navigator.clipboard?.writeText(ticket)}>Copy</button>
+          </div>
+        </Field>
+      </div> : <div><button type="button" className="btn btn-sm" disabled={busy} title="For a device with no network in common with this one: no LAN, Tailscale or WireGuard needed" onClick={() => void pairAcrossInternet()}>Pair across the internet…</button></div> : null}
       {/* Shown in every state: after the other device replaces its identity
           this side still looks paired, and only this field can re-pair it.
           While paired it is one click away instead of always open. */}
@@ -159,6 +175,24 @@ function BridgeDevicesSection({ room, busy, act, onPairingChanged }: {
 }) {
   const [code, setCode] = useState("");
   const devices = pairedDevices(room);
+  // Nearby devices paired with this one before and not on this Bridge yet:
+  // added by signed invitation, with no code.
+  const [known, setKnown] = useState<NearbyDevice[]>([]);
+  const adds = Boolean(room.adds_devices);
+  useEffect(() => {
+    if (!adds) return;
+    let current = true;
+    listNearbyDevices().then((nearby) => {
+      if (current) setKnown(nearby.filter((device) => device.known && device.compatible));
+    }).catch(() => { if (current) setKnown([]); });
+    return () => { current = false; };
+  }, [adds, devices.length]);
+
+  const addKnown = (device: NearbyDevice) => act(async () => {
+    await addKnownDeviceToBridge(device.device_id, room.id);
+    await onPairingChanged();
+    return `${device.display_name} was invited. It joins by proving the key it paired with; the devices already here are unchanged.`;
+  }, "Maris could not add that device.");
 
   const showAddCode = () => act(async () => {
     await openBridgeDevicePairing(room.id);
@@ -192,6 +226,9 @@ function BridgeDevicesSection({ room, busy, act, onPairingChanged }: {
         {room.add_device_code_display ? <div className="stack">
           <p className="mono fingerprint-callout" aria-label="Code for the new device">{room.add_device_code_display}</p>
           <p className="small muted">{openCodeCopy(room, "this code")}</p>
+        </div> : null}
+        {known.length ? <div className="row row-wrap" style={{ gap: 6 }} aria-label="Devices paired before">
+          {known.map((device) => <button key={device.device_id} type="button" className="btn btn-sm" disabled={busy} title="Paired with this device before: added without a code" onClick={() => void addKnown(device)}><Icon name="plus" small />Add {device.display_name}</button>)}
         </div> : null}
         <div><button type="button" className="btn btn-sm" disabled={busy} onClick={() => void showAddCode()}>{room.add_device_code_display ? "Show a new code" : "Show a code for a new device"}</button></div>
         <Field label="Enter the code another device of this Bridge shows" hint="Its Add a device code. Use this on the new device, after it joined this Bridge with its first code.">

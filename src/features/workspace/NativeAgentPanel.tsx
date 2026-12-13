@@ -177,13 +177,12 @@ export function NewConversation({ roomId, agent, agentId, onChooseAgent, peers, 
   }
 
   const showTurns = current && (agent.origin?.kind === "new" || (!agent.origin && (agent.status || agent.movement)));
-  // The conversation sessions are attached to: a folder here, or on the
-  // chosen device a shared folder (or, for Codex, a full path there), as
-  // its turns name it. Not a folder sent from here.
-  const sourcesWorkspace = !place ? null
-    : !targetHostRef ? place.kind === "local" ? place.path : null
-      : place.kind === "shared" ? place.scopeRef
-        : place.kind === "path" && agentId === CODEX_AGENT_ID ? place.path : null;
+  // The conversation sessions are attached to: the one this message
+  // continues, or the draft it begins (a folder here, a folder the chosen
+  // device shares, a full path there for Codex, or a folder sent from here
+  // for one Codex run there). Keyed by that conversation alone.
+  const sourcesConversation = !place || (agentId === CLAUDE_CODE_AGENT_ID && place.kind === "path") ? null
+    : followUp && agent.origin?.kind === "new" ? agent.origin.conversationId : agent.draftConversationId;
   const hostLabel = targetHostRef ? targetName : "This device";
   // Reported with a folder's sessions: on another device, only for a
   // folder it shares with “Sessions” on.
@@ -240,9 +239,9 @@ export function NewConversation({ roomId, agent, agentId, onChooseAgent, peers, 
       sending={agent.busy}
       autoFocus
       placeholder={followUp ? "Reply to continue this conversation…" : `What should ${agentName} do?`}
-      above={above || optionsOffered || sourcesWorkspace ? <>
+      above={above || optionsOffered || sourcesConversation ? <>
         {above}
-        {sourcesWorkspace ? <SourcesStrip provider={provider} workspace={sourcesWorkspace} host={targetHostRef ? { roomId, hostRef: targetHostRef } : null} folders={localFolders} disabled={locked} /> : null}
+        {sourcesConversation ? <SourcesStrip conversationId={sourcesConversation} folders={localFolders} disabled={locked} /> : null}
         {optionsOffered ? <AgentTurnOptionsChoice agent={provider} provider={agentName} hostName={targetHostRef ? targetName : "this device"} choice={turnOptions} catalog={catalog} confirmed={showTurns ? sessionConfig : null} current={(showTurns ? sessionConfig?.model : null) ?? nativeDefault?.model ?? null} disabled={locked} target="conversation" /> : null}
       </> : null}
       bar={<><Icon name="agent" small />{agentName} · {label}{targetHostRef ? ` · ${targetName}` : ""}</>}

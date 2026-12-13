@@ -683,22 +683,29 @@ test("Continued and new Agent conversations are shown only once confirmed, and a
   assert.match(card, /const followUp = conversationRan && kind !== "send";/);
   assert.match(card, /agent\.start\(place, followUp, agentId, options\)/);
   assert.match(card, /agent\.startRemote\(roomId, remote\.peerSessionId, targetHostRef, place, followUp, agentId, options\)/);
-  assert.match(lifecycle, /startNativeCodexTask\(workspace\.trim\(\), sent, !followUp, options\)/);
-  assert.match(lifecycle, /startRemoteNativeCodexTask\(roomId, peerSessionId, hostRef, target, sent, followUp, shared\?\.label \?\? null, options\)/);
+  assert.match(lifecycle, /startNativeCodexTask\(workspace\.trim\(\), sent, !followUp, options, conversationId\)/);
+  assert.match(lifecycle, /startRemoteNativeCodexTask\(roomId, peerSessionId, hostRef, target, sent, followUp, shared\?\.label \?\? null, options, conversationId\)/);
   assert.match(lifecycle, /const start = useCallback\(async \(place: ConversationPlace, followUp = false, chosen: ConversationAgentId = CODEX_AGENT_ID, options: NativeSessionOptions \| null = null\): Promise<boolean>/);
   // A follow-up keeps its conversation's Agent; a new one runs the chosen.
   assert.match(lifecycle, /const agentId = followUp && origin\?\.kind === "new" \? conversationAgent\(origin\) : chosen;/);
-  assert.match(lifecycle, /startNativeClaudeCodeTask\(workspace\.trim\(\), sent, !followUp, options\)/);
-  assert.match(bindings, /invoke\("start_native_claude_code_task", \{ workspace, task, newConversation, options \}\)/);
+  assert.match(lifecycle, /startNativeClaudeCodeTask\(workspace\.trim\(\), sent, !followUp, options, conversationId\)/);
+  assert.match(bindings, /invoke\("start_native_claude_code_task", \{ workspace, task, newConversation, options, conversationId \}\)/);
   assert.match(lifecycle, /const startRemote = useCallback\(async \(roomId: string, peerSessionId: string, hostRef: string, place: ConversationPlace, followUp = false, chosen: ConversationAgentId = CODEX_AGENT_ID, options: NativeSessionOptions \| null = null\): Promise<boolean>/);
   // A follow-up stays in the conversation its view began; anything else
-  // begins a new one, with its own id.
+  // begins the draft, whose id was made before its first message (so its
+  // attached sessions are its own), and the next draft gets a new one.
   // …and with the same Agent: a follow-up never crosses into another Agent's conversation.
-  assert.match(lifecycle, /const sameConversation = followUp && origin\?\.kind === "new" && conversationAgent\(origin\) === agentId \? origin : null;/);
-  assert.match(lifecycle, /const conversationId = sameConversation\?\.conversationId \?\? crypto\.randomUUID\(\);/);
+  assert.match(lifecycle, /followUp && origin\?\.kind === "new" && conversationAgent\(origin\) === agentId \? origin\.conversationId : draftConversationId/);
+  assert.match(lifecycle, /const sameConversation = followUp && origin\?\.kind === "new" && conversationAgent\(origin\) === agentId && origin\.conversationId === conversationId \? origin : null;/);
+  assert.match(lifecycle, /if \(!sameConversation\) setDraftConversationId\(\(current\) => current === conversationId \? newConversationId\(\) : current\);/);
+  // The Sources strip keys a grant by that conversation alone.
+  const panelSource = readFileSync("src/features/workspace/NativeAgentPanel.tsx", "utf8");
+  assert.match(panelSource, /<SourcesStrip conversationId=\{sourcesConversation\}/);
+  assert.match(panelSource, /followUp && agent\.origin\?\.kind === "new" \? agent\.origin\.conversationId : agent\.draftConversationId/);
+  assert.doesNotMatch(readFileSync("src/lib/runs.ts", "utf8"), /invoke\("(list|attach|detach)_conversation_source[s]?", \{ provider/);
   // A shared folder is sent by its reference only, never a path from here.
   assert.match(lifecycle, /const target = shared \? shared\.scopeRef : workspace\.trim\(\);/);
-  assert.match(bindings, /invoke\("start_native_codex_task", \{ workspace, task, newConversation, options \}\)/);
+  assert.match(bindings, /invoke\("start_native_codex_task", \{ workspace, task, newConversation, options, conversationId \}\)/);
   assert.match(bindings, /conversation\?: "new" \| "continued" \| null;/);
   assert.doesNotMatch(bindings, /threadId/);
 });
@@ -797,6 +804,26 @@ test("An overlay address is checked like Rust checks it and is only a place to l
   // Numeric forms a resolver reads as addresses are not names.
   for (const numeric of ["0x08080808", "0X7f000001", "0x7f.1"]) assert.notEqual(peerAddressProblem(numeric), null, numeric);
   assert.equal(peerAddressProblem("0xbox"), null);
+});
+
+test("A pairing ticket joins across the internet with the code, and its errors are kept", () => {
+  const ticket = "maris-pair:eyJzY2hlbWFWZXJzaW9uIjoicGFzdGV5LXBhaXItdGlja2V0LXYxIn0";
+  assert.equal(peerAddressProblem(ticket), null);
+  assert.match(peerAddressProblem("maris-pair:abc") ?? "", /incomplete/);
+  assert.match(bridgeConnectionErrorMessage(new Error("Turn on Connect across the internet on this device first."), true), /Turn on Connect across the internet/);
+  assert.match(bridgeConnectionErrorMessage(new Error("That code or ticket is not the other device's."), true), /code or ticket/);
+  const app = readFileSync("src/App.tsx", "utf8");
+  const panel = readFileSync("src/features/workspace/BridgeNetworkPanel.tsx", "utf8");
+  const bindings = readFileSync("src/lib/tauri.ts", "utf8");
+  // A ticket goes to the internet join, with the code; an address as before.
+  assert.match(app, /address && isPairTicket\(address\)\s*\? await joinRoomAcrossInternet\(code, address\.trim\(\)\)/);
+  assert.match(bindings, /invoke\("join_room_across_internet", \{ code, ticket \}\)/);
+  // The creator opens it only explicitly, beside an open code.
+  assert.match(panel, /pairing === "awaiting_peer" \? ticket \?/);
+  assert.match(panel, /openInternetPairing\(room\.id\)/);
+  // A remembered device is added to a Bridge by its signed invitation.
+  assert.match(bindings, /invoke\("add_known_device_to_bridge", \{ deviceId, roomId \}\)/);
+  assert.match(panel, /device\.known && device\.compatible/);
 });
 
 test("Join and reconnect failures say what the user can do", () => {
@@ -1104,15 +1131,15 @@ test("every view that sends a turn to Codex or Claude Code offers the same model
   assert.match(detail, /turnOptions\.clear\(\);/);
   // It reaches every native start, local and remote, for both Agents; none
   // is refused or dropped on the way.
-  assert.match(lifecycle, /startNativeClaudeCodeTask\(workspace\.trim\(\), sent, !followUp, options\)/);
-  assert.match(lifecycle, /startRemoteNativeClaudeCodeTask\(roomId, peerSessionId, hostRef, shared\.scopeRef, sent, followUp, options\)/);
-  assert.match(lifecycle, /startNativeCodexTask\(workspace\.trim\(\), sent, !followUp, options\)/);
-  assert.match(lifecycle, /startRemoteNativeCodexTask\(roomId, peerSessionId, hostRef, target, sent, followUp, shared\?\.label \?\? null, options\)/);
+  assert.match(lifecycle, /startNativeClaudeCodeTask\(workspace\.trim\(\), sent, !followUp, options, conversationId\)/);
+  assert.match(lifecycle, /startRemoteNativeClaudeCodeTask\(roomId, peerSessionId, hostRef, shared\.scopeRef, sent, followUp, options, conversationId\)/);
+  assert.match(lifecycle, /startNativeCodexTask\(workspace\.trim\(\), sent, !followUp, options, conversationId\)/);
+  assert.match(lifecycle, /startRemoteNativeCodexTask\(roomId, peerSessionId, hostRef, target, sent, followUp, shared\?\.label \?\? null, options, conversationId\)/);
   assert.doesNotMatch(lifecycle, /not supported yet/);
-  assert.match(bindings, /invoke\("start_native_codex_task", \{ workspace, task, newConversation, options \}\)/);
-  assert.match(bindings, /invoke\("start_remote_native_codex_task", \{ roomId, peerSessionId, targetHostRef, workspace, task, resume, workspaceLabel, options \}\)/);
-  assert.match(bindings, /invoke\("start_native_claude_code_task", \{ workspace, task, newConversation, options \}\)/);
-  assert.match(bindings, /invoke\("start_remote_native_claude_code_task", \{ roomId, peerSessionId, targetHostRef, scopeRef, task, resume, options \}\)/);
+  assert.match(bindings, /invoke\("start_native_codex_task", \{ workspace, task, newConversation, options, conversationId \}\)/);
+  assert.match(bindings, /invoke\("start_remote_native_codex_task", \{ roomId, peerSessionId, targetHostRef, workspace, task, resume, workspaceLabel, options, conversationId \}\)/);
+  assert.match(bindings, /invoke\("start_native_claude_code_task", \{ workspace, task, newConversation, options, conversationId \}\)/);
+  assert.match(bindings, /invoke\("start_remote_native_claude_code_task", \{ roomId, peerSessionId, targetHostRef, scopeRef, task, resume, options, conversationId \}\)/);
   // The next turn's choice and the last turn's confirmed record are shown
   // apart, with an explicit native option for both model and effort.
   assert.match(shared, /Next turn: /);
@@ -2240,19 +2267,21 @@ test("an older discovery answer never replaces a newer one, per folder and devic
   assert.match(browser, /\} catch \(error\) \{\s*next = \{ found: earlier, message:/);
 });
 
-test("a conversation learns its native session on this device only, keeps it across follow-ups, and the list is read again when a local task ends", () => {
+test("a conversation learns its exact native session, here or from the device it ran on, keeps it across follow-ups, and the list is read again when a local task ends", () => {
   const lifecycle = readFileSync("src/features/workspace/AgentTaskLifecycle.tsx", "utf8");
   const workspace = readFileSync("src/features/workspace/AgentWorkspace.tsx", "utf8");
   const bindings = readFileSync("src/lib/tauri.ts", "utf8");
-  // Asked once the Agent confirmed the conversation, only for this device's
-  // own task, and kept with the conversation it belongs to.
+  // Asked once the Agent confirmed the conversation (on another device, that
+  // device answers this one for its own task), and kept with the
+  // conversation it belongs to.
   assert.match(bindings, /invoke\("get_native_agent_task_session", \{ taskId \}\)/);
-  assert.match(lifecycle, /if \(!taskId \|\| !conversationConfirmed \|\| taskHostRef !== null \|\| origin\?\.kind !== "new" \|\| askedSessionOf\.current === taskId\) return;/);
+  assert.match(lifecycle, /if \(!taskId \|\| !conversationConfirmed \|\| origin\?\.kind !== "new" \|\| askedSessionOf\.current === taskId\) return;/);
   assert.match(lifecycle, /if \(shown\?\.kind !== "new" \|\| shown\.conversationId !== conversationId \|\| sameNativeSession\(shown\.nativeSession, session\)\) return shown;/);
   // A follow-up runs in the same native session, so it keeps the identity.
   assert.match(lifecycle, /const nextOrigin: TaskOrigin = \{ kind: "new", conversationId, place, agentId, \.\.\.\(sameConversation\?\.nativeSession \? \{ nativeSession: sameConversation\.nativeSession \} : \{\}\) \};/);
-  // Another device's task never has one here.
-  assert.match(workspace, /const currentSession: NativeSessionIdentity \| null = ownsCurrent && taskTarget === "local" && agent\.origin\?\.kind === "new" \? agent\.origin\.nativeSession \?\? null : null;/);
+  // Shown once in the list of the device the conversation runs on.
+  assert.match(workspace, /const ownsCurrent = agent\.origin\?\.kind === "new" && taskTarget === target && /);
+  assert.match(workspace, /const currentSession: NativeSessionIdentity \| null = ownsCurrent && agent\.origin\?\.kind === "new" \? agent\.origin\.nativeSession \?\? null : null;/);
   assert.match(workspace, /current=\{ownsCurrent \? currentSession : null\}/);
   // Opening that session from anywhere opens this conversation, with its turns in order.
   assert.match(workspace, /const openSession = \(session: SessionRef\) => setView\(sameNativeSession\(session, currentSession\)\s*\? \{ kind: "current" \}/);
@@ -2260,11 +2289,13 @@ test("a conversation learns its native session on this device only, keeps it acr
   // Read again once a task this device ran in this folder has ended, not by polling.
   assert.match(workspace, /if \(!endedHere \|\| seenRunning\.current !== endedHere\) return;\s*seenRunning\.current = null;\s*void lookAgain\(\);/);
   assert.doesNotMatch(readFileSync("src/features/workspace/NativeSessionsCard.tsx", "utf8"), /setInterval/);
-  // The identity never travels over a Bridge: no Room Control code uses it.
+  // Over a Bridge only as `TaskSession`, answered to the device that asked
+  // for that task: never this Host's own user's sessions.
   const roomControl = [readFileSync("src-tauri/src/room_control.rs", "utf8"), ...readdirSync("src-tauri/src/room_control", { recursive: true })
-    .filter((name) => String(name).endsWith(".rs"))
+    .filter((name) => String(name).endsWith(".rs") && !String(name).includes("tests"))
     .map((name) => readFileSync(`src-tauri/src/room_control/${name}`, "utf8"))];
-  assert.ok(roomControl.every((source) => !source.includes("local_task_native_session") && !source.includes("NativeSessionRefV1")));
+  assert.ok(roomControl.every((source) => !source.includes("local_task_native_session")));
+  assert.match(roomControl[0], /query\.operation == remote::RemoteSessionOperationV1::TaskSession =>[\s\S]{0,400}\.peer_task_native_session\(\s*query\.task_id\.as_deref\(\)\.unwrap_or_default\(\),\s*&answer_room,\s*&asking_host,/);
 });
 
 const CODEX_DEFAULT: NativeAgentConfig = {

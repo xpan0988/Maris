@@ -106,6 +106,7 @@ fn the_requester_accepts_only_answers_to_its_own_queries_from_their_host() {
         detail: None,
         models: None,
         text: None,
+        task_session: None,
     };
     assert!(
         pending
@@ -815,4 +816,48 @@ fn a_relayed_read_names_only_a_tool_and_its_task() {
     assert_eq!((answered.outcome, answered.text.as_deref()), (RemoteSessionOutcomeV1::Ok, Some("1 turn(s).")));
     validate_response(&answered).unwrap();
     assert_eq!(relay_answer(&relayed, "host:mac", None).outcome, RemoteSessionOutcomeV1::NotAuthorized);
+}
+
+/// Which session a task the asking device sent here runs in: the query
+/// names only that task, and the answer only that session.
+#[test]
+fn a_task_session_query_names_only_its_task_and_is_answered_only_with_its_session() {
+    let mut asked = query(RemoteSessionOperationV1::TaskSession);
+    asked.task_id = Some("native-agent:1".into());
+    validate_query(&asked).unwrap();
+    for broken in [
+        RemoteSessionQueryV1 { task_id: None, ..asked.clone() },
+        RemoteSessionQueryV1 { tool: Some("outline".into()), ..asked.clone() },
+        RemoteSessionQueryV1 { scope_ref: Some("scope:0123456789abcdef".into()), ..asked.clone() },
+        RemoteSessionQueryV1 { session_id: Some("0b5c3f1e-2a4d-4c6b-9e8f-1a2b3c4d5e6f".into()), ..asked.clone() },
+        RemoteSessionQueryV1 { provider: Some(PROVIDER_CLAUDE_CODE.into()), ..asked.clone() },
+        RemoteSessionQueryV1 { text: Some("x".into()), ..asked.clone() },
+    ] {
+        assert!(validate_query(&broken).is_err(), "{broken:?}");
+    }
+    // Never answered by the share-checked reader.
+    let claude = crate::native_agent::sessions::ClaudeSessionSourceV1::at(std::path::Path::new("/nonexistent"), None);
+    let codex = crate::native_agent::sessions::CodexSessionSourceV1::new(std::path::PathBuf::from("/nonexistent"), vec![]);
+    assert_eq!(answer(&asked, &[], &claude, &codex, "host:mac").outcome, RemoteSessionOutcomeV1::NotAuthorized);
+    let session = RemoteTaskSessionV1 { provider: PROVIDER_CLAUDE_CODE.into(), session_id: "0b5c3f1e-2a4d-4c6b-9e8f-1a2b3c4d5e6f".into() };
+    let answered = task_session_answer(&asked, "host:windows", Some(session.clone()));
+    assert_eq!(answered.outcome, RemoteSessionOutcomeV1::Ok);
+    validate_response(&answered).unwrap();
+    let wire = serde_json::to_value(&answered).unwrap();
+    assert_eq!(wire["taskSession"]["sessionId"], "0b5c3f1e-2a4d-4c6b-9e8f-1a2b3c4d5e6f", "{wire}");
+    assert_eq!(task_session_answer(&asked, "host:windows", None).outcome, RemoteSessionOutcomeV1::NotFound);
+    // A session no discovery could name is refused on the way in.
+    for wrong in [
+        RemoteTaskSessionV1 { provider: "gemini".into(), ..session.clone() },
+        RemoteTaskSessionV1 { session_id: "../x".into(), ..session.clone() },
+        RemoteTaskSessionV1 { session_id: String::new(), ..session.clone() },
+    ] {
+        let mut answered = answered.clone();
+        answered.task_session = Some(wrong);
+        assert!(validate_response(&answered).is_err());
+    }
+    // Answers from before it carry none.
+    assert!(wire.get("taskSession").is_some());
+    let older = serde_json::to_value(task_session_answer(&asked, "host:windows", None)).unwrap();
+    assert!(older.get("taskSession").is_none());
 }

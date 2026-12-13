@@ -75,6 +75,8 @@ pub(crate) struct ExecutionDefaultV1 {
 struct LocalRunV1 {
     provider: ProviderV1,
     workspace: PathBuf,
+    /// The grant key of the conversation it is a turn of, if the view named one.
+    conversation: Option<String>,
 }
 
 #[derive(Default)]
@@ -286,12 +288,19 @@ pub(crate) fn start_local_turn(
     task: &str,
     new: bool,
     options: &NativeSessionOptionsV1,
+    conversation_id: Option<&str>,
 ) -> AppResult<NativeAgentTaskStatusV1> {
     let workspace = workspace
         .canonicalize()
         .map_err(|_| AppError::InvalidInput("Native Agent workspace is unavailable.".into()))?;
-    let key = crate::sources::conversation_key(provider.id(), &workspace);
-    let prepared = runtime.sources.prepare_turn(runtime, &key, new)?;
+    // Only the grant of exactly this conversation: none when the view named
+    // no conversation.
+    let key = conversation_id.map(crate::sources::conversation_key).transpose()?;
+    let place = crate::sources::ConversationPlaceV1::Local { folder: workspace.to_string_lossy().into_owned() };
+    let prepared = match &key {
+        Some(key) => runtime.sources.prepare_turn(runtime, key, provider.id(), &place, new)?,
+        None => None,
+    };
     let task = match prepared.as_ref().and_then(|prepared| prepared.note.as_deref()) {
         Some(note) => format!("{note}{task}"),
         None => task.to_owned(),
@@ -311,7 +320,7 @@ pub(crate) fn start_local_turn(
         _ => {}
     }
     if let Ok(status) = &started {
-        runtime.runs.local.lock().insert(status.task_id.clone(), LocalRunV1 { provider, workspace });
+        runtime.runs.local.lock().insert(status.task_id.clone(), LocalRunV1 { provider, workspace, conversation: key });
     }
     started
 }
@@ -336,9 +345,8 @@ pub(crate) fn start_listener(runtime: &Arc<HostRuntime>) {
             let run = runtime.runs.local.lock().get(&ended.task_id).cloned();
             if let Some(run) = run {
                 let session = runtime.native_agents.lock().local_task_native_session(&ended.task_id);
-                if let Some(session) = session {
-                    let key = crate::sources::conversation_key(run.provider.id(), &run.workspace);
-                    runtime.sources.name_session(&key, &session.session_id);
+                if let (Some(session), Some(key)) = (session, run.conversation.as_deref()) {
+                    runtime.sources.name_session(key, &session.session_id, None);
                 }
             }
             let items = runtime.runs.ended(&ended);

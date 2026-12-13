@@ -9,8 +9,16 @@ const MAX_ADDRESS_LENGTH = 253;
 
 /** The same rules Rust applies, checked early so typing mistakes are
  * explained before anything is sent. */
+/** A pairing ticket another device shows to pair across the internet. */
+export const PAIR_TICKET_PREFIX = "maris-pair:";
+
+export function isPairTicket(input: string): boolean {
+  return input.trim().startsWith(PAIR_TICKET_PREFIX);
+}
+
 export function peerAddressProblem(input: string): string | null {
   const address = input.trim();
+  if (isPairTicket(address)) return /^maris-pair:[A-Za-z0-9_-]{16,2048}$/.test(address) ? null : "That pairing ticket is incomplete. Copy all of it.";
   if (!address) return "Enter the other device's network address or name.";
   if (address.length > MAX_ADDRESS_LENGTH) return "That address is too long.";
   if (/[\s/@]|:\/\/|:/.test(address)) {
@@ -42,6 +50,10 @@ export function peerAddressProblem(input: string): string | null {
 /** A join or reconnect failure in terms the user can act on. */
 export function bridgeConnectionErrorMessage(error: unknown, viaAddress: boolean): string {
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  // Internet pairing explains itself (the ticket, the setting, the window).
+  if (/ticket|across the internet|pairing window|code or ticket/i.test(message)) {
+    return message;
+  }
   if (/must not be exposed|without a port|address or name|IPv4 address|cannot be another device|no IPv4 address|could not be resolved/i.test(message)) {
     return message;
   }
