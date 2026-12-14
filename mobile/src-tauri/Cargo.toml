@@ -1,0 +1,18 @@
+[package]
+name = "maris-companion-app"
+version = "0.1.0"
+description = "Maris on a phone: the Companion shell (docs/research/mobile-product-definition.md)."
+edition = "2021"
+publish = false
+
+[lib]
+name = "maris_companion_app"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+maris-companion = { path = "../../src-tauri/crates/maris-companion" }
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2", features = [] }

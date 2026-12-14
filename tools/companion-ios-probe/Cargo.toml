@@ -1,0 +1,16 @@
+[package]
+name = "maris-companion-ios-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Feasibility probe for the phone Companion: an iroh cold dial from an iOS build to a Host. Not part of the Maris app build or bundle."
+
+[[bin]]
+name = "companion-ios-probe"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+# Same iroh, features and preset as the desktop carrier (src-tauri/Cargo.toml).
+iroh = { version = "1.3", default-features = false, features = ["tls-ring", "portmapper", "fast-apple-datapath"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

@@ -1,6 +1,6 @@
 # Maris on a phone: product definition (2026-12-14, revised)
 
-Status: **approved direction, revised after review. Design and research only; nothing is implemented.** Source baseline `1150323`. The direction and its refinements are in [§0](#0-decisions-recorded). This document supersedes the mobile design written inside experiment E01 (`artifacts/experiments/2026-11-25-mobile-support/`, branch `exp/mobile-claude`, never merged), which [§4](#4-roles-considered) reviews.
+Status: **approved (2026-12-14); implementation started.** What exists so far is in [§11](#11-implementation-status). Source baseline `1150323`. The direction and its refinements are in [§0](#0-decisions-recorded). This document supersedes the mobile design written inside experiment E01 (`artifacts/experiments/2026-11-25-mobile-support/`, branch `exp/mobile-claude`, never merged), which [§4](#4-roles-considered) reviews.
 
 **Definition.** The phone is the **Companion**: the user who owns a Host, present through another device. The principle is **equal visibility, reduced control scope**:
 - **Equal visibility.** On each Host the user grants it, the phone sees what that Host's own UI shows its user: conversations, runs, approvals, incoming requests, Sources, Handoffs and movements, devices and their permissions.
@@ -45,6 +45,11 @@ On 2026-12-14 the user approved the Companion model with these refinements. Each
 | D5 | **Push notifications are core**, and no centrally operated service is mandatory | §7.5; push moves into phase 2 |
 | D6 | **The client core is transport-agnostic.** iroh is the current carrier implementation, and the Companion architecture does not depend on it | §7.3, §7.6 |
 | D7 | **Skip the two-week demand experiment** (M-E1). Spend the time on technical feasibility and on building the product | §8: phase 0 is feasibility spikes |
+| D8 | **The Companion may answer incoming requests** on behalf of the Host's authorised user, with every existing admission and authority check kept | §6.2; §7.1 amendment 2 |
+| D9 | **Additional biometric confirmation is configurable**, not mandatory for routine authorised operations | §7.2: a per-grant policy by class; by default only Direct asks, and Direct can be switched off too |
+| D10 | **Keep the lifetime of a pending decision apart from the lifetime of credentials**, and revalidate all relevant state and authority before execution. Review the two-minute wait in the light of mobile notifications | §7.4 → Lifetimes. The executor Review now waits 15 minutes (it was 2); Accept already revalidates everything when it runs |
+| D11 | **File, image and clipboard sharing are first-class** on the phone, not deferred | §6.2; phase 2 |
+| D12 | **Proceed with feasibility validation and implementation**; development order and remaining decisions are left to judgement | §8, §9, §11 |
 | — | The other architectural recommendations of the first draft stand: the Companion grant, the companion link, the attention projection, client-core extraction, the Tauri 2 shell with its own UI entry, iOS first, and the desktop prerequisites | Unchanged in substance |
 
 The brief also said not to add unnecessary subsystems and not to redesign the desktop. Every desktop change below is therefore an addition beside existing code: a service that calls the existing commands, a grant store, a projection and a push sender. The one restructuring is the client-core extraction, a refactor with no change in behaviour (§7.6).
@@ -54,7 +59,7 @@ The brief also said not to add unnecessary subsystems and not to redesign the de
 | Fact | Consequence for a phone | Label |
 |---|---|---|
 | Maris's primary product is native Agents (Codex, Claude Code) running on the Host whose installation, sign-in and folders they use. Maris owns WHERE and authority; the Agent owns HOW | No Agent runs on a phone, and iOS does not let an app start child processes. The phone has no execution to offer. Its value is visibility and direction | [repo] architecture.md |
-| A remote run is admitted only by the executing Host's **Accept** (executor Review: process-local, two-minute expiry) or by **Full Access** that Host's user gave the requesting device | When the user is away, nobody is at the Host to Accept. A phone that directs work between Hosts must be able to answer that Review as the Host's user, or the work waits | [repo] Layer 5 → Direct remote invocation |
+| A remote run is admitted only by the executing Host's **Accept** (executor Review: process-local; it waits 15 minutes, 2 before D10) or by **Full Access** that Host's user gave the requesting device | When the user is away, nobody is at the Host to Accept. A phone that directs work between Hosts must be able to answer that Review as the Host's user, or the work waits | [repo] Layer 5 → Direct remote invocation |
 | Every native task has one immutable owner: **Local**, or the Bridge it was created on. A Local task's approvals are answered only by `respond_local_native_decision`, a local command no peer reaches. A Bridge can stop only its own tasks | The commonest case, a run started at the desk, cannot be approved, stopped or continued from any other device today | [repo] Layer 5 → Native approval requests |
 | Full Access lets a device start runs in any folder by path and open a Developer Terminal, with the rights of the Maris process. It never answers native approvals | It is too broad for a phone, and it still does not reach Local runs | [repo] Layer 5 → Full Access |
 | The execution profile applies only to Locally owned conversations | Runs started from the phone should be Local, so they get the user's profile | [repo] Layer 5, runs.rs |
@@ -138,7 +143,7 @@ Everything here is read through the Host and shown as the Host shows it. No user
 | Handoffs and workspace movements | State, Return, applied or retained-on-conflict result |
 | Devices and permissions | Bridges and their connection and path; shares and their switches; Full Access given and received; trusted devices; Companions; open Developer Terminals (who and since when, never their screen) |
 | Host configuration | Execution profile, Codex network folders, Across the internet, notification settings, Agents and models available |
-| Inbox and transfers | List and state. Opening a file on the phone comes in phase 5 |
+| Shared items and transfers | Items shared between the phone and the Host in either direction, with their state; the Host's Inbox |
 | Managed Plans | Status only |
 
 ### 6.2 Control: what the phone may do (D1, D2)
@@ -155,11 +160,13 @@ Legend: **Include**: in the core product. **Adapt**: reshaped for the phone. **E
 | Attach or detach Sources | **Include** | Attach chooses among sessions the Host can already read: its own, or ones shared with "Agents may read sessions" |
 | **Continue with…** on the same Host | **Include** | `continue_session_with` with a Place on that Host |
 | **Continue with…** in a folder another device shares with this Host | **Include** (directed) | Host A asks Host B as today. B admits it by Full Access, or by its Accept, which the phone can give as B's Companion with step-up (next row) |
-| **Answer an incoming request on a Host** (executor Review, received movement) | **Include**: Accept with step-up; Deny without | It runs `accept_native_invocation_review` / `deny_native_invocation_review` as that Host's user. The phone shows the requesting device, the capability and the Host's shared folder. Reviews expire after two minutes and are process-local, so this works best when the phone itself directed the request |
+| **Answer an incoming request on a Host** (executor Review, received movement) | **Include** (D8): Accept, with step-up unless the grant turns it off; Deny | It runs `accept_native_invocation_review` / `deny_native_invocation_review` as that Host's user. The phone shows the requesting device, the capability and the Host's shared folder. A Review waits 15 minutes (D10), and Accept revalidates the session binding, Bridge, ownership, capability, share and any received workspace when it runs |
 | **Handoff** and **workspace movement** between Hosts | **Include** (directed), step-up | The phone picks a Place on the source Host and a target Host's Agent. The source Host runs `propose_…_workspace_movement`; the phone shows the movement's Review (the file summary the desktop shows) and the user approves with step-up (`approve_…_workspace_movement`). The target Host admits it by Full Access or by the phone's Accept as its Companion. The phone never carries the folder |
 | Sessions on other devices | **Include**, read and Continue with…, through the Host | As the Host sees them |
 | Give up this phone's grant | **Include** | "Remove from this phone" |
-| Send text, photos and files to a Host's Inbox; open a file from a Host's Inbox | **Later** (phase 5) | Bounded size, sent only over a live link, never queued |
+| **Share text, images and files**, phone → Host | **Include** (D11) | From the app or the system share sheet ("Send to <Host>"). Lands in the Host's Companion thread and Inbox as a Bridge item does today; text and images can also go straight to the Host's clipboard. Sent only over a live link, bounded by the transfer path's limits, never queued on the phone |
+| **Clipboard**, both ways | **Include** (D11) | "Send clipboard to <Host>" on the phone; on the desktop, "Send to <phone>" beside the existing Share actions. The phone writes its clipboard only while open and only when the user taps the item (iOS allows nothing else) |
+| **Receive from the Host**, Host → phone | **Include** (D11) | The Host keeps the item in the Companion's thread until the phone fetches it, like any stored Bridge item; a push says it is there. The phone opens, saves or shares it. Nothing is pushed to a closed phone |
 | Actions that only narrow authority: revoke a device's Full Access, close a Developer Terminal another device opened | **Later** | Useful when a laptop is lost. They narrow authority and never widen it, so their only risk is denial of service. Each needs step-up |
 | Pair desktops, share folders, give Full Access, trust, Burn, execution profile, settings | **Exclude** | Visible (§6.1), changed only at the Host |
 | Developer Terminal | **Exclude** | Visible as a fact only |
@@ -207,17 +214,17 @@ Three things are kept separate:
 
 | Layer | Proves | When | How |
 |---|---|---|---|
-| **Request authentication** | This request comes from the granted phone, in this link session, unreplayed and unmodified | Every request | The link's session keys and encrypted, replay-protected envelope (the existing Room Control rules), the phone's device-identity proof per session (as `native_agent.device_identity`), plus an attempt id and a state version per action |
+| **Request authentication** | This request comes from the granted phone, in this link session, unreplayed and unmodified | Every request | The link's encrypted, replay-protected session and the phone's device-identity proof on it, **and** an Ed25519 signature by the app-session key over the link session, the attempt id (never accepted twice), the state version, the exact command and any step-up. The second part keeps request authentication independent of the carrier |
 | **App session** (user authentication) | The person unlocked the Companion recently | Once per app session | Face ID / Touch ID / Optic ID or the device passcode on iOS (LocalAuthentication), BiometricPrompt on Android. This unlocks the hardware-bound **Companion key** (P-256, non-exportable, Secure Enclave or StrongBox, access policy "user presence"). The app makes an ephemeral session key and the Companion key signs a **session certificate**: `{phone device key, ephemeral public key, issued, not_after}` |
-| **Step-up** | The person confirmed this exact action now | Only the Direct class, and approvals if the grant requires it | A new platform prompt. The Companion key signs `{grant id, HostRef, session pair, command, argument digest, state version, Host nonce, time}`. One prompt may sign the matched pair in a directed operation (the movement approval on the source Host and the Accept on the target Host), shown together |
+| **Step-up** | The person confirmed this exact action now | The classes the grant's policy names (D9). Default: Direct only. Any class but See can be switched on, and Direct can be switched off, at the Host | A new platform prompt. The Companion key signs `{grant id, HostRef, session pair, command, argument digest, state version, Host nonce, time}`. One prompt may sign the matched pair in a directed operation (the movement approval on the source Host and the Accept on the target Host), shown together |
 
 How the app session works:
 - **Opening.** When the app opens, or after it locked, the user authenticates once. The phone then presents the certificate to each Host it connects to, and proves the ephemeral key by signing that link's session pair and a Host nonce. The Host checks the certificate against the grant's registered Companion key and admits requests on that link until the certificate expires.
 - **Ending.** The phone ends the session (discarding the ephemeral key) after the app has been in the background for more than 5 minutes, on device lock, on "Lock" in the app, or when `not_after` passes. The Host enforces `not_after` itself (default 12 hours) and drops sessions on Revoke. The phone can therefore end a session early, and the Host bounds it whatever the phone does.
-- **What it covers.** Within a session, everything in See and Act runs without prompting. This is D3: ordinary use is not interrupted.
+- **What it covers.** Within a session, everything the policy does not name runs without prompting: by default See, Share, Decide and Act. This is D3 and D9: routine use is not interrupted.
 - **What the Host cannot know.** The Host cannot see biometrics. It trusts that the Companion key's access policy requires user presence, which the phone set when it made the key. Key attestation (Android key attestation, Apple App Attest) could prove the key is hardware-bound. It is listed as Later, because the threat it addresses (a modified app on a phone the user owns) is outside the Companion's purpose.
 
-Why step-up applies to the Direct class only [judgement]: those actions widen what crosses between machines. A folder leaves one Host, or another device's request is admitted to run. Approvals are bounded already (Approve once, exact digest, the execution profile's sandbox), and they are the commonest action, so prompting on each would undo D3. A user who wants a prompt on every approval can turn on the grant option.
+Why the default asks only for Direct [judgement]: those actions widen what crosses between machines. A folder leaves one Host, or another device's request is admitted to run. Approvals are bounded already (Approve once, exact digest, the execution profile's sandbox), and they are the commonest action, so prompting on each would undo D3. The policy is the Host user's choice per grant (classes Share, Decide, Act, Direct), changed only at the Host, and read again for every request.
 
 ### 7.3 Connectivity and the companion link (D6)
 
@@ -241,12 +248,16 @@ The link reuses the parts that work: SPAKE2 pairing by code, pinned device and c
 - **"Seen".** A finished item leaves the list once opened on any device. This is a small per-Host fact, not a queue.
 - **Versioned actions.** Every Act or Direct request names the state version it was taken against. The Host refuses it if the state moved (the review answered, the session gained a turn, the run ended, the Review expired), and the phone refreshes. This generalises the existing "the session must still end where you saw it" rule.
 - **Ambiguity.** Each request has an attempt id. If the link drops before the answer, the phone shows "sent, outcome not known" and reads again on reconnect. It never resends or queues, as in [Layer 4](../layers/layer-4-connectivity.md#decisions).
-- **Directed operations.** A Handoff or movement is a sequence the phone drives across two Hosts: propose on A, approve on A, Accept on B, unless B has given A Full Access. Each step is an ordinary state on its Host, so if the phone goes away in the middle, nothing is half-authorised. The movement waits in its existing state on A, or as a pending Review on B that expires as today, and the phone resumes from what it reads. After admission, the Hosts run Return and apply as today, without the phone.
+- **Lifetimes (D10).** Three lifetimes are kept apart, and none extends another:
+  - *A pending decision* lives as long as the Host's own state says: a native approval 30 minutes, an executor Review 15 minutes (bounded by the Bridge's expiry and ended by the loss of its session), a movement in its existing states. A Companion's app session ending, or the phone going away, does not end it; it waits for the user at the desk or on the phone.
+  - *A credential* lives as long as its own rule: an app session until the phone locks it or the Host's 12-hour bound, a step-up nonce 2 minutes and once, a step-up signature 60 seconds, a request's attempt id once.
+  - *Execution* revalidates everything at the moment it acts: the grant (read again from storage: unrevoked, not lapsed, the same grant), the app session, the request signature and attempt id, the step-up where asked, the state version, and then the command's own checks (the review still pending with that digest; the Review's exact session binding, Bridge, ownership, capability and share; the session still ending where the user saw it). A decision taken in time on a credential that has since ended is refused; a valid credential never revives an expired decision.
+- **Directed operations.** A Handoff or movement is a sequence the phone drives across two Hosts: propose on A, approve on A, Accept on B, unless B has given A Full Access. Each step is an ordinary state on its Host, so if the phone goes away in the middle, nothing is half-authorised. The movement waits in its existing state on A, or as a pending Review on B (15 minutes), and the phone resumes from what it reads. After admission, the Hosts run Return and apply as today, without the phone.
 - **Cache.** The last projection and the objects opened are kept encrypted at rest under a platform-keystore key, labelled with their time, and cleared when the grant ends or the Host is removed.
 
 ### 7.5 Notifications (D5)
 
-**Source.** The Host's existing notify events (`NeedsYouV1`), plus `request` for incoming Reviews, which expire in two minutes and so need prompt delivery. A notification is sent only for an item the phone has not seen, with a collapse id per item and a rate limit per Host.
+**Source.** The Host's existing notify events (`NeedsYouV1`), plus `request` for incoming Reviews, which wait 15 minutes and so need prompt delivery, and `shared` for items the Host sent to the phone. A notification is sent only for an item the phone has not seen, with a collapse id per item and a rate limit per Host.
 
 **Path.** Host → push relay → APNs / FCM → phone:
 - **Payload.** `{send capability, ciphertext}`. The ciphertext is the kind, Agent, Place name, Host and item id, encrypted under a **notification key** the phone gave the Host through the encrypted link at grant time. A notification service extension (iOS) or the app's messaging service (Android) decrypts it on the phone and shows "Codex waits for your approval in scheduler · Mac". Content details (the command text, a reply) stay off by default, as on the desktop.
@@ -271,7 +282,7 @@ The link reuses the parts that work: SPAKE2 pairing by code, pinned device and c
   - app-session and step-up verification;
   - the push sender, and the deep link in the notify payload.
 - **Desktop prerequisites**, small and useful on their own: start Maris at sign-in, and keep the Host awake while a run is active or waiting (a macOS power assertion, Windows `SetThreadExecutionState`), as a setting.
-- **Phone shell: Tauri 2 mobile with its own UI entry.** It reuses the React pieces that fit (Markdown renderer, conversation thread, design tokens) and has its own screens. Native pieces are small plugins: keystore and Companion key, LocalAuthentication / BiometricPrompt, QR scanning, push token, the notification service extension and, later, a share extension. Tauri's push plugins are community-maintained, not official [platform]. If phase 0 shows that Tauri cannot host the app extensions, the client core's request and response boundary is exposed through UniFFI to a native Swift or Kotlin shell. The architecture does not change, only the shell.
+- **Phone shell: Tauri 2 mobile with its own UI entry.** It reuses the React pieces that fit (Markdown renderer, conversation thread, design tokens) and has its own screens. Native pieces are small plugins: keystore and Companion key, LocalAuthentication / BiometricPrompt, QR scanning, push token, the notification service extension and a share extension. Tauri's push plugins are community-maintained, not official [platform]. If phase 0 shows that Tauri cannot host the app extensions, the client core's request and response boundary is exposed through UniFFI to a native Swift or Kotlin shell. The architecture does not change, only the shell.
 - **Relay.** A separate small binary in the repository (`tools/push-relay` or similar), with no shared state and no dependency on the Host crate.
 
 ### 7.7 Security and privacy
@@ -296,37 +307,67 @@ Each phase ends in something that can be used, with an exit criterion. iOS comes
 |---|---|---|---|
 | **0. Feasibility** (time-boxed, about 3 weeks; spike code outside the product tree) | Retire the platform unknowns that would change the design | **S1 carrier:** the Rust client with iroh inside a Tauri iOS app; cold dial to the first authenticated response on LTE, direct and relayed, 20 runs; recovery after background and foreground. **S2 authentication:** a Secure Enclave P-256 key with user presence from a Tauri plugin; a session certificate verified by a Rust Host; step-up signing two payloads under one prompt. **S3 push:** a prototype relay to APNs; a notification service extension in a Tauri iOS project decrypting the payload; Host event to Lock Screen latency. **S4 shell:** TestFlight build with the extension targets and the Local Network text | A go / no-go note for each spike, with measurements. The shell decision (Tauri or a native shell around the client core) is recorded |
 | **1. Client core and Host side** | One protocol implementation, and the Host ready for a Companion | Extract `maris-link` (transport-agnostic, iroh as one carrier). Companion link, grant store, consent, Companions section, app-session and step-up verification, attention projection, allow-list. Start at sign-in; stay awake | The desktop suite passes unchanged. A headless test client over the in-memory carrier pairs, opens an app session, reads the projection, and is refused after Revoke, after `not_after`, and for an unlisted command |
-| **2. See and be told** (iOS) | Jobs 1 and 3: equal visibility, and push | The app: QR pairing, Face ID app session, Needs you across Hosts, conversations, tasks, reviews, Sources and lineage, movements, devices and permissions, Host configuration, all read-only. The push sender and relay, the notification extension, deep links in the notify payload | On an iPhone on cellular with a Mac and a Windows PC: an approval wait at the Mac reaches the locked phone; opening shows the current state within 5 s; the relay's logs show no content |
+| **2. See, share and be told** (iOS) | Jobs 1, 3 and 7: equal visibility, sharing, push | The app: QR pairing, Face ID app session, Needs you across Hosts, conversations, tasks, reviews, Sources and lineage, movements, devices and permissions, Host configuration, read-only. Sharing both ways: text, images, files, clipboard, and the share sheet. The push sender and relay, the notification extension, deep links in the notify payload | On an iPhone on cellular with a Mac and a Windows PC: an approval wait at the Mac reaches the locked phone; opening shows the current state within 5 s; a 20 MB photo reaches the Mac with a matching digest; text sent from the Mac is copied on the phone; the relay's logs show no content |
 | **3. Act** | Jobs 2, 4 and 6 on one Host | Approve once / Deny, Stop, Reconcile, Retry Return; continue a conversation; new conversation in a Place; model and effort; continue discovered sessions; attach and detach Sources; Continue with… on the same Host. Versioned actions and "outcome not known" | Physical acceptance: approve a Codex command and deny a file change on a Local run at the Mac; Stop on Windows; continue a Claude Code session and finish at the desk; refusals for a stale version, an expired session and after Revoke |
 | **4. Direct across Hosts** | Job 5 | Continue with… into a folder another Host shares; Handoff and workspace movement from a Place; Accept or Deny incoming requests; step-up, one prompt for a matched pair | With nobody at either desk and no Full Access: Codex on the Mac hits a usage limit, and from the phone the work continues with Claude Code on Windows; a Mac folder is handed to Windows Codex, then returned and applied |
-| **5. Android and hand over** | Second platform; job 7 | The Android app (StrongBox, BiometricPrompt, FCM through the relay or UnifiedPush without it); share sheet → Send to <Host>; open a file from a Host's Inbox | Phase 2–4 acceptance repeated on Android; a 20 MB photo reaches the Mac's Inbox over the relay with a matching digest |
+| **5. Android** | Second platform | The Android app (StrongBox, BiometricPrompt, FCM through the relay or UnifiedPush without it) | Phase 2–4 acceptance repeated on Android |
 | **Later** | Convenience and hardening | Actions on notifications; Live Activity; widget; iPad layout; narrowing-only actions (revoke a device's Full Access, close another device's terminal); key attestation | Each when it is wanted |
 
 **Not on the roadmap:** the phone as a Host; Agent-initiated phone capabilities; a terminal; Full Access for phones; changing shares, trust, grants, profiles or settings from the phone; managed Plans; path entry; offline action queues; content in notifications by default.
 
-## 9. Open decisions
+## 9. Decisions taken
 
-The direction is settled (§0). These details remain, each with a recommended default:
+D12 leaves the remaining decisions to judgement. Taken on 2026-12-14:
 
-1. **App-session limits.** The session ends after 5 minutes in the background or at device lock; the Host enforces a 12-hour maximum. Recommended as stated.
-2. **The step-up set.** The Direct class only (Accept of another device's request, Handoff and movement approval), with a per-grant option for approvals. Recommended as stated.
-3. **The default push relay.** The project operates one for official builds (required by APNs for an App Store app), published as open source and replaceable, with UnifiedPush and the notify program as relay-free alternatives. Recommended. The alternative is no default relay on iOS, which in practice means no push for most iOS users.
-4. **Companion Accept of incoming requests** (invariant amendment 2 in §7.1). Recommended, because without it directing work between Hosts needs Full Access, which a phone is meant to avoid.
-5. **Shell.** Tauri 2 mobile unless phase 0 shows it cannot host the extensions; then a native shell around the client core.
+1. **App-session limits.** The phone ends a session after 5 minutes in the background, at device lock or on Lock; the Host enforces at most 12 hours from issue (`MAX_SESSION_SECONDS`).
+2. **Step-up policy.** Per grant, by class; default Direct only (D9). The Host reads it again for every request.
+3. **Default push relay.** The project operates one for official builds, because APNs requires the publisher's key for an App Store app. It is open source, stateless and replaceable; UnifiedPush, the notify program and no push at all remain.
+4. **Companion Accept of incoming requests.** Allowed (D8), with step-up by default.
+5. **Executor Review wait.** 15 minutes (D10), for desktop and phone alike, with Accept's revalidation unchanged.
+6. **Development order.** The protocol and the Host side first, because they need no phone and fix the contract the app is built against; then the link; then the app as soon as Xcode is available (§11).
+7. **Shell.** Tauri 2 mobile unless the phase 0 spikes show it cannot host the extensions; then a native shell around the same Rust core.
 
 ## 10. Risks and things to verify
 
 | Risk or unknown | Why it matters | How to settle it |
 |---|---|---|
 | iroh cold dial on iOS over cellular | "Open → current state in 5 s" depends on it | S1 [to verify] |
-| Secure Enclave keys with user presence, session certificates and two-payload step-up from Tauri | App-session and step-up authentication depend on them | S2 [to verify] |
+| Secure Enclave keys with user presence, session certificates and two-payload step-up from Tauri | App-session and step-up authentication depend on them | S2. The signature format is verified (§11); the user-presence prompt and Tauri plugin are [to verify] |
 | Tauri and iOS app extensions (notification service extension, share extension) | Encrypted push and job 7 need code outside the webview | S3, S4; otherwise a native shell (§7.6) [to verify] |
-| Executor Review expires in 2 minutes | An incoming request may expire before the user sees the push | It works best when the phone directed the request and is open. Otherwise Full Access between the desktops remains the unattended path. The two minutes are kept, not lengthened (D4) |
+| A pending request expires before the user sees the push | The work waits for nothing | The executor Review now waits 15 minutes (D10). Beyond that, the requester asks again, or Full Access between the desktops remains the unattended path |
 | An unlocked phone with an open session | The accepted cost of D3 | Short session limits, step-up for Direct, Approve once only, revocation at any Host |
 | The Host is asleep or Maris is not running | The commonest real failure | Start at sign-in and stay awake (phase 1); honest status |
 | Operating the default relay | A service with credentials and uptime and privacy obligations | Stateless, content-free, open source, replaceable; the product works without it |
 | Pressure toward parity of control | Equal visibility invites requests for equal control | The closed allow-list, D1, and §6.2's exclusions |
 | App Store review of a QUIC peer-to-peer app | Distribution | TestFlight in phase 0 (S4) [to verify] |
+
+## 11. Implementation status
+
+As of 2026-12-14:
+
+**Feasibility**
+- **Signature interoperability (S2, part).** A P-256 key created in the Secure Enclave with CryptoKit on an Apple-silicon Mac signed a message, and `ring` (already Maris's crypto library) verified the DER signature against the key's X9.63 form. The recorded vector is a test in the protocol crate (`a_secure_enclave_signature_verifies`). The macOS sandbox Claude Code runs commands in hides the Secure Enclave, so this ran outside it.
+- **The shared protocol runs on iOS.** With Xcode 27.2 (iOS SDK 27.2), `maris-companion` and `maris-link` build for `aarch64-apple-ios` and `aarch64-apple-ios-sim`, and their test binaries pass inside the iOS 27.2 simulator (iPhone 18 Pro), run with `xcrun simctl spawn`: 11 and 9 tests.
+- **S1, iroh from an iOS build: passes in the simulator.** `tools/companion-ios-probe` builds iroh 1.3 (the desktop's version and features) for the simulator and dials a Mac listener, each run with a fresh endpoint (a cold start). Starting from the relay only (the listener's id and relay URL, as a ticket gives them), 20 dials connected in 1.1–2.5 s and echoed within 1.5–3.0 s; 16 moved to a direct path (RTT 0.3–3.5 ms) and 4 stayed relayed (RTT 0.6–1.2 s, through the US-west relay). With direct addresses known, 20 dials echoed in 12–122 ms, all direct. The simulator shares the Mac's network stack, so these are near-loopback figures: a phone on Wi-Fi and on cellular is still to be measured.
+- **The shell: Tauri 2 on iOS works.** `mobile/` is the Companion's own Tauri app (its own UI entry, not the desktop's screens). `tauri ios init` and `tauri ios build --target aarch64-sim` produce `Maris.app`, which installs and starts in the simulator, renders its React UI and calls the shared Rust core (it signs a request with a fresh app-session key and checks the default step-up policy). This settles the §7.6 shell choice in favour of Tauri, pending S2 and S3.
+- **Still needs hardware or the Apple Developer Program, and blocks nothing above:** the Secure Enclave and Face ID on iOS (the rest of S2: the simulator has no Secure Enclave), real APNs delivery (S3), TestFlight (S4), and Wi-Fi and cellular measurements.
+
+**Built**
+- **`src-tauri/crates/maris-companion`**, the transport-agnostic protocol both sides share: the Companion key (P-256, X9.63, DER signatures); enrollment proof; the session certificate, its per-link proof, and the Host's 12-hour bound; signed requests with attempt id and state version; step-up over the exact action with a Host nonce; the closed allow-list (`CompanionCommandV1`) with its classes, sharing included; the step-up policy (default Direct only). Pure verification with no state and no transport. 11 tests.
+- **`src-tauri/src/companion.rs`**, the Host side: the `companion_grants` table (one active grant per phone, revoked first, never implying Full Access); enrollment received over a link and held for consent; `grant` (local, consent and fingerprint required), `revoke`, step-up policy, optional lapse; app sessions opened with a one-shot nonce; `authorize`, which re-reads the grant and re-checks the session, signature, attempt id and step-up for every request. 9 tests. It is not yet reachable: nothing calls it until the companion link exists.
+- **`src-tauri/crates/maris-link`**, the Bridge link protocol a joining device needs, moved out of the desktop so the phone uses the same code: SPAKE2 pairing (the joiner's side, and the digests, tags and keys both sides compute), reconnect to a pinned device, the `/join` messages, Bridge transcript signing, carrier cards, pairing tickets and tunnel headers. The desktop re-exports it; the Host's side (offers, pins, windows) stays in `bridge_auth.rs` and `connectivity.rs`. Each moved function was compared with its original and is unchanged apart from its boundaries (a `TranscriptSigner` in place of `DeviceIdentity`, a `LinkError`, the known carriers as an argument). 9 tests, which take the Host's part through the same helpers. The carrier traits stay in the desktop for now: the phone will reach iroh through the same `CarrierCardV1`, and moving `Carrier` needs its error type changed across every implementation, which is better done with the companion link that first needs it.
+- **`mobile/`**, the Companion shell (Tauri 2, iOS project generated under `mobile/src-tauri/gen/apple`): `npm run tauri -- ios build --target aarch64-sim --debug` from `mobile/`.
+- **`tools/companion-ios-probe`**, the S1 probe: `listen` on the Mac, `dial <id> <relay|-> [addrs] [--runs N] [--relay-only]` from the simulator, CSV out.
+- **Executor Review wait 2 → 15 minutes** (`INVOCATION_REVIEW_TTL_SECONDS`), with the Layer 5 doc and the changelog updated.
+
+**Next, in order**
+1. The companion link: a client-role session over a `Carrier` that calls `link_opened` after the device proof, carries enrollment, app-session and requests, and streams events while the phone is open; QR pairing by ticket and code.
+2. The dispatcher from authorised requests to the existing commands, with state-version checks, and the attention projection.
+3. Sharing on the link: phone → Host items, Host → phone items held for fetch, clipboard.
+4. Desktop UI: Settings → Devices & trust → Companions (consent, fingerprint, policy, Revoke), and "Send to <phone>".
+5. Push sender and relay.
+6. The iOS app on the shell: pairing by QR ticket and code over `maris-link`, then the Needs you, Hosts and conversation screens. Alongside, without hardware: a notification service extension that decrypts a payload, exercised in the simulator with `xcrun simctl push` (S3 short of APNs).
+7. With an iPhone and the Apple Developer Program: the Secure Enclave key behind Face ID (S2), APNs, TestFlight, and the probe on Wi-Fi and cellular.
 
 ## Sources
 

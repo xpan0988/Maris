@@ -7,6 +7,7 @@ mod capability_probe;
 mod chunk_frame;
 mod cleanup;
 mod commands;
+mod companion;
 mod config;
 mod connectivity;
 mod crypto;

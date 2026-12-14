@@ -1,0 +1,20 @@
+[package]
+name = "maris-link"
+version = "0.1.0"
+edition = "2021"
+description = "The Bridge link protocol a device needs to join a Host: pairing, the signed transcripts and the tunnel wire formats. Shared by the desktop Host and the phone Companion; no transport inside."
+
+[dependencies]
+base64 = "0.22"
+blake3 = "1.5"
+hkdf = "0.12"
+rand = "0.8"
+ring = "0.17.14"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+spake2 = "0.4"
+uuid = { version = "1", features = ["v4"] }
+
+[lib]
+doctest = false

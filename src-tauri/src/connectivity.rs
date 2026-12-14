@@ -73,7 +73,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -81,7 +81,7 @@ use tokio::{
 
 use crate::{
     bridge_auth::{
-        PairAttempt, PairOffer, PairQuery, ReconnectAttempt, ReconnectOffer, ReconnectQuery,
+        PairAttempt, PairOffer, ReconnectAttempt, ReconnectOffer, ReconnectQuery,
         VerifiedPairOffer, VerifiedReconnectOffer,
     },
     error::{AppError, AppResult},
@@ -91,13 +91,14 @@ use crate::{
     storage,
 };
 
-pub(crate) const CARD_SCHEMA: &str = "pastey-carrier-card-v1";
-const TUNNEL_PROTOCOL: &str = "pastey-bridge-tunnel-v1";
-const MAX_HEADER_BYTES: usize = 1024;
-const MAX_RECONNECT_MESSAGE_BYTES: usize = 16 * 1024;
-const MAX_ENDPOINT_ID_CHARS: usize = 128;
-const MAX_RELAY_URL_CHARS: usize = 512;
-const MAX_DIRECT_ADDRS: usize = 8;
+// Cards, tickets and tunnel headers are shared with the phone (`maris-link`).
+pub(crate) use maris_link::wire::{CarrierCardV1, PairTicketV1, CARD_SCHEMA};
+#[cfg(test)]
+use maris_link::wire::{MAX_DIRECT_ADDRS, MAX_ENDPOINT_ID_CHARS};
+use maris_link::wire::{
+    PairRequestV1, TunnelHeaderV1, TunnelKind, MAX_RECONNECT_MESSAGE_BYTES, TICKET_SCHEMA,
+    TUNNEL_PROTOCOL,
+};
 /// Opening a carrier connection: a relay handshake and hole punch can take
 /// several seconds; a reconnect gives up on this path after this long.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
@@ -108,48 +109,9 @@ const ANNOUNCE_INTERVAL: Duration = Duration::from_secs(30);
 
 pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// What a peer pins to reach this device across networks: which carrier,
-/// this device's key in it, and hints where to find it. Hints only: the key
-/// is what the carrier authenticates.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct CarrierCardV1 {
-    pub(crate) schema_version: String,
-    pub(crate) carrier: String,
-    pub(crate) endpoint_id: String,
-    #[serde(default)]
-    pub(crate) relay_url: Option<String>,
-    #[serde(default)]
-    pub(crate) direct_addrs: Vec<String>,
-}
-
+/// Checks a card from a peer against the carriers this build can dial.
 pub(crate) fn validate_card(card: &CarrierCardV1) -> AppResult<()> {
-    let invalid = || Err(AppError::InvalidInput("Invalid carrier card.".into()));
-    if card.schema_version != CARD_SCHEMA
-        || !KNOWN_CARRIERS.contains(&card.carrier.as_str())
-        || card.endpoint_id.is_empty()
-        || card.endpoint_id.len() > MAX_ENDPOINT_ID_CHARS
-        || !card
-            .endpoint_id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-')
-        || card.direct_addrs.len() > MAX_DIRECT_ADDRS
-        || card
-            .direct_addrs
-            .iter()
-            .any(|addr| addr.parse::<SocketAddr>().is_err())
-    {
-        return invalid();
-    }
-    if let Some(relay) = &card.relay_url {
-        if relay.len() > MAX_RELAY_URL_CHARS
-            || !relay.starts_with("https://")
-            || relay.chars().any(|c| c.is_control() || c.is_whitespace())
-        {
-            return invalid();
-        }
-    }
-    Ok(())
+    Ok(maris_link::wire::validate_card(card, KNOWN_CARRIERS)?)
 }
 
 #[cfg(not(test))]
@@ -238,56 +200,11 @@ pub(crate) trait InboundSink: Send + Sync {
     fn stream(&self, carrier: &'static str, link: Arc<dyn CarrierLink>, stream: CarrierStream);
 }
 
-/// The first bytes of every tunnel stream: what it is for, and for which
-/// Bridge. Nothing else may follow on a stream than what `kind` names.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct TunnelHeaderV1 {
-    protocol: String,
-    kind: TunnelKind,
-    bridge_id: String,
-}
-
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-enum TunnelKind {
-    /// Raw bytes to and from the Bridge's room server (its HTTP).
-    Room,
-    /// One reconnect query and its signed offer, as LAN discovery carries.
-    Reconnect,
-    /// One pairing query and its code-confirmed offer, through an internet
-    /// pairing window; `bridge_id` carries the window's ticket id.
-    Pair,
-}
-
-/// A device pairing across the internet asks through this: its SPAKE2
-/// query, and its own carrier card, which must be the key it connected
-/// with. The Host pins the card only once the pairing completes.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct PairRequestV1 {
-    query: PairQuery,
-    card: CarrierCardV1,
-}
-
-pub(crate) const TICKET_PREFIX: &str = "maris-pair:";
-const TICKET_SCHEMA: &str = "pastey-pair-ticket-v1";
 /// Carrier keys of devices still pairing that one Bridge holds at once.
 const MAX_PAIRING_CARDS: usize = 64;
 /// How long a joiner keeps reaching the Host its ticket named before the
 /// pairing completes.
 const PAIRING_JOIN_SECS: i64 = 120;
-
-/// What a Bridge's creator shares, beside its pairing code, to pair across
-/// the internet: its carrier card and the window's random id. Not secret:
-/// it admits nothing without the code.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct PairTicketV1 {
-    pub(crate) schema_version: String,
-    pub(crate) ticket: String,
-    pub(crate) card: CarrierCardV1,
-}
 
 /// An internet pairing window this device opened.
 #[derive(Clone, Debug)]
@@ -708,12 +625,7 @@ async fn link_to(state: &AppState, card: &CarrierCardV1) -> AppResult<Arc<dyn Ca
 }
 
 async fn write_header(stream: &mut CarrierStream, header: &TunnelHeaderV1) -> AppResult<()> {
-    let bytes = serde_json::to_vec(header)?;
-    stream
-        .writer
-        .write_all(&(bytes.len() as u16).to_be_bytes())
-        .await?;
-    stream.writer.write_all(&bytes).await?;
+    stream.writer.write_all(&header.encode()?).await?;
     stream.writer.flush().await?;
     Ok(())
 }
@@ -721,21 +633,9 @@ async fn write_header(stream: &mut CarrierStream, header: &TunnelHeaderV1) -> Ap
 async fn read_header(stream: &mut CarrierStream) -> AppResult<TunnelHeaderV1> {
     let mut length = [0u8; 2];
     stream.reader.read_exact(&mut length).await?;
-    let length = u16::from_be_bytes(length) as usize;
-    if length == 0 || length > MAX_HEADER_BYTES {
-        return Err(AppError::InvalidInput("Invalid tunnel header.".into()));
-    }
-    let mut bytes = vec![0u8; length];
+    let mut bytes = vec![0u8; TunnelHeaderV1::check_length(length)?];
     stream.reader.read_exact(&mut bytes).await?;
-    let header: TunnelHeaderV1 = serde_json::from_slice(&bytes)
-        .map_err(|_| AppError::InvalidInput("Invalid tunnel header.".into()))?;
-    if header.protocol != TUNNEL_PROTOCOL
-        || header.bridge_id.is_empty()
-        || header.bridge_id.len() > 128
-    {
-        return Err(AppError::InvalidInput("Invalid tunnel header.".into()));
-    }
-    Ok(header)
+    Ok(TunnelHeaderV1::decode(&bytes)?)
 }
 
 async fn write_message(
@@ -1093,32 +993,12 @@ pub(crate) fn close_internet_pairing(state: &AppState, bridge_id: &str) {
 
 
 fn encode_ticket(ticket: &PairTicketV1) -> AppResult<String> {
-    use base64::Engine as _;
-    Ok(format!(
-        "{TICKET_PREFIX}{}",
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(serde_json::to_vec(ticket)?)
-    ))
+    Ok(maris_link::wire::encode_ticket(ticket)?)
 }
 
 /// Reads a ticket as the other device shows it.
 pub(crate) fn parse_pair_ticket(text: &str) -> AppResult<PairTicketV1> {
-    use base64::Engine as _;
-    let invalid = || AppError::InvalidInput("That is not a Maris pairing ticket.".into());
-    let encoded = text.trim().strip_prefix(TICKET_PREFIX).ok_or_else(invalid)?;
-    if encoded.len() > 2048 {
-        return Err(invalid());
-    }
-    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(encoded).map_err(|_| invalid())?;
-    let ticket: PairTicketV1 = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-    if ticket.schema_version != TICKET_SCHEMA
-        || ticket.ticket.is_empty()
-        || ticket.ticket.len() > 64
-        || !ticket.ticket.chars().all(|c| c.is_ascii_alphanumeric())
-    {
-        return Err(invalid());
-    }
-    validate_card(&ticket.card).map_err(|_| invalid())?;
-    Ok(ticket)
+    Ok(maris_link::wire::parse_pair_ticket(text, KNOWN_CARRIERS)?)
 }
 
 /// Whether any internet pairing window is open, pruning those that lapsed

@@ -39,6 +39,7 @@ The current development changes belong in `Unreleased`. Each release archives th
 
 ### Changed
 
+- **A request from another device now waits 15 minutes for your Accept, instead of two.** Two minutes suited someone at the desk; it is too short to learn of the request elsewhere and answer it, which the coming phone Companion will allow. Waiting longer grants nothing: Accept still checks, at the moment it starts the run, that the requesting device's session, the Bridge, the folder share and the Agent are all still as they were, and the requesting device can cancel while it waits. A request still ends when its session ends or the Bridge expires.
 - **Sources belong to one conversation.** Sessions attached to a conversation are now kept for that conversation alone and bound, from its first turn, to its Agent, its place and its native session. A new conversation in the same folder starts with none, and the binding stays when you detach everything. **Upgrade:** Sources attached with an earlier build were kept per Agent and folder, so they could reach a later conversation there; they are removed on upgrade. Attach them again where you want them.
 - **Adding a device to a Bridge (still off in this version)** now also admits a device this one paired with before without a code, and each device's Room Control budget, queued Reviews and file transfers are its own, so one device can no longer crowd out or end another's. It stays switched off until its physical tests pass.
 

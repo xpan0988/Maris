@@ -1,0 +1,460 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		3488506AE4B6DCA7581125EE /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C646AB46D24360ED75D11710 /* Metal.framework */; };
+		53A70D82C8379D365C50C412 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 70C78A6F7AAA557C2EF7C90D /* assets */; };
+		57E045CE0D3AF8BE5A9AE5EC /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 992CC8068E542D29646CBB08 /* MetalKit.framework */; };
+		732FDD1B4D68CB9B3380E503 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F51BDD6D290FA21449E3FD78 /* Assets.xcassets */; };
+		86B3EF4F17A0DBEBEA50A6CF /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8E322D3BEBFE15FBDBF46486 /* WebKit.framework */; };
+		91E7C860C0DDE97ED8E2BFEB /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = DBC18AAA940CA53ED7914DCE /* libapp.a */; };
+		A9413D3C51535C80B5CE0171 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 30C4775BB6B679AF0AC85505 /* CoreGraphics.framework */; };
+		B1846AEBC020DE06B12D995C /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EDE336D999916A7A4CF5F946 /* Security.framework */; };
+		BE8A373CFE761E9110606FB7 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E009C3D64BA5D04588A70F62 /* QuartzCore.framework */; };
+		C1EAB4DC4D82584237C353DD /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3ABFB0C386714977B5A8B71B /* UIKit.framework */; };
+		D19FCD1B305AE7727B87ED2C /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 23A7D490555A52404837AC2F /* LaunchScreen.storyboard */; };
+		F76FED17405EB501D97F5EE9 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = 43420BD50585C70919E9B62F /* main.mm */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		0C810DE8DD1EA266BD2FB376 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		23A7D490555A52404837AC2F /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		271E7D3FEAB05D4773C367E9 /* maris-companion-app_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "maris-companion-app_iOS.entitlements"; sourceTree = "<group>"; };
+		30C4775BB6B679AF0AC85505 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		3ABFB0C386714977B5A8B71B /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
+		43420BD50585C70919E9B62F /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
+		6F990ECA7A1E6EE93F28E3A3 /* maris-companion-app_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "maris-companion-app_iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		70C78A6F7AAA557C2EF7C90D /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
+		74E60E359F7F67F9B4DD8930 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
+		8E322D3BEBFE15FBDBF46486 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
+		992CC8068E542D29646CBB08 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
+		C646AB46D24360ED75D11710 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		CE1231EE9124FBF3FA63271F /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
+		DBC18AAA940CA53ED7914DCE /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
+		E009C3D64BA5D04588A70F62 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
+		EDE336D999916A7A4CF5F946 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+		F51BDD6D290FA21449E3FD78 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		F894A1FC31AF2AB4F3BCE63F /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		B32A648B3477870A092CEF3E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				91E7C860C0DDE97ED8E2BFEB /* libapp.a in Frameworks */,
+				A9413D3C51535C80B5CE0171 /* CoreGraphics.framework in Frameworks */,
+				3488506AE4B6DCA7581125EE /* Metal.framework in Frameworks */,
+				57E045CE0D3AF8BE5A9AE5EC /* MetalKit.framework in Frameworks */,
+				BE8A373CFE761E9110606FB7 /* QuartzCore.framework in Frameworks */,
+				B1846AEBC020DE06B12D995C /* Security.framework in Frameworks */,
+				C1EAB4DC4D82584237C353DD /* UIKit.framework in Frameworks */,
+				86B3EF4F17A0DBEBEA50A6CF /* WebKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1721A622CF21BB7F8AB054D1 /* bindings */ = {
+			isa = PBXGroup;
+			children = (
+				F894A1FC31AF2AB4F3BCE63F /* bindings.h */,
+			);
+			path = bindings;
+			sourceTree = "<group>";
+		};
+		19D0E66270DDC4957E70A185 = {
+			isa = PBXGroup;
+			children = (
+				70C78A6F7AAA557C2EF7C90D /* assets */,
+				F51BDD6D290FA21449E3FD78 /* Assets.xcassets */,
+				23A7D490555A52404837AC2F /* LaunchScreen.storyboard */,
+				DEFF7FC035CE9113101F25B6 /* Externals */,
+				EA449641B6711775600AE20E /* maris-companion-app_iOS */,
+				F6AF10BE76B5122F2E240FA1 /* Sources */,
+				E0CD823EC3B298BDA8A6FAAF /* src */,
+				269C0C5F0CAC8F8D2FE984EA /* Frameworks */,
+				946E64E96214C38618A6D53B /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		269C0C5F0CAC8F8D2FE984EA /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				30C4775BB6B679AF0AC85505 /* CoreGraphics.framework */,
+				DBC18AAA940CA53ED7914DCE /* libapp.a */,
+				C646AB46D24360ED75D11710 /* Metal.framework */,
+				992CC8068E542D29646CBB08 /* MetalKit.framework */,
+				E009C3D64BA5D04588A70F62 /* QuartzCore.framework */,
+				EDE336D999916A7A4CF5F946 /* Security.framework */,
+				3ABFB0C386714977B5A8B71B /* UIKit.framework */,
+				8E322D3BEBFE15FBDBF46486 /* WebKit.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		946E64E96214C38618A6D53B /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				6F990ECA7A1E6EE93F28E3A3 /* maris-companion-app_iOS.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		DEFF7FC035CE9113101F25B6 /* Externals */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = Externals;
+			sourceTree = "<group>";
+		};
+		E0CD823EC3B298BDA8A6FAAF /* src */ = {
+			isa = PBXGroup;
+			children = (
+				74E60E359F7F67F9B4DD8930 /* lib.rs */,
+				CE1231EE9124FBF3FA63271F /* main.rs */,
+			);
+			name = src;
+			path = ../../src;
+			sourceTree = "<group>";
+		};
+		EA449641B6711775600AE20E /* maris-companion-app_iOS */ = {
+			isa = PBXGroup;
+			children = (
+				0C810DE8DD1EA266BD2FB376 /* Info.plist */,
+				271E7D3FEAB05D4773C367E9 /* maris-companion-app_iOS.entitlements */,
+			);
+			path = "maris-companion-app_iOS";
+			sourceTree = "<group>";
+		};
+		F5D5E613384834A7408E1585 /* maris-companion-app */ = {
+			isa = PBXGroup;
+			children = (
+				43420BD50585C70919E9B62F /* main.mm */,
+				1721A622CF21BB7F8AB054D1 /* bindings */,
+			);
+			path = "maris-companion-app";
+			sourceTree = "<group>";
+		};
+		F6AF10BE76B5122F2E240FA1 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				F5D5E613384834A7408E1585 /* maris-companion-app */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		EE41EF889045CF98BC7BFE4A /* maris-companion-app_iOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 177646973443D5AEE8D1BB63 /* Build configuration list for PBXNativeTarget "maris-companion-app_iOS" */;
+			buildPhases = (
+				C0CC83B744A27C879892B322 /* Build Rust Code */,
+				76ED603816E39782D708EC62 /* Sources */,
+				D7A6FCC1887E891C3344E29A /* Resources */,
+				B32A648B3477870A092CEF3E /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "maris-companion-app_iOS";
+			packageProductDependencies = (
+			);
+			productName = "maris-companion-app_iOS";
+			productReference = 6F990ECA7A1E6EE93F28E3A3 /* maris-companion-app_iOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		AF9DE8F3EF3E652598D17AB0 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = 0C2CCF54EB9E4424491DDD23 /* Build configuration list for PBXProject "maris-companion-app" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 19D0E66270DDC4957E70A185;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 946E64E96214C38618A6D53B /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				EE41EF889045CF98BC7BFE4A /* maris-companion-app_iOS */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		D7A6FCC1887E891C3344E29A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				732FDD1B4D68CB9B3380E503 /* Assets.xcassets in Resources */,
+				D19FCD1B305AE7727B87ED2C /* LaunchScreen.storyboard in Resources */,
+				53A70D82C8379D365C50C412 /* assets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		C0CC83B744A27C879892B322 /* Build Rust Code */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Rust Code";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a",
+				"$(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "npm run -- tauri ios xcode-script -v --platform ${PLATFORM_DISPLAY_NAME:?} --sdk-root ${SDKROOT:?} --framework-search-paths \"${FRAMEWORK_SEARCH_PATHS:?}\" --header-search-paths \"${HEADER_SEARCH_PATHS:?}\" --gcc-preprocessor-definitions \"${GCC_PREPROCESSOR_DEFINITIONS:-}\" --configuration ${CONFIGURATION:?} ${FORCE_COLOR} ${ARCHS:?}";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		76ED603816E39782D708EC62 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F76FED17405EB501D97F5EE9 /* main.mm in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		2BDF452CDD449FB39A836AB9 /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "maris-companion-app_iOS/maris-companion-app_iOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = "maris-companion-app_iOS/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = dev.localfirst.maris.companion;
+				PRODUCT_NAME = "Maris";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALID_ARCHS = arm64;
+			};
+			name = release;
+		};
+		63B8E9CB557124F1BEADD6C8 /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "maris-companion-app_iOS/maris-companion-app_iOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = "maris-companion-app_iOS/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = dev.localfirst.maris.companion;
+				PRODUCT_NAME = "Maris";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALID_ARCHS = arm64;
+			};
+			name = debug;
+		};
+		71B1F36B0DAECDAC8245F21C /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = release;
+		};
+		C3266D9A075654B630F4216B /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0C2CCF54EB9E4424491DDD23 /* Build configuration list for PBXProject "maris-companion-app" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C3266D9A075654B630F4216B /* debug */,
+				71B1F36B0DAECDAC8245F21C /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+		177646973443D5AEE8D1BB63 /* Build configuration list for PBXNativeTarget "maris-companion-app_iOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				63B8E9CB557124F1BEADD6C8 /* debug */,
+				2BDF452CDD449FB39A836AB9 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = AF9DE8F3EF3E652598D17AB0 /* Project object */;
+}

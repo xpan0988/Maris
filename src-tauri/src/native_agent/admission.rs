@@ -16,8 +16,16 @@ use super::OpaqueCapabilityPayloadV1;
 use crate::host_identity::HostSessionBinding;
 
 /// How long a remote invocation may wait for Review, also bounded by the
-/// Bridge's own expiry.
-pub(super) const INVOCATION_REVIEW_TTL_SECONDS: i64 = 2 * 60;
+/// Bridge's own expiry and ended by the loss of its session.
+///
+/// This is the lifetime of a pending user decision, not of any credential.
+/// It is long enough for the Host's user to learn of the request from a
+/// phone notification and answer it there as a Companion (2 minutes was set
+/// for a user at the desk). Waiting longer grants nothing: Accept still
+/// revalidates the exact session binding, the Bridge, ownership, the
+/// capability, the share and any received workspace at the moment it starts
+/// the invocation, and the requester can cancel at any time.
+pub(super) const INVOCATION_REVIEW_TTL_SECONDS: i64 = 15 * 60;
 /// Unresolved Reviews one paired device may hold at once on this Host: per
 /// device of a Bridge, so one device of a multi-peer Bridge never fills
 /// another's (a Bridge has at most five).

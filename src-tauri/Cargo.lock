@@ -3365,6 +3365,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d3d25b0e0b648a86960ac23b7ad4abb9717601dec6f66c165f5b037f3f03065f"
 
 [[package]]
+name = "maris-companion"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "blake3",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "maris-link"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "blake3",
+ "hkdf",
+ "rand 0.8.6",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "spake2",
+ "uuid",
+]
+
+[[package]]
 name = "markup5ever"
 version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4333,6 +4360,8 @@ dependencies = [
  "httpdate",
  "iroh",
  "libc",
+ "maris-companion",
+ "maris-link",
  "mime_guess",
  "noq-proto",
  "parking_lot",

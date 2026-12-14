@@ -60,6 +60,12 @@ impl HostRef {
     }
 }
 
+impl AsRef<str> for HostRef {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
 /// Identity of a Host's participation in one immutable logical Plan.
 ///
 /// This is not a requester/selected-device role. The same Host receives a

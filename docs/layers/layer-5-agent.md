@@ -302,7 +302,8 @@ target Host, ownership/replay and availability checks pass, the task is
 `queued` with `native_agent_review_required` and neither `prepare` nor `start`
 has run. Accept is one-shot; it starts the invocation only if the exact
 binding is still current, the Bridge was not Burned, the executor Review has
-not expired (two minutes, bounded by the Bridge expiry), ownership is unchanged
+not expired (15 minutes, bounded by the Bridge expiry; long enough to answer from a
+phone notification), ownership is unchanged
 and the capability is still available. Deny, expiry and lost authority end
 the task `failed` with `native_agent_admission_denied`,
 `native_agent_review_expired` or `native_agent_admission_revoked`; a

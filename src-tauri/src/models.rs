@@ -590,30 +590,7 @@ pub enum NearbyJoinOutcome {
     },
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct JoinRoomRequest {
-    pub port: u16,
-    pub device_name: String,
-    pub transport_public_key: String,
-    /// The joiner's HostRef. Required: a join without it is refused.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub host_ref: Option<String>,
-    /// Pairing or reconnect proof. A join without it is refused.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub auth: Option<crate::bridge_auth::JoinAuth>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct JoinRoomResponse {
-    pub device_name: String,
-    pub expires_at: i64,
-    pub transport_public_key: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub host_ref: Option<String>,
-    /// The Host's signed acknowledgement of an authenticated join.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub auth: Option<crate::bridge_auth::JoinAck>,
-}
+pub use maris_link::pairing::{JoinRoomRequest, JoinRoomResponse};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RoomItemUpload {

@@ -226,6 +226,25 @@ pub fn init_database(paths: &AppPaths) -> AppResult<()> {
             revoked_at INTEGER
         );
 
+        -- Companion: this Host's user lets their own phone see their work
+        -- here and act as them within a fixed list of local-user commands
+        -- (src/companion.rs). Created only by a local command after consent,
+        -- for the exact phone device key and Companion key the phone proved;
+        -- one active grant per phone. It never implies Full Access.
+        CREATE TABLE IF NOT EXISTS companion_grants (
+            grant_id TEXT PRIMARY KEY,
+            phone_device_key TEXT NOT NULL,
+            phone_host_ref TEXT NOT NULL,
+            local_host_ref TEXT NOT NULL,
+            companion_key TEXT NOT NULL,
+            label TEXT NOT NULL,
+            step_up_policy TEXT NOT NULL,
+            lapse_days INTEGER,
+            granted_at INTEGER NOT NULL,
+            last_used_at INTEGER,
+            revoked_at INTEGER
+        );
+
         -- Folders a device with Full Access named on this Host by path, so
         -- it can read and continue their sessions like a shared folder's.
         -- They count only while their grant is active.
@@ -646,6 +665,121 @@ const FULL_ACCESS_IS_ACTIVE: &str = "f.revoked_at IS NULL
         AND p.peer_host_ref = f.peer_host_ref AND p.peer_device_public_key = f.device_public_key)
     AND EXISTS (SELECT 1 FROM rooms r WHERE r.id = f.bridge_id AND r.status != 'burned')
     AND NOT EXISTS (SELECT 1 FROM burned_bridges b WHERE b.room_id = f.bridge_id)";
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct StoredCompanionGrant {
+    pub(crate) grant_id: String,
+    /// The phone's Ed25519 device identity, standard base64.
+    pub(crate) phone_device_key: String,
+    pub(crate) phone_host_ref: String,
+    pub(crate) local_host_ref: String,
+    /// The phone's P-256 Companion key, standard base64 (X9.63).
+    pub(crate) companion_key: String,
+    pub(crate) label: String,
+    /// `maris_companion::StepUpPolicyV1` as JSON.
+    pub(crate) step_up_policy: String,
+    pub(crate) lapse_days: Option<i64>,
+    pub(crate) granted_at: i64,
+    pub(crate) last_used_at: Option<i64>,
+    pub(crate) revoked_at: Option<i64>,
+}
+
+const COMPANION_COLUMNS: &str = "grant_id, phone_device_key, phone_host_ref, local_host_ref,
+    companion_key, label, step_up_policy, lapse_days, granted_at, last_used_at, revoked_at";
+
+fn row_to_companion(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredCompanionGrant> {
+    Ok(StoredCompanionGrant {
+        grant_id: row.get(0)?,
+        phone_device_key: row.get(1)?,
+        phone_host_ref: row.get(2)?,
+        local_host_ref: row.get(3)?,
+        companion_key: row.get(4)?,
+        label: row.get(5)?,
+        step_up_policy: row.get(6)?,
+        lapse_days: row.get(7)?,
+        granted_at: row.get(8)?,
+        last_used_at: row.get(9)?,
+        revoked_at: row.get(10)?,
+    })
+}
+
+/// Records a Companion grant. One active grant per phone: an older one of
+/// the same phone device key is revoked in the same transaction.
+pub(crate) fn insert_companion_grant(paths: &AppPaths, grant: &StoredCompanionGrant) -> AppResult<()> {
+    let mut conn = connection(paths)?;
+    let transaction = conn.transaction()?;
+    transaction.execute(
+        "UPDATE companion_grants SET revoked_at = ?2 WHERE phone_device_key = ?1 AND revoked_at IS NULL",
+        params![&grant.phone_device_key, grant.granted_at],
+    )?;
+    transaction.execute(
+        &format!("INSERT INTO companion_grants ({COMPANION_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, NULL)"),
+        params![
+            &grant.grant_id,
+            &grant.phone_device_key,
+            &grant.phone_host_ref,
+            &grant.local_host_ref,
+            &grant.companion_key,
+            &grant.label,
+            &grant.step_up_policy,
+            grant.lapse_days,
+            grant.granted_at
+        ],
+    )?;
+    transaction.commit()?;
+    Ok(())
+}
+
+/// Every Companion grant not revoked, newest first. Lapse is the caller's
+/// rule, because it needs the time.
+pub(crate) fn unrevoked_companion_grants(paths: &AppPaths) -> AppResult<Vec<StoredCompanionGrant>> {
+    let conn = connection(paths)?;
+    let mut statement = conn.prepare(&format!(
+        "SELECT {COMPANION_COLUMNS} FROM companion_grants WHERE revoked_at IS NULL ORDER BY granted_at DESC, grant_id"
+    ))?;
+    let grants = statement.query_map([], row_to_companion)?.collect::<Result<Vec<_>, _>>()?;
+    Ok(grants)
+}
+
+/// The unrevoked grant of one phone device key, if any.
+pub(crate) fn unrevoked_companion_grant(paths: &AppPaths, phone_device_key: &str) -> AppResult<Option<StoredCompanionGrant>> {
+    let conn = connection(paths)?;
+    Ok(conn
+        .query_row(
+            &format!("SELECT {COMPANION_COLUMNS} FROM companion_grants WHERE phone_device_key = ?1 AND revoked_at IS NULL"),
+            params![phone_device_key],
+            row_to_companion,
+        )
+        .optional()?)
+}
+
+/// Revokes one grant. False when it was not active.
+pub(crate) fn revoke_companion_grant(paths: &AppPaths, grant_id: &str, now: i64) -> AppResult<bool> {
+    let conn = connection(paths)?;
+    let changed = conn.execute(
+        "UPDATE companion_grants SET revoked_at = ?2 WHERE grant_id = ?1 AND revoked_at IS NULL",
+        params![grant_id, now],
+    )?;
+    Ok(changed > 0)
+}
+
+pub(crate) fn set_companion_step_up_policy(paths: &AppPaths, grant_id: &str, policy_json: &str) -> AppResult<bool> {
+    let conn = connection(paths)?;
+    let changed = conn.execute(
+        "UPDATE companion_grants SET step_up_policy = ?2 WHERE grant_id = ?1 AND revoked_at IS NULL",
+        params![grant_id, policy_json],
+    )?;
+    Ok(changed > 0)
+}
+
+pub(crate) fn touch_companion_grant(paths: &AppPaths, grant_id: &str, now: i64) -> AppResult<()> {
+    let conn = connection(paths)?;
+    conn.execute(
+        "UPDATE companion_grants SET last_used_at = ?2 WHERE grant_id = ?1 AND revoked_at IS NULL",
+        params![grant_id, now],
+    )?;
+    Ok(())
+}
 
 /// Most folders one Full Access grant keeps.
 pub(crate) const MAX_FULL_ACCESS_FOLDERS: i64 = 32;
@@ -1360,11 +1494,7 @@ pub(crate) fn bridges_pinning_carrier(
 }
 
 /// The peer device a Bridge is pinned to.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct BridgePeerPin {
-    pub(crate) peer_host_ref: String,
-    pub(crate) peer_device_public_key: [u8; 32],
-}
+pub(crate) use maris_link::pairing::BridgePeerPin;
 
 /// How a completed pairing pins its device.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

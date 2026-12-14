@@ -59,3 +59,11 @@ impl AppError {
         }
     }
 }
+
+/// A refused link message (pairing, reconnect, carrier card, ticket or
+/// tunnel header): its message is safe to show.
+impl From<maris_link::LinkError> for AppError {
+    fn from(error: maris_link::LinkError) -> Self {
+        AppError::InvalidInput(error.0.into())
+    }
+}
