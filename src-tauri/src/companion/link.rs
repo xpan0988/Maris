@@ -59,12 +59,24 @@ const ATTENTION_TICK: Duration = Duration::from_secs(2);
 /// Opens a pairing window for a phone and returns what this Host shows: a
 /// ticket naming this Host's carrier key, and the code.
 pub(crate) fn open_companion_pairing(state: &AppState) -> AppResult<CompanionPairingV1> {
+    // The card first: no window opens that no phone could reach.
+    pairing_ticket(state, "")?;
+    let (ticket, code, expires_at) = state.companion.lock().open_pairing(storage::now_ts());
+    Ok(CompanionPairingV1 { ticket: pairing_ticket(state, &ticket)?, code, expires_at })
+}
+
+/// The pairing window still open, as it was shown.
+pub(crate) fn shown_companion_pairing(state: &AppState) -> Option<CompanionPairingV1> {
+    let (ticket, code, expires_at) = state.companion.lock().pairing_shown(storage::now_ts())?;
+    Some(CompanionPairingV1 { ticket: pairing_ticket(state, &ticket).ok()?, code, expires_at })
+}
+
+/// The ticket a phone scans: the window's id with this Host's carrier card.
+fn pairing_ticket(state: &AppState, ticket: &str) -> AppResult<String> {
     let card = connectivity::local_card(state).ok_or_else(|| {
         AppError::InvalidInput("Turn on Connect across the internet on this computer to pair a phone.".into())
     })?;
-    let (ticket, code, expires_at) = state.companion.lock().open_pairing(storage::now_ts());
-    let ticket = maris_link::wire::encode_ticket(&PairTicketV1 { schema_version: TICKET_SCHEMA.into(), ticket, card })?;
-    Ok(CompanionPairingV1 { ticket, code, expires_at })
+    Ok(maris_link::wire::encode_ticket(&PairTicketV1 { schema_version: TICKET_SCHEMA.into(), ticket: ticket.into(), card })?)
 }
 
 /// Whether the carrier should let `remote_id` finish its handshake: a

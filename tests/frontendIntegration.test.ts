@@ -58,6 +58,7 @@ import { SessionListView, type SessionList } from "../src/features/workspace/Nat
 import type { NativeDecisionReview, SharedWorkspace, WorkspaceShare } from "../src/lib/tauri";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server.browser";
+import { AddCompanionDialog, faceIdSummary } from "../src/features/workspace/CompanionsSettings";
 import { AgentMarkdown, safeUrl } from "../src/features/workspace/AgentMarkdown";
 import { PastTurnView } from "../src/features/workspace/AgentTaskTracker";
 import { createSendGuard } from "../src/features/workspace/Conversation";
@@ -2423,4 +2424,23 @@ test("the Inbox names the recorded sender of each item and never guesses one for
   assert.equal(receivedFrom(received(null), bridge), "Bridge 6569 5374");
   assert.equal(receivedFrom(received({ hostRef: "host:v1:gone" }), bridge), "A device of Bridge 6569 5374");
   assert.equal(receivedFrom(received({ hostRef: "host:v1:aaaa", name: "Maris-A" }), undefined), "An ended Bridge");
+});
+
+test("a phone is added only after its fingerprint is compared and consent given", () => {
+  const html = renderToStaticMarkup(createElement(AddCompanionDialog, {
+    phone: { enrollmentId: "e1", phoneHostRef: "host:phone", label: "Ada's iPhone", fingerprint: "AB12-CD34-EF56-7890", expiresAt: 0 },
+    pending: false,
+    onClose: () => {},
+    onAdd: () => {},
+  }));
+  assert.match(html, /AB12-CD34-EF56-7890/);
+  assert.match(html, /cannot:<\/strong> type a path/);
+  // Add stays disabled until both boxes are ticked; Face ID for Direct is on by default.
+  assert.match(html, /<button type="button" class="btn btn-primary" disabled="">Add Companion<\/button>/);
+  assert.match(html, /<input type="checkbox" checked=""\/><span>Accepting requests from other devices/);
+});
+
+test("the Companions list says which actions ask for Face ID", () => {
+  assert.equal(faceIdSummary({ share: false, decide: false, act: false, direct: true }), "Face ID for accepting requests from other devices");
+  assert.equal(faceIdSummary({ share: false, decide: false, act: false, direct: false }), "No Face ID beyond signing in");
 });

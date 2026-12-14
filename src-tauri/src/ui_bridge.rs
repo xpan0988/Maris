@@ -82,6 +82,13 @@ fn mock_app(runtime: Arc<HostRuntime>) -> tauri::App<tauri::test::MockRuntime> {
             crate::commands::add_bridge_device,
             crate::commands::list_known_devices,
             crate::commands::forget_known_device,
+            crate::commands::list_companions,
+            crate::commands::open_companion_pairing,
+            crate::commands::close_companion_pairing,
+            crate::commands::grant_companion,
+            crate::commands::revoke_companion,
+            crate::commands::set_companion_step_up_policy,
+            crate::commands::forget_companion_phone,
             crate::commands::join_room,
             crate::commands::join_room_at,
             crate::commands::get_device_identity,
@@ -227,7 +234,7 @@ fn mock_app(runtime: Arc<HostRuntime>) -> tauri::App<tauri::test::MockRuntime> {
         .unwrap()
 }
 
-async fn serve(runtime: Arc<HostRuntime>, port: u16) -> tauri::App<tauri::test::MockRuntime> {
+pub(crate) async fn serve(runtime: Arc<HostRuntime>, port: u16) -> tauri::App<tauri::test::MockRuntime> {
     let app = mock_app(runtime);
     let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
     let bridge = BridgeV1 {
@@ -343,7 +350,7 @@ async fn screens_over_a_browser_bridge() {
     wait_for_stop().await;
 }
 
-async fn wait_for_stop() {
+pub(crate) async fn wait_for_stop() {
     let stop = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/ui-bridge/stop");
     let _ = std::fs::remove_file(&stop);
     for _ in 0..3600 {

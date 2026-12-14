@@ -343,3 +343,114 @@ async fn forgetting_the_phone_ends_its_link_and_its_grant() {
     assert!(storage::unrevoked_companion_grants(&setup.host.paths).unwrap().iter().all(|grant| grant.grant_id != grant_id));
     assert!(setup.phone.reconnect(&ticket_card, &linked.pin).await.is_err(), "it must pair again");
 }
+
+/// What the user does at the desk, through the same functions the
+/// Companions section calls: show a code, see the phone pair and ask, add it
+/// after comparing the fingerprint, choose Face ID, Revoke, Forget.
+#[tokio::test]
+async fn the_desk_shows_the_code_adds_the_phone_and_ends_it() {
+    use crate::companion::local;
+    let setup = setup();
+    let host = &setup.host;
+    let empty = local::companions(host).unwrap();
+    assert!(empty.pairing.is_none() && empty.waiting.is_empty() && empty.phones.is_empty());
+
+    let shown = local::open_pairing(host).unwrap().pairing.unwrap();
+    assert_eq!(shown.code.len(), 8);
+    assert!(shown.qr_svg.contains("<svg"), "a QR code to scan");
+    assert_eq!(local::companions(host).unwrap().pairing.unwrap().code, shown.code, "shown again until used");
+    let (mut stream, linked) = setup.phone.pair(&shown.ticket, &shown.code).await.unwrap().unwrap();
+
+    // Paired: listed and connected, not yet a Companion; the code is gone.
+    let view = local::companions(host).unwrap();
+    assert!(view.pairing.is_none());
+    let phone = &view.phones[0];
+    assert!(phone.connected && !phone.signed_in && phone.companion.is_none());
+    assert_eq!(phone.device_name, "Test iPhone");
+
+    // It asks to be added; the user compares the fingerprint.
+    let host_ref = host.local_host_ref.as_str().to_owned();
+    let nonce = value(call(&mut stream, 1, CallV1::Nonce).await)["nonce"].as_str().unwrap().to_owned();
+    value(call(&mut stream, 2, CallV1::Enroll(setup.phone.enrollment(&host_ref, &linked.session_pair, &nonce))).await);
+    let waiting = local::companions(host).unwrap().waiting;
+    assert_eq!(waiting[0].fingerprint, setup.phone.fingerprint());
+    let request = |fingerprint: String, understood: bool| GrantCompanionV1 {
+        enrollment_id: waiting[0].enrollment_id.clone(),
+        expected_fingerprint: fingerprint,
+        step_up_policy: None,
+        lapse_days: None,
+        understood,
+    };
+    assert!(local::grant(host, &request("0000-0000".into(), true)).is_err(), "another key is not added");
+    assert!(local::grant(host, &request(setup.phone.fingerprint(), false)).is_err(), "consent first");
+    let view = local::grant(host, &request(setup.phone.fingerprint(), true)).unwrap();
+    assert!(view.waiting.is_empty());
+    let companion = view.phones[0].companion.clone().unwrap();
+    assert!(companion.step_up_policy.direct && !companion.step_up_policy.decide, "Face ID for Direct by default");
+
+    // Signed in on the phone: shown so.
+    let nonce = value(call(&mut stream, 3, CallV1::Nonce).await)["nonce"].as_str().unwrap().to_owned();
+    value(call(&mut stream, 4, CallV1::OpenSession(setup.phone.session_proof(&host_ref, &linked.session_pair, &nonce))).await);
+    assert!(local::companions(host).unwrap().phones[0].signed_in);
+
+    let all = maris_companion::StepUpPolicyV1 { share: true, decide: true, act: true, direct: true };
+    let view = local::set_step_up_policy(host, &companion.grant_id, all).unwrap();
+    assert_eq!(view.phones[0].companion.as_ref().unwrap().step_up_policy, all);
+
+    // Revoke: still paired, no longer a Companion, its session ended.
+    let view = local::revoke(host, &companion.grant_id).unwrap();
+    assert!(view.phones[0].companion.is_none() && !view.phones[0].signed_in);
+    let status = setup.phone.session.sign_request(&linked.session_pair, "attempt-1", None, CompanionCommandV1::HostStatus, None);
+    refusal_code(call(&mut stream, 5, CallV1::Request(status)).await);
+
+    // Forget: gone, and its link with it.
+    assert!(local::forget(host, &view.phones[0].phone_host_ref).unwrap().phones.is_empty());
+    assert!(local::forget(host, &view.phones[0].phone_host_ref).is_err());
+    assert_eq!(refusal_code(call(&mut stream, 6, CallV1::Nonce).await), "companion_link_required");
+}
+
+/// A development bridge for the Companions section, not a test of
+/// behaviour: one Host on the in-memory carrier serves its real commands on
+/// port 17431 (`tools/ui-bridge`), and the test phone pairs as soon as a
+/// code is shown, asks to be added, and signs in once added.
+///
+///     cargo test --bin pastey companions_over_a_browser_bridge -- --ignored --nocapture
+///     npx vite --config tools/ui-bridge/vite.config.mjs
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "a development bridge for the frontend"]
+async fn companions_over_a_browser_bridge() {
+    let setup = setup();
+    let _app = crate::ui_bridge::serve(setup.host.clone(), 17431).await;
+    eprintln!("Companions bridge: http://localhost:1430/?bridge=17431");
+    let host_ref = setup.host.local_host_ref.as_str().to_owned();
+    let phone = async {
+        let shown = loop {
+            if let Some(shown) = crate::companion::local::companions(&setup.host).unwrap().pairing {
+                break shown;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        };
+        let (mut stream, linked) = setup.phone.pair(&shown.ticket, &shown.code).await.unwrap().unwrap();
+        let nonce = value(call(&mut stream, 1, CallV1::Nonce).await)["nonce"].as_str().unwrap().to_owned();
+        value(call(&mut stream, 2, CallV1::Enroll(setup.phone.enrollment(&host_ref, &linked.session_pair, &nonce))).await);
+        eprintln!("The phone asks to be added; its fingerprint is {}", setup.phone.fingerprint());
+        let mut id = 3;
+        loop {
+            let nonce = value(call(&mut stream, id, CallV1::Nonce).await)["nonce"].as_str().unwrap().to_owned();
+            let proof = setup.phone.session_proof(&host_ref, &linked.session_pair, &nonce);
+            id += 1;
+            if let OutcomeV1::Ok { .. } = call(&mut stream, id, CallV1::OpenSession(proof)).await {
+                eprintln!("Added: the phone is signed in");
+                break;
+            }
+            id += 1;
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+        // Keep the link open.
+        std::future::pending::<()>().await;
+    };
+    tokio::select! {
+        _ = phone => {}
+        _ = crate::ui_bridge::wait_for_stop() => {}
+    }
+}

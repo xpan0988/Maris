@@ -656,6 +656,68 @@ export function forgetKnownDevice(fingerprint: string): Promise<KnownDevice[]> {
   return invoke("forget_known_device", { fingerprint });
 }
 
+/** Which actions ask for Face ID on the phone before they run. */
+export interface CompanionStepUpPolicy { share: boolean; decide: boolean; act: boolean; direct: boolean }
+
+export interface CompanionGrant {
+  grantId: string;
+  phoneHostRef: string;
+  label: string;
+  fingerprint: string;
+  stepUpPolicy: CompanionStepUpPolicy;
+  lapseDays: number | null;
+  grantedAt: number;
+  lastUsedAt: number | null;
+  lapsed: boolean;
+}
+
+export interface CompanionPhone {
+  phoneHostRef: string;
+  deviceName: string;
+  pairedAt: number;
+  connected: boolean;
+  signedIn: boolean;
+  companion?: CompanionGrant;
+}
+
+export interface WaitingCompanion { enrollmentId: string; phoneHostRef: string; label: string; fingerprint: string; expiresAt: number }
+
+export interface CompanionPairing { code: string; expiresAt: number; ticket: string; qrSvg: string }
+
+export interface Companions { available: boolean; pairing?: CompanionPairing; waiting: WaitingCompanion[]; phones: CompanionPhone[] }
+
+export function listCompanions(): Promise<Companions> {
+  return invoke("list_companions");
+}
+
+/** Shows a code and QR code a phone pairs with (10 minutes, one phone). */
+export function openCompanionPairing(): Promise<Companions> {
+  return invoke("open_companion_pairing");
+}
+
+export function closeCompanionPairing(): Promise<Companions> {
+  return invoke("close_companion_pairing");
+}
+
+/** Adds a waiting phone as a Companion, after the user compared its
+ * fingerprint and confirmed what it may do. */
+export function grantCompanion(request: { enrollmentId: string; expectedFingerprint: string; stepUpPolicy: CompanionStepUpPolicy; lapseDays: number | null; understood: boolean }): Promise<Companions> {
+  return invoke("grant_companion", { request });
+}
+
+export function revokeCompanion(grantId: string): Promise<Companions> {
+  return invoke("revoke_companion", { grantId });
+}
+
+export function setCompanionStepUpPolicy(grantId: string, policy: CompanionStepUpPolicy): Promise<Companions> {
+  return invoke("set_companion_step_up_policy", { grantId, policy });
+}
+
+/** Forgets a paired phone: it cannot connect until paired again. */
+export function forgetCompanionPhone(phoneHostRef: string): Promise<Companions> {
+  return invoke("forget_companion_phone", { phoneHostRef });
+}
+
 /** Pairs with the nearby device that accepted, using the code its screen
  * shows. */
 export async function completeNearbyJoin(requestId: string, code: string): Promise<RoomInfo> {

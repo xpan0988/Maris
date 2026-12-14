@@ -28,6 +28,7 @@ import {
 import type { AuthorizedSearchFolder, ManagedRuntimeOption, ManagedWorkerProviderSettings, ManagedWorkerProviderSettingsSnapshot, NativeAgentCapability, NativeAgentConfig } from "../../lib/tauri";
 import { agentConfigLine, presentAgentConfig } from "../../lib/nativeAgentConfig";
 import type { AppConfig, RoomInfo } from "../../lib/types";
+import { CompanionsSettings } from "./CompanionsSettings";
 import { DeviceTrustSettings } from "./DeviceTrustSettings";
 import { InternetSettings } from "./InternetSettings";
 import { KnownDevicesSettings } from "./KnownDevicesSettings";
@@ -74,7 +75,7 @@ export function SettingsScreen({ route, config, onNavigate, onConfigChange, menu
         <h1>{section.label}</h1>
         {section.route === "settings" ? <GeneralSettings config={config} onConfigChange={onConfigChange} /> : null}
         {section.route === "settings-this-device" ? <ThisDeviceSettings /> : null}
-        {section.route === "settings-devices" ? <><DeviceTrustSettings /><KnownDevicesSettings /></> : null}
+        {section.route === "settings-devices" ? <><DeviceTrustSettings /><KnownDevicesSettings /><CompanionsSettings /></> : null}
         {section.route === "settings-permissions" ? <PermissionsSettings /> : null}
         {section.route === "settings-agents" ? <AgentSettings /> : null}
         {section.route === "settings-advanced" ? <AdvancedSettings config={config} onConfigChange={onConfigChange} /> : null}

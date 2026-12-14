@@ -31,13 +31,10 @@
 //! `link_closed` when that session ends. Pairing a phone on the link is not a
 //! grant either: it lets the phone connect and ask, nothing more.
 
-// The local commands (grant, revoke, policy, pairing) are reached by the
-// desktop UI in the next stage; tests exercise them now.
-#![cfg_attr(not(test), allow(dead_code))]
-
 mod attention;
 mod dispatch;
 pub(crate) mod link;
+pub(crate) mod local;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -108,6 +105,8 @@ type Refusable<T> = Result<T, CompanionRefusalV1>;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CompanionGrantViewV1 {
     pub(crate) grant_id: String,
+    /// The paired phone it names.
+    pub(crate) phone_host_ref: String,
     pub(crate) label: String,
     /// The Companion key's fingerprint, as the phone shows it.
     pub(crate) fingerprint: String,
@@ -125,6 +124,8 @@ pub(crate) struct CompanionGrantViewV1 {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PendingEnrollmentViewV1 {
     pub(crate) enrollment_id: String,
+    /// The paired phone that asks.
+    pub(crate) phone_host_ref: String,
     pub(crate) label: String,
     pub(crate) fingerprint: String,
     pub(crate) expires_at: i64,
@@ -226,6 +227,7 @@ fn lapsed(grant: &StoredCompanionGrant, now: i64) -> bool {
 fn view(grant: &StoredCompanionGrant, now: i64) -> CompanionGrantViewV1 {
     CompanionGrantViewV1 {
         grant_id: grant.grant_id.clone(),
+        phone_host_ref: grant.phone_host_ref.clone(),
         label: grant.label.clone(),
         fingerprint: CompanionPublicKey::from_base64(&grant.companion_key)
             .map(|key| key.fingerprint())
@@ -261,6 +263,11 @@ impl CompanionService {
         self.pairing = None;
     }
 
+    /// The window still open, to show again: its ticket id, code and end.
+    pub(crate) fn pairing_shown(&mut self, now: i64) -> Option<(String, String, i64)> {
+        self.pairing_open(now).then(|| self.pairing.as_ref().map(|window| (window.ticket.clone(), window.code.clone(), window.expires_at)))?
+    }
+
     pub(crate) fn pairing_open(&mut self, now: i64) -> bool {
         self.pairing.take_if(|window| window.expires_at <= now);
         self.pairing.is_some()
@@ -289,6 +296,17 @@ impl CompanionService {
             session_pair.to_owned(),
             Link { phone_device_key, phone_host_ref: phone_host_ref.to_owned(), nonce: None, session: None },
         );
+    }
+
+    /// Paired phones with a link open now, and whether its app session is
+    /// open (the user is signed in to the app on it).
+    pub(crate) fn connected_phones(&self, now: i64) -> HashMap<String, bool> {
+        let mut phones = HashMap::new();
+        for link in self.links.values() {
+            let open = link.session.as_ref().is_some_and(|session| session.verified.not_after > now);
+            *phones.entry(link.phone_host_ref.clone()).or_insert(false) |= open;
+        }
+        phones
     }
 
     /// The link session ended; its app session ends with it.
@@ -348,6 +366,7 @@ impl CompanionService {
         };
         let view = PendingEnrollmentViewV1 {
             enrollment_id: enrollment_id.clone(),
+            phone_host_ref: pending.phone_host_ref.clone(),
             label: pending.label.clone(),
             fingerprint: pending.companion_key.fingerprint(),
             expires_at: pending.expires_at,
@@ -363,6 +382,7 @@ impl CompanionService {
             .iter()
             .map(|(id, pending)| PendingEnrollmentViewV1 {
                 enrollment_id: id.clone(),
+                phone_host_ref: pending.phone_host_ref.clone(),
                 label: pending.label.clone(),
                 fingerprint: pending.companion_key.fingerprint(),
                 expires_at: pending.expires_at,

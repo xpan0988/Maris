@@ -777,6 +777,28 @@ pub(crate) fn pin_companion_device(paths: &AppPaths, device: &StoredCompanionDev
 }
 
 /// The paired phone a carrier key belongs to.
+/// Every paired phone, newest first.
+pub(crate) fn list_companion_devices(paths: &AppPaths) -> AppResult<Vec<StoredCompanionDevice>> {
+    let conn = connection(paths)?;
+    let mut statement = conn.prepare(
+        "SELECT phone_host_ref, phone_device_key, carrier, carrier_key, device_name, paired_at
+         FROM companion_devices ORDER BY paired_at DESC, phone_host_ref",
+    )?;
+    let devices = statement
+        .query_map([], |row| {
+            Ok(StoredCompanionDevice {
+                phone_host_ref: row.get(0)?,
+                phone_device_key: row.get(1)?,
+                carrier: row.get(2)?,
+                carrier_key: row.get(3)?,
+                device_name: row.get(4)?,
+                paired_at: row.get(5)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(devices)
+}
+
 pub(crate) fn companion_device_by_carrier(
     paths: &AppPaths,
     carrier: &str,

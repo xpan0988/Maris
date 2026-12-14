@@ -4972,6 +4972,61 @@ async fn open_known_device_bridge(
     Ok(())
 }
 
+// --- Companions (Settings → Devices & trust → Companions) ------------------
+
+/// Paired phones, their grants, phones waiting to be added, and the pairing
+/// code if one is shown.
+#[tauri::command]
+pub fn list_companions(state: State<'_, Arc<AppState>>) -> Result<crate::companion::local::CompanionsV1, String> {
+    crate::companion::local::companions(&state).map_err(|error| error.message())
+}
+
+/// Shows a pairing code and QR code for a phone (10 minutes, one phone).
+#[tauri::command]
+pub fn open_companion_pairing(state: State<'_, Arc<AppState>>) -> Result<crate::companion::local::CompanionsV1, String> {
+    crate::companion::local::open_pairing(&state).map_err(|error| error.message())
+}
+
+#[tauri::command]
+pub fn close_companion_pairing(state: State<'_, Arc<AppState>>) -> Result<crate::companion::local::CompanionsV1, String> {
+    crate::companion::local::close_pairing(&state).map_err(|error| error.message())
+}
+
+/// Adds a waiting phone as a Companion. Local only: after consent and the
+/// fingerprint comparison.
+#[tauri::command]
+pub fn grant_companion(
+    request: crate::companion::GrantCompanionV1,
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::companion::local::CompanionsV1, String> {
+    crate::companion::local::grant(&state, &request).map_err(|error| error.message())
+}
+
+#[tauri::command]
+pub fn revoke_companion(grant_id: String, state: State<'_, Arc<AppState>>) -> Result<crate::companion::local::CompanionsV1, String> {
+    crate::companion::local::revoke(&state, &grant_id).map_err(|error| error.message())
+}
+
+/// Which actions ask for Face ID on the phone.
+#[tauri::command]
+pub fn set_companion_step_up_policy(
+    grant_id: String,
+    policy: maris_companion::StepUpPolicyV1,
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::companion::local::CompanionsV1, String> {
+    crate::companion::local::set_step_up_policy(&state, &grant_id, policy).map_err(|error| error.message())
+}
+
+/// Forgets a paired phone: it cannot connect until paired again, and its
+/// grant ends.
+#[tauri::command]
+pub fn forget_companion_phone(
+    phone_host_ref: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::companion::local::CompanionsV1, String> {
+    crate::companion::local::forget(&state, &phone_host_ref).map_err(|error| error.message())
+}
+
 /// Devices this one paired with by code and still trusts.
 #[tauri::command]
 pub fn list_known_devices(
