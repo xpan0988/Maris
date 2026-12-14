@@ -35,6 +35,8 @@
 // desktop UI in the next stage; tests exercise them now.
 #![cfg_attr(not(test), allow(dead_code))]
 
+mod attention;
+mod dispatch;
 pub(crate) mod link;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -473,6 +475,15 @@ impl CompanionService {
             .map_err(CompanionRefusalV1::storage)?
             .filter(|grant| !lapsed(grant, now))
             .ok_or_else(CompanionRefusalV1::grant_inactive)
+    }
+
+    /// Whether an app session is open on this link session now. Events wait
+    /// for one: the phone sees nothing without its user.
+    pub(crate) fn session_open(&self, session_pair: &str, now: i64) -> bool {
+        self.links
+            .get(session_pair)
+            .and_then(|link| link.session.as_ref())
+            .is_some_and(|session| session.verified.not_after > now)
     }
 
     /// Opens the phone's app session on this link session. Returns when it

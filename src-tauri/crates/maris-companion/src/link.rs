@@ -141,6 +141,16 @@ pub enum CallV1 {
 #[serde(tag = "frame", rename_all = "snake_case")]
 pub enum HostFrameV1 {
     Reply { id: u64, outcome: OutcomeV1 },
+    /// Something the phone shows changed; it reads again. Sent only while
+    /// an app session is open on the link.
+    Event { event: LinkEventV1 },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LinkEventV1 {
+    /// The attention list's version moved.
+    AttentionChanged { version: String },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

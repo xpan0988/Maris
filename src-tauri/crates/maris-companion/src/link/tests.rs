@@ -144,6 +144,11 @@ fn link_messages_keep_their_wire_shape() {
         serde_json::to_value(reply).unwrap(),
         serde_json::json!({ "frame": "reply", "id": 7, "outcome": { "status": "ok", "value": { "nonce": "n" } } })
     );
+    let event = HostFrameV1::Event { event: LinkEventV1::AttentionChanged { version: "attention:1".into() } };
+    assert_eq!(
+        serde_json::to_value(event).unwrap(),
+        serde_json::json!({ "frame": "event", "event": { "kind": "attention_changed", "version": "attention:1" } })
+    );
     let refused = serde_json::to_value(LinkOfferV1::Refused(LinkRefusalV1::not_proved())).unwrap();
     assert_eq!(refused["type"], "refused");
     assert_eq!(refused["code"], "companion_link_not_proved");

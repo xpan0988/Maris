@@ -245,6 +245,16 @@ impl RunsV1 {
         });
     }
 
+    /// The local runs still going: task, folder name and Agent. For the
+    /// Companion's attention list, which asks each one's status.
+    pub(crate) fn local_runs(&self) -> Vec<(String, String, String)> {
+        self.local
+            .lock()
+            .iter()
+            .map(|(task_id, run)| (task_id.clone(), folder_name(&run.workspace), run.provider.name().to_owned()))
+            .collect()
+    }
+
     /// What a run's end tells the user, if anything.
     fn ended(&self, ended: &TurnEndedV1) -> Vec<notify::NeedsYouV1> {
         self.told_waits.lock().remove(&ended.task_id);

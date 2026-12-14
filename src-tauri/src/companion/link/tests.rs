@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use maris_companion::link::{
-    CallV1, HostFrameV1, LinkCallV1, LinkJoinedV1, LinkOfferV1, LinkRefusalV1, LinkedHostV1, OutcomeV1,
+    CallV1, HostFrameV1, LinkCallV1, LinkEventV1, LinkJoinedV1, LinkOfferV1, LinkRefusalV1, LinkedHostV1, OutcomeV1,
     PairingClient, PhoneV1, ReconnectClient, COMPANION_ROOM,
 };
 use maris_companion::{
@@ -148,9 +148,23 @@ impl TestPhone {
 
 async fn call(stream: &mut CarrierStream, id: u64, call: CallV1) -> OutcomeV1 {
     write_frame(stream, &LinkCallV1 { id, call }).await.unwrap();
-    let HostFrameV1::Reply { id: answered, outcome } = read_frame(stream, HANDSHAKE_TIMEOUT).await.unwrap().unwrap();
-    assert_eq!(answered, id);
-    outcome
+    // Events may come before the reply; the phone reads past them.
+    loop {
+        match read_frame(stream, HANDSHAKE_TIMEOUT).await.unwrap().unwrap() {
+            HostFrameV1::Reply { id: answered, outcome } => {
+                assert_eq!(answered, id);
+                return outcome;
+            }
+            HostFrameV1::Event { .. } => continue,
+        }
+    }
+}
+
+async fn next_event(stream: &mut CarrierStream) -> LinkEventV1 {
+    match read_frame(stream, HANDSHAKE_TIMEOUT).await.unwrap().unwrap() {
+        HostFrameV1::Event { event } => event,
+        HostFrameV1::Reply { id, .. } => panic!("an unasked reply {id}"),
+    }
 }
 
 fn value(outcome: OutcomeV1) -> serde_json::Value {
@@ -248,6 +262,14 @@ async fn a_phone_pairs_with_the_code_and_acts_only_once_granted() {
         // The window closed with the first pairing; the user shows a new code.
         granted_link(&setup).await
     };
+    // With the app session open, the Host tells the phone the attention
+    // list's version, and the phone reads the same version.
+    let LinkEventV1::AttentionChanged { version } = next_event(&mut stream).await;
+    let attention = setup.phone.session.sign_request(&linked.session_pair, "attempt-0", None, CompanionCommandV1::Attention, None);
+    let read = value(call(&mut stream, 8, CallV1::Request(attention)).await);
+    assert_eq!(read["version"], version.as_str());
+    assert!(read["items"].as_array().unwrap().is_empty());
+
     let status = setup.phone.session.sign_request(&linked.session_pair, "attempt-1", None, CompanionCommandV1::HostStatus, None);
     let answer = value(call(&mut stream, 5, CallV1::Request(status.clone())).await);
     assert_eq!(answer["hostRef"], host_ref.as_str());
@@ -256,14 +278,9 @@ async fn a_phone_pairs_with_the_code_and_acts_only_once_granted() {
         "companion_attempt_repeated",
         "an attempt is answered once"
     );
-    let stop = setup.phone.session.sign_request(
-        &linked.session_pair,
-        "attempt-2",
-        None,
-        CompanionCommandV1::Stop { task_id: "task-1".into() },
-        None,
-    );
-    assert_eq!(refusal_code(call(&mut stream, 7, CallV1::Request(stop)).await), "companion_not_available");
+    let unwired =
+        setup.phone.session.sign_request(&linked.session_pair, "attempt-2", None, CompanionCommandV1::ListMovements, None);
+    assert_eq!(refusal_code(call(&mut stream, 7, CallV1::Request(unwired)).await), "companion_not_available");
 }
 
 #[tokio::test]

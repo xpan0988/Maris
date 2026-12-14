@@ -23,13 +23,12 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::json;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use maris_companion::link::{
-    carrier_binding, session_pair, CallV1, HostFrameV1, LinkCallV1, LinkJoinedV1, LinkOfferV1, LinkOpenV1,
+    carrier_binding, session_pair, CallV1, HostFrameV1, LinkCallV1, LinkEventV1, LinkJoinedV1, LinkOfferV1, LinkOpenV1,
     LinkRefusalV1, OutcomeV1, COMPANION_ROOM, MAX_LINK_FRAME_BYTES,
 };
-use maris_companion::CompanionCommandV1;
 use maris_link::pairing::{
     decode_32, host_pair_offer, pair_ack, random_32, reconnect_ack, sign_reconnect_offer, valid_request_id,
     verify_pair_join, verify_reconnect_join, JoinRoomRequest, JoinRoomResponse, OfferedRoom, PairQuery,
@@ -37,7 +36,7 @@ use maris_link::pairing::{
 };
 use maris_link::wire::{frame, check_frame_length, PairTicketV1, TICKET_SCHEMA};
 
-use super::{AuthorizedRequestV1, CompanionPairingV1, CompanionRefusalV1};
+use super::{CompanionPairingV1, CompanionRefusalV1};
 use crate::{
     bridge_auth::local_device_identity,
     connectivity::{self, CarrierStream},
@@ -53,6 +52,9 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 /// A link with no call for this long is closed; the phone opens another.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const MAX_DEVICE_NAME_CHARS: usize = 80;
+/// How often an open app session's attention list is compared with what
+/// the phone was last told.
+const ATTENTION_TICK: Duration = Duration::from_secs(2);
 
 /// Opens a pairing window for a phone and returns what this Host shows: a
 /// ticket naming this Host's carrier key, and the code.
@@ -72,16 +74,27 @@ pub(crate) fn admits(state: &AppState, carrier: &str, remote_id: &str) -> bool {
         || storage::companion_device_by_carrier(&state.paths, carrier, remote_id).is_ok_and(|device| device.is_some())
 }
 
+type Reader = Box<dyn AsyncRead + Send + Unpin>;
+type Writer = Box<dyn AsyncWrite + Send + Unpin>;
+
 async fn read_frame<T: DeserializeOwned>(stream: &mut CarrierStream, wait: Duration) -> AppResult<Option<T>> {
+    read_from(&mut stream.reader, wait).await
+}
+
+async fn write_frame(stream: &mut CarrierStream, value: &impl Serialize) -> AppResult<()> {
+    write_to(&mut stream.writer, value).await
+}
+
+async fn read_from<T: DeserializeOwned>(reader: &mut Reader, wait: Duration) -> AppResult<Option<T>> {
     let read = async {
         let mut length = [0u8; 4];
-        match stream.reader.read_exact(&mut length).await {
+        match reader.read_exact(&mut length).await {
             Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
             Err(error) => return Err(error.into()),
         }
         let mut bytes = vec![0u8; check_frame_length(length, MAX_LINK_FRAME_BYTES)?];
-        stream.reader.read_exact(&mut bytes).await?;
+        reader.read_exact(&mut bytes).await?;
         serde_json::from_slice(&bytes)
             .map(Some)
             .map_err(|_| AppError::InvalidInput("Invalid companion link message.".into()))
@@ -91,9 +104,9 @@ async fn read_frame<T: DeserializeOwned>(stream: &mut CarrierStream, wait: Durat
         .map_err(|_| AppError::Timeout("The phone stopped answering.".into()))?
 }
 
-async fn write_frame(stream: &mut CarrierStream, value: &impl Serialize) -> AppResult<()> {
-    stream.writer.write_all(&frame(&serde_json::to_vec(value)?)).await?;
-    stream.writer.flush().await?;
+async fn write_to(writer: &mut Writer, value: &impl Serialize) -> AppResult<()> {
+    writer.write_all(&frame(&serde_json::to_vec(value)?)).await?;
+    writer.flush().await?;
     Ok(())
 }
 
@@ -135,9 +148,10 @@ pub(crate) async fn serve(
     };
     logging::write_transfer_line("[pastey companion] event=link_opened");
     state.companion.lock().link_opened(&phone.session_pair, phone.device_key, &phone.phone_host_ref);
-    let result = serve_calls(state, &mut stream, &phone.session_pair).await;
+    let CarrierStream { reader, mut writer } = stream;
+    let result = serve_calls(state, reader, &mut writer, &phone.session_pair).await;
     state.companion.lock().link_closed(&phone.session_pair);
-    let _ = stream.writer.shutdown().await;
+    let _ = writer.shutdown().await;
     logging::write_transfer_line("[pastey companion] event=link_closed");
     result
 }
@@ -298,15 +312,64 @@ async fn reconnect(
     Ok(Some(ProvedPhone { phone_host_ref: device.phone_host_ref, device_key, session_pair: session_pair(&digest) }))
 }
 
-async fn serve_calls(state: &Arc<AppState>, stream: &mut CarrierStream, session_pair: &str) -> AppResult<()> {
-    while let Some(call) = read_frame::<LinkCallV1>(stream, IDLE_TIMEOUT).await? {
-        let outcome = match answer(state, session_pair, call.call) {
-            Ok(value) => OutcomeV1::Ok { value },
-            Err(refusal) => OutcomeV1::Refused { code: refusal.code.to_owned(), message: refusal.message },
-        };
-        write_frame(stream, &HostFrameV1::Reply { id: call.id, outcome }).await?;
+/// Answers the phone's calls in order and, while its app session is open,
+/// tells it when the attention list moves. Calls are read on their own task,
+/// so an event never interrupts a half-read call.
+async fn serve_calls(state: &Arc<AppState>, mut reader: Reader, writer: &mut Writer, session_pair: &str) -> AppResult<()> {
+    let (calls_sender, mut calls) = tokio::sync::mpsc::channel(8);
+    let reading = tokio::spawn(async move {
+        loop {
+            let next = read_from::<LinkCallV1>(&mut reader, IDLE_TIMEOUT).await;
+            let ended = !matches!(next, Ok(Some(_)));
+            if calls_sender.send(next).await.is_err() || ended {
+                break;
+            }
+        }
+    });
+    let mut tick = tokio::time::interval(ATTENTION_TICK);
+    let mut told: Option<String> = None;
+    let result = loop {
+        tokio::select! {
+            next = calls.recv() => match next {
+                Some(Ok(Some(call))) => {
+                    let outcome = match answer(state, session_pair, call.call) {
+                        Ok(value) => OutcomeV1::Ok { value },
+                        Err(refusal) => OutcomeV1::Refused { code: refusal.code.to_owned(), message: refusal.message },
+                    };
+                    if let Err(error) = write_to(writer, &HostFrameV1::Reply { id: call.id, outcome }).await {
+                        break Err(error);
+                    }
+                }
+                Some(Ok(None)) | None => break Ok(()),
+                Some(Err(error)) => break Err(error),
+            },
+            _ = tick.tick() => {
+                if let Some(version) = attention_moved(state, session_pair, &mut told) {
+                    let event = HostFrameV1::Event { event: LinkEventV1::AttentionChanged { version } };
+                    if let Err(error) = write_to(writer, &event).await {
+                        break Err(error);
+                    }
+                }
+            }
+        }
+    };
+    reading.abort();
+    result
+}
+
+/// The attention list's version, when an app session is open and it moved
+/// since the phone was last told.
+fn attention_moved(state: &AppState, session_pair: &str, told: &mut Option<String>) -> Option<String> {
+    let now = storage::now_ts();
+    if !state.companion.lock().session_open(session_pair, now) {
+        *told = None;
+        return None;
     }
-    Ok(())
+    let version = super::attention::attention(state, now).version;
+    (told.as_deref() != Some(version.as_str())).then(|| {
+        *told = Some(version.clone());
+        version
+    })
 }
 
 fn answer(state: &AppState, session_pair: &str, call: CallV1) -> Result<serde_json::Value, CompanionRefusalV1> {
@@ -332,23 +395,7 @@ fn answer(state: &AppState, session_pair: &str, call: CallV1) -> Result<serde_js
             CallV1::Request(request) => companion.authorize(paths, session_pair, &request, now)?,
         }
     };
-    dispatch(state, authorized)
-}
-
-/// Runs an authorised request as the existing command it names. Commands not
-/// wired yet are refused plainly; none is answered by guessing.
-fn dispatch(state: &AppState, request: AuthorizedRequestV1) -> Result<serde_json::Value, CompanionRefusalV1> {
-    match request.command {
-        CompanionCommandV1::HostStatus => Ok(json!({
-            "hostRef": state.local_host_ref.as_str(),
-            "deviceName": crate::transfer::device_name(),
-            "version": env!("CARGO_PKG_VERSION"),
-        })),
-        _ => Err(CompanionRefusalV1 {
-            code: "companion_not_available",
-            message: "This computer cannot do that from the phone yet. Update Maris on it.".into(),
-        }),
-    }
+    super::dispatch::dispatch(state, authorized)
 }
 
 #[cfg(test)]

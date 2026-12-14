@@ -1,0 +1,162 @@
+//! What an authorised Companion request does: the existing command it
+//! names, called the way the desktop calls it (§7.1). Nothing here decides
+//! authority (`CompanionService::authorize` did) or bypasses a command's own
+//! checks (each still re-validates its state).
+//!
+//! **State versions.** Every Decide, Act and Direct request names the state
+//! version of the object it was taken against, as the phone read it (task
+//! status, a Review). The version covers what the user decided on: a task's
+//! lifecycle and its pending native requests; a Review's binding and expiry.
+//! If it moved, the request is refused and the phone reads again, so an
+//! answer is never applied to something the user did not see. Output a task
+//! streams does not move its version: stopping a running task stays possible.
+
+use serde_json::{json, Value};
+
+use maris_companion::{CompanionCommandV1, NativeDecisionV1 as CompanionDecisionV1};
+
+use super::{AuthorizedRequestV1, CompanionRefusalV1};
+use crate::{
+    error::AppError,
+    host_runtime::HostRuntime as AppState,
+    native_agent::{
+        NativeAgentDecisionV1, NativeAgentTaskStatusV1, NativeDecisionV1, NativeInvocationReviewV1,
+        NATIVE_AGENT_PROTOCOL_SCHEMA,
+    },
+    storage,
+};
+
+const VERSION_DOMAIN: &[u8] = b"maris-companion-state-version-v1\0";
+
+fn version(kind: &str, fields: &[&str]) -> String {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(VERSION_DOMAIN);
+    for field in std::iter::once(kind).chain(fields.iter().copied()) {
+        hasher.update(&(field.len() as u64).to_be_bytes());
+        hasher.update(field.as_bytes());
+    }
+    format!("{kind}:{}", &hasher.finalize().to_hex()[..20])
+}
+
+fn as_json<T: serde::Serialize>(value: &T) -> String {
+    serde_json::to_string(value).unwrap_or_default()
+}
+
+/// A task's version: its lifecycle and the native requests it waits on.
+pub(crate) fn task_version(status: &NativeAgentTaskStatusV1) -> String {
+    let mut fields = vec![status.task_id.clone(), as_json(&status.state)];
+    for review in &status.native_decisions {
+        fields.extend([review.review_ref.clone(), as_json(&review.state), review.content_digest.clone()]);
+    }
+    version("task", &fields.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// A Review's version: who asks, on which session, until when.
+pub(crate) fn review_version(review: &NativeInvocationReviewV1) -> String {
+    version(
+        "review",
+        &[
+            &review.task_id,
+            &review.bridge_id,
+            &review.peer_host_ref,
+            &review.requesting_peer_session_id,
+            &review.expires_at.to_string(),
+        ],
+    )
+}
+
+fn refused(error: AppError) -> CompanionRefusalV1 {
+    CompanionRefusalV1 { code: "companion_command_refused", message: error.message() }
+}
+
+fn moved() -> CompanionRefusalV1 {
+    CompanionRefusalV1 {
+        code: "companion_state_moved",
+        message: "This changed since the phone showed it. Look again before you answer.".into(),
+    }
+}
+
+fn expect(request: &AuthorizedRequestV1, current: &str) -> Result<(), CompanionRefusalV1> {
+    match request.state_version.as_deref() {
+        None => Err(CompanionRefusalV1 {
+            code: "companion_state_version_required",
+            message: "The phone must say which state it acted on.".into(),
+        }),
+        Some(seen) if seen == current => Ok(()),
+        Some(_) => Err(moved()),
+    }
+}
+
+fn task_answer(status: NativeAgentTaskStatusV1) -> Value {
+    let state_version = task_version(&status);
+    json!({ "status": status, "stateVersion": state_version })
+}
+
+fn pending_review(state: &AppState, review_id: &str, now: i64) -> Result<NativeInvocationReviewV1, CompanionRefusalV1> {
+    state
+        .native_agents
+        .lock()
+        .invocation_reviews(now)
+        .into_iter()
+        .find(|review| review.task_id == review_id)
+        .ok_or_else(moved)
+}
+
+/// Runs an authorised request as the existing command it names. Commands not
+/// wired yet are refused plainly; none is answered by guessing.
+pub(crate) fn dispatch(state: &AppState, request: AuthorizedRequestV1) -> Result<Value, CompanionRefusalV1> {
+    let now = storage::now_ts();
+    match &request.command {
+        CompanionCommandV1::HostStatus => Ok(json!({
+            "hostRef": state.local_host_ref.as_str(),
+            "deviceName": crate::transfer::device_name(),
+            "version": env!("CARGO_PKG_VERSION"),
+        })),
+        CompanionCommandV1::Attention => Ok(json!(super::attention::attention(state, now))),
+        CompanionCommandV1::TaskStatus { task_id } => {
+            state.native_agents.lock().task_status(task_id).map(task_answer).map_err(refused)
+        }
+        // respond_local_native_decision: a task this Host's user started here.
+        CompanionCommandV1::DecideNative { task_id, review_ref, content_digest, decision } => {
+            let mut native = state.native_agents.lock();
+            expect(&request, &task_version(&native.task_status(task_id).map_err(refused)?))?;
+            let decision = NativeAgentDecisionV1 {
+                schema_version: NATIVE_AGENT_PROTOCOL_SCHEMA.into(),
+                decision_id: uuid::Uuid::new_v4().to_string(),
+                task_id: task_id.clone(),
+                target_host_ref: state.local_host_ref.as_str().into(),
+                review_ref: review_ref.clone(),
+                content_digest: content_digest.clone(),
+                decision: match decision {
+                    CompanionDecisionV1::ApproveOnce => NativeDecisionV1::Accept,
+                    CompanionDecisionV1::Deny => NativeDecisionV1::Decline,
+                },
+            };
+            native.submit_local_native_decision(&decision, now).map(task_answer).map_err(refused)
+        }
+        // cancel_native_agent_task
+        CompanionCommandV1::Stop { task_id } => {
+            let mut native = state.native_agents.lock();
+            expect(&request, &task_version(&native.task_status(task_id).map_err(refused)?))?;
+            native.cancel_task(task_id).map(task_answer).map_err(refused)
+        }
+        // deny_native_invocation_review
+        CompanionCommandV1::DenyRequest { review_id } => {
+            expect(&request, &review_version(&pending_review(state, review_id, now)?))?;
+            state.native_agents.lock().deny_invocation_review(review_id, now).map(task_answer).map_err(refused)
+        }
+        // accept_native_invocation_review: the Review's exact session,
+        // Bridge, ownership, capability and share are checked again there.
+        CompanionCommandV1::AcceptRequest { review_id } => {
+            expect(&request, &review_version(&pending_review(state, review_id, now)?))?;
+            crate::commands::accept_native_invocation_review_for(state, review_id).map(task_answer).map_err(refused)
+        }
+        _ => Err(CompanionRefusalV1 {
+            code: "companion_not_available",
+            message: "This computer cannot do that from the phone yet. Update Maris on it.".into(),
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests;
