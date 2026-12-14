@@ -1244,7 +1244,16 @@ async fn duplicates_have_no_second_effect_and_refusals_leave_no_trace() {
         super::delivery_failure(&replay),
         super::ControlDeliveryFailureV1::Replayed
     );
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    // The first is answered and the replay refused; then nothing more.
+    assert!(
+        crate::test_wait::until_async(|| {
+            let windows = pair.diagnostics(&pair.windows);
+            refused(&windows, "capability_query", "event_replayed") == 1
+                && accepted(&pair.diagnostics(&pair.mac), "capability_answer") == 1
+        })
+        .await,
+        "the query was never answered"
+    );
     let windows = pair.diagnostics(&pair.windows);
     assert_eq!(accepted(&windows, "capability_query"), 1);
     assert_eq!(refused(&windows, "capability_query", "event_replayed"), 1);

@@ -10,7 +10,7 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, RwLock},
     thread,
     time::Duration,
 };
@@ -1538,6 +1538,8 @@ pub(crate) struct NativeAgentServiceV1 {
     active_exclusivity: Arc<Mutex<HashMap<ExclusivityKeyV1, String>>>,
     /// Tasks whose native observer is still running.
     observed_tasks: Arc<Mutex<HashSet<String>>>,
+    /// Set by `shutdown`: from then on no observer writes a turn's end.
+    shut_down: Arc<RwLock<bool>>,
     remote_targets: HashMap<String, String>,
     task_workspaces: HashMap<String, PathBuf>,
     task_digests: HashMap<String, String>,
@@ -1660,6 +1662,7 @@ impl NativeAgentServiceV1 {
             tasks: Arc::default(),
             active_exclusivity: Arc::default(),
             observed_tasks: Arc::default(),
+            shut_down: Arc::default(),
             remote_targets: HashMap::new(),
             task_workspaces: HashMap::new(),
             task_digests: HashMap::new(),
@@ -1763,6 +1766,13 @@ impl NativeAgentServiceV1 {
     #[cfg(test)]
     pub(crate) fn add_adapter_for_test(&mut self, adapter: Arc<dyn NativeCapabilityAdapterV1>) {
         self.adapters.push(adapter);
+    }
+
+    /// Tests: whether a task's observer has exited and let go of what it held
+    /// (its end is visible before that).
+    #[cfg(test)]
+    pub(crate) fn task_let_go(&self, task_id: &str) -> bool {
+        !self.observed_tasks.lock().unwrap().contains(task_id)
     }
 
     /// Tests: the task occupying a canonical Codex workspace, if any.
@@ -2440,6 +2450,25 @@ impl NativeAgentServiceV1 {
                 updated_at: crate::storage::now_ts(),
             },
         )
+    }
+
+    /// Records how a turn ended, unless this service shut down first. Its
+    /// authority ended there: a turn seen ending afterwards may have been
+    /// ended by the shutdown itself, so the next start records the outcome
+    /// as unknown instead of whichever write wins. The read lock spans the
+    /// write, so none lands after `shutdown` returns.
+    fn persist_turn_end(
+        shut_down: &RwLock<bool>,
+        paths: &crate::storage::AppPaths,
+        task_id: &str,
+        status: &NativeAgentTaskStatusV1,
+    ) {
+        let Ok(shut_down) = shut_down.read() else {
+            return;
+        };
+        if !*shut_down {
+            Self::persist_task_status_after_native_turn(paths, task_id, status);
+        }
     }
 
     fn persist_task_status_after_native_turn(
@@ -5889,6 +5918,7 @@ impl NativeAgentServiceV1 {
         let durable_paths = self.durable_paths.clone();
         let active_exclusivity = self.active_exclusivity.clone();
         let observed_tasks = self.observed_tasks.clone();
+        let shut_down = self.shut_down.clone();
         let turn_listener = self.turn_listener.clone();
         let task_activity = self.task_activity.clone();
         thread::spawn(move || {
@@ -5927,9 +5957,7 @@ impl NativeAgentServiceV1 {
             );
             if let (Some(paths), Some(status)) = (durable_paths.as_ref(), persisted_status.as_ref())
             {
-                NativeAgentServiceV1::persist_task_status_after_native_turn(
-                    paths, &task_id, status,
-                );
+                NativeAgentServiceV1::persist_turn_end(&shut_down, paths, &task_id, status);
             }
             if outcome == NativeTurnOutcomeV1::Unknown {
                 // A different task must not overlap possible execution: the
@@ -5952,7 +5980,7 @@ impl NativeAgentServiceV1 {
                             apply_native_outcome(status, kind, resolved.summary, resolved.output);
                             log_native_lifecycle("turn_resolved", &task_id, &format!("outcome={kind:?} {}", lifecycle_state(status)));
                             if let Some(paths) = durable_paths.as_ref() {
-                                NativeAgentServiceV1::persist_task_status_after_native_turn(paths, &task_id, status);
+                                NativeAgentServiceV1::persist_turn_end(&shut_down, paths, &task_id, status);
                             }
                         }
                         // What the record says now (a Stop meanwhile, or the
@@ -7382,6 +7410,11 @@ impl NativeAgentServiceV1 {
     }
 
     pub(crate) fn shutdown(&mut self) {
+        // First, before any observer can see its turn end because of what
+        // follows (and after any write already under way).
+        if let Ok(mut shut_down) = self.shut_down.write() {
+            *shut_down = true;
+        }
         // The registry owns adapter lifecycles: each registered adapter is
         // shut down exactly once. `codex` is only movement's typed alias of
         // the registered Codex adapter; when Codex is not registered it can
@@ -10613,15 +10646,10 @@ done
             true,
         )
         .unwrap();
-        for _ in 0..500 {
-            if native_log(&root)
-                .iter()
-                .any(|line| line.starts_with("turn"))
-            {
-                break;
-            }
-            thread::sleep(Duration::from_millis(10));
-        }
+        assert!(
+            crate::test_wait::until(|| native_log(&root).iter().any(|line| line.starts_with("turn"))),
+            "the first turn never reached Codex"
+        );
         // While the observer is live, Stop never frees the workspace.
         let live = service.cancel_bridge_task("room-s", "task-stop").unwrap();
         assert_eq!(live.state, NativeAgentTaskStateV1::Cancelled);
@@ -10646,15 +10674,11 @@ done
             true,
         )
         .unwrap();
-        for _ in 0..500 {
-            if native_log(&root)
-                .iter()
-                .any(|line| line.ends_with("second"))
-            {
-                break;
-            }
-            thread::sleep(Duration::from_millis(10));
-        }
+        // Only a turn Codex received is in flight when Pastey stops.
+        assert!(
+            crate::test_wait::until(|| native_log(&root).iter().any(|line| line.ends_with("second"))),
+            "the second turn never reached Codex"
+        );
         service.shutdown();
         drop(service);
         let _ = fs::remove_file(root.join("hold-turn"));

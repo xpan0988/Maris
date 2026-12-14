@@ -52,6 +52,8 @@ mod sources;
 mod single_instance;
 mod storage;
 #[cfg(test)]
+mod test_wait;
+#[cfg(test)]
 mod ui_bridge;
 mod transfer;
 mod transfer_orchestration;

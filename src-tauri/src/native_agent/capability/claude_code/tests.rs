@@ -205,12 +205,14 @@ impl Drop for FixtureV1 {
 }
 
 fn wait_terminal(service: &NativeAgentServiceV1, task_id: &str) -> NativeAgentTaskStatusV1 {
-    for _ in 0..500 {
-        let status = service.task_status(task_id).unwrap();
-        if status.state != NativeAgentTaskStateV1::Running {
-            return status;
-        }
-        std::thread::sleep(Duration::from_millis(10));
+    let mut status = None;
+    if crate::test_wait::until(|| {
+        let now = service.task_status(task_id).unwrap();
+        let ended = now.state != NativeAgentTaskStateV1::Running;
+        status = Some(now);
+        ended
+    }) {
+        return status.unwrap();
     }
     panic!(
         "no terminal state: {:?}",
@@ -499,6 +501,8 @@ fn a_background_continuation_refuses_a_session_that_changed_since_it_was_seen() 
     let terminal = wait_terminal(&service, &started.task_id);
     assert_eq!(terminal.code.as_deref(), Some("native_agent_start_failed"));
     assert_eq!(fixture.launches(), 0);
+    // Its end shows before its observer lets go of the session.
+    wait_until(|| service.task_let_go(&started.task_id), "the refused run let go");
     let started = service
         .start_claude_session_task(
             &fixture.workspace,
@@ -792,14 +796,8 @@ fn installed_claude_code_continues_an_unheld_session_and_refuses_a_held_one() {
     let _ = fs::remove_dir_all(root);
 }
 
-fn wait_until(mut done: impl FnMut() -> bool, what: &str) {
-    for _ in 0..500 {
-        if done() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    panic!("timed out waiting until {what}");
+fn wait_until(done: impl FnMut() -> bool, what: &str) {
+    assert!(crate::test_wait::until(done), "timed out waiting until {what}");
 }
 
 #[test]

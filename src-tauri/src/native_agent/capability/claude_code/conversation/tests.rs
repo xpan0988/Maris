@@ -240,12 +240,14 @@ impl Drop for FixtureV1 {
 }
 
 fn wait_terminal(service: &NativeAgentServiceV1, task_id: &str) -> NativeAgentTaskStatusV1 {
-    for _ in 0..500 {
-        let status = service.task_status(task_id).unwrap();
-        if status.state != NativeAgentTaskStateV1::Running {
-            return status;
-        }
-        std::thread::sleep(Duration::from_millis(10));
+    let mut status = None;
+    if crate::test_wait::until(|| {
+        let now = service.task_status(task_id).unwrap();
+        let ended = now.state != NativeAgentTaskStateV1::Running;
+        status = Some(now);
+        ended
+    }) {
+        return status.unwrap();
     }
     panic!(
         "no terminal state: {:?}",
@@ -253,14 +255,8 @@ fn wait_terminal(service: &NativeAgentServiceV1, task_id: &str) -> NativeAgentTa
     );
 }
 
-fn wait_until(mut done: impl FnMut() -> bool, what: &str) {
-    for _ in 0..500 {
-        if done() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    panic!("timed out waiting until {what}");
+fn wait_until(done: impl FnMut() -> bool, what: &str) {
+    assert!(crate::test_wait::until(done), "timed out waiting until {what}");
 }
 
 /// A finished run lets go of its folder only once its observer is done.
