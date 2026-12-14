@@ -528,8 +528,11 @@ pub enum CompanionCommandV1 {
     DecideNative { task_id: String, review_ref: String, content_digest: String, decision: NativeDecisionV1 },
     // Act.
     Stop { task_id: String },
-    Reconcile { task_id: String },
-    RetryReturn { movement_id: String },
+    /// Asks the device a task of this Host's Bridge ran on what became of
+    /// it (a query: nothing is resumed).
+    Reconcile { bridge_id: String, task_id: String },
+    /// Delivers a movement's durable result again (the Agent is not run).
+    RetryReturn { bridge_id: String, movement_id: String },
     /// The next turn of this Host's user's conversation with `agent` in a
     /// Place, as the desk's composer sends it; `conversation_id` names the
     /// conversation whose Sources ride on it.
@@ -560,11 +563,21 @@ pub enum CompanionCommandV1 {
     /// in a Place continues `source`. Its first turn is a NewConversation.
     ContinueWith { conversation_id: String, agent: String, place_id: String, source: SessionRefV1 },
     DenyRequest { review_id: String },
+    /// The phone gives up its own grant here; it can only take authority
+    /// away, so it names no state version.
     GiveUpGrant,
     // Direct.
     AcceptRequest { review_id: String },
-    ProposeMovement { place_id: String, target_host_ref: String, task: String, conversation_id: Option<String> },
-    ApproveMovement { movement_id: String },
+    /// Proposes sending a Place's folder to a device of a Bridge for Codex
+    /// to run `task` there; nothing moves until ApproveMovement.
+    ProposeMovement {
+        place_id: String,
+        bridge_id: String,
+        target_host_ref: String,
+        task: String,
+        conversation_id: Option<String>,
+    },
+    ApproveMovement { bridge_id: String, movement_id: String },
 }
 
 impl CompanionCommandV1 {
@@ -629,7 +642,8 @@ impl CompanionCommandV1 {
             | ListShared | GiveUpGrant => true,
             ListSessions { place_id } => option_ok(place_id),
             SessionHistory { place_id, agent, session_id } => ids_ok(&[place_id, agent, session_id]),
-            TaskStatus { task_id } | Stop { task_id } | Reconcile { task_id } => valid_id(task_id),
+            TaskStatus { task_id } | Stop { task_id } => valid_id(task_id),
+            Reconcile { bridge_id, task_id } => ids_ok(&[bridge_id, task_id]),
             ConversationSources { conversation_id } => valid_id(conversation_id),
             FetchShared { item_id } => valid_id(item_id),
             ShareText { text, .. } => valid_text(text),
@@ -640,7 +654,9 @@ impl CompanionCommandV1 {
                 name_ok && valid_id(mime_type) && blake3.len() == 64 && blake3.bytes().all(|byte| byte.is_ascii_hexdigit())
             }
             DecideNative { task_id, review_ref, content_digest, .. } => ids_ok(&[task_id, review_ref, content_digest]),
-            RetryReturn { movement_id } | ApproveMovement { movement_id } => valid_id(movement_id),
+            RetryReturn { bridge_id, movement_id } | ApproveMovement { bridge_id, movement_id } => {
+                ids_ok(&[bridge_id, movement_id])
+            }
             SendTurn { place_id, agent, text, model, effort, conversation_id }
             | NewConversation { place_id, agent, text, model, effort, conversation_id } => {
                 ids_ok(&[place_id, agent]) && valid_text(text) && option_ok(model) && option_ok(effort) && option_ok(conversation_id)
@@ -654,8 +670,8 @@ impl CompanionCommandV1 {
                 ids_ok(&[conversation_id, agent, place_id]) && source.valid()
             }
             DenyRequest { review_id } | AcceptRequest { review_id } => valid_id(review_id),
-            ProposeMovement { place_id, target_host_ref, task, conversation_id } => {
-                ids_ok(&[place_id, target_host_ref]) && valid_text(task) && option_ok(conversation_id)
+            ProposeMovement { place_id, bridge_id, target_host_ref, task, conversation_id } => {
+                ids_ok(&[place_id, bridge_id, target_host_ref]) && valid_text(task) && option_ok(conversation_id)
             }
         };
         if ok {

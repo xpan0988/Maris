@@ -305,6 +305,87 @@ async fn the_phone_starts_turns_and_continues_sessions_only_as_it_saw_them() {
     assert_eq!(claude.runs().len(), 3);
 }
 
+/// A movement from the phone: the Mac's Companion proposes sending a Place
+/// to Windows, then approves exactly the movement it was shown. The desk's
+/// commands reach Windows over the Bridge, so each call runs on a blocking
+/// thread, as on the link.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_phone_moves_a_place_only_as_it_saw_it() {
+    use crate::room_control::runtime_pair_tests::ROOM;
+    let pair = RuntimePairV1::new().await;
+    let codex = install_windows_codex(&pair);
+    pair.windows.runtime.native_agents.lock().use_codex_for_test(&codex.program);
+    let mac = pair.mac.runtime.clone();
+    let folder = pair.root.join("mac-places").join("app");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("README.md"), "hello").unwrap();
+    crate::places::remember(&mac.paths, folder.to_str().unwrap()).unwrap();
+    let call = |attempt: &'static str, version: Option<String>, command: CompanionCommandV1| {
+        let mac = mac.clone();
+        async move { tokio::task::spawn_blocking(move || dispatch(&mac, authorized(attempt, version, command))).await.unwrap() }
+    };
+    let places = call("m0", None, CompanionCommandV1::ListPlaces).await.unwrap();
+    let place_id = places["places"][0]["placeId"].as_str().unwrap().to_owned();
+    let place_version = places["places"][0]["stateVersion"].as_str().unwrap().to_owned();
+    let propose = || CompanionCommandV1::ProposeMovement {
+        place_id: place_id.clone(),
+        bridge_id: ROOM.into(),
+        target_host_ref: pair.windows.host_ref().as_str().into(),
+        task: "Fix the README".into(),
+        conversation_id: None,
+    };
+    assert_eq!(propose().class(), CommandClassV1::Direct);
+    assert_eq!(code(call("m1", Some("place:other".into()), propose()).await), "companion_state_moved");
+    let proposed = call("m2", Some(place_version), propose()).await.unwrap();
+    assert_eq!(proposed["movement"]["sourceWorkspaceName"], "app", "{proposed}");
+    let movement_id = proposed["movement"]["movementId"].as_str().unwrap().to_owned();
+    let shown = proposed["stateVersion"].as_str().unwrap().to_owned();
+    let approve = || CompanionCommandV1::ApproveMovement { bridge_id: ROOM.into(), movement_id: movement_id.clone() };
+    assert_eq!(code(call("m3", Some("movement:other".into()), approve()).await), "companion_state_moved");
+    let approved = call("m4", Some(shown.clone()), approve()).await;
+    let approved = approved.expect("approved");
+    assert_eq!(proposed["movement"]["state"], "awaiting_approval");
+    assert_eq!(approved["movement"]["state"], "agent_running", "{approved}");
+    // Applied once: the movement moved on, so the same version is stale.
+    assert_eq!(code(call("m5", Some(shown), approve()).await), "companion_state_moved");
+    // Codex runs there only after Windows's own user accepts.
+    let task_id = approved["movement"]["taskId"].as_str().unwrap().to_owned();
+    pair.windows_review_appears(&task_id).await;
+    assert_eq!(codex.turn_starts(), 0);
+
+    // Nothing needs resolving yet. Then the Mac loses track of the task, as
+    // when a delivery to Windows fails: it is on the Bridge's recovery
+    // card. Reconcile asks Windows about exactly that task; Retry applies
+    // only to a movement the card shows, and only as the phone read the card.
+    assert_eq!(call("m5b", None, CompanionCommandV1::ListMovements).await.unwrap()["movements"], serde_json::json!([]));
+    mac.native_agents.lock().fail_remote_delivery(&task_id).unwrap();
+    let mut movements = Value::Null;
+    for _ in 0..100 {
+        movements = call("m6", None, CompanionCommandV1::ListMovements).await.unwrap();
+        if movements["movements"][0]["projection"]["movement"]["state"] == "interrupted" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let card = &movements["movements"][0];
+    assert_eq!(card["projection"]["movement"]["code"], "native_agent_reconciliation_required", "{movements}");
+    assert_eq!(card["bridgeId"], ROOM);
+    assert_eq!(card["projection"]["task"]["taskId"], task_id.as_str(), "{movements}");
+    let recovery = card["stateVersion"].as_str().unwrap().to_owned();
+    let reconcile = |task_id: &str| CompanionCommandV1::Reconcile { bridge_id: ROOM.into(), task_id: task_id.into() };
+    assert_eq!(code(call("m7", Some("recovery:other".into()), reconcile(&task_id)).await), "companion_state_moved");
+    assert_eq!(code(call("m8", Some(recovery.clone()), reconcile("native-agent:other")).await), "companion_state_moved");
+    let asked = call("m9", Some(recovery.clone()), reconcile(&task_id)).await.unwrap();
+    assert!(asked["asked"].is_object(), "{asked}");
+    let retry = |movement_id: &str| CompanionCommandV1::RetryReturn { bridge_id: ROOM.into(), movement_id: movement_id.into() };
+    assert_eq!(code(call("m10", Some(recovery.clone()), retry("native-agent-movement:other")).await), "companion_state_moved");
+    // Nothing to deliver yet: the desk's own command refuses.
+    assert_eq!(code(call("m11", Some(recovery), retry(&movement_id)).await), "companion_command_refused");
+    let unknown = CompanionCommandV1::Reconcile { bridge_id: "no-such-bridge".into(), task_id: task_id.clone() };
+    assert_eq!(code(call("m12", Some("recovery:x".into()), unknown).await), "companion_command_refused");
+}
+
 #[test]
 fn commands_not_wired_are_refused_plainly() {
     let root = std::env::temp_dir().join(format!("maris_companion_dispatch_{}", uuid::Uuid::new_v4()));

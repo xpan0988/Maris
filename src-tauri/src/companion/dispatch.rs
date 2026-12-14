@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 
 use maris_companion::{CompanionCommandV1, NativeDecisionV1 as CompanionDecisionV1};
 
-use super::{act, AuthorizedRequestV1, CompanionRefusalV1};
+use super::{act, movement, AuthorizedRequestV1, CompanionRefusalV1};
 use crate::{
     error::AppError,
     host_runtime::HostRuntime as AppState,
@@ -200,6 +200,48 @@ pub(crate) fn dispatch(state: &Arc<AppState>, request: AuthorizedRequestV1) -> R
                 CompanionCommandV1::DetachSource { source_id, .. } => act::detach(state, &key, source_id.as_deref()),
                 CompanionCommandV1::ContinueWith { agent, place_id, source, .. } => {
                     act::continue_with(state, &key, agent, place_id, source)
+                }
+                _ => unreachable!("matched above"),
+            }
+            .map_err(refused)
+        }
+        // The phone gives up its own grant (revoke_companion, for itself).
+        CompanionCommandV1::GiveUpGrant => {
+            state.companion.lock().revoke(&state.paths, &request.grant_id, now)?;
+            Ok(json!({ "givenUp": true }))
+        }
+        // propose_remote_native_codex_workspace_movement, from a Place.
+        CompanionCommandV1::ProposeMovement { place_id, bridge_id, target_host_ref, task, conversation_id } => {
+            let (place, current) = act::place(state, place_id).map_err(refused)?;
+            expect(&request, &current)?;
+            movement::propose(state, &place.folder, bridge_id, target_host_ref, task, conversation_id.as_deref()).map_err(refused)
+        }
+        // approve_remote_native_codex_workspace_movement.
+        CompanionCommandV1::ApproveMovement { bridge_id, movement_id } => {
+            let (current, version) = movement::movement(state, movement_id).map_err(refused)?;
+            expect(&request, &version)?;
+            movement::approve(state, bridge_id, &current).map_err(refused)
+        }
+        // reconcile_remote_native_agent_task / retry_native_agent_workspace_result_return,
+        // for what the Bridge's recovery card shows.
+        CompanionCommandV1::Reconcile { bridge_id, .. } | CompanionCommandV1::RetryReturn { bridge_id, .. } => {
+            let (projection, version) = movement::recovery(state, bridge_id).map_err(refused)?;
+            expect(&request, &version)?;
+            let nothing = || CompanionRefusalV1 {
+                code: "companion_state_moved",
+                message: "That needs nothing now. Look again.".into(),
+            };
+            match &request.command {
+                CompanionCommandV1::Reconcile { task_id, .. } => {
+                    let projection = projection.filter(|projection| &projection.task.task_id == task_id).ok_or_else(nothing)?;
+                    movement::reconcile(state, bridge_id, &projection)
+                }
+                CompanionCommandV1::RetryReturn { movement_id, .. } => {
+                    projection
+                        .and_then(|projection| projection.movement)
+                        .filter(|movement| &movement.movement_id == movement_id)
+                        .ok_or_else(nothing)?;
+                    movement::retry_return(state, bridge_id, movement_id)
                 }
                 _ => unreachable!("matched above"),
             }

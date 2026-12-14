@@ -130,8 +130,10 @@ pub(crate) fn movements(state: &AppState) -> AppResult<Value> {
     let native = state.native_agents.lock();
     let mut listed = Vec::new();
     for room in storage::list_rooms(&state.paths)? {
-        if let Some(projection) = native.recovery_projection_for_bridge(&room.id)? {
-            listed.push(json!({ "bridgeId": room.id, "projection": projection }));
+        let projection = native.recovery_projection_for_bridge(&room.id)?;
+        let version = super::movement::recovery_version(&room.id, &projection);
+        if let Some(projection) = projection {
+            listed.push(json!({ "bridgeId": room.id, "projection": projection, "stateVersion": version }));
         }
     }
     Ok(json!({ "movements": listed }))

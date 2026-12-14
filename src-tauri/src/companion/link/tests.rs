@@ -344,6 +344,20 @@ async fn forgetting_the_phone_ends_its_link_and_its_grant() {
     assert!(setup.phone.reconnect(&ticket_card, &linked.pin).await.is_err(), "it must pair again");
 }
 
+/// The phone gives up its own grant: it ends at once, with its app session,
+/// and the phone stays paired, so its user can ask again.
+#[tokio::test]
+async fn a_phone_can_give_up_its_own_grant() {
+    let setup = setup();
+    let (mut stream, linked, grant_id) = granted_link(&setup).await;
+    let give_up = setup.phone.session.sign_request(&linked.session_pair, "attempt-1", None, CompanionCommandV1::GiveUpGrant, None);
+    assert_eq!(value(call(&mut stream, 5, CallV1::Request(give_up)).await)["givenUp"], true);
+    assert!(storage::unrevoked_companion_grants(&setup.host.paths).unwrap().iter().all(|grant| grant.grant_id != grant_id));
+    let status = setup.phone.session.sign_request(&linked.session_pair, "attempt-2", None, CompanionCommandV1::HostStatus, None);
+    assert!(!refusal_code(call(&mut stream, 6, CallV1::Request(status)).await).is_empty(), "nothing more is answered");
+    assert!(storage::companion_device_by_carrier(&setup.host.paths, "memory", PHONE_KEY).unwrap().is_some(), "still paired");
+}
+
 /// What the user does at the desk, through the same functions the
 /// Companions section calls: show a code, see the phone pair and ask, add it
 /// after comparing the fingerprint, choose Face ID, Revoke, Forget.

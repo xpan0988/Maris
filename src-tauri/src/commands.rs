@@ -2892,6 +2892,18 @@ pub async fn propose_remote_native_codex_workspace_movement(
     conversation_id: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentWorkspaceMovementV1, String> {
+    propose_remote_native_codex_workspace_movement_for(state.inner().clone(), target_host_ref, source_workspace, task, room_id, conversation_id).await
+}
+
+/// `propose_remote_native_codex_workspace_movement`, for the desk and for a Companion.
+pub(crate) async fn propose_remote_native_codex_workspace_movement_for(
+    state: Arc<AppState>,
+    target_host_ref: String,
+    source_workspace: String,
+    task: String,
+    room_id: String,
+    conversation_id: Option<String>,
+) -> Result<crate::native_agent::NativeAgentWorkspaceMovementV1, String> {
     let target = crate::host_identity::HostRef::parse_peer(target_host_ref, &state.local_host_ref)
         .map_err(|error| error.message())?;
     let workspace = std::path::Path::new(&source_workspace)
@@ -2908,7 +2920,7 @@ pub async fn propose_remote_native_codex_workspace_movement(
     let sources = match &key {
         Some(key) => state
             .sources
-            .prepare_remote_turn(state.inner(), key, crate::native_agent::sessions::PROVIDER_CODEX, &place, true)
+            .prepare_remote_turn(&state, key, crate::native_agent::sessions::PROVIDER_CODEX, &place, true)
             .map_err(|error| error.message())?,
         None => None,
     };
@@ -2918,7 +2930,7 @@ pub async fn propose_remote_native_codex_workspace_movement(
         protocols.push(crate::native_agent::SOURCES_PROTOCOL);
     }
     require_remote_native_capability(
-        state.inner().clone(),
+        state.clone(),
         &room_id,
         &target,
         crate::native_agent::CODEX_CAPABILITY_ID,
@@ -3002,6 +3014,16 @@ pub async fn approve_remote_native_codex_workspace_movement(
     peer_session_id: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentWorkspaceMovementV1, String> {
+    approve_remote_native_codex_workspace_movement_for(state.inner().clone(), movement_id, room_id, peer_session_id).await
+}
+
+/// `approve_remote_native_codex_workspace_movement`, for the desk and for a Companion.
+pub(crate) async fn approve_remote_native_codex_workspace_movement_for(
+    state: Arc<AppState>,
+    movement_id: String,
+    room_id: String,
+    peer_session_id: String,
+) -> Result<crate::native_agent::NativeAgentWorkspaceMovementV1, String> {
     let movement = state
         .native_agents
         .lock()
@@ -3011,7 +3033,7 @@ pub async fn approve_remote_native_codex_workspace_movement(
         crate::host_identity::HostRef::parse_peer(movement.target_host_ref, &state.local_host_ref)
             .map_err(|error| error.message())?;
     let session = require_remote_native_capability(
-        state.inner().clone(),
+        state.clone(),
         &room_id,
         &target,
         crate::native_agent::CODEX_CAPABILITY_ID,
@@ -3024,7 +3046,7 @@ pub async fn approve_remote_native_codex_workspace_movement(
     // Lets that Host recognize this device in this session, so its Full
     // Access, if it gave this device any, applies when the workspace lands.
     // It grants nothing by itself.
-    let _ = present_device_identity_over(state.inner().clone(), session.binding()).await;
+    let _ = present_device_identity_over(state.clone(), session.binding()).await;
     let (prepare, metadata, package) = state
         .native_agents
         .lock()
@@ -3076,7 +3098,7 @@ pub async fn approve_remote_native_codex_workspace_movement(
         )
     })?;
     if let Err(error) = crate::room_control::send_room_control_event(
-        state.inner().clone(),
+        state.clone(),
         &room_id,
         event,
         Some(crate::room_control::selected_peer_route(
@@ -3161,7 +3183,7 @@ pub async fn approve_remote_native_codex_workspace_movement(
         }
     };
     let send = transfer::send_native_agent_workspace_to_current_remote_session(
-        state.inner().clone(),
+        state.clone(),
         &room_id,
         &item.id,
         &package,
@@ -3256,6 +3278,15 @@ pub async fn retry_native_agent_workspace_result_return(
     room_id: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentWorkspaceMovementV1, String> {
+    retry_native_agent_workspace_result_return_for(state.inner().clone(), movement_id, room_id).await
+}
+
+/// `retry_native_agent_workspace_result_return`, for the desk and for a Companion.
+pub(crate) async fn retry_native_agent_workspace_result_return_for(
+    state: Arc<AppState>,
+    movement_id: String,
+    room_id: String,
+) -> Result<crate::native_agent::NativeAgentWorkspaceMovementV1, String> {
     let current_movement = state
         .native_agents
         .lock()
@@ -3326,7 +3357,7 @@ pub async fn retry_native_agent_workspace_result_return(
         )
         .map_err(|error| error.message())?;
         crate::room_control::send_room_control_event(
-            state.inner().clone(),
+            state.clone(),
             &room_id,
             event,
             Some(crate::room_control::selected_peer_route(
@@ -3344,7 +3375,7 @@ pub async fn retry_native_agent_workspace_result_return(
     }
 
     crate::native_agent::retry_workspace_result_return(
-        state.inner().clone(),
+        state.clone(),
         &room_id,
         &movement_id,
     )
@@ -3366,6 +3397,17 @@ pub async fn reconcile_remote_native_agent_task(
     task_id: String,
     movement_id: Option<String>,
     state: State<'_, Arc<AppState>>,
+) -> Result<RoomControlDeliveryReceipt, String> {
+    reconcile_remote_native_agent_task_for(state.inner().clone(), room_id, target_host_ref, task_id, movement_id).await
+}
+
+/// `reconcile_remote_native_agent_task`, for the desk and for a Companion.
+pub(crate) async fn reconcile_remote_native_agent_task_for(
+    state: Arc<AppState>,
+    room_id: String,
+    target_host_ref: String,
+    task_id: String,
+    movement_id: Option<String>,
 ) -> Result<RoomControlDeliveryReceipt, String> {
     let target = crate::host_identity::HostRef::parse_peer(target_host_ref, &state.local_host_ref)
         .map_err(|error| error.message())?;
@@ -3394,7 +3436,7 @@ pub async fn reconcile_remote_native_agent_task(
     )
     .map_err(|error| error.message())?;
     crate::room_control::send_room_control_event(
-        state.inner().clone(),
+        state.clone(),
         &room_id,
         event,
         Some(crate::room_control::selected_peer_route(
