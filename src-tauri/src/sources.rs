@@ -805,6 +805,26 @@ impl SourcesV1 {
 
     /// What this device recorded about `session_id` of `provider`, a
     /// session on this device or (`host`) on that paired device.
+    /// The Sources of the conversations here whose turns ran in this
+    /// session on this device, by conversation id (as the desk named it).
+    pub(crate) fn session_sources(&self, provider: &str, session_id: &str) -> Vec<(String, Vec<SourceV1>)> {
+        let mut found: Vec<(String, Vec<SourceV1>)> = self
+            .grants
+            .lock()
+            .iter()
+            .filter(|(_, grant)| {
+                grant.bound.as_ref().is_some_and(|bound| {
+                    bound.provider == provider
+                        && bound.session_id.as_deref() == Some(session_id)
+                        && matches!(bound.place, ConversationPlaceV1::Local { .. })
+                })
+            })
+            .map(|(key, grant)| (key.trim_start_matches(CONVERSATION_PREFIX).to_owned(), grant.sources.clone()))
+            .collect();
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        found
+    }
+
     pub(crate) fn session_lineage(&self, provider: &str, session_id: &str, host: Option<&str>) -> SessionLineageV1 {
         let lineage = self.lineage.lock();
         let source_host = |source: &SourceV1| match &source.location {

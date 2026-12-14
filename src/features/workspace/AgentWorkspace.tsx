@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { remoteAccessGuidance, type AccessLine } from "../../lib/accessGuidance";
 import { peerShareGuidance, shareSummary, type PeerShareKnowledge } from "../../lib/workspaceShares";
 import type { BridgePeerSession } from "../../lib/bridgePeers";
-import { getDeviceIdentity, getDeviceProfile, openRemoteFolder, presentDeviceIdentity, type NativeAgentCapability, type NativeSessionProvider, type SharedWorkspace } from "../../lib/tauri";
+import { getDeviceIdentity, getDeviceProfile, listPlaces, openRemoteFolder, presentDeviceIdentity, rememberPlace, type NativeAgentCapability, type NativeSessionProvider, type SharedWorkspace } from "../../lib/tauri";
 import type { RoomInfo } from "../../lib/types";
 import {
   CLAUDE_CODE_AGENT_ID,
@@ -35,6 +35,8 @@ import { Badge, Dialog, Dot, EmptyState, Icon, Notice } from "./ui";
 type AgentView = { kind: "new" } | { kind: "current" } | { kind: "session"; session: SessionRef };
 
 const PLACE_KEY = "pastey:agents-place-v1";
+/** Where this window kept its folders before the Host kept them (Places):
+ * read once, moved to the Host, then removed. */
 const LOCAL_FOLDERS_KEY = "pastey:agents-local-folders-v1";
 /** The Agent last chosen for a new conversation (on this device, or in a
  * folder another device shares). */
@@ -87,6 +89,21 @@ export function AgentWorkspace({ room, agent, peers, members, onOpenDevice, onOp
   const [view, setView] = useState<AgentView | null>(null);
   const [accessOpen, setAccessOpen] = useState(false);
   const [localFolders, setLocalFolders] = useState<string[]>(() => readStored<string[]>(LOCAL_FOLDERS_KEY, []));
+  // The Host keeps the folders (Places), so a phone can name one by id.
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      let places = await listPlaces();
+      const stored = readStored<string[]>(LOCAL_FOLDERS_KEY, []);
+      if (!places.length && stored.length) {
+        // Oldest first, so the most recent stays first.
+        for (const folder of [...stored].reverse()) places = await rememberPlace(folder).catch(() => places);
+      }
+      try { window.localStorage.removeItem(LOCAL_FOLDERS_KEY); } catch { /* a convenience only */ }
+      if (live) setLocalFolders(places.map((place) => place.folder));
+    })().catch(() => { /* keeps what this window knew */ });
+    return () => { live = false; };
+  }, []);
   const [waitedForAccept, setWaitedForAccept] = useState<Record<string, boolean>>({});
   const options = useMemo(() => members.filter((peer) => peer.hostRef), [members]);
   const targetHostRef = target === "local" ? null : target;
@@ -139,9 +156,8 @@ export function AgentWorkspace({ room, agent, peers, members, onOpenDevice, onOp
   }
 
   function rememberLocalFolder(chosen: string) {
-    const next = [chosen, ...localFolders.filter((folder) => folder !== chosen)].slice(0, 8);
-    setLocalFolders(next);
-    writeStored(LOCAL_FOLDERS_KEY, next);
+    setLocalFolders((current) => [chosen, ...current.filter((folder) => folder !== chosen)].slice(0, 8));
+    void rememberPlace(chosen).then((places) => setLocalFolders(places.map((place) => place.folder))).catch(() => { /* kept in this window */ });
   }
 
   async function addLocalFolder() {

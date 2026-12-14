@@ -259,6 +259,15 @@ pub fn init_database(paths: &AppPaths) -> AppResult<()> {
             paired_at INTEGER NOT NULL
         );
 
+        -- The folders this Host's user works in with Agents (Places), most
+        -- recently used first, as the desk chose them with its own folder
+        -- dialog. A phone names one only by its id (src/places.rs).
+        CREATE TABLE IF NOT EXISTS places (
+            place_id TEXT PRIMARY KEY,
+            folder TEXT NOT NULL UNIQUE,
+            used_at INTEGER NOT NULL
+        );
+
         -- Folders a device with Full Access named on this Host by path, so
         -- it can read and continue their sessions like a shared folder's.
         -- They count only while their grant is active.
@@ -776,7 +785,38 @@ pub(crate) fn pin_companion_device(paths: &AppPaths, device: &StoredCompanionDev
     Ok(())
 }
 
-/// The paired phone a carrier key belongs to.
+/// The Host's Places, most recently used first.
+pub(crate) fn list_places(paths: &AppPaths) -> AppResult<Vec<(String, String, i64)>> {
+    let conn = connection(paths)?;
+    let mut statement = conn.prepare("SELECT place_id, folder, used_at FROM places ORDER BY used_at DESC")?;
+    let places = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(places)
+}
+
+/// Records that the user worked in `folder` now (keeping its id if it is
+/// already a Place), and keeps only the `keep` most recent.
+pub(crate) fn remember_place(paths: &AppPaths, folder: &str, now: i64, keep: usize) -> AppResult<()> {
+    let mut conn = connection(paths)?;
+    let tx = conn.transaction()?;
+    // Strictly later than every other, so two choices in one second keep
+    // their order.
+    let used_at: i64 = tx.query_row("SELECT MAX(?1, COALESCE(MAX(used_at), 0) + 1) FROM places", params![now], |row| row.get(0))?;
+    tx.execute(
+        "INSERT INTO places (place_id, folder, used_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(folder) DO UPDATE SET used_at = excluded.used_at",
+        params![uuid::Uuid::new_v4().to_string(), folder, used_at],
+    )?;
+    tx.execute(
+        "DELETE FROM places WHERE place_id NOT IN
+           (SELECT place_id FROM places ORDER BY used_at DESC LIMIT ?1)",
+        params![keep as i64],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// Every paired phone, newest first.
 pub(crate) fn list_companion_devices(paths: &AppPaths) -> AppResult<Vec<StoredCompanionDevice>> {
     let conn = connection(paths)?;
@@ -799,6 +839,7 @@ pub(crate) fn list_companion_devices(paths: &AppPaths) -> AppResult<Vec<StoredCo
     Ok(devices)
 }
 
+/// The paired phone a carrier key belongs to.
 pub(crate) fn companion_device_by_carrier(
     paths: &AppPaths,
     carrier: &str,

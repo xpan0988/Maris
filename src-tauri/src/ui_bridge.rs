@@ -89,6 +89,8 @@ fn mock_app(runtime: Arc<HostRuntime>) -> tauri::App<tauri::test::MockRuntime> {
             crate::commands::revoke_companion,
             crate::commands::set_companion_step_up_policy,
             crate::commands::forget_companion_phone,
+            crate::commands::list_places,
+            crate::commands::remember_place,
             crate::commands::join_room,
             crate::commands::join_room_at,
             crate::commands::get_device_identity,

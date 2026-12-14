@@ -1304,6 +1304,22 @@ pub fn start_native_claude_code_task(
     .map_err(|error| error.message())
 }
 
+// --- Places (`crate::places`) -----------------------------------------------
+
+/// The folders this device's user works in with Agents, most recent first.
+#[tauri::command]
+pub fn list_places(state: State<'_, Arc<AppState>>) -> Result<Vec<crate::places::PlaceV1>, String> {
+    crate::places::list(&state.paths).map_err(|error| error.message())
+}
+
+/// Records a folder this device's user chose (with the desk's own folder
+/// dialog) or worked in. Local only: a phone names a Place by id and never
+/// adds one.
+#[tauri::command]
+pub fn remember_place(folder: String, state: State<'_, Arc<AppState>>) -> Result<Vec<crate::places::PlaceV1>, String> {
+    crate::places::remember(&state.paths, &folder).map_err(|error| error.message())
+}
+
 // --- Run settings (`crate::runs`) -----------------------------------------
 
 /// The execution presets Maris offers (native settings only).
@@ -8574,7 +8590,7 @@ pub struct InternetConnectivityViewV1 {
     problem: Option<String>,
 }
 
-fn internet_connectivity_view(
+pub(crate) fn internet_connectivity_view(
     state: &AppState,
     problem: Option<String>,
 ) -> InternetConnectivityViewV1 {

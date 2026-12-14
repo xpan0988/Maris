@@ -113,6 +113,14 @@ pub(crate) fn dispatch(state: &AppState, request: AuthorizedRequestV1) -> Result
             "version": env!("CARGO_PKG_VERSION"),
         })),
         CompanionCommandV1::Attention => Ok(json!(super::attention::attention(state, now))),
+        CompanionCommandV1::ListPlaces => super::see::places(state).map_err(refused),
+        CompanionCommandV1::ListSessions { place_id } => super::see::sessions(state, place_id.as_deref()).map_err(refused),
+        CompanionCommandV1::SessionHistory { place_id, agent, session_id } => {
+            super::see::session_history(state, place_id, agent, session_id).map_err(refused)
+        }
+        CompanionCommandV1::ListMovements => super::see::movements(state).map_err(refused),
+        CompanionCommandV1::DevicesAndPermissions => super::see::devices_and_permissions(state).map_err(refused),
+        CompanionCommandV1::HostConfiguration => super::see::configuration(state).map_err(refused),
         CompanionCommandV1::TaskStatus { task_id } => {
             state.native_agents.lock().task_status(task_id).map(task_answer).map_err(refused)
         }

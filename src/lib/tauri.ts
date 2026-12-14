@@ -646,6 +646,24 @@ export function addKnownDeviceToBridge(deviceId: string, roomId: string): Promis
   return invoke("add_known_device_to_bridge", { deviceId, roomId });
 }
 
+/** A folder this device's user works in with Agents, kept by the Host so a
+ * phone can name it by id (never by path). Most recently used first. */
+export interface Place {
+  placeId: string;
+  folder: string;
+  name: string;
+  usedAt: number;
+}
+
+export function listPlaces(): Promise<Place[]> {
+  return invoke<Place[]>("list_places");
+}
+
+/** Records a folder the user chose with the desk's folder dialog, or worked in. */
+export function rememberPlace(folder: string): Promise<Place[]> {
+  return invoke<Place[]>("remember_place", { folder });
+}
+
 export function listKnownDevices(): Promise<KnownDevice[]> {
   return invoke("list_known_devices");
 }

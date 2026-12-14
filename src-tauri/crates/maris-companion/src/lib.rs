@@ -487,11 +487,14 @@ pub enum CompanionCommandV1 {
     // See.
     Attention,
     HostStatus,
-    ListConversations,
-    ConversationHistory { conversation_id: String, before: Option<String> },
+    /// The folders this Host's user works in, by the Host's own ids.
+    ListPlaces,
+    /// The Agents' sessions (the conversations) in one Place, or in all.
+    ListSessions { place_id: Option<String> },
+    /// One session as the desk shows it: its recent history, Sources and
+    /// lineage.
+    SessionHistory { place_id: String, agent: String, session_id: String },
     TaskStatus { task_id: String },
-    ListSessions,
-    ListSources { conversation_id: String },
     ListMovements,
     DevicesAndPermissions,
     HostConfiguration,
@@ -526,8 +529,8 @@ impl CompanionCommandV1 {
     pub fn class(&self) -> CommandClassV1 {
         use CompanionCommandV1::*;
         match self {
-            Attention | HostStatus | ListConversations | ConversationHistory { .. } | TaskStatus { .. }
-            | ListSessions | ListSources { .. } | ListMovements | DevicesAndPermissions
+            Attention | HostStatus | ListPlaces | ListSessions { .. } | SessionHistory { .. } | TaskStatus { .. }
+            | ListMovements | DevicesAndPermissions
             | HostConfiguration | ListShared | FetchShared { .. } => CommandClassV1::See,
             ShareText { .. } | ShareFile { .. } => CommandClassV1::Share,
             DecideNative { .. } => CommandClassV1::Decide,
@@ -544,11 +547,10 @@ impl CompanionCommandV1 {
         match self {
             Attention => "attention",
             HostStatus => "host_status",
-            ListConversations => "list_conversations",
-            ConversationHistory { .. } => "conversation_history",
+            ListPlaces => "list_places",
+            ListSessions { .. } => "list_sessions",
+            SessionHistory { .. } => "session_history",
             TaskStatus { .. } => "task_status",
-            ListSessions => "list_sessions",
-            ListSources { .. } => "list_sources",
             ListMovements => "list_movements",
             DevicesAndPermissions => "devices_and_permissions",
             HostConfiguration => "host_configuration",
@@ -580,11 +582,11 @@ impl CompanionCommandV1 {
         let ids_ok = |ids: &[&str]| ids.iter().all(|id| valid_id(id));
         let option_ok = |value: &Option<String>| value.as_deref().is_none_or(valid_id);
         let ok = match self {
-            Attention | HostStatus | ListConversations | ListSessions | ListMovements | DevicesAndPermissions
-            | HostConfiguration | ListShared | GiveUpGrant => true,
-            ConversationHistory { conversation_id, before } => valid_id(conversation_id) && option_ok(before),
+            Attention | HostStatus | ListPlaces | ListMovements | DevicesAndPermissions | HostConfiguration
+            | ListShared | GiveUpGrant => true,
+            ListSessions { place_id } => option_ok(place_id),
+            SessionHistory { place_id, agent, session_id } => ids_ok(&[place_id, agent, session_id]),
             TaskStatus { task_id } | Stop { task_id } | Reconcile { task_id } => valid_id(task_id),
-            ListSources { conversation_id } => valid_id(conversation_id),
             FetchShared { item_id } => valid_id(item_id),
             ShareText { text, .. } => valid_text(text),
             ShareFile { name, mime_type, blake3, .. } => {

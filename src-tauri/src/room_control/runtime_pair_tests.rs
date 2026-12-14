@@ -296,7 +296,7 @@ pub(crate) const MARKER: &str = "turn-0042";
 pub(crate) struct WindowsCodexV1 {
     pub(crate) workspace: PathBuf,
     turn_starts: PathBuf,
-    program: PathBuf,
+    pub(crate) program: PathBuf,
 }
 
 impl Drop for WindowsCodexV1 {

@@ -43,6 +43,7 @@ mod natural_v2;
 mod network_broker;
 mod object_refs;
 mod peer_capabilities;
+mod places;
 mod regular_file_set_transfer;
 mod room_control;
 mod runs;
@@ -103,7 +104,7 @@ use crate::{
         list_authorized_search_folders, list_bridge_plan_workspace, list_bridge_workspace_shares,
         list_full_access, list_known_devices, list_managed_runtime_options,
         list_companions, open_companion_pairing, close_companion_pairing, grant_companion,
-        revoke_companion, set_companion_step_up_policy, forget_companion_phone,
+        revoke_companion, set_companion_step_up_policy, forget_companion_phone, list_places, remember_place,
         list_native_agent_capabilities, list_native_invocation_reviews, list_nearby_devices,
         list_received_room_control_events, list_remote_native_agent_capabilities,
         list_remote_shared_workspaces, list_room_items, list_rooms, list_seen_peer_devices,
@@ -275,6 +276,8 @@ fn main() {
             revoke_companion,
             set_companion_step_up_policy,
             forget_companion_phone,
+            list_places,
+            remember_place,
             forget_known_device,
             join_room,
             join_room_at,

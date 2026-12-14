@@ -344,9 +344,17 @@ async fn serve_calls(state: &Arc<AppState>, mut reader: Reader, writer: &mut Wri
         tokio::select! {
             next = calls.recv() => match next {
                 Some(Ok(Some(call))) => {
-                    let outcome = match answer(state, session_pair, call.call) {
-                        Ok(value) => OutcomeV1::Ok { value },
-                        Err(refusal) => OutcomeV1::Refused { code: refusal.code.to_owned(), message: refusal.message },
+                    // Some reads open the Agents' session files: off the
+                    // link's task, one call at a time as before.
+                    let (runtime, pair) = (state.clone(), session_pair.to_owned());
+                    let answered = tokio::task::spawn_blocking(move || answer(&runtime, &pair, call.call)).await;
+                    let outcome = match answered {
+                        Ok(Ok(value)) => OutcomeV1::Ok { value },
+                        Ok(Err(refusal)) => OutcomeV1::Refused { code: refusal.code.to_owned(), message: refusal.message },
+                        Err(_) => OutcomeV1::Refused {
+                            code: "companion_command_refused".to_owned(),
+                            message: "This computer could not answer. Try again.".to_owned(),
+                        },
                     };
                     if let Err(error) = write_to(writer, &HostFrameV1::Reply { id: call.id, outcome }).await {
                         break Err(error);

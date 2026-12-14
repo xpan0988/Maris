@@ -77,6 +77,74 @@ async fn the_phone_accepts_an_incoming_request_only_as_its_user_saw_it() {
     assert_eq!(code(stale), "companion_state_moved");
 }
 
+/// Everything the phone reads names no path it could send back, and no
+/// pairing secret.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_phone_sees_what_the_desk_shows() {
+    use crate::native_agent::{PairClaudeFixtureV1, PAIR_EXISTING_SESSION as SESSION};
+    let pair = RuntimePairV1::new().await;
+    let codex = install_windows_codex(&pair);
+    let windows = &pair.windows.runtime;
+    // Discovery reads only the fixtures, never this machine's Agents: an
+    // existing Claude Code session in the shared folder.
+    let claude = PairClaudeFixtureV1::install(&mut windows.native_agents.lock(), &codex.workspace);
+    claude.existing_session();
+    {
+        let mut native = windows.native_agents.lock();
+        native.use_codex_for_test(&codex.program);
+        native.read_claude_sessions_at_for_test(&claude.config());
+    }
+    pair.windows_shares(&codex, true, true).await;
+    let see = |attempt: &str, command| dispatch(windows, authorized(attempt, None, command));
+
+    // No Place yet: nothing to list, and no folder can be named.
+    assert_eq!(see("s0", CompanionCommandV1::ListPlaces).unwrap()["places"], serde_json::json!([]));
+    let unknown = see("s1", CompanionCommandV1::ListSessions { place_id: Some("not-a-place".into()) });
+    assert_eq!(code(unknown), "companion_command_refused");
+
+    // The desk chose the folder: it is a Place, by id.
+    crate::places::remember(&windows.paths, codex.workspace.to_str().unwrap()).unwrap();
+    let places = see("s2", CompanionCommandV1::ListPlaces).unwrap();
+    let place_id = places["places"][0]["placeId"].as_str().unwrap().to_owned();
+    assert_eq!(places["places"][0]["name"], "PasteySessionTest");
+
+    let sessions = see("s3", CompanionCommandV1::ListSessions { place_id: None }).unwrap();
+    let listed = sessions["sessions"].as_array().unwrap();
+    let session = listed.iter().find(|entry| entry["session"]["sessionId"] == SESSION).expect("the session is listed");
+    assert_eq!(session["placeId"], place_id.as_str());
+    assert_eq!(session["session"]["provider"], "claude_code");
+
+    let history = see(
+        "s4",
+        CompanionCommandV1::SessionHistory { place_id: place_id.clone(), agent: "claude_code".into(), session_id: SESSION.into() },
+    )
+    .unwrap();
+    assert_eq!(history["snapshot"]["session"]["sessionId"], SESSION);
+    assert!(!history["snapshot"]["recent"].as_array().unwrap().is_empty(), "what it recorded lately");
+    assert!(history["lineage"]["continues"].as_array().unwrap().is_empty());
+    let wrong_agent = see(
+        "s5",
+        CompanionCommandV1::SessionHistory { place_id: place_id.clone(), agent: "shell".into(), session_id: SESSION.into() },
+    );
+    assert_eq!(code(wrong_agent), "companion_command_refused");
+
+    let devices = see("s6", CompanionCommandV1::DevicesAndPermissions).unwrap();
+    let bridge = &devices["bridges"][0];
+    assert_eq!(bridge["shares"][0]["readSessions"], true);
+    assert_eq!(bridge["bridgeId"], crate::room_control::runtime_pair_tests::ROOM);
+    assert!(bridge["pairedDevices"].is_array());
+    let text = devices.to_string();
+    for secret in ["roomCode", "addDeviceCode", "ticket", "qrSvg"] {
+        assert!(!text.contains(secret), "{secret} must not reach the phone");
+    }
+
+    let configuration = see("s7", CompanionCommandV1::HostConfiguration).unwrap();
+    assert_eq!(configuration["notifications"]["local"], true);
+    assert!(configuration["agents"].is_array());
+    assert_eq!(see("s8", CompanionCommandV1::ListMovements).unwrap()["movements"], serde_json::json!([]));
+}
+
 #[test]
 fn commands_not_wired_are_refused_plainly() {
     let root = std::env::temp_dir().join(format!("maris_companion_dispatch_{}", uuid::Uuid::new_v4()));
@@ -84,7 +152,7 @@ fn commands_not_wired_are_refused_plainly() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let _guard = runtime.enter();
     let host = crate::room_control::runtime_pair_tests::bare_host(&root, "host");
-    let result = dispatch(&host, authorized("a1", None, CompanionCommandV1::ListMovements));
+    let result = dispatch(&host, authorized("a1", None, CompanionCommandV1::ListShared));
     assert_eq!(code(result), "companion_not_available");
     let result = dispatch(&host, authorized("a2", Some("task:x".into()), CompanionCommandV1::Stop { task_id: "missing".into() }));
     assert_eq!(code(result), "companion_command_refused", "an unknown task is the command's own refusal");

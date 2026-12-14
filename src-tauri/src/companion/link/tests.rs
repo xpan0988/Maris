@@ -279,7 +279,7 @@ async fn a_phone_pairs_with_the_code_and_acts_only_once_granted() {
         "an attempt is answered once"
     );
     let unwired =
-        setup.phone.session.sign_request(&linked.session_pair, "attempt-2", None, CompanionCommandV1::ListMovements, None);
+        setup.phone.session.sign_request(&linked.session_pair, "attempt-2", None, CompanionCommandV1::ListShared, None);
     assert_eq!(refusal_code(call(&mut stream, 7, CallV1::Request(unwired)).await), "companion_not_available");
 }
 
