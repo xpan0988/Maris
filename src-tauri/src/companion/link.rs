@@ -1,0 +1,355 @@
+//! The Host's end of the companion link (docs/research/mobile-product-definition.md
+//! §7.3): a phone's stream through the carrier, from its first query to the
+//! end of its link session.
+//!
+//! The proofs are the Bridge's (`maris_link::pairing`), checked by the same
+//! functions the Bridge uses; the messages and the phone's side are in
+//! `maris_companion::link`. What this adds is the Host's state around them:
+//! - pairing answers only the open window the ticket names, one guess per
+//!   query, and pins the one phone that proves the code, then closes;
+//! - a reconnect is answered only for the carrier key a paired phone came
+//!   from, and only that phone's pinned device key can complete it;
+//! - each proof is bound to the companion room and to both carrier keys,
+//!   and its challenge lives only as long as this stream;
+//! - once proved, the stream carries calls to `CompanionService`, which
+//!   re-checks the grant, the app session and the request for every one.
+//!
+//! Pairing grants nothing: a paired phone can ask to enroll, and only this
+//! Host's user makes it a Companion.
+
+use std::{sync::Arc, time::Duration};
+
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use serde_json::json;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+use maris_companion::link::{
+    carrier_binding, session_pair, CallV1, HostFrameV1, LinkCallV1, LinkJoinedV1, LinkOfferV1, LinkOpenV1,
+    LinkRefusalV1, OutcomeV1, COMPANION_ROOM, MAX_LINK_FRAME_BYTES,
+};
+use maris_companion::CompanionCommandV1;
+use maris_link::pairing::{
+    decode_32, host_pair_offer, pair_ack, random_32, reconnect_ack, sign_reconnect_offer, valid_request_id,
+    verify_pair_join, verify_reconnect_join, JoinRoomRequest, JoinRoomResponse, OfferedRoom, PairQuery,
+    ReconnectChallenge, ReconnectQuery, PROTOCOL,
+};
+use maris_link::wire::{frame, check_frame_length, PairTicketV1, TICKET_SCHEMA};
+
+use super::{AuthorizedRequestV1, CompanionPairingV1, CompanionRefusalV1};
+use crate::{
+    bridge_auth::local_device_identity,
+    connectivity::{self, CarrierStream},
+    error::{AppError, AppResult},
+    host_identity::HostRef,
+    host_runtime::HostRuntime as AppState,
+    logging,
+    storage::{self, StoredCompanionDevice},
+};
+
+/// How long each handshake message may take to arrive.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+/// A link with no call for this long is closed; the phone opens another.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+const MAX_DEVICE_NAME_CHARS: usize = 80;
+
+/// Opens a pairing window for a phone and returns what this Host shows: a
+/// ticket naming this Host's carrier key, and the code.
+pub(crate) fn open_companion_pairing(state: &AppState) -> AppResult<CompanionPairingV1> {
+    let card = connectivity::local_card(state).ok_or_else(|| {
+        AppError::InvalidInput("Turn on Connect across the internet on this computer to pair a phone.".into())
+    })?;
+    let (ticket, code, expires_at) = state.companion.lock().open_pairing(storage::now_ts());
+    let ticket = maris_link::wire::encode_ticket(&PairTicketV1 { schema_version: TICKET_SCHEMA.into(), ticket, card })?;
+    Ok(CompanionPairingV1 { ticket, code, expires_at })
+}
+
+/// Whether the carrier should let `remote_id` finish its handshake: a
+/// paired phone's key, or any key while a pairing window is open.
+pub(crate) fn admits(state: &AppState, carrier: &str, remote_id: &str) -> bool {
+    state.companion.lock().pairing_open(storage::now_ts())
+        || storage::companion_device_by_carrier(&state.paths, carrier, remote_id).is_ok_and(|device| device.is_some())
+}
+
+async fn read_frame<T: DeserializeOwned>(stream: &mut CarrierStream, wait: Duration) -> AppResult<Option<T>> {
+    let read = async {
+        let mut length = [0u8; 4];
+        match stream.reader.read_exact(&mut length).await {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
+            Err(error) => return Err(error.into()),
+        }
+        let mut bytes = vec![0u8; check_frame_length(length, MAX_LINK_FRAME_BYTES)?];
+        stream.reader.read_exact(&mut bytes).await?;
+        serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|_| AppError::InvalidInput("Invalid companion link message.".into()))
+    };
+    tokio::time::timeout(wait, read)
+        .await
+        .map_err(|_| AppError::Timeout("The phone stopped answering.".into()))?
+}
+
+async fn write_frame(stream: &mut CarrierStream, value: &impl Serialize) -> AppResult<()> {
+    stream.writer.write_all(&frame(&serde_json::to_vec(value)?)).await?;
+    stream.writer.flush().await?;
+    Ok(())
+}
+
+/// A phone proved on this stream.
+struct ProvedPhone {
+    phone_host_ref: String,
+    device_key: [u8; 32],
+    session_pair: String,
+}
+
+/// Serves one companion stream. `ticket_or_room` is the tunnel header's
+/// Bridge id: the pairing ticket, or `COMPANION_ROOM` for a reconnect.
+pub(crate) async fn serve(
+    state: &Arc<AppState>,
+    carrier: &'static str,
+    remote_id: &str,
+    mut stream: CarrierStream,
+    ticket_or_room: &str,
+) -> AppResult<()> {
+    let local = connectivity::local_card(state)
+        .ok_or_else(|| AppError::Network("Internet connectivity is off on this device.".into()))?;
+    let binding = carrier_binding(&local.endpoint_id, remote_id);
+    let Some(open) = read_frame::<LinkOpenV1>(&mut stream, HANDSHAKE_TIMEOUT).await? else {
+        return Ok(());
+    };
+    let proved = match open {
+        LinkOpenV1::Pair { query } => {
+            let carrier_pair = format!("{}|{remote_id}", local.endpoint_id);
+            pair(state, carrier, remote_id, &mut stream, ticket_or_room, &query, &binding, &carrier_pair).await?
+        }
+        LinkOpenV1::Reconnect { query } if ticket_or_room == COMPANION_ROOM => {
+            reconnect(state, carrier, remote_id, &mut stream, &query, &binding).await?
+        }
+        LinkOpenV1::Reconnect { .. } => None,
+    };
+    let Some(phone) = proved else {
+        let _ = stream.writer.shutdown().await;
+        return Ok(());
+    };
+    logging::write_transfer_line("[pastey companion] event=link_opened");
+    state.companion.lock().link_opened(&phone.session_pair, phone.device_key, &phone.phone_host_ref);
+    let result = serve_calls(state, &mut stream, &phone.session_pair).await;
+    state.companion.lock().link_closed(&phone.session_pair);
+    let _ = stream.writer.shutdown().await;
+    logging::write_transfer_line("[pastey companion] event=link_closed");
+    result
+}
+
+fn offered_room<'a>(binding: &'a str, device_name: &'a str, host_ref: &'a str, expires_at: i64) -> OfferedRoom<'a> {
+    OfferedRoom {
+        room_id: COMPANION_ROOM,
+        port: 0,
+        expires_at,
+        transport_public_key: binding,
+        device_name,
+        host_ref,
+    }
+}
+
+/// The phone's `/join` must be for this link: the same carrier binding, no
+/// port, and a HostRef that is a phone's, not this Host's.
+fn join_matches_link(state: &AppState, request: &JoinRoomRequest, binding: &str) -> Option<String> {
+    let host_ref = request.host_ref.as_deref()?;
+    let phone = HostRef::parse_peer(host_ref, &state.local_host_ref).ok()?;
+    (request.port == 0
+        && request.transport_public_key == binding
+        && !request.device_name.trim().is_empty()
+        && request.device_name.chars().count() <= MAX_DEVICE_NAME_CHARS)
+        .then(|| phone.as_str().to_owned())
+}
+
+fn joined(state: &AppState, binding: &str, ack: maris_link::pairing::JoinAck) -> LinkJoinedV1 {
+    LinkJoinedV1::Joined {
+        response: JoinRoomResponse {
+            device_name: crate::transfer::device_name(),
+            expires_at: 0,
+            transport_public_key: binding.to_owned(),
+            host_ref: Some(state.local_host_ref.as_str().to_owned()),
+            auth: Some(ack),
+        },
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn pair(
+    state: &Arc<AppState>,
+    carrier: &'static str,
+    remote_id: &str,
+    stream: &mut CarrierStream,
+    ticket: &str,
+    query: &PairQuery,
+    binding: &str,
+    carrier_pair: &str,
+) -> AppResult<Option<ProvedPhone>> {
+    let msg_a = STANDARD.decode(&query.pake).ok().filter(|msg| msg.len() == 33);
+    let well_formed = query.kind == "pair_query" && query.protocol == PROTOCOL && valid_request_id(&query.request_id);
+    let answer = match msg_a {
+        Some(msg_a) if well_formed => state.companion.lock().answer_pairing(ticket, storage::now_ts()).map(|answer| (msg_a, answer)),
+        _ => None,
+    };
+    let Some((msg_a, (code, expires_at))) = answer else {
+        write_frame(
+            stream,
+            &LinkOfferV1::Refused(LinkRefusalV1::new(
+                "companion_pairing_closed",
+                "This computer is not showing that pairing code any more. Show a new one and scan it again.",
+            )),
+        )
+        .await?;
+        return Ok(None);
+    };
+    let identity = local_device_identity(state)?;
+    let device_name = crate::transfer::device_name();
+    let room = offered_room(binding, &device_name, state.local_host_ref.as_str(), expires_at);
+    let Some(pairing) = host_pair_offer(query, &msg_a, &code, &room, &identity.public_key(), Some(carrier_pair)) else {
+        write_frame(stream, &LinkOfferV1::Refused(LinkRefusalV1::not_proved())).await?;
+        return Ok(None);
+    };
+    write_frame(stream, &LinkOfferV1::Pair { offer: pairing.offer.clone() }).await?;
+    let Some(request) = read_frame::<JoinRoomRequest>(stream, HANDSHAKE_TIMEOUT).await? else {
+        return Ok(None);
+    };
+    let proof = verify_pair_join(&pairing.offer_digest, &pairing.keys, &request).ok();
+    let phone_host_ref = join_matches_link(state, &request, binding);
+    let (Some((device_key, join_digest)), Some(phone_host_ref)) = (proof, phone_host_ref) else {
+        write_frame(stream, &LinkJoinedV1::Refused(LinkRefusalV1::not_proved())).await?;
+        return Ok(None);
+    };
+    let now = storage::now_ts();
+    storage::pin_companion_device(
+        &state.paths,
+        &StoredCompanionDevice {
+            phone_host_ref: phone_host_ref.clone(),
+            phone_device_key: STANDARD.encode(device_key),
+            carrier: carrier.to_owned(),
+            carrier_key: remote_id.to_owned(),
+            device_name: request.device_name.trim().to_owned(),
+            paired_at: now,
+        },
+    )?;
+    // One code pairs one phone.
+    state.companion.lock().close_pairing();
+    logging::write_transfer_line("[pastey companion] event=phone_paired");
+    write_frame(stream, &joined(state, binding, pair_ack(&pairing.keys, &join_digest, &identity))).await?;
+    Ok(Some(ProvedPhone { phone_host_ref, device_key, session_pair: session_pair(&join_digest) }))
+}
+
+async fn reconnect(
+    state: &Arc<AppState>,
+    carrier: &'static str,
+    remote_id: &str,
+    stream: &mut CarrierStream,
+    query: &ReconnectQuery,
+    binding: &str,
+) -> AppResult<Option<ProvedPhone>> {
+    let device = storage::companion_device_by_carrier(&state.paths, carrier, remote_id)?;
+    let device_key = device.as_ref().and_then(|device| decode_32(&device.phone_device_key));
+    let client_nonce = decode_32(&query.nonce);
+    let (Some(device), Some(device_key), Some(client_nonce)) = (device, device_key, client_nonce) else {
+        write_frame(
+            stream,
+            &LinkOfferV1::Refused(LinkRefusalV1::new(
+                "companion_not_paired",
+                "This computer does not know this phone any more. Pair it again.",
+            )),
+        )
+        .await?;
+        return Ok(None);
+    };
+    if query.kind != "reconnect_query"
+        || query.protocol != PROTOCOL
+        || !valid_request_id(&query.request_id)
+        || query.room_id != COMPANION_ROOM
+        || query.requester_host_ref != device.phone_host_ref
+    {
+        write_frame(stream, &LinkOfferV1::Refused(LinkRefusalV1::not_proved())).await?;
+        return Ok(None);
+    }
+    let identity = local_device_identity(state)?;
+    let device_name = crate::transfer::device_name();
+    let room = offered_room(binding, &device_name, state.local_host_ref.as_str(), 0);
+    let server_nonce = random_32();
+    let offer = sign_reconnect_offer(query, &client_nonce, &server_nonce, &room, &identity);
+    write_frame(stream, &LinkOfferV1::Reconnect { offer }).await?;
+    let Some(request) = read_frame::<JoinRoomRequest>(stream, HANDSHAKE_TIMEOUT).await? else {
+        return Ok(None);
+    };
+    let challenge = ReconnectChallenge {
+        room_id: COMPANION_ROOM,
+        request_id: &query.request_id,
+        client_nonce: &client_nonce,
+        server_nonce: &server_nonce,
+        responder_transport_key: binding,
+    };
+    let digest = verify_reconnect_join(&challenge, &request, &device_key).ok();
+    let same_phone = join_matches_link(state, &request, binding).is_some_and(|phone| phone == device.phone_host_ref);
+    let Some(digest) = digest.filter(|_| same_phone) else {
+        write_frame(stream, &LinkJoinedV1::Refused(LinkRefusalV1::not_proved())).await?;
+        return Ok(None);
+    };
+    write_frame(stream, &joined(state, binding, reconnect_ack(&digest, &identity))).await?;
+    Ok(Some(ProvedPhone { phone_host_ref: device.phone_host_ref, device_key, session_pair: session_pair(&digest) }))
+}
+
+async fn serve_calls(state: &Arc<AppState>, stream: &mut CarrierStream, session_pair: &str) -> AppResult<()> {
+    while let Some(call) = read_frame::<LinkCallV1>(stream, IDLE_TIMEOUT).await? {
+        let outcome = match answer(state, session_pair, call.call) {
+            Ok(value) => OutcomeV1::Ok { value },
+            Err(refusal) => OutcomeV1::Refused { code: refusal.code.to_owned(), message: refusal.message },
+        };
+        write_frame(stream, &HostFrameV1::Reply { id: call.id, outcome }).await?;
+    }
+    Ok(())
+}
+
+fn answer(state: &AppState, session_pair: &str, call: CallV1) -> Result<serde_json::Value, CompanionRefusalV1> {
+    let now = storage::now_ts();
+    let paths = &state.paths;
+    let authorized = {
+        let mut companion = state.companion.lock();
+        match call {
+            CallV1::Nonce => return companion.issue_nonce(session_pair).map(|nonce| json!({ "nonce": nonce })),
+            CallV1::Enroll(enrollment) => {
+                return companion
+                    .receive_enrollment(session_pair, &enrollment, now)
+                    .map(|pending| json!(pending))
+            }
+            CallV1::OpenSession(proof) => {
+                return companion
+                    .open_app_session(paths, session_pair, &proof, now)
+                    .map(|not_after| json!({ "notAfter": not_after }))
+            }
+            CallV1::StepUpNonce => {
+                return companion.issue_step_up_nonce(session_pair, now).map(|nonce| json!({ "nonce": nonce }))
+            }
+            CallV1::Request(request) => companion.authorize(paths, session_pair, &request, now)?,
+        }
+    };
+    dispatch(state, authorized)
+}
+
+/// Runs an authorised request as the existing command it names. Commands not
+/// wired yet are refused plainly; none is answered by guessing.
+fn dispatch(state: &AppState, request: AuthorizedRequestV1) -> Result<serde_json::Value, CompanionRefusalV1> {
+    match request.command {
+        CompanionCommandV1::HostStatus => Ok(json!({
+            "hostRef": state.local_host_ref.as_str(),
+            "deviceName": crate::transfer::device_name(),
+            "version": env!("CARGO_PKG_VERSION"),
+        })),
+        _ => Err(CompanionRefusalV1 {
+            code: "companion_not_available",
+            message: "This computer cannot do that from the phone yet. Update Maris on it.".into(),
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests;

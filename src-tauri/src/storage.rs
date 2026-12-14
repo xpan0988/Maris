@@ -245,6 +245,20 @@ pub fn init_database(paths: &AppPaths) -> AppResult<()> {
             revoked_at INTEGER
         );
 
+        -- Phones paired with this Host over the companion link
+        -- (src/companion/link.rs): the phone's HostRef, the device key it
+        -- proved with the code, and the carrier key it may come back from.
+        -- Pairing grants nothing; a Companion grant does. Pairing the same
+        -- phone again replaces its row and revokes grants for an older key.
+        CREATE TABLE IF NOT EXISTS companion_devices (
+            phone_host_ref TEXT PRIMARY KEY,
+            phone_device_key TEXT NOT NULL,
+            carrier TEXT NOT NULL,
+            carrier_key TEXT NOT NULL,
+            device_name TEXT NOT NULL,
+            paired_at INTEGER NOT NULL
+        );
+
         -- Folders a device with Full Access named on this Host by path, so
         -- it can read and continue their sessions like a shared folder's.
         -- They count only while their grant is active.
@@ -704,6 +718,105 @@ fn row_to_companion(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredCompanion
 }
 
 /// Records a Companion grant. One active grant per phone: an older one of
+/// A phone paired over the companion link.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct StoredCompanionDevice {
+    pub(crate) phone_host_ref: String,
+    /// Base64, as Companion grants name it.
+    pub(crate) phone_device_key: String,
+    pub(crate) carrier: String,
+    pub(crate) carrier_key: String,
+    pub(crate) device_name: String,
+    pub(crate) paired_at: i64,
+}
+
+/// Pins a phone that proved the pairing code. One row per phone and per
+/// carrier key: an older pairing of the same phone, or another phone on the
+/// same carrier key, is replaced, and the Companion grants of a device key it
+/// replaces are revoked in the same transaction.
+pub(crate) fn pin_companion_device(paths: &AppPaths, device: &StoredCompanionDevice) -> AppResult<()> {
+    let mut conn = connection(paths)?;
+    let transaction = conn.transaction()?;
+    let replaced: Vec<String> = {
+        let mut statement = transaction.prepare(
+            "SELECT phone_device_key FROM companion_devices
+             WHERE (phone_host_ref = ?1 OR (carrier = ?2 AND carrier_key = ?3)) AND phone_device_key != ?4",
+        )?;
+        let keys = statement
+            .query_map(
+                params![&device.phone_host_ref, &device.carrier, &device.carrier_key, &device.phone_device_key],
+                |row| row.get(0),
+            )?
+            .collect::<Result<_, _>>()?;
+        keys
+    };
+    for key in &replaced {
+        transaction.execute(
+            "UPDATE companion_grants SET revoked_at = ?2 WHERE phone_device_key = ?1 AND revoked_at IS NULL",
+            params![key, device.paired_at],
+        )?;
+    }
+    transaction.execute(
+        "DELETE FROM companion_devices WHERE phone_host_ref = ?1 OR (carrier = ?2 AND carrier_key = ?3)",
+        params![&device.phone_host_ref, &device.carrier, &device.carrier_key],
+    )?;
+    transaction.execute(
+        "INSERT INTO companion_devices (phone_host_ref, phone_device_key, carrier, carrier_key, device_name, paired_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            &device.phone_host_ref,
+            &device.phone_device_key,
+            &device.carrier,
+            &device.carrier_key,
+            &device.device_name,
+            device.paired_at
+        ],
+    )?;
+    transaction.commit()?;
+    Ok(())
+}
+
+/// The paired phone a carrier key belongs to.
+pub(crate) fn companion_device_by_carrier(
+    paths: &AppPaths,
+    carrier: &str,
+    carrier_key: &str,
+) -> AppResult<Option<StoredCompanionDevice>> {
+    let conn = connection(paths)?;
+    let device = conn
+        .query_row(
+            "SELECT phone_host_ref, phone_device_key, carrier, carrier_key, device_name, paired_at
+             FROM companion_devices WHERE carrier = ?1 AND carrier_key = ?2",
+            params![carrier, carrier_key],
+            |row| {
+                Ok(StoredCompanionDevice {
+                    phone_host_ref: row.get(0)?,
+                    phone_device_key: row.get(1)?,
+                    carrier: row.get(2)?,
+                    carrier_key: row.get(3)?,
+                    device_name: row.get(4)?,
+                    paired_at: row.get(5)?,
+                })
+            },
+        )
+        .optional()?;
+    Ok(device)
+}
+
+/// Forgets a paired phone and revokes its Companion grants: it can no longer
+/// connect, and nothing it was granted remains.
+pub(crate) fn forget_companion_device(paths: &AppPaths, phone_host_ref: &str, now: i64) -> AppResult<bool> {
+    let mut conn = connection(paths)?;
+    let transaction = conn.transaction()?;
+    let removed = transaction.execute("DELETE FROM companion_devices WHERE phone_host_ref = ?1", params![phone_host_ref])?;
+    transaction.execute(
+        "UPDATE companion_grants SET revoked_at = ?2 WHERE phone_host_ref = ?1 AND revoked_at IS NULL",
+        params![phone_host_ref, now],
+    )?;
+    transaction.commit()?;
+    Ok(removed > 0)
+}
+
 /// the same phone device key is revoked in the same transaction.
 pub(crate) fn insert_companion_grant(paths: &AppPaths, grant: &StoredCompanionGrant) -> AppResult<()> {
     let mut conn = connection(paths)?;

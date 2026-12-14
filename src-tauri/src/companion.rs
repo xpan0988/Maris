@@ -26,12 +26,16 @@
 //! pending on this Host, and a pending decision's lifetime never extends a
 //! credential.
 //!
-//! The link layer that carries these messages calls `link_opened` once the
-//! phone has proven its device key on a link session, and `link_closed` when
-//! that session ends.
+//! The link layer (`link`) carries these messages. It calls `link_opened`
+//! once the phone has proven its device key on a link session, and
+//! `link_closed` when that session ends. Pairing a phone on the link is not a
+//! grant either: it lets the phone connect and ask, nothing more.
 
-// Wired to the companion link in the next stage; exercised by tests now.
+// The local commands (grant, revoke, policy, pairing) are reached by the
+// desktop UI in the next stage; tests exercise them now.
 #![cfg_attr(not(test), allow(dead_code))]
+
+pub(crate) mod link;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -43,6 +47,11 @@ use maris_companion::{
 use serde::{Deserialize, Serialize};
 
 use crate::storage::{self, AppPaths, StoredCompanionGrant};
+
+/// How long a pairing code shown for a phone stays usable.
+pub(crate) const PAIRING_WINDOW_SECONDS: i64 = 10 * 60;
+/// Pairing queries one code answers. Each is one online guess at 8 digits.
+const PAIRING_MAX_ANSWERS: u32 = 20;
 
 /// How long a phone's enrollment waits for this Host's user to grant it.
 pub(crate) const ENROLLMENT_TTL_SECONDS: i64 = 10 * 60;
@@ -174,6 +183,26 @@ pub(crate) struct CompanionService {
     local_host_ref: String,
     links: HashMap<String, Link>,
     enrollments: HashMap<String, PendingEnrollment>,
+    pairing: Option<PairingWindow>,
+}
+
+/// The code and ticket this Host shows for pairing a phone. One code pairs
+/// one phone, within its time and its budget of answers.
+struct PairingWindow {
+    ticket: String,
+    code: String,
+    expires_at: i64,
+    answers: u32,
+}
+
+/// What this Host shows the phone to scan: the ticket and the code, which
+/// the phone needs both of.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CompanionPairingV1 {
+    pub(crate) ticket: String,
+    pub(crate) code: String,
+    pub(crate) expires_at: i64,
 }
 
 fn random_id(prefix: &str) -> String {
@@ -209,7 +238,45 @@ fn view(grant: &StoredCompanionGrant, now: i64) -> CompanionGrantViewV1 {
 
 impl CompanionService {
     pub(crate) fn new(local_host_ref: impl Into<String>) -> Self {
-        Self { local_host_ref: local_host_ref.into(), links: HashMap::new(), enrollments: HashMap::new() }
+        Self { local_host_ref: local_host_ref.into(), links: HashMap::new(), enrollments: HashMap::new(), pairing: None }
+    }
+
+    // --- Pairing (local) ---------------------------------------------------
+
+    /// Opens a pairing window: a fresh ticket id and 8-digit code, replacing
+    /// any window still open. The caller wraps the ticket id with this Host's
+    /// carrier card for the QR code.
+    pub(crate) fn open_pairing(&mut self, now: i64) -> (String, String, i64) {
+        use rand::Rng as _;
+        let ticket = uuid::Uuid::new_v4().simple().to_string();
+        let code = format!("{:08}", rand::rngs::OsRng.gen_range(0..100_000_000u32));
+        let expires_at = now + PAIRING_WINDOW_SECONDS;
+        self.pairing = Some(PairingWindow { ticket: ticket.clone(), code: code.clone(), expires_at, answers: 0 });
+        (ticket, code, expires_at)
+    }
+
+    pub(crate) fn close_pairing(&mut self) {
+        self.pairing = None;
+    }
+
+    pub(crate) fn pairing_open(&mut self, now: i64) -> bool {
+        self.pairing.take_if(|window| window.expires_at <= now);
+        self.pairing.is_some()
+    }
+
+    /// Spends one answer of the window `ticket` names. Returns its code and
+    /// when it ends; the window closes once its answers are spent.
+    pub(crate) fn answer_pairing(&mut self, ticket: &str, now: i64) -> Option<(String, i64)> {
+        if !self.pairing_open(now) {
+            return None;
+        }
+        let window = self.pairing.as_mut().filter(|window| window.ticket == ticket)?;
+        window.answers += 1;
+        let answer = (window.code.clone(), window.expires_at);
+        if window.answers >= PAIRING_MAX_ANSWERS {
+            self.pairing = None;
+        }
+        Some(answer)
     }
 
     // --- Link sessions ----------------------------------------------------
@@ -376,6 +443,17 @@ impl CompanionService {
             .iter()
             .map(|grant| view(grant, now))
             .collect())
+    }
+
+    /// Forgets a paired phone (local): it cannot connect again until it is
+    /// paired again, its grants are revoked, and its links and enrollments
+    /// here end at once.
+    pub(crate) fn forget_phone(&mut self, paths: &AppPaths, phone_host_ref: &str, now: i64) -> Refusable<bool> {
+        let removed =
+            storage::forget_companion_device(paths, phone_host_ref, now).map_err(CompanionRefusalV1::storage)?;
+        self.links.retain(|_, link| link.phone_host_ref != phone_host_ref);
+        self.enrollments.retain(|_, pending| pending.phone_host_ref != phone_host_ref);
+        Ok(removed)
     }
 
     fn end_sessions_of_phone(&mut self, phone_device_key: &str) {

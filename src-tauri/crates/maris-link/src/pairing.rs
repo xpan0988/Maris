@@ -572,6 +572,11 @@ impl ReconnectAttempt {
         &self.pin.peer_host_ref
     }
 
+    /// The device key the pinned peer must sign with.
+    pub fn pinned_device_public_key(&self) -> [u8; 32] {
+        self.pin.peer_device_public_key
+    }
+
     pub fn query(&self) -> ReconnectQuery {
         ReconnectQuery {
             kind: "reconnect_query".into(),
@@ -666,5 +671,195 @@ impl ReconnectAttempt {
             return Err(REFUSED);
         }
         Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The Host's side of one exchange
+// ---------------------------------------------------------------------------
+//
+// What a Host computes and checks for one offer and one join. Which offers
+// it makes, how long it remembers them, and which device it pins stay with
+// the Host: the desktop's Bridge (`bridge_auth.rs`) and the companion link
+// keep their own state around these.
+
+/// What a Host offers a joiner: where its room server is (a Bridge), or the
+/// companion link's fixed id with port 0 (a phone, which never listens).
+pub struct OfferedRoom<'a> {
+    pub room_id: &'a str,
+    pub port: u16,
+    pub expires_at: i64,
+    pub transport_public_key: &'a str,
+    pub device_name: &'a str,
+    pub host_ref: &'a str,
+}
+
+/// An offer this Host made for one query, with what checking its join needs.
+pub struct HostPairing {
+    pub offer: PairOffer,
+    pub offer_digest: [u8; 32],
+    pub keys: PairingKeys,
+}
+
+/// Answers one pairing query with `code`. `None` when message A is not a
+/// SPAKE2 message; a wrong code still gets an offer, which the joiner's tag
+/// check then refuses, so nothing here tells a guesser whether it was right.
+pub fn host_pair_offer(
+    query: &PairQuery,
+    msg_a: &[u8],
+    code: &str,
+    room: &OfferedRoom<'_>,
+    device_public_key: &[u8; 32],
+    carrier: Option<&str>,
+) -> Option<HostPairing> {
+    let (id_a, id_b) = spake_ids();
+    let (spake, msg_b) = Spake2::<Ed25519Group>::start_b(&Password::new(code.as_bytes()), &id_a, &id_b);
+    let shared = spake.finish(msg_a).ok()?;
+    let keys = pairing_keys(&shared);
+    let offer_digest = pair_offer_digest(
+        &query.request_id,
+        msg_a,
+        &msg_b,
+        room.room_id,
+        room.port,
+        room.expires_at,
+        room.transport_public_key,
+        room.device_name,
+        room.host_ref,
+        device_public_key,
+        carrier,
+    );
+    let offer = PairOffer {
+        kind: "pair_offer".into(),
+        protocol: PROTOCOL.into(),
+        request_id: query.request_id.clone(),
+        pake: STANDARD.encode(&msg_b),
+        room_id: room.room_id.to_string(),
+        port: room.port,
+        expires_at: room.expires_at,
+        transport_public_key: room.transport_public_key.to_string(),
+        device_name: room.device_name.to_string(),
+        host_ref: room.host_ref.to_string(),
+        device_public_key: STANDARD.encode(device_public_key),
+        confirm: mac(&keys.host, &offer_digest).to_hex().to_string(),
+        carrier: carrier.map(str::to_owned),
+    };
+    Some(HostPairing { offer, offer_digest, keys })
+}
+
+/// Checks a pairing `/join` against the offer it answers: the joiner's code
+/// tag and its device signature over the whole transcript. Returns the
+/// joiner's device key and the join digest.
+pub fn verify_pair_join(
+    offer_digest: &[u8; 32],
+    keys: &PairingKeys,
+    request: &JoinRoomRequest,
+) -> Result<([u8; 32], [u8; 32]), LinkError> {
+    let Some(JoinAuth::Pair { device_public_key, signature, confirm, .. }) = &request.auth else {
+        return Err(REFUSED);
+    };
+    let device_public_key = decode_32(device_public_key).ok_or(REFUSED)?;
+    let join_digest = pair_join_digest(offer_digest, request, &device_public_key);
+    if !mac_matches(&keys.joiner, &join_digest, confirm) {
+        return Err(REFUSED);
+    }
+    let signature = STANDARD.decode(signature).map_err(|_| REFUSED)?;
+    if !verify_bridge_transcript(&device_public_key, SIGN_PAIR_JOINER, &join_digest, &signature) {
+        return Err(REFUSED);
+    }
+    Ok((device_public_key, join_digest))
+}
+
+/// The Host's acknowledgement of a verified pairing join.
+pub fn pair_ack(keys: &PairingKeys, join_digest: &[u8; 32], identity: &impl TranscriptSigner) -> JoinAck {
+    JoinAck {
+        signature: STANDARD.encode(identity.sign_bridge_transcript(SIGN_PAIR_HOST, join_digest)),
+        confirm: Some(mac(&keys.host, &pair_ack_digest(join_digest)).to_hex().to_string()),
+    }
+}
+
+/// A reconnect offer for `query`, signed by this Host's device key, with a
+/// fresh single-use `server_nonce` the Host remembers until the join.
+pub fn sign_reconnect_offer(
+    query: &ReconnectQuery,
+    client_nonce: &[u8; 32],
+    server_nonce: &[u8; 32],
+    room: &OfferedRoom<'_>,
+    identity: &impl TranscriptSigner,
+) -> ReconnectOffer {
+    let digest = reconnect_offer_digest(
+        &query.request_id,
+        room.room_id,
+        client_nonce,
+        server_nonce,
+        room.port,
+        room.expires_at,
+        room.transport_public_key,
+        room.device_name,
+        room.host_ref,
+        &query.requester_host_ref,
+    );
+    ReconnectOffer {
+        kind: "reconnect_offer".into(),
+        protocol: PROTOCOL.into(),
+        request_id: query.request_id.clone(),
+        room_id: room.room_id.to_string(),
+        port: room.port,
+        expires_at: room.expires_at,
+        transport_public_key: room.transport_public_key.to_string(),
+        device_name: room.device_name.to_string(),
+        host_ref: room.host_ref.to_string(),
+        server_nonce: STANDARD.encode(server_nonce),
+        signature: STANDARD.encode(identity.sign_bridge_transcript(SIGN_RECONNECT_OFFER, &digest)),
+    }
+}
+
+/// What a reconnect `/join` must match: the challenge this Host issued.
+pub struct ReconnectChallenge<'a> {
+    pub room_id: &'a str,
+    pub request_id: &'a str,
+    pub client_nonce: &'a [u8; 32],
+    pub server_nonce: &'a [u8; 32],
+    pub responder_transport_key: &'a str,
+}
+
+/// Checks a reconnect `/join`'s signature by the pinned device key over both
+/// nonces and both transport keys. The caller has matched the nonces and the
+/// requester against its own challenge and pin. Returns the join digest.
+pub fn verify_reconnect_join(
+    challenge: &ReconnectChallenge<'_>,
+    request: &JoinRoomRequest,
+    pinned_device_public_key: &[u8; 32],
+) -> Result<[u8; 32], LinkError> {
+    let Some(JoinAuth::Reconnect { request_id, client_nonce, server_nonce, signature }) = &request.auth else {
+        return Err(REFUSED);
+    };
+    if request_id != challenge.request_id
+        || decode_32(client_nonce).as_ref() != Some(challenge.client_nonce)
+        || decode_32(server_nonce).as_ref() != Some(challenge.server_nonce)
+        || decode_32(&request.transport_public_key).is_none()
+    {
+        return Err(REFUSED);
+    }
+    let digest = reconnect_join_digest(
+        challenge.room_id,
+        challenge.request_id,
+        challenge.client_nonce,
+        challenge.server_nonce,
+        challenge.responder_transport_key,
+        request,
+    );
+    let signature = STANDARD.decode(signature).map_err(|_| REFUSED)?;
+    if !verify_bridge_transcript(pinned_device_public_key, SIGN_RECONNECT_JOIN, &digest, &signature) {
+        return Err(REFUSED);
+    }
+    Ok(digest)
+}
+
+/// The Host's acknowledgement of a verified reconnect join.
+pub fn reconnect_ack(digest: &[u8; 32], identity: &impl TranscriptSigner) -> JoinAck {
+    JoinAck {
+        signature: STANDARD.encode(identity.sign_bridge_transcript(SIGN_RECONNECT_ACK, digest)),
+        confirm: None,
     }
 }

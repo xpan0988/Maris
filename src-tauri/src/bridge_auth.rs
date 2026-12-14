@@ -36,19 +36,19 @@ use hkdf::Hkdf;
 use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
-use spake2::{Ed25519Group, Password, Spake2};
 use x25519_dalek::{PublicKey, StaticSecret};
 
-// The messages, transcripts and joiner side are shared with the phone.
+// The messages, transcripts, the joiner's side and the checks of one
+// exchange are shared with the phone (`maris-link`).
 pub(crate) use maris_link::pairing::{
-    JoinAck, JoinAuth, PairAttempt, PairOffer, PairQuery, ReconnectAttempt, ReconnectOffer,
-    ReconnectQuery, VerifiedPairOffer, VerifiedReconnectOffer, PROTOCOL,
+    JoinAck, JoinAuth, OfferedRoom, PairAttempt, PairOffer, PairQuery, ReconnectAttempt,
+    ReconnectOffer, ReconnectQuery, VerifiedPairOffer, VerifiedReconnectOffer, PROTOCOL,
 };
 use maris_link::pairing::{
-    decode_32, mac, mac_matches, pair_ack_digest, pair_join_digest, pair_offer_digest,
-    pairing_keys, random_32, reconnect_join_digest, reconnect_offer_digest, spake_ids,
-    transcript, valid_request_id, PairingKeys, SIGN_PAIR_HOST, SIGN_PAIR_JOINER,
-    SIGN_RECONNECT_ACK, SIGN_RECONNECT_JOIN, SIGN_RECONNECT_OFFER,
+    decode_32, host_pair_offer, mac, mac_matches, pair_ack, pair_join_digest,
+    random_32, reconnect_ack, sign_reconnect_offer, transcript, valid_request_id,
+    verify_pair_join, verify_reconnect_join, HostPairing, PairingKeys, SIGN_PAIR_JOINER,
+    ReconnectChallenge as IssuedChallenge,
 };
 
 use crate::{
@@ -160,7 +160,7 @@ fn refused() -> AppError {
     AppError::InvalidInput("Bridge authentication failed.".into())
 }
 
-fn local_device_identity(state: &AppState) -> AppResult<DeviceIdentity> {
+pub(crate) fn local_device_identity(state: &AppState) -> AppResult<DeviceIdentity> {
     let master_key = {
         let config = state.config.read();
         crate::config::master_key(&config)?
@@ -321,15 +321,6 @@ fn answer_pair_query_for_room(
 }
 
 /// The room a pairing offer describes.
-pub(crate) struct OfferedRoom<'a> {
-    pub(crate) room_id: &'a str,
-    pub(crate) port: u16,
-    pub(crate) expires_at: i64,
-    pub(crate) transport_public_key: &'a str,
-    pub(crate) device_name: &'a str,
-    pub(crate) host_ref: &'a str,
-}
-
 fn build_pair_offer(
     query: &PairQuery,
     msg_a: &[u8],
@@ -339,40 +330,8 @@ fn build_pair_offer(
     now: i64,
     carrier: Option<&str>,
 ) -> Option<(PairOffer, PendingPairing)> {
-    let (id_a, id_b) = spake_ids();
-    let (spake, msg_b) =
-        Spake2::<Ed25519Group>::start_b(&Password::new(code.as_bytes()), &id_a, &id_b);
-    let shared = spake.finish(msg_a).ok()?;
-    let keys = pairing_keys(&shared);
-    let device_public_key = identity.public_key();
-    let offer_digest = pair_offer_digest(
-        &query.request_id,
-        msg_a,
-        &msg_b,
-        room.room_id,
-        room.port,
-        room.expires_at,
-        room.transport_public_key,
-        room.device_name,
-        room.host_ref,
-        &device_public_key,
-        carrier,
-    );
-    let offer = PairOffer {
-        kind: "pair_offer".into(),
-        protocol: PROTOCOL.into(),
-        request_id: query.request_id.clone(),
-        pake: STANDARD.encode(&msg_b),
-        room_id: room.room_id.to_string(),
-        port: room.port,
-        expires_at: room.expires_at,
-        transport_public_key: room.transport_public_key.to_string(),
-        device_name: room.device_name.to_string(),
-        host_ref: room.host_ref.to_string(),
-        device_public_key: STANDARD.encode(device_public_key),
-        confirm: mac(&keys.host, &offer_digest).to_hex().to_string(),
-        carrier: carrier.map(str::to_owned),
-    };
+    let HostPairing { offer, offer_digest, keys } =
+        host_pair_offer(query, msg_a, code, &room, &identity.public_key(), carrier)?;
     let pending = PendingPairing {
         offer: offer.clone(),
         offer_digest,
@@ -457,8 +416,7 @@ pub(crate) fn accept_pair_join(
     let Some(JoinAuth::Pair {
         request_id,
         device_public_key,
-        signature,
-        confirm,
+        ..
     }) = &request.auth
     else {
         return Err(refused());
@@ -496,29 +454,10 @@ pub(crate) fn accept_pair_join(
     {
         return Err(refused());
     }
-    let join_digest = pair_join_digest(&pending.offer_digest, request, &device_public_key);
-    if !mac_matches(&pending.keys.joiner, &join_digest, confirm) {
-        return Err(refused());
-    }
-    let signature = STANDARD.decode(signature).map_err(|_| refused())?;
-    if !device_identity::verify_bridge_transcript(
-        &device_public_key,
-        SIGN_PAIR_JOINER,
-        &join_digest,
-        &signature,
-    ) {
-        return Err(refused());
-    }
+    let (_, join_digest) = verify_pair_join(&pending.offer_digest, &pending.keys, request)?;
     drop(auth);
     let identity = local_device_identity(state)?;
-    let ack = JoinAck {
-        signature: STANDARD.encode(identity.sign_bridge_transcript(SIGN_PAIR_HOST, &join_digest)),
-        confirm: Some(
-            mac(&pending.keys.host, &pair_ack_digest(&join_digest))
-                .to_hex()
-                .to_string(),
-        ),
-    };
+    let ack = pair_ack(&pending.keys, &join_digest, &identity);
     let mut auth = state.bridge_auth.lock();
     // One code admits one device: every other answered offer for this Bridge
     // is void.
@@ -598,18 +537,6 @@ pub(crate) fn answer_reconnect_query(
     let server_nonce = random_32();
     let device_name = crate::transfer::device_name();
     let host_ref = state.local_host_ref.as_str().to_string();
-    let digest = reconnect_offer_digest(
-        &query.request_id,
-        &query.room_id,
-        &client_nonce,
-        &server_nonce,
-        port,
-        expires_at,
-        &transport_public_key,
-        &device_name,
-        &host_ref,
-        &query.requester_host_ref,
-    );
     let now = storage::now_ts();
     {
         let mut auth = state.bridge_auth.lock();
@@ -637,19 +564,20 @@ pub(crate) fn answer_reconnect_query(
             },
         );
     }
-    Some(ReconnectOffer {
-        kind: "reconnect_offer".into(),
-        protocol: PROTOCOL.into(),
-        request_id: query.request_id.clone(),
-        room_id: query.room_id.clone(),
-        port,
-        expires_at,
-        transport_public_key,
-        device_name,
-        host_ref,
-        server_nonce: STANDARD.encode(server_nonce),
-        signature: STANDARD.encode(identity.sign_bridge_transcript(SIGN_RECONNECT_OFFER, &digest)),
-    })
+    Some(sign_reconnect_offer(
+        query,
+        &client_nonce,
+        &server_nonce,
+        &OfferedRoom {
+            room_id: &query.room_id,
+            port,
+            expires_at,
+            transport_public_key: &transport_public_key,
+            device_name: &device_name,
+            host_ref: &host_ref,
+        },
+        &identity,
+    ))
 }
 
 /// Verifies a reconnect `/join` against a nonce this Host issued and the
@@ -664,7 +592,7 @@ pub(crate) fn accept_reconnect_join(
         request_id,
         client_nonce,
         server_nonce,
-        signature,
+        ..
     }) = &request.auth
     else {
         return Err(refused());
@@ -690,28 +618,19 @@ pub(crate) fn accept_reconnect_join(
     {
         return Err(refused());
     }
-    let digest = reconnect_join_digest(
-        room_id,
-        request_id,
-        &client_nonce,
-        &server_nonce,
-        current_transport_key,
+    let digest = verify_reconnect_join(
+        &IssuedChallenge {
+            room_id,
+            request_id,
+            client_nonce: &client_nonce,
+            server_nonce: &server_nonce,
+            responder_transport_key: current_transport_key,
+        },
         request,
-    );
-    let signature = STANDARD.decode(signature).map_err(|_| refused())?;
-    if !device_identity::verify_bridge_transcript(
         &pin.peer_device_public_key,
-        SIGN_RECONNECT_JOIN,
-        &digest,
-        &signature,
-    ) {
-        return Err(refused());
-    }
+    )?;
     let identity = local_device_identity(state)?;
-    Ok(JoinAck {
-        signature: STANDARD.encode(identity.sign_bridge_transcript(SIGN_RECONNECT_ACK, &digest)),
-        confirm: None,
-    })
+    Ok(reconnect_ack(&digest, &identity))
 }
 
 // ---------------------------------------------------------------------------
@@ -1142,7 +1061,8 @@ pub(crate) fn is_current_peer_key(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use maris_link::pairing::MAX_OFFERS_PER_ATTEMPT;
+    use maris_link::pairing::{spake_ids, MAX_OFFERS_PER_ATTEMPT};
+    use spake2::{Ed25519Group, Password, Spake2};
 
     #[test]
     fn spake_shared_key_matches_only_with_the_same_code() {

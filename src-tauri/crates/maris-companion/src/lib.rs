@@ -35,6 +35,8 @@
 //!
 //! [mobile product definition §7]: ../../../../docs/research/mobile-product-definition.md
 
+pub mod link;
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use ring::{
     rand::SystemRandom,

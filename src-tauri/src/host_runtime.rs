@@ -95,6 +95,9 @@ pub struct HostRuntime {
     /// Pairing and reconnect handshake state. Process-local.
     pub(crate) bridge_pairing: Mutex<()>,
     pub(crate) bridge_auth: Mutex<crate::bridge_auth::BridgeAuthState>,
+    /// Companion link sessions, enrollments, app sessions and the pairing
+    /// window. Process-local; grants and paired phones live in storage.
+    pub(crate) companion: Mutex<crate::companion::CompanionService>,
     pub nearby_devices: Mutex<HashMap<String, discovery::NearbyDeviceRecord>>,
     pub pending_join_requests: Mutex<HashMap<String, discovery::PendingJoinRequest>>,
     pub(crate) seen_nearby_join_requests: Mutex<HashMap<String, i64>>,
@@ -233,6 +236,7 @@ impl HostRuntime {
             connectivity: Default::default(),
             bridge_pairing: Mutex::new(()),
             bridge_auth: Mutex::new(crate::bridge_auth::BridgeAuthState::default()),
+            companion: Mutex::new(crate::companion::CompanionService::new(local_host_ref.as_str())),
             nearby_devices: Mutex::new(HashMap::new()),
             pending_join_requests: Mutex::new(HashMap::new()),
             seen_nearby_join_requests: Mutex::new(HashMap::new()),

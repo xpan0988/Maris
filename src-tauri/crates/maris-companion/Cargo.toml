@@ -7,6 +7,8 @@ description = "The Companion protocol: what a phone sends a Host it is the Compa
 [dependencies]
 base64 = "0.22"
 blake3 = "1.5"
+# Pairing and reconnect proofs, shared with the desktop Bridge.
+maris-link = { path = "../maris-link" }
 ring = "0.17.14"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -273,6 +273,7 @@ impl InboundSink for Inbound {
             storage::bridges_pinning_carrier(&state.paths, carrier, remote_id)
                 .is_ok_and(|rooms| !rooms.is_empty())
                 || pairing_window_open(&state)
+                || crate::companion::link::admits(&state, carrier, remote_id)
         })
     }
 
@@ -680,6 +681,9 @@ async fn serve_inbound_stream(
     if header.kind == TunnelKind::Pair {
         return answer_pairing_stream(state, carrier, link, stream, &header.bridge_id).await;
     }
+    if header.kind == TunnelKind::Companion {
+        return crate::companion::link::serve(state, carrier, link.remote_id(), stream, &header.bridge_id).await;
+    }
     let pin = storage::bridge_carrier_pins(&state.paths, &header.bridge_id)?
         .into_iter()
         .find(|pin| pin.card.carrier == carrier && pin.card.endpoint_id == link.remote_id());
@@ -691,7 +695,7 @@ async fn serve_inbound_stream(
         return Err(AppError::InvalidInput("This Bridge does not pin that carrier key.".into()));
     }
     match header.kind {
-        TunnelKind::Pair => unreachable!("answered above"),
+        TunnelKind::Pair | TunnelKind::Companion => unreachable!("answered above"),
         TunnelKind::Room => {
             let port = state
                 .active_servers

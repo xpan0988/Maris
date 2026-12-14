@@ -93,6 +93,10 @@ pub enum TunnelKind {
     /// One pairing query and its code-confirmed offer, through an internet
     /// pairing window; `bridge_id` carries the window's ticket id.
     Pair,
+    /// A phone's companion link: pairing (`bridge_id` is the companion
+    /// pairing ticket) or a paired phone coming back (`bridge_id` is
+    /// `maris_companion::link::COMPANION_ROOM`), then the Companion protocol.
+    Companion,
 }
 
 impl TunnelHeaderV1 {
@@ -190,4 +194,21 @@ pub fn parse_pair_ticket(text: &str, known_carriers: &[&str]) -> Result<PairTick
     }
     validate_card(&ticket.card, known_carriers).map_err(|_| INVALID_TICKET)?;
     Ok(ticket)
+}
+
+/// A message on a tunnel stream after its header: a big-endian u32 length,
+/// then the bytes.
+pub fn frame(bytes: &[u8]) -> Vec<u8> {
+    let mut framed = (bytes.len() as u32).to_be_bytes().to_vec();
+    framed.extend_from_slice(bytes);
+    framed
+}
+
+/// Checks a message's announced length against the limit the reader sets.
+pub fn check_frame_length(length: [u8; 4], max: usize) -> Result<usize, LinkError> {
+    let length = u32::from_be_bytes(length) as usize;
+    if length > max {
+        return Err(LinkError("Tunnel message is too large."));
+    }
+    Ok(length)
 }
