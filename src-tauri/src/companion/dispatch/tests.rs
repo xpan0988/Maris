@@ -145,6 +145,166 @@ async fn the_phone_sees_what_the_desk_shows() {
     assert_eq!(see("s8", CompanionCommandV1::ListMovements).unwrap()["movements"], serde_json::json!([]));
 }
 
+/// A local run that ended while Maris was not in front waits in the
+/// attention list until opened, then leaves it on every device.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_finished_run_waits_in_attention_until_the_phone_opens_it() {
+    use crate::native_agent::{NativeSessionOptionsV1, PairClaudeFixtureV1};
+    use crate::runs::ProviderV1;
+    let pair = RuntimePairV1::new().await;
+    let codex = install_windows_codex(&pair);
+    let windows = &pair.windows.runtime;
+    crate::runs::start_listener(windows);
+    let _claude = PairClaudeFixtureV1::install(&mut windows.native_agents.lock(), &codex.workspace);
+    let before = dispatch(windows, authorized("f0", None, CompanionCommandV1::Attention)).unwrap();
+    assert!(before["items"].as_array().unwrap().is_empty());
+
+    let started = crate::runs::start_local_turn(
+        windows,
+        ProviderV1::ClaudeCode,
+        &codex.workspace,
+        "Do the task",
+        true,
+        &NativeSessionOptionsV1::default(),
+        None,
+    )
+    .unwrap();
+    let mut attention = Value::Null;
+    for _ in 0..200 {
+        attention = dispatch(windows, authorized("f1", None, CompanionCommandV1::Attention)).unwrap();
+        if attention["items"].as_array().is_some_and(|items| items.iter().any(|item| item["kind"] == "finished")) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let item = &attention["items"][0];
+    assert_eq!(item["kind"], "finished", "{attention}");
+    assert_eq!(item["id"], format!("finished:{}", started.task_id));
+    assert_eq!(item["agent"], "Claude Code");
+    assert_eq!(item["place"], "PasteySessionTest");
+    assert!(item["endedAt"].as_i64().is_some());
+    assert!(item["stateVersion"].as_str().unwrap().starts_with("task:"));
+
+    // Reading it again is not opening it; opening it on the phone is.
+    let again = dispatch(windows, authorized("f2", None, CompanionCommandV1::Attention)).unwrap();
+    assert_eq!(again["version"], attention["version"]);
+    let opened = dispatch(windows, authorized("f3", None, CompanionCommandV1::TaskStatus { task_id: started.task_id.clone() }));
+    assert_eq!(opened.unwrap()["status"]["taskId"], started.task_id.as_str());
+    let after = dispatch(windows, authorized("f4", None, CompanionCommandV1::Attention)).unwrap();
+    assert!(after["items"].as_array().unwrap().is_empty(), "{after}");
+    assert_ne!(after["version"], attention["version"]);
+}
+
+/// A phone keeps its user's work moving as the desk does: a new
+/// conversation and its next turn in a Place, an existing session continued
+/// only where it saw it end, and Sources with Continue with…; each only
+/// against the state it read.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_phone_starts_turns_and_continues_sessions_only_as_it_saw_them() {
+    use crate::native_agent::{NativeAgentTaskStateV1, PairClaudeFixtureV1, PAIR_EXISTING_SESSION as SESSION};
+    use maris_companion::SessionRefV1;
+    let pair = RuntimePairV1::new().await;
+    let codex = install_windows_codex(&pair);
+    let windows = &pair.windows.runtime;
+    let claude = PairClaudeFixtureV1::install(&mut windows.native_agents.lock(), &codex.workspace);
+    claude.existing_session();
+    {
+        let mut native = windows.native_agents.lock();
+        native.read_claude_sessions_at_for_test(&claude.config());
+        native.ask_claude_at_for_test(&claude.cli());
+    }
+    crate::places::remember(&windows.paths, codex.workspace.to_str().unwrap()).unwrap();
+    let call = |attempt: &str, version: Option<&str>, command| dispatch(windows, authorized(attempt, version.map(str::to_owned), command));
+    let place = |attempt: &str| {
+        let places = call(attempt, None, CompanionCommandV1::ListPlaces).unwrap();
+        (places["places"][0]["placeId"].as_str().unwrap().to_owned(), places["places"][0]["stateVersion"].as_str().unwrap().to_owned())
+    };
+    let ends = |task_id: String| async move {
+        for _ in 0..200 {
+            let status = windows.native_agents.lock().task_status(&task_id).unwrap();
+            if !matches!(status.state, NativeAgentTaskStateV1::Queued | NativeAgentTaskStateV1::Running) {
+                return status.state;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        panic!("{task_id} did not end");
+    };
+    let (place_id, version) = place("t0");
+    let new = |text: &str, conversation_id: Option<&str>| CompanionCommandV1::NewConversation {
+        place_id: place_id.clone(),
+        agent: "claude_code".into(),
+        text: text.into(),
+        model: None,
+        effort: None,
+        conversation_id: conversation_id.map(str::to_owned),
+    };
+
+    // An existing session: continued only while it ends where the phone saw it.
+    let named = SessionRefV1 { place_id: place_id.clone(), agent: "claude_code".into(), session_id: SESSION.into() };
+    let history = call(
+        "t4",
+        None,
+        CompanionCommandV1::SessionHistory { place_id: place_id.clone(), agent: "claude_code".into(), session_id: SESSION.into() },
+    )
+    .unwrap();
+    let session_version = history["stateVersion"].as_str().unwrap().to_owned();
+    assert!(session_version.starts_with("session:"));
+    // With an effort chosen, as the desk may: Claude Code's `-p --resume`.
+    let go_on =
+        || CompanionCommandV1::ContinueSession { session: named.clone(), text: "Go on".into(), model: None, effort: Some("low".into()) };
+    assert_eq!(code(call("t5", Some("session:other"), go_on())), "companion_state_moved");
+    let continued = call("t6", Some(&session_version), go_on()).unwrap();
+    let task_id = continued["status"]["taskId"].as_str().unwrap().to_owned();
+    assert_eq!(ends(task_id.clone()).await, NativeAgentTaskStateV1::Completed, "{:?}", windows.native_agents.lock().task_status(&task_id));
+    assert_eq!(claude.runs().len(), 1);
+    let runs = claude.runs();
+    assert!(runs[0].contains(&format!("--resume {SESSION}")) && runs[0].contains("--effort low"), "the session itself: {runs:?}");
+    let moved = call("t6b", Some(&session_version), go_on());
+    assert_eq!(code(moved), "companion_state_moved", "it no longer ends where the phone saw it");
+
+    // A turn names the Place as the phone read it.
+    assert_eq!(code(call("t1", None, new("Do the task", None))), "companion_state_version_required");
+    assert_eq!(code(call("t2", Some("place:other"), new("Do the task", None))), "companion_state_moved");
+    assert_eq!(claude.runs().len(), 1, "nothing more ran");
+    let started = call("t3", Some(&version), new("Do the task", None)).unwrap();
+    let task_id = started["status"]["taskId"].as_str().unwrap().to_owned();
+    assert_eq!(ends(task_id).await, NativeAgentTaskStateV1::Completed);
+    assert_eq!(claude.runs().len(), 2);
+
+    // Sources: one conversation may read the session; each change names
+    // the list as the phone read it.
+    let sources = call("t7", None, CompanionCommandV1::ConversationSources { conversation_id: "phone-1".into() }).unwrap();
+    assert_eq!(sources["sources"], serde_json::json!([]));
+    let empty = sources["stateVersion"].as_str().unwrap().to_owned();
+    let attach = || CompanionCommandV1::AttachSource { conversation_id: "phone-1".into(), source: named.clone() };
+    let attached = call("t8", Some(&empty), attach()).unwrap();
+    assert_eq!(attached["sources"][0]["id"], "S1");
+    assert_eq!(attached["sources"][0]["sessionId"], SESSION);
+    assert_eq!(code(call("t9", Some(&empty), attach())), "companion_state_moved");
+    let detach = CompanionCommandV1::DetachSource { conversation_id: "phone-1".into(), source_id: None };
+    let detached = call("t10", Some(attached["stateVersion"].as_str().unwrap()), detach).unwrap();
+    assert_eq!(detached["sources"], serde_json::json!([]));
+
+    // Continue with…: a new conversation here continues the session, and
+    // its first turn is a NewConversation naming it.
+    let fresh = call("t11", None, CompanionCommandV1::ConversationSources { conversation_id: "phone-2".into() }).unwrap();
+    let continue_with = CompanionCommandV1::ContinueWith {
+        conversation_id: "phone-2".into(),
+        agent: "claude_code".into(),
+        place_id: place_id.clone(),
+        source: named.clone(),
+    };
+    call("t12", Some(fresh["stateVersion"].as_str().unwrap()), continue_with).unwrap();
+    let lineage = call("t13", None, CompanionCommandV1::ConversationSources { conversation_id: "phone-2".into() }).unwrap();
+    assert_eq!(lineage["continues"]["place"], "folder \u{201c}PasteySessionTest\u{201d} on this device");
+    let (_, version) = place("t14");
+    let first = call("t15", Some(&version), new("Pick it up", Some("phone-2"))).unwrap();
+    ends(first["status"]["taskId"].as_str().unwrap().to_owned()).await;
+    assert_eq!(claude.runs().len(), 3);
+}
+
 #[test]
 fn commands_not_wired_are_refused_plainly() {
     let root = std::env::temp_dir().join(format!("maris_companion_dispatch_{}", uuid::Uuid::new_v4()));

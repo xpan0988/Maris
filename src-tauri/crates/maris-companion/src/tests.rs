@@ -184,11 +184,27 @@ fn malformed_commands_are_refused_before_their_signature() {
     let key = TestCompanionKey::new();
     let session = SessionKeyPair::generate().unwrap();
     let verified = open(&key, &session);
+    let turn = |text: String, conversation_id: Option<String>| CompanionCommandV1::SendTurn {
+        place_id: "p".into(),
+        agent: "codex".into(),
+        text,
+        model: None,
+        effort: None,
+        conversation_id,
+    };
     for command in [
         CompanionCommandV1::Stop { task_id: String::new() },
         CompanionCommandV1::Stop { task_id: "has space".into() },
-        CompanionCommandV1::SendTurn { conversation_id: "c".into(), text: "  ".into(), model: None, effort: None },
-        CompanionCommandV1::SendTurn { conversation_id: "c".into(), text: "x".repeat(MAX_TEXT_BYTES + 1), model: None, effort: None },
+        turn("  ".into(), None),
+        turn("x".repeat(MAX_TEXT_BYTES + 1), None),
+        turn("Go on".into(), Some("has space".into())),
+        CompanionCommandV1::ContinueSession {
+            session: SessionRefV1 { place_id: "p".into(), agent: "codex".into(), session_id: String::new() },
+            text: "Go on".into(),
+            model: None,
+            effort: None,
+        },
+        CompanionCommandV1::DetachSource { conversation_id: "c".into(), source_id: Some(String::new()) },
         CompanionCommandV1::ShareFile { name: "../etc".into(), mime_type: "text/plain".into(), size: 1, blake3: "0".repeat(64), copy_to_clipboard: false },
         CompanionCommandV1::ShareFile { name: "a.txt".into(), mime_type: "text/plain".into(), size: 1, blake3: "zz".into(), copy_to_clipboard: false },
     ] {

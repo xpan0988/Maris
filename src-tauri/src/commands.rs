@@ -960,6 +960,18 @@ pub async fn continue_native_session(
     request: crate::native_agent::sessions::NativeSessionContinueV1,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
+    let state = Arc::clone(&state);
+    tokio::task::spawn_blocking(move || continue_native_session_for(&state, request))
+        .await
+        .map_err(|_| "Session inspection stopped unexpectedly.".to_string())?
+}
+
+/// `continue_native_session`, off the async runtime (it reads the Agents'
+/// session files): for the desk and for a Companion's ContinueSession.
+pub(crate) fn continue_native_session_for(
+    state: &AppState,
+    request: crate::native_agent::sessions::NativeSessionContinueV1,
+) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
     use crate::native_agent::sessions::{PROVIDER_CLAUDE_CODE, PROVIDER_CODEX};
     let provider = match request.provider.as_str() {
         PROVIDER_CLAUDE_CODE => PROVIDER_CLAUDE_CODE,
@@ -970,13 +982,9 @@ pub async fn continue_native_session(
         crate::native_agent::sessions::authorized_workspaces(&state.paths, &request.workspaces)
             .map_err(|error| error.message())?;
     let (claude, codex) = state.native_agents.lock().session_sources();
-    let session_id = request.session_id.clone();
-    let snapshot = tokio::task::spawn_blocking(move || {
-        crate::native_agent::sessions::inspect(&claude, &codex, &workspaces, provider, &session_id)
-    })
-    .await
-    .map_err(|_| "Session inspection stopped unexpectedly.".to_string())?
-    .map_err(|error| error.message())?;
+    let snapshot =
+        crate::native_agent::sessions::inspect(&claude, &codex, &workspaces, provider, &request.session_id)
+            .map_err(|error| error.message())?;
     if let Some(problem) = crate::native_agent::sessions::continuation_problem(
         provider,
         &snapshot.session,
@@ -2218,11 +2226,12 @@ pub fn get_native_agent_task_status(
     task_id: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
-    state
-        .native_agents
-        .lock()
-        .task_status(&task_id)
-        .map_err(|error| error.message())
+    let status = state.native_agents.lock().task_status(&task_id).map_err(|error| error.message())?;
+    // What the desk shows while Maris is in front, the user has seen.
+    if state.runs.focused() {
+        state.runs.seen(&task_id);
+    }
+    Ok(status)
 }
 
 #[tauri::command]

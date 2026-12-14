@@ -5,17 +5,21 @@
 //!
 //! **State versions.** Every Decide, Act and Direct request names the state
 //! version of the object it was taken against, as the phone read it (task
-//! status, a Review). The version covers what the user decided on: a task's
-//! lifecycle and its pending native requests; a Review's binding and expiry.
+//! status, a Review, a Place, a session, a conversation's Sources). The
+//! version covers what the user decided on: a task's lifecycle and its
+//! pending native requests; a Review's binding and expiry; the others are in
+//! `act`.
 //! If it moved, the request is refused and the phone reads again, so an
 //! answer is never applied to something the user did not see. Output a task
 //! streams does not move its version: stopping a running task stays possible.
+
+use std::sync::Arc;
 
 use serde_json::{json, Value};
 
 use maris_companion::{CompanionCommandV1, NativeDecisionV1 as CompanionDecisionV1};
 
-use super::{AuthorizedRequestV1, CompanionRefusalV1};
+use super::{act, AuthorizedRequestV1, CompanionRefusalV1};
 use crate::{
     error::AppError,
     host_runtime::HostRuntime as AppState,
@@ -28,7 +32,7 @@ use crate::{
 
 const VERSION_DOMAIN: &[u8] = b"maris-companion-state-version-v1\0";
 
-fn version(kind: &str, fields: &[&str]) -> String {
+pub(super) fn version(kind: &str, fields: &[&str]) -> String {
     let mut hasher = blake3::Hasher::new();
     hasher.update(VERSION_DOMAIN);
     for field in std::iter::once(kind).chain(fields.iter().copied()) {
@@ -38,7 +42,7 @@ fn version(kind: &str, fields: &[&str]) -> String {
     format!("{kind}:{}", &hasher.finalize().to_hex()[..20])
 }
 
-fn as_json<T: serde::Serialize>(value: &T) -> String {
+pub(super) fn as_json<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_default()
 }
 
@@ -104,7 +108,7 @@ fn pending_review(state: &AppState, review_id: &str, now: i64) -> Result<NativeI
 
 /// Runs an authorised request as the existing command it names. Commands not
 /// wired yet are refused plainly; none is answered by guessing.
-pub(crate) fn dispatch(state: &AppState, request: AuthorizedRequestV1) -> Result<Value, CompanionRefusalV1> {
+pub(crate) fn dispatch(state: &Arc<AppState>, request: AuthorizedRequestV1) -> Result<Value, CompanionRefusalV1> {
     let now = storage::now_ts();
     match &request.command {
         CompanionCommandV1::HostStatus => Ok(json!({
@@ -118,11 +122,17 @@ pub(crate) fn dispatch(state: &AppState, request: AuthorizedRequestV1) -> Result
         CompanionCommandV1::SessionHistory { place_id, agent, session_id } => {
             super::see::session_history(state, place_id, agent, session_id).map_err(refused)
         }
+        CompanionCommandV1::ConversationSources { conversation_id } => {
+            super::act::conversation_sources(state, conversation_id).map_err(refused)
+        }
         CompanionCommandV1::ListMovements => super::see::movements(state).map_err(refused),
         CompanionCommandV1::DevicesAndPermissions => super::see::devices_and_permissions(state).map_err(refused),
         CompanionCommandV1::HostConfiguration => super::see::configuration(state).map_err(refused),
+        // get_native_agent_task_status. Opening an ended run marks it seen.
         CompanionCommandV1::TaskStatus { task_id } => {
-            state.native_agents.lock().task_status(task_id).map(task_answer).map_err(refused)
+            let status = state.native_agents.lock().task_status(task_id).map_err(refused)?;
+            state.runs.seen(task_id);
+            Ok(task_answer(status))
         }
         // respond_local_native_decision: a task this Host's user started here.
         CompanionCommandV1::DecideNative { task_id, review_ref, content_digest, decision } => {
@@ -158,6 +168,42 @@ pub(crate) fn dispatch(state: &AppState, request: AuthorizedRequestV1) -> Result
         CompanionCommandV1::AcceptRequest { review_id } => {
             expect(&request, &review_version(&pending_review(state, review_id, now)?))?;
             crate::commands::accept_native_invocation_review_for(state, review_id).map(task_answer).map_err(refused)
+        }
+        // start_native_codex_task / start_native_claude_code_task.
+        CompanionCommandV1::SendTurn { place_id, agent, text, model, effort, conversation_id }
+        | CompanionCommandV1::NewConversation { place_id, agent, text, model, effort, conversation_id } => {
+            let new = matches!(request.command, CompanionCommandV1::NewConversation { .. });
+            let (place, current) = act::place(state, place_id).map_err(refused)?;
+            expect(&request, &current)?;
+            act::turn(state, &place, agent, text, new, model, effort, conversation_id.as_deref())
+                .map(task_answer)
+                .map_err(refused)
+        }
+        // continue_native_session, only while the session ends where the
+        // phone saw it.
+        CompanionCommandV1::ContinueSession { session, text, model, effort } => {
+            let (_, snapshot) = act::session(state, session).map_err(refused)?;
+            expect(&request, &act::session_version(&snapshot.session))?;
+            act::continue_session(state, session, &snapshot, text, model, effort)
+                .map(task_answer)
+                .map_err(|message| CompanionRefusalV1 { code: "companion_command_refused", message })
+        }
+        // attach_conversation_source / detach_conversation_source /
+        // continue_session_with.
+        CompanionCommandV1::AttachSource { conversation_id, .. }
+        | CompanionCommandV1::DetachSource { conversation_id, .. }
+        | CompanionCommandV1::ContinueWith { conversation_id, .. } => {
+            let (key, _, current) = act::conversation(state, conversation_id).map_err(refused)?;
+            expect(&request, &current)?;
+            match &request.command {
+                CompanionCommandV1::AttachSource { source, .. } => act::attach(state, &key, source),
+                CompanionCommandV1::DetachSource { source_id, .. } => act::detach(state, &key, source_id.as_deref()),
+                CompanionCommandV1::ContinueWith { agent, place_id, source, .. } => {
+                    act::continue_with(state, &key, agent, place_id, source)
+                }
+                _ => unreachable!("matched above"),
+            }
+            .map_err(refused)
         }
         _ => Err(CompanionRefusalV1 {
             code: "companion_not_available",

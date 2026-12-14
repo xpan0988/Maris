@@ -19,7 +19,7 @@
 
 pub(crate) mod notify;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
@@ -36,6 +36,8 @@ use crate::native_agent::{NativeAgentTaskStateV1, NativeAgentTaskStatusV1, Nativ
 use crate::storage::{self, AppPaths};
 
 const TICK: Duration = Duration::from_secs(15);
+/// How many ended runs wait to be seen; older ones are dropped.
+const UNSEEN_KEPT: usize = 20;
 
 /// The native Agent a run uses.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -79,6 +81,22 @@ struct LocalRunV1 {
     conversation: Option<String>,
 }
 
+/// A run that ended and that no device has opened since: the "seen" fact
+/// of the Companion's attention list (mobile-product-definition.md §7.4).
+/// Kept in memory, like the run itself: after a restart the Host no longer
+/// knows the task, and the notification was sent when it ended.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct EndedRunV1 {
+    pub(crate) task_id: String,
+    pub(crate) place: String,
+    pub(crate) agent: String,
+    /// `finished`, `failed` or `unknown`, as the notification named it.
+    pub(crate) kind: &'static str,
+    pub(crate) ended_at: i64,
+    /// Commands it started that may still be running.
+    pub(crate) leftover_commands: usize,
+}
+
 #[derive(Default)]
 pub(crate) struct RunsV1 {
     paths: Option<AppPaths>,
@@ -88,6 +106,8 @@ pub(crate) struct RunsV1 {
     local: Mutex<HashMap<String, LocalRunV1>>,
     /// Runs whose wait for a native approval was told already.
     told_waits: Mutex<HashSet<String>>,
+    /// Ended runs not yet seen, oldest first.
+    unseen: Mutex<VecDeque<EndedRunV1>>,
     /// Whether one of Maris's windows is in front (set by the shell).
     focused: AtomicBool,
 }
@@ -255,7 +275,28 @@ impl RunsV1 {
             .collect()
     }
 
-    /// What a run's end tells the user, if anything.
+    /// Ended runs no device has opened yet, newest first.
+    pub(crate) fn unseen(&self) -> Vec<EndedRunV1> {
+        self.unseen.lock().iter().rev().cloned().collect()
+    }
+
+    /// The user opened `task_id`'s outcome, on the desk or on a phone: it
+    /// leaves the attention list everywhere. True if it was waiting.
+    pub(crate) fn seen(&self, task_id: &str) -> bool {
+        let mut unseen = self.unseen.lock();
+        let before = unseen.len();
+        unseen.retain(|run| run.task_id != task_id);
+        unseen.len() != before
+    }
+
+    /// Whether one of Maris's windows is in front: what it shows there, the
+    /// user sees.
+    pub(crate) fn focused(&self) -> bool {
+        self.focused.load(Ordering::Relaxed)
+    }
+
+    /// What a run's end tells the user, if anything. Unless Maris is in
+    /// front, the end also waits to be seen.
     fn ended(&self, ended: &TurnEndedV1) -> Vec<notify::NeedsYouV1> {
         self.told_waits.lock().remove(&ended.task_id);
         let Some(run) = self.local.lock().remove(&ended.task_id) else {
@@ -275,6 +316,21 @@ impl RunsV1 {
         };
         let mut items = vec![notify::NeedsYouV1 { place: place.clone(), kind, agent: agent.clone(), text }];
         let (open, labels) = ended.activity.as_ref().map(|activity| activity.unfinished_commands()).unwrap_or_default();
+        if !self.focused() {
+            let mut unseen = self.unseen.lock();
+            unseen.retain(|run| run.task_id != ended.task_id);
+            unseen.push_back(EndedRunV1 {
+                task_id: ended.task_id.clone(),
+                place: place.clone(),
+                agent: run.provider.name().to_owned(),
+                kind,
+                ended_at: now(),
+                leftover_commands: open,
+            });
+            while unseen.len() > UNSEEN_KEPT {
+                unseen.pop_front();
+            }
+        }
         if open > 0 {
             let named = if labels.is_empty() { String::new() } else { format!(": {}", labels.join(", ")) };
             items.push(notify::NeedsYouV1 {

@@ -51,3 +51,35 @@ fn a_local_run_end_is_told_with_its_leftover_commands_and_other_runs_are_not() {
     runs.local.lock().insert("d".into(), LocalRunV1 { provider: ProviderV1::ClaudeCode, workspace: PathBuf::from("/work/web"), conversation: None });
     assert!(runs.ended(&ended("d", NativeAgentTaskStateV1::Cancelled, None)).is_empty(), "the user stopped it");
 }
+
+#[test]
+fn an_ended_run_waits_to_be_seen_unless_maris_was_in_front() {
+    let runs = RunsV1::default();
+    let end = |task: &str, state| {
+        runs.local.lock().insert(task.into(), LocalRunV1 { provider: ProviderV1::Codex, workspace: PathBuf::from("/work/api"), conversation: None });
+        runs.ended(&TurnEndedV1 { task_id: task.into(), state, code: None, activity: None });
+    };
+    end("a", NativeAgentTaskStateV1::Completed);
+    end("b", NativeAgentTaskStateV1::Failed);
+    end("c", NativeAgentTaskStateV1::Cancelled);
+    let unseen = runs.unseen();
+    assert_eq!(unseen.iter().map(|run| (run.task_id.as_str(), run.kind)).collect::<Vec<_>>(), [("b", "failed"), ("a", "finished")]);
+    assert_eq!((unseen[0].place.as_str(), unseen[0].agent.as_str()), ("api", "Codex"));
+    assert!(runs.seen("a"));
+    assert!(!runs.seen("a"), "seen once");
+    assert_eq!(runs.unseen().len(), 1);
+
+    // Shown at the desk while Maris is in front: seen as it ends.
+    runs.set_focused(true);
+    end("d", NativeAgentTaskStateV1::Completed);
+    assert_eq!(runs.unseen().len(), 1);
+    runs.set_focused(false);
+
+    // Bounded: the oldest unseen ends are dropped.
+    for index in 0..UNSEEN_KEPT + 3 {
+        end(&format!("many-{index}"), NativeAgentTaskStateV1::Completed);
+    }
+    let unseen = runs.unseen();
+    assert_eq!(unseen.len(), UNSEEN_KEPT);
+    assert_eq!(unseen[0].task_id, format!("many-{}", UNSEEN_KEPT + 2));
+}

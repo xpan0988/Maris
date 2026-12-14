@@ -3,14 +3,17 @@
 //! already keeps, never a queue of its own. An item answered at the desk is
 //! gone the next time it is read.
 //!
-//! Two kinds so far, the ones with a deadline or a blocked run:
+//! In order:
 //! - `request`: another device's request waiting for Accept (an executor
 //!   Review, 15 minutes);
-//! - `approval`: a local run waiting for a native approval.
+//! - `approval`: a local run waiting for a native approval;
+//! - `finished`, `failed`, `unknown`: a local run that ended and that no
+//!   device has opened since, newest first, with the commands it left
+//!   running. Opening it on the phone (`TaskStatus`) or reading it while
+//!   Maris is in front marks it seen, and it leaves the list everywhere.
 //!
-//! Each item carries the state version a Decide or Direct request must name.
-//! Finished, failed and outcome-unknown runs join once the "seen" fact
-//! exists, so an item leaves the list when opened on any device.
+//! Each item carries the state version a Decide, Act or Direct request must
+//! name.
 
 use serde::Serialize;
 
@@ -34,6 +37,12 @@ pub(crate) struct AttentionItemV1 {
     pub(crate) from_host_ref: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) expires_at: Option<i64>,
+    /// For an ended run: when it ended.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) ended_at: Option<i64>,
+    /// For an ended run: commands it started that may still be running.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) leftover_commands: Option<usize>,
     pub(crate) state_version: String,
 }
 
@@ -61,6 +70,8 @@ pub(crate) fn attention(state: &AppState, now: i64) -> AttentionV1 {
                 place: review.shared_folder.clone(),
                 from_host_ref: Some(review.peer_host_ref.clone()),
                 expires_at: Some(review.expires_at),
+                ended_at: None,
+                leftover_commands: None,
                 state_version: review_version(&review),
             });
         }
@@ -80,12 +91,31 @@ pub(crate) fn attention(state: &AppState, now: i64) -> AttentionV1 {
                         place: Some(place),
                         from_host_ref: None,
                         expires_at: None,
+                        ended_at: None,
+                        leftover_commands: None,
                         state_version: task_version(&status),
                     })
             })
             .collect();
         waiting.sort_by(|a, b| a.task_id.cmp(&b.task_id));
         items.extend(waiting);
+        // A run this Host no longer knows has nothing to open; it is left
+        // out rather than shown without a version.
+        items.extend(state.runs.unseen().into_iter().filter_map(|run| {
+            let status = native.task_status(&run.task_id).ok()?;
+            Some(AttentionItemV1 {
+                id: format!("{}:{}", run.kind, run.task_id),
+                kind: run.kind,
+                task_id: run.task_id,
+                agent: run.agent,
+                place: Some(run.place),
+                from_host_ref: None,
+                expires_at: None,
+                ended_at: Some(run.ended_at),
+                leftover_commands: (run.leftover_commands > 0).then_some(run.leftover_commands),
+                state_version: task_version(&status),
+            })
+        }));
     }
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"maris-companion-attention-v1\0");

@@ -392,7 +392,7 @@ fn attention_moved(state: &AppState, session_pair: &str, told: &mut Option<Strin
     })
 }
 
-fn answer(state: &AppState, session_pair: &str, call: CallV1) -> Result<serde_json::Value, CompanionRefusalV1> {
+fn answer(state: &Arc<AppState>, session_pair: &str, call: CallV1) -> Result<serde_json::Value, CompanionRefusalV1> {
     let now = storage::now_ts();
     let paths = &state.paths;
     let authorized = {

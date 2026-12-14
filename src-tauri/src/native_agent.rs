@@ -1617,6 +1617,9 @@ pub(crate) struct NativeAgentServiceV1 {
     /// Where session discovery reads Claude Code's sessions in a test.
     #[cfg(all(test, unix))]
     claude_sessions_for_test: Option<PathBuf>,
+    /// The `claude` that discovery asks in a test.
+    #[cfg(all(test, unix))]
+    claude_cli_for_test: Option<PathBuf>,
     /// What each running task's harness reported it doing.
     task_activity: TaskActivitiesV1,
     #[cfg(test)]
@@ -1691,6 +1694,8 @@ impl NativeAgentServiceV1 {
             turn_listener: None,
             #[cfg(all(test, unix))]
             claude_sessions_for_test: None,
+            #[cfg(all(test, unix))]
+            claude_cli_for_test: None,
             task_activity: Arc::default(),
             #[cfg(test)]
             fail_post_start_persist_once: false,
@@ -2580,7 +2585,7 @@ impl NativeAgentServiceV1 {
     ) {
         #[cfg(all(test, unix))]
         let claude = match &self.claude_sessions_for_test {
-            Some(config) => sessions::ClaudeSessionSourceV1::at(config, None),
+            Some(config) => sessions::ClaudeSessionSourceV1::at(config, self.claude_cli_for_test.as_deref()),
             None => sessions::ClaudeSessionSourceV1::installed(),
         };
         #[cfg(not(all(test, unix)))]
@@ -2597,6 +2602,13 @@ impl NativeAgentServiceV1 {
     #[cfg(all(test, unix))]
     pub(crate) fn read_claude_sessions_at_for_test(&mut self, config: &Path) {
         self.claude_sessions_for_test = Some(config.to_path_buf());
+    }
+
+    /// Tests: discovery also asks `cli` (a fixture) whether a process holds
+    /// a session, as it asks the installed `claude`.
+    #[cfg(all(test, unix))]
+    pub(crate) fn ask_claude_at_for_test(&mut self, cli: &Path) {
+        self.claude_cli_for_test = Some(cli.to_path_buf());
     }
 
     /// The registered adapters, for observation after the caller has

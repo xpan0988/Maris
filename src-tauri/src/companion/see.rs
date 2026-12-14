@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 use serde_json::{json, Value};
 
+use super::act::{place_version, session_version, sources_version};
 use crate::{
     error::{AppError, AppResult},
     host_runtime::HostRuntime as AppState,
@@ -19,9 +20,19 @@ use crate::{
     storage,
 };
 
-/// The Host's Places, most recently used first.
+/// The Host's Places, most recently used first, each with the version a
+/// turn sent there names.
 pub(crate) fn places(state: &AppState) -> AppResult<Value> {
-    Ok(json!({ "places": places::list(&state.paths)? }))
+    let listed: Vec<Value> = places::list(&state.paths)?
+        .into_iter()
+        .map(|place| {
+            let version = place_version(state, &place);
+            let mut value = json!(place);
+            value["stateVersion"] = json!(version);
+            value
+        })
+        .collect();
+    Ok(json!({ "places": listed }))
 }
 
 /// The Agents' sessions in one Place, or in every Place, newest activity
@@ -68,7 +79,9 @@ pub(crate) fn sessions(state: &AppState, place_id: Option<&str>) -> AppResult<Va
     let listed: Vec<Value> = discovery
         .sessions
         .iter()
-        .map(|session| json!({ "placeId": place_of(&session.workspace), "session": session }))
+        .map(|session| {
+            json!({ "placeId": place_of(&session.workspace), "session": session, "stateVersion": session_version(session) })
+        })
         .collect();
     Ok(json!({
         "observedAtMs": discovery.observed_at_ms,
@@ -95,11 +108,17 @@ pub(crate) fn session_history(state: &AppState, place_id: &str, agent: &str, ses
         .sources
         .session_sources(agent, session_id)
         .into_iter()
-        .map(|(conversation_id, sources)| json!({ "conversationId": conversation_id, "sources": sources }))
+        .map(|(conversation_id, sources)| {
+            let key = crate::sources::conversation_key(&conversation_id).unwrap_or_default();
+            let version = sources_version(&key, &sources);
+            json!({ "conversationId": conversation_id, "sources": sources, "stateVersion": version })
+        })
         .collect();
+    let version = session_version(&snapshot.session);
     Ok(json!({
         "placeId": place.place_id,
         "snapshot": snapshot,
+        "stateVersion": version,
         "lineage": state.sources.session_lineage(agent, session_id, None),
         "conversations": sources,
     }))

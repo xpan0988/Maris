@@ -226,6 +226,11 @@ impl PairClaudeFixtureV1 {
         self.0.config.clone()
     }
 
+    /// The fixture's `claude`, which discovery may ask what holds a session.
+    pub(crate) fn cli(&self) -> PathBuf {
+        self.0.cli.clone()
+    }
+
     pub(crate) fn release_existing(&self) {
         fs::write(self.0.root.join("registry.json"), "[]").unwrap();
     }
