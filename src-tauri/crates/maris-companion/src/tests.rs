@@ -185,7 +185,7 @@ fn malformed_commands_are_refused_before_their_signature() {
     let session = SessionKeyPair::generate().unwrap();
     let verified = open(&key, &session);
     let turn = |text: String, conversation_id: Option<String>| CompanionCommandV1::SendTurn {
-        place_id: "p".into(),
+        place: PlaceRefV1::Here { place_id: "p".into() },
         agent: "codex".into(),
         text,
         model: None,
@@ -199,12 +199,19 @@ fn malformed_commands_are_refused_before_their_signature() {
         turn("x".repeat(MAX_TEXT_BYTES + 1), None),
         turn("Go on".into(), Some("has space".into())),
         CompanionCommandV1::ContinueSession {
-            session: SessionRefV1 { place_id: "p".into(), agent: "codex".into(), session_id: String::new() },
+            session: SessionRefV1 { place: PlaceRefV1::Here { place_id: "p".into() }, agent: "codex".into(), session_id: String::new() },
             text: "Go on".into(),
             model: None,
             effort: None,
         },
         CompanionCommandV1::DetachSource { conversation_id: "c".into(), source_id: Some(String::new()) },
+        CompanionCommandV1::SessionHistory {
+            session: SessionRefV1 {
+                place: PlaceRefV1::Shared { bridge_id: "b".into(), host_ref: "h".into(), scope_ref: "has space".into() },
+                agent: "codex".into(),
+                session_id: "s".into(),
+            },
+        },
         CompanionCommandV1::ShareFile { name: "../etc".into(), mime_type: "text/plain".into(), size: 1, blake3: "0".repeat(64), copy_to_clipboard: false },
         CompanionCommandV1::ShareFile { name: "a.txt".into(), mime_type: "text/plain".into(), size: 1, blake3: "zz".into(), copy_to_clipboard: false },
     ] {
@@ -229,6 +236,20 @@ fn the_wire_form_is_tagged_and_closed() {
     assert!(serde_json::from_str::<CompanionCommandV1>(r#"{"command":"open_terminal","args":{}}"#).is_err());
     assert!(serde_json::from_str::<CompanionCommandV1>(r#"{"command":"grant_full_access"}"#).is_err());
     assert!(serde_json::from_str::<CompanionCommandV1>(r#"{"command":"stop","args":{"task_id":"t","path":"/"}}"#).is_err());
+    // A place is a Place id or a share; a folder path is not a field.
+    let turn = CompanionCommandV1::SendTurn {
+        place: PlaceRefV1::Shared { bridge_id: "b".into(), host_ref: "h".into(), scope_ref: "s".into() },
+        agent: "codex".into(),
+        text: "Go on".into(),
+        model: None,
+        effort: None,
+        conversation_id: None,
+    };
+    let json = serde_json::to_value(&turn).unwrap();
+    assert_eq!(json["args"]["place"]["kind"], "shared");
+    assert_eq!(serde_json::from_value::<CompanionCommandV1>(json).unwrap(), turn);
+    let with_path = r#"{"command":"send_turn","args":{"place":{"kind":"here","place_id":"p","folder":"/"},"agent":"codex","text":"x","model":null,"effort":null,"conversation_id":null}}"#;
+    assert!(serde_json::from_str::<CompanionCommandV1>(with_path).is_err());
 }
 
 #[test]

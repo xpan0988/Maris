@@ -471,19 +471,39 @@ pub enum CommandClassV1 {
     Direct,
 }
 
-/// A session on the Host, as the phone names it: by Place, Agent and the
-/// Agent's own id, never by path.
+/// Where work happens, as the phone names it, never by path: a Place of
+/// this Host, or a folder a device of one of its Bridges shares with it.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PlaceRefV1 {
+    Here { place_id: String },
+    Shared { bridge_id: String, host_ref: String, scope_ref: String },
+}
+
+impl PlaceRefV1 {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Here { place_id } => valid_id(place_id),
+            Self::Shared { bridge_id, host_ref, scope_ref } => {
+                [bridge_id, host_ref, scope_ref].iter().all(|id| valid_id(id))
+            }
+        }
+    }
+}
+
+/// A session, as the phone names it: its place, its Agent and the Agent's
+/// own id.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionRefV1 {
-    pub place_id: String,
+    pub place: PlaceRefV1,
     pub agent: String,
     pub session_id: String,
 }
 
 impl SessionRefV1 {
     fn valid(&self) -> bool {
-        [&self.place_id, &self.agent, &self.session_id].iter().all(|id| valid_id(id))
+        self.place.valid() && valid_id(&self.agent) && valid_id(&self.session_id)
     }
 }
 
@@ -507,9 +527,12 @@ pub enum CompanionCommandV1 {
     ListPlaces,
     /// The Agents' sessions (the conversations) in one Place, or in all.
     ListSessions { place_id: Option<String> },
-    /// One session as the desk shows it: its recent history, Sources and
-    /// lineage.
-    SessionHistory { place_id: String, agent: String, session_id: String },
+    /// What one device of a Bridge shares with this Host, and the sessions
+    /// there this Host may see, as that device answers.
+    SharedWith { bridge_id: String, host_ref: String },
+    /// One session as the desk shows it: its recent history, and here its
+    /// Sources and lineage.
+    SessionHistory { session: SessionRefV1 },
     TaskStatus { task_id: String },
     /// The sessions one conversation may read, and the session it
     /// continues. A conversation is named by the id its view made for it.
@@ -534,19 +557,20 @@ pub enum CompanionCommandV1 {
     /// Delivers a movement's durable result again (the Agent is not run).
     RetryReturn { bridge_id: String, movement_id: String },
     /// The next turn of this Host's user's conversation with `agent` in a
-    /// Place, as the desk's composer sends it; `conversation_id` names the
-    /// conversation whose Sources ride on it.
+    /// place, as the desk's composer sends it; `conversation_id` names the
+    /// conversation whose Sources ride on it. On another device, that
+    /// device's own Review or Full Access admits it.
     SendTurn {
-        place_id: String,
+        place: PlaceRefV1,
         agent: String,
         text: String,
         model: Option<String>,
         effort: Option<String>,
         conversation_id: Option<String>,
     },
-    /// The first turn of a new conversation with `agent` in a Place.
+    /// The first turn of a new conversation with `agent` in a place.
     NewConversation {
-        place_id: String,
+        place: PlaceRefV1,
         agent: String,
         text: String,
         model: Option<String>,
@@ -560,8 +584,8 @@ pub enum CompanionCommandV1 {
     /// Detaches one Source (`S1`, …), or all of them.
     DetachSource { conversation_id: String, source_id: Option<String> },
     /// Continue with…: the new conversation `conversation_id` with `agent`
-    /// in a Place continues `source`. Its first turn is a NewConversation.
-    ContinueWith { conversation_id: String, agent: String, place_id: String, source: SessionRefV1 },
+    /// in a place continues `source`. Its first turn is a NewConversation.
+    ContinueWith { conversation_id: String, agent: String, place: PlaceRefV1, source: SessionRefV1 },
     DenyRequest { review_id: String },
     /// The phone gives up its own grant here; it can only take authority
     /// away, so it names no state version.
@@ -584,7 +608,7 @@ impl CompanionCommandV1 {
     pub fn class(&self) -> CommandClassV1 {
         use CompanionCommandV1::*;
         match self {
-            Attention | HostStatus | ListPlaces | ListSessions { .. } | SessionHistory { .. } | TaskStatus { .. }
+            Attention | HostStatus | ListPlaces | ListSessions { .. } | SharedWith { .. } | SessionHistory { .. } | TaskStatus { .. }
             | ConversationSources { .. } | ListMovements | DevicesAndPermissions
             | HostConfiguration | ListShared | FetchShared { .. } => CommandClassV1::See,
             ShareText { .. } | ShareFile { .. } => CommandClassV1::Share,
@@ -604,6 +628,7 @@ impl CompanionCommandV1 {
             HostStatus => "host_status",
             ListPlaces => "list_places",
             ListSessions { .. } => "list_sessions",
+            SharedWith { .. } => "shared_with",
             SessionHistory { .. } => "session_history",
             TaskStatus { .. } => "task_status",
             ConversationSources { .. } => "conversation_sources",
@@ -641,7 +666,8 @@ impl CompanionCommandV1 {
             Attention | HostStatus | ListPlaces | ListMovements | DevicesAndPermissions | HostConfiguration
             | ListShared | GiveUpGrant => true,
             ListSessions { place_id } => option_ok(place_id),
-            SessionHistory { place_id, agent, session_id } => ids_ok(&[place_id, agent, session_id]),
+            SharedWith { bridge_id, host_ref } => ids_ok(&[bridge_id, host_ref]),
+            SessionHistory { session } => session.valid(),
             TaskStatus { task_id } | Stop { task_id } => valid_id(task_id),
             Reconcile { bridge_id, task_id } => ids_ok(&[bridge_id, task_id]),
             ConversationSources { conversation_id } => valid_id(conversation_id),
@@ -657,17 +683,17 @@ impl CompanionCommandV1 {
             RetryReturn { bridge_id, movement_id } | ApproveMovement { bridge_id, movement_id } => {
                 ids_ok(&[bridge_id, movement_id])
             }
-            SendTurn { place_id, agent, text, model, effort, conversation_id }
-            | NewConversation { place_id, agent, text, model, effort, conversation_id } => {
-                ids_ok(&[place_id, agent]) && valid_text(text) && option_ok(model) && option_ok(effort) && option_ok(conversation_id)
+            SendTurn { place, agent, text, model, effort, conversation_id }
+            | NewConversation { place, agent, text, model, effort, conversation_id } => {
+                place.valid() && valid_id(agent) && valid_text(text) && option_ok(model) && option_ok(effort) && option_ok(conversation_id)
             }
             ContinueSession { session, text, model, effort } => {
                 session.valid() && valid_text(text) && option_ok(model) && option_ok(effort)
             }
             AttachSource { conversation_id, source } => valid_id(conversation_id) && source.valid(),
             DetachSource { conversation_id, source_id } => valid_id(conversation_id) && option_ok(source_id),
-            ContinueWith { conversation_id, agent, place_id, source } => {
-                ids_ok(&[conversation_id, agent, place_id]) && source.valid()
+            ContinueWith { conversation_id, agent, place, source } => {
+                ids_ok(&[conversation_id, agent]) && place.valid() && source.valid()
             }
             DenyRequest { review_id } | AcceptRequest { review_id } => valid_id(review_id),
             ProposeMovement { place_id, bridge_id, target_host_ref, task, conversation_id } => {

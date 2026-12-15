@@ -6437,6 +6437,8 @@ impl NativeAgentServiceV1 {
             self.persist_envelope(&remote.task_id, None)?;
             return Ok(status);
         }
+        let was_running =
+            matches!(current.state, NativeAgentTaskStateV1::Queued | NativeAgentTaskStateV1::Running);
         let accepted_status = if task_accepts_remote_fact(&current, &remote.status) {
             tasks.insert(remote.task_id.clone(), remote.status.clone());
             remote.status.clone()
@@ -6468,7 +6470,45 @@ impl NativeAgentServiceV1 {
         }
         drop(tasks);
         self.persist_envelope(&remote.task_id, None)?;
+        // Its end, once: what the turn listener tells its user (`crate::runs`).
+        let ended = !matches!(
+            accepted_status.state,
+            NativeAgentTaskStateV1::Queued | NativeAgentTaskStateV1::Running
+        );
+        if was_running && ended {
+            if let Some(listener) = &self.turn_listener {
+                let _ = listener.send(TurnEndedV1 {
+                    task_id: remote.task_id.clone(),
+                    state: accepted_status.state.clone(),
+                    code: accepted_status.code.clone(),
+                    activity: None,
+                });
+            }
+        }
         Ok(accepted_status)
+    }
+
+    /// Tasks this Host asked another device to run: their Bridge, that
+    /// device, and each task as this Host last heard of it.
+    pub(crate) fn remote_tasks(&self) -> Vec<(String, String, NativeAgentTaskStatusV1)> {
+        let Ok(tasks) = self.tasks.lock() else { return Vec::new() };
+        let mut found: Vec<_> = self
+            .remote_targets
+            .iter()
+            .filter_map(|(task_id, host_ref)| {
+                Some((self.task_bridges.get(task_id)?.clone(), host_ref.clone(), tasks.get(task_id)?.clone()))
+            })
+            .collect();
+        found.sort_by(|a, b| a.2.task_id.cmp(&b.2.task_id));
+        found
+    }
+
+    /// One task this Host asked another device to run.
+    pub(crate) fn remote_task(&self, task_id: &str) -> Option<(String, String, NativeAgentTaskStatusV1)> {
+        let host_ref = self.remote_targets.get(task_id)?.clone();
+        let bridge_id = self.task_bridges.get(task_id)?.clone();
+        let status = self.tasks.lock().ok()?.get(task_id)?.clone();
+        Some((bridge_id, host_ref, status))
     }
 
     /// A status for a task of `bridge_id` that this Host asked a peer for,

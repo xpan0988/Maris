@@ -95,6 +95,23 @@ pub(crate) struct EndedRunV1 {
     pub(crate) ended_at: i64,
     /// Commands it started that may still be running.
     pub(crate) leftover_commands: usize,
+    /// For a run this Host asked another device for: that device.
+    pub(crate) host_ref: Option<String>,
+}
+
+/// How an end is named, and what it tells; nothing for a run its user
+/// stopped.
+fn end_kind(ended: &TurnEndedV1) -> Option<(&'static str, &'static str)> {
+    let unknown = matches!(ended.code.as_deref(), Some("native_agent_outcome_unknown") | Some("native_agent_reconciliation_required"));
+    match ended.state {
+        NativeAgentTaskStateV1::Completed => Some(("finished", "The turn finished.")),
+        NativeAgentTaskStateV1::Failed => Some(("failed", "The turn failed.")),
+        NativeAgentTaskStateV1::Interrupted if unknown => Some((
+            "unknown",
+            "Maris cannot tell how the turn ended; its folder stays held until the Agent reports it. Stop it in Maris to end it.",
+        )),
+        _ => None,
+    }
 }
 
 #[derive(Default)]
@@ -289,6 +306,36 @@ impl RunsV1 {
         unseen.len() != before
     }
 
+    /// Keeps an end until a device opens it, unless Maris is in front.
+    fn wait_to_be_seen(&self, run: EndedRunV1) {
+        if self.focused() {
+            return;
+        }
+        let mut unseen = self.unseen.lock();
+        unseen.retain(|known| known.task_id != run.task_id);
+        unseen.push_back(run);
+        while unseen.len() > UNSEEN_KEPT {
+            unseen.pop_front();
+        }
+    }
+
+    /// The end of a run this Host asked another device for (`host_ref`),
+    /// in `place` there: it waits to be seen like a local one. The desk
+    /// shows these runs itself and tells nothing more.
+    fn remote_ended(&self, ended: &TurnEndedV1, place: String, agent_id: &str, host_ref: String) {
+        let Some((kind, _)) = end_kind(ended) else { return };
+        let agent = if agent_id.contains("claude") { ProviderV1::ClaudeCode } else { ProviderV1::Codex };
+        self.wait_to_be_seen(EndedRunV1 {
+            task_id: ended.task_id.clone(),
+            place,
+            agent: agent.name().to_owned(),
+            kind,
+            ended_at: now(),
+            leftover_commands: 0,
+            host_ref: Some(host_ref),
+        });
+    }
+
     /// Whether one of Maris's windows is in front: what it shows there, the
     /// user sees.
     pub(crate) fn focused(&self) -> bool {
@@ -304,33 +351,18 @@ impl RunsV1 {
         };
         let place = folder_name(&run.workspace);
         let agent = Some(run.provider.name().to_owned());
-        let unknown = matches!(ended.code.as_deref(), Some("native_agent_outcome_unknown") | Some("native_agent_reconciliation_required"));
-        let (kind, text) = match ended.state {
-            NativeAgentTaskStateV1::Completed => ("finished", "The turn finished.".to_owned()),
-            NativeAgentTaskStateV1::Failed => ("failed", "The turn failed.".to_owned()),
-            NativeAgentTaskStateV1::Interrupted if unknown => (
-                "unknown",
-                "Maris cannot tell how the turn ended; its folder stays held until the Agent reports it. Stop it in Maris to end it.".to_owned(),
-            ),
-            _ => return Vec::new(),
-        };
-        let mut items = vec![notify::NeedsYouV1 { place: place.clone(), kind, agent: agent.clone(), text }];
+        let Some((kind, text)) = end_kind(ended) else { return Vec::new() };
+        let mut items = vec![notify::NeedsYouV1 { place: place.clone(), kind, agent: agent.clone(), text: text.to_owned() }];
         let (open, labels) = ended.activity.as_ref().map(|activity| activity.unfinished_commands()).unwrap_or_default();
-        if !self.focused() {
-            let mut unseen = self.unseen.lock();
-            unseen.retain(|run| run.task_id != ended.task_id);
-            unseen.push_back(EndedRunV1 {
-                task_id: ended.task_id.clone(),
-                place: place.clone(),
-                agent: run.provider.name().to_owned(),
-                kind,
-                ended_at: now(),
-                leftover_commands: open,
-            });
-            while unseen.len() > UNSEEN_KEPT {
-                unseen.pop_front();
-            }
-        }
+        self.wait_to_be_seen(EndedRunV1 {
+            task_id: ended.task_id.clone(),
+            place: place.clone(),
+            agent: run.provider.name().to_owned(),
+            kind,
+            ended_at: now(),
+            leftover_commands: open,
+            host_ref: None,
+        });
         if open > 0 {
             let named = if labels.is_empty() { String::new() } else { format!(": {}", labels.join(", ")) };
             items.push(notify::NeedsYouV1 {
@@ -415,8 +447,16 @@ pub(crate) fn start_listener(runtime: &Arc<HostRuntime>) {
                     runtime.sources.name_session(key, &session.session_id, None);
                 }
             }
-            let items = runtime.runs.ended(&ended);
-            runtime.runs.tell(items);
+            let remote = runtime.native_agents.lock().remote_task(&ended.task_id);
+            match remote {
+                Some((_, host_ref, status)) if !runtime.runs.local.lock().contains_key(&ended.task_id) => {
+                    runtime.runs.remote_ended(&ended, status.workspace_name, &status.agent_id, host_ref);
+                }
+                _ => {
+                    let items = runtime.runs.ended(&ended);
+                    runtime.runs.tell(items);
+                }
+            }
             continue;
         }
         let running: Vec<(String, LocalRunV1)> = runtime

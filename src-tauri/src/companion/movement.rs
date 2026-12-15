@@ -36,7 +36,7 @@ pub(crate) fn recovery_version(bridge_id: &str, projection: &Option<NativeAgentR
 
 /// Waits for one of the desk's async commands. Only from a Companion call,
 /// which runs on the runtime's blocking pool.
-fn wait<T>(future: impl Future<Output = Result<T, String>>) -> AppResult<T> {
+pub(super) fn wait<T>(future: impl Future<Output = Result<T, String>>) -> AppResult<T> {
     let handle = tokio::runtime::Handle::try_current()
         .map_err(|_| AppError::InvalidInput("This computer could not answer. Try again.".into()))?;
     handle.block_on(future).map_err(AppError::InvalidInput)

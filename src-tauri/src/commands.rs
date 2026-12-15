@@ -1096,6 +1096,17 @@ async fn remote_native_session_query(
     query: crate::native_agent::sessions::remote::RemoteSessionQueryV1,
     state: &State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::sessions::remote::RemoteSessionResponseV1, String> {
+    remote_native_session_query_for(state.inner().clone(), room_id, target_host_ref, query).await
+}
+
+/// One read-only session query to one exact current Bridge Host, for the
+/// desk and for a Companion.
+pub(crate) async fn remote_native_session_query_for(
+    state: Arc<AppState>,
+    room_id: &str,
+    target_host_ref: &str,
+    query: crate::native_agent::sessions::remote::RemoteSessionQueryV1,
+) -> Result<crate::native_agent::sessions::remote::RemoteSessionResponseV1, String> {
     let target = crate::host_identity::HostRef::parse_peer(
         target_host_ref.to_owned(),
         &state.local_host_ref,
@@ -1108,9 +1119,9 @@ async fn remote_native_session_query(
     // The Host answers only for the device proven in this exact session, so
     // after a reconnect or a restart there this device shows itself again
     // first. It grants nothing: the Host's own shares decide.
-    let _ = present_device_identity_over(state.inner().clone(), session.binding()).await;
+    let _ = present_device_identity_over(state.clone(), session.binding()).await;
     session
-        .request_native_sessions(state.inner().clone(), query)
+        .request_native_sessions(state.clone(), query)
         .await
         .map_err(|error| error.message())
 }
@@ -2316,6 +2327,23 @@ pub async fn start_remote_native_codex_task(
     conversation_id: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
+    start_remote_native_codex_task_for(state.inner().clone(), room_id, peer_session_id, target_host_ref, workspace, task, resume, workspace_label, options, conversation_id).await
+}
+
+/// `start_remote_native_codex_task`, for the desk and for a Companion.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn start_remote_native_codex_task_for(
+    state: Arc<AppState>,
+    room_id: String,
+    peer_session_id: String,
+    target_host_ref: String,
+    workspace: String,
+    task: String,
+    resume: bool,
+    workspace_label: Option<String>,
+    options: Option<crate::native_agent::NativeSessionOptionsV1>,
+    conversation_id: Option<String>,
+) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
     let target =
         crate::host_identity::HostRef::parse_peer(target_host_ref.clone(), &state.local_host_ref)
             .map_err(|error| error.message())?;
@@ -2332,7 +2360,7 @@ pub async fn start_remote_native_codex_task(
     let sources = match &key {
         Some(key) => state
             .sources
-            .prepare_remote_turn(state.inner(), key, crate::native_agent::sessions::PROVIDER_CODEX, &place, !resume)
+            .prepare_remote_turn(&state, key, crate::native_agent::sessions::PROVIDER_CODEX, &place, !resume)
             .map_err(|error| error.message())?,
         None => None,
     };
@@ -2347,7 +2375,7 @@ pub async fn start_remote_native_codex_task(
         protocols.push(crate::native_agent::SOURCES_PROTOCOL);
     }
     let session = require_remote_native_capability(
-        state.inner().clone(),
+        state.clone(),
         &room_id,
         &target,
         crate::native_agent::CODEX_CAPABILITY_ID,
@@ -2361,7 +2389,7 @@ pub async fn start_remote_native_codex_task(
     }
     // Lets the executing Host recognize this device for this session only;
     // without it the invocation simply waits for that Host's Review.
-    let _ = present_device_identity_over(state.inner().clone(), session.binding()).await;
+    let _ = present_device_identity_over(state.clone(), session.binding()).await;
     let task_id = format!("native-agent:{}", uuid::Uuid::new_v4());
     let request = crate::native_agent::NativeAgentInvokeV1 {
         schema_version: crate::native_agent::NATIVE_AGENT_PROTOCOL_SCHEMA.into(),
@@ -2388,7 +2416,7 @@ pub async fn start_remote_native_codex_task(
         )
         .map_err(|error| error.message())?;
     let sent = send_native_invoke(
-        state.inner().clone(),
+        state.clone(),
         &room_id,
         &peer_session_id,
         &task_id,
@@ -2396,7 +2424,7 @@ pub async fn start_remote_native_codex_task(
         queued,
     )
     .await;
-    remote_turn_sent(state.inner(), key.as_deref(), sources.as_ref(), &sent, &room_id, target.as_str());
+    remote_turn_sent(&state, key.as_deref(), sources.as_ref(), &sent, &room_id, target.as_str());
     sent
 }
 
@@ -2478,6 +2506,23 @@ pub async fn continue_remote_native_session(
     options: Option<crate::native_agent::NativeSessionOptionsV1>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
+    continue_remote_native_session_for(state.inner().clone(), room_id, peer_session_id, target_host_ref, provider, session_id, scope_ref, prompt, expected_marker, options).await
+}
+
+/// `continue_remote_native_session`, for the desk and for a Companion.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn continue_remote_native_session_for(
+    state: Arc<AppState>,
+    room_id: String,
+    peer_session_id: String,
+    target_host_ref: String,
+    provider: String,
+    session_id: String,
+    scope_ref: String,
+    prompt: String,
+    expected_marker: Option<String>,
+    options: Option<crate::native_agent::NativeSessionOptionsV1>,
+) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
     let options = options.unwrap_or_default();
     let (capability, input) = match provider.as_str() {
         crate::native_agent::sessions::PROVIDER_CODEX => (
@@ -2504,7 +2549,7 @@ pub async fn continue_remote_native_session(
     };
     let input = input.map_err(|error| error.message())?;
     invoke_remote_native_capability(
-        state.inner().clone(),
+        state.clone(),
         room_id,
         peer_session_id,
         target_host_ref,
@@ -2753,6 +2798,17 @@ pub async fn cancel_remote_native_agent_task(
     task_id: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
+    cancel_remote_native_agent_task_for(state.inner().clone(), room_id, peer_session_id, target_host_ref, task_id).await
+}
+
+/// `cancel_remote_native_agent_task`, for the desk and for a Companion.
+pub(crate) async fn cancel_remote_native_agent_task_for(
+    state: Arc<AppState>,
+    room_id: String,
+    peer_session_id: String,
+    target_host_ref: String,
+    task_id: String,
+) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
     let target =
         crate::host_identity::HostRef::parse_peer(target_host_ref.clone(), &state.local_host_ref)
             .map_err(|error| error.message())?;
@@ -2780,7 +2836,7 @@ pub async fn cancel_remote_native_agent_task(
         )
         .map_err(|error| error.message())?;
         crate::room_control::send_room_control_event(
-            state.inner().clone(),
+            state.clone(),
             &room_id,
             event,
             Some(crate::room_control::selected_peer_route(

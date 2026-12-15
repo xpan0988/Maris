@@ -15,7 +15,10 @@ use super::act::{place_version, session_version, sources_version};
 use crate::{
     error::{AppError, AppResult},
     host_runtime::HostRuntime as AppState,
-    native_agent::sessions::{self, NativeSessionQueryV1, PROVIDER_CLAUDE_CODE, PROVIDER_CODEX},
+    native_agent::{
+        sessions::{self, NativeSessionQueryV1, PROVIDER_CLAUDE_CODE, PROVIDER_CODEX},
+        NativeAgentTaskStateV1,
+    },
     places::{self, PlaceV1},
     storage,
 };
@@ -57,8 +60,9 @@ pub(crate) fn sessions(state: &AppState, place_id: Option<&str>) -> AppResult<Va
         .into_iter()
         .map(|(task_id, place, agent)| json!({ "taskId": task_id, "place": place, "agent": agent }))
         .collect();
+    let remote_runs = remote_runs(state);
     if usable.is_empty() {
-        return Ok(json!({ "sessions": [], "unavailable": unavailable, "runs": runs }));
+        return Ok(json!({ "sessions": [], "unavailable": unavailable, "runs": runs, "remoteRuns": remote_runs }));
     }
     let folders: Vec<PathBuf> = usable.iter().map(|(_, folder)| folder.clone()).collect();
     let query = NativeSessionQueryV1 {
@@ -89,7 +93,30 @@ pub(crate) fn sessions(state: &AppState, place_id: Option<&str>) -> AppResult<Va
         "sessions": listed,
         "unavailable": unavailable,
         "runs": runs,
+        "remoteRuns": remote_runs,
     }))
+}
+
+/// The runs this Host asked other devices for that are still going: each
+/// with its Bridge, that device and the task's version (Stop names it).
+fn remote_runs(state: &AppState) -> Vec<Value> {
+    let tasks = state.native_agents.lock().remote_tasks();
+    tasks
+        .into_iter()
+        .filter(|(_, _, status)| matches!(status.state, NativeAgentTaskStateV1::Queued | NativeAgentTaskStateV1::Running))
+        .map(|(bridge_id, host_ref, status)| {
+            json!({
+                "taskId": status.task_id,
+                "bridgeId": bridge_id,
+                "deviceName": super::shared::device_label(state, &bridge_id, &host_ref),
+                "hostRef": host_ref,
+                "place": status.workspace_name,
+                "agentId": status.agent_id,
+                "state": status.state,
+                "stateVersion": super::dispatch::task_version(&status),
+            })
+        })
+        .collect()
 }
 
 /// One session as the desk shows it: what it recorded lately (and whether

@@ -18,6 +18,14 @@ fn authorized(attempt: &str, state_version: Option<String>, command: CompanionCo
     }
 }
 
+fn here(place_id: &str) -> maris_companion::PlaceRefV1 {
+    maris_companion::PlaceRefV1::Here { place_id: place_id.into() }
+}
+
+fn session_ref(place_id: &str, agent: &str, session_id: &str) -> maris_companion::SessionRefV1 {
+    maris_companion::SessionRefV1 { place: here(place_id), agent: agent.into(), session_id: session_id.into() }
+}
+
 fn code(result: Result<Value, CompanionRefusalV1>) -> &'static str {
     result.err().map(|refusal| refusal.code).unwrap_or("answered")
 }
@@ -117,7 +125,7 @@ async fn the_phone_sees_what_the_desk_shows() {
 
     let history = see(
         "s4",
-        CompanionCommandV1::SessionHistory { place_id: place_id.clone(), agent: "claude_code".into(), session_id: SESSION.into() },
+        CompanionCommandV1::SessionHistory { session: session_ref(&place_id, "claude_code", SESSION) },
     )
     .unwrap();
     assert_eq!(history["snapshot"]["session"]["sessionId"], SESSION);
@@ -125,7 +133,7 @@ async fn the_phone_sees_what_the_desk_shows() {
     assert!(history["lineage"]["continues"].as_array().unwrap().is_empty());
     let wrong_agent = see(
         "s5",
-        CompanionCommandV1::SessionHistory { place_id: place_id.clone(), agent: "shell".into(), session_id: SESSION.into() },
+        CompanionCommandV1::SessionHistory { session: session_ref(&place_id, "shell", SESSION) },
     );
     assert_eq!(code(wrong_agent), "companion_command_refused");
 
@@ -233,7 +241,7 @@ async fn the_phone_starts_turns_and_continues_sessions_only_as_it_saw_them() {
     };
     let (place_id, version) = place("t0");
     let new = |text: &str, conversation_id: Option<&str>| CompanionCommandV1::NewConversation {
-        place_id: place_id.clone(),
+        place: here(&place_id),
         agent: "claude_code".into(),
         text: text.into(),
         model: None,
@@ -242,11 +250,11 @@ async fn the_phone_starts_turns_and_continues_sessions_only_as_it_saw_them() {
     };
 
     // An existing session: continued only while it ends where the phone saw it.
-    let named = SessionRefV1 { place_id: place_id.clone(), agent: "claude_code".into(), session_id: SESSION.into() };
+    let named = SessionRefV1 { place: here(&place_id), agent: "claude_code".into(), session_id: SESSION.into() };
     let history = call(
         "t4",
         None,
-        CompanionCommandV1::SessionHistory { place_id: place_id.clone(), agent: "claude_code".into(), session_id: SESSION.into() },
+        CompanionCommandV1::SessionHistory { session: session_ref(&place_id, "claude_code", SESSION) },
     )
     .unwrap();
     let session_version = history["stateVersion"].as_str().unwrap().to_owned();
@@ -293,7 +301,7 @@ async fn the_phone_starts_turns_and_continues_sessions_only_as_it_saw_them() {
     let continue_with = CompanionCommandV1::ContinueWith {
         conversation_id: "phone-2".into(),
         agent: "claude_code".into(),
-        place_id: place_id.clone(),
+        place: here(&place_id),
         source: named.clone(),
     };
     call("t12", Some(fresh["stateVersion"].as_str().unwrap()), continue_with).unwrap();
@@ -384,6 +392,150 @@ async fn the_phone_moves_a_place_only_as_it_saw_it() {
     assert_eq!(code(call("m11", Some(recovery), retry(&movement_id)).await), "companion_command_refused");
     let unknown = CompanionCommandV1::Reconcile { bridge_id: "no-such-bridge".into(), task_id: task_id.clone() };
     assert_eq!(code(call("m12", Some("recovery:x".into()), unknown).await), "companion_command_refused");
+}
+
+/// Work on another device from the phone: the Mac's Companion reads what
+/// Windows shares with the Mac and the sessions there, starts a Claude Code
+/// conversation in that shared folder and continues an existing session
+/// there, each only as it read it and each only after Windows's own Accept;
+/// and attaches that session as a Source and continues it on Windows.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_phone_works_in_a_folder_another_device_shares() {
+    use crate::native_agent::{NativeAgentTaskStateV1, PairClaudeFixtureV1, PAIR_EXISTING_SESSION as SESSION};
+    use crate::room_control::runtime_pair_tests::ROOM;
+    use maris_companion::{PlaceRefV1, SessionRefV1};
+    let pair = RuntimePairV1::new().await;
+    let codex = install_windows_codex(&pair);
+    let windows = pair.windows.runtime.clone();
+    let claude = PairClaudeFixtureV1::install(&mut windows.native_agents.lock(), &codex.workspace);
+    claude.existing_session();
+    {
+        let mut native = windows.native_agents.lock();
+        native.use_codex_for_test(&codex.program);
+        native.read_claude_sessions_at_for_test(&claude.config());
+        native.ask_claude_at_for_test(&claude.cli());
+    }
+    pair.windows_shares(&codex, true, true).await;
+    let mac = pair.mac.runtime.clone();
+    crate::runs::start_listener(&mac);
+    let windows_host = pair.windows.host_ref().as_str().to_owned();
+    let call = |attempt: &'static str, version: Option<String>, command: CompanionCommandV1| {
+        let mac = mac.clone();
+        async move { tokio::task::spawn_blocking(move || dispatch(&mac, authorized(attempt, version, command))).await.unwrap() }
+    };
+
+    // What Windows shares with the Mac, and its sessions there.
+    let shared = call("w0", None, CompanionCommandV1::SharedWith { bridge_id: ROOM.into(), host_ref: windows_host.clone() })
+        .await
+        .unwrap();
+    let scope = &shared["scopes"][0];
+    assert_eq!(scope["scope"]["label"], "PasteySessionTest", "{shared}");
+    let scope_ref = scope["scope"]["scopeRef"].as_str().unwrap().to_owned();
+    let place_version = scope["stateVersion"].as_str().unwrap().to_owned();
+    assert!(place_version.starts_with("shared_place:"));
+    assert!(shared["sessions"].as_array().unwrap().iter().any(|entry| entry["session"]["sessionId"] == SESSION), "{shared}");
+    let place = PlaceRefV1::Shared { bridge_id: ROOM.into(), host_ref: windows_host.clone(), scope_ref: scope_ref.clone() };
+
+    // A new conversation there, as the phone read the share.
+    let new = |text: &str| CompanionCommandV1::NewConversation {
+        place: place.clone(),
+        agent: "claude_code".into(),
+        text: text.into(),
+        model: None,
+        effort: None,
+        conversation_id: None,
+    };
+    assert_eq!(code(call("w1", Some("shared_place:other".into()), new("Do the task")).await), "companion_state_moved");
+    let queued = call("w2", Some(place_version), new("Do the task")).await.unwrap();
+    let task_id = queued["status"]["taskId"].as_str().unwrap().to_owned();
+    assert_eq!(queued["status"]["state"], "queued", "Windows's user decides: {queued}");
+    pair.windows_review_appears(&task_id).await;
+    assert!(claude.runs().is_empty(), "nothing runs before Accept");
+    // The phone sees it as work this Host asked Windows for.
+    let listed = call("w2b", None, CompanionCommandV1::ListSessions { place_id: None }).await.unwrap();
+    let remote = &listed["remoteRuns"][0];
+    assert_eq!(remote["taskId"], task_id.as_str(), "{listed}");
+    assert_eq!((remote["bridgeId"].as_str(), remote["hostRef"].as_str()), (Some(ROOM), Some(windows_host.as_str())));
+    pair.windows_accepts(&task_id).unwrap();
+    assert_eq!(pair.mac_task_ends(&task_id).await.state, NativeAgentTaskStateV1::Completed);
+    assert_eq!(claude.runs().len(), 1);
+    // Its end waits in the Mac's attention list, naming Windows, until the
+    // phone opens it.
+    let mut attention = Value::Null;
+    for _ in 0..100 {
+        attention = call("w2c", None, CompanionCommandV1::Attention).await.unwrap();
+        if attention["items"].as_array().is_some_and(|items| !items.is_empty()) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let item = &attention["items"][0];
+    assert_eq!(item["kind"], "finished", "{attention}");
+    assert_eq!(item["taskId"], task_id.as_str());
+    assert_eq!(item["onHostRef"], windows_host.as_str());
+    assert_eq!(item["agent"], "Claude Code");
+    call("w2d", None, CompanionCommandV1::TaskStatus { task_id: task_id.clone() }).await.unwrap();
+    let opened = call("w2e", None, CompanionCommandV1::Attention).await.unwrap();
+    assert!(opened["items"].as_array().unwrap().is_empty(), "{opened}");
+
+    // The existing session there, continued only where the phone saw it end.
+    let named = SessionRefV1 { place: place.clone(), agent: "claude_code".into(), session_id: SESSION.into() };
+    let history = call("w3", None, CompanionCommandV1::SessionHistory { session: named.clone() }).await.unwrap();
+    assert_eq!(history["snapshot"]["session"]["sessionId"], SESSION, "{history}");
+    let session_version = history["stateVersion"].as_str().unwrap().to_owned();
+    let go_on =
+        || CompanionCommandV1::ContinueSession { session: named.clone(), text: "What word?".into(), model: None, effort: Some("low".into()) };
+    assert_eq!(code(call("w4", Some("shared_session:other".into()), go_on()).await), "companion_state_moved");
+    let queued = call("w5", Some(session_version.clone()), go_on()).await.unwrap();
+    let task_id = queued["status"]["taskId"].as_str().unwrap().to_owned();
+    pair.windows_review_appears(&task_id).await;
+    pair.windows_accepts(&task_id).unwrap();
+    assert_eq!(pair.mac_task_ends(&task_id).await.state, NativeAgentTaskStateV1::Completed);
+    let runs = claude.runs();
+    assert!(runs[1].contains(&format!("--resume {SESSION}")) && runs[1].contains("--effort low"), "{runs:?}");
+    assert_eq!(code(call("w6", Some(session_version), go_on()).await), "companion_state_moved", "it moved on");
+
+    // That session as a Source, and Continue with… on Windows.
+    let sources = call("w7", None, CompanionCommandV1::ConversationSources { conversation_id: "phone-remote".into() }).await.unwrap();
+    let attach = CompanionCommandV1::AttachSource { conversation_id: "phone-remote".into(), source: named.clone() };
+    let attached = call("w8", Some(sources["stateVersion"].as_str().unwrap().to_owned()), attach).await.unwrap();
+    assert_eq!(attached["sources"][0]["location"]["kind"], "remote", "{attached}");
+    assert_eq!(attached["sources"][0]["location"]["scopeRef"], scope_ref.as_str());
+    let fresh = call("w9", None, CompanionCommandV1::ConversationSources { conversation_id: "phone-there".into() }).await.unwrap();
+    let continue_with = CompanionCommandV1::ContinueWith {
+        conversation_id: "phone-there".into(),
+        agent: "claude_code".into(),
+        place: place.clone(),
+        source: named.clone(),
+    };
+    call("w10", Some(fresh["stateVersion"].as_str().unwrap().to_owned()), continue_with).await.unwrap();
+    let lineage = call("w11", None, CompanionCommandV1::ConversationSources { conversation_id: "phone-there".into() }).await.unwrap();
+    let label = lineage["continues"]["place"].as_str().unwrap();
+    assert!(label.starts_with("folder \u{201c}PasteySessionTest\u{201d} on ") && !label.ends_with("this device"), "{label}");
+
+    // Stop for work on Windows reaches Windows, as the desk's Stop does.
+    let shared = call("w12", None, CompanionCommandV1::SharedWith { bridge_id: ROOM.into(), host_ref: windows_host.clone() })
+        .await
+        .unwrap();
+    let version = shared["scopes"][0]["stateVersion"].as_str().unwrap().to_owned();
+    let queued = call("w13", Some(version), new("Never mind")).await.unwrap();
+    let task_id = queued["status"]["taskId"].as_str().unwrap().to_owned();
+    pair.windows_review_appears(&task_id).await;
+    let listed = call("w14", None, CompanionCommandV1::ListSessions { place_id: None }).await.unwrap();
+    let running = listed["remoteRuns"].as_array().unwrap().iter().find(|run| run["taskId"] == task_id.as_str()).unwrap().clone();
+    let stop = || CompanionCommandV1::Stop { task_id: task_id.clone() };
+    assert_eq!(code(call("w15", Some("task:other".into()), stop()).await), "companion_state_moved");
+    let stopped = call("w16", Some(running["stateVersion"].as_str().unwrap().to_owned()), stop()).await.unwrap();
+    assert_eq!(stopped["status"]["state"], "cancelled", "{stopped}");
+    for _ in 0..100 {
+        if !pair.windows_reviews().contains(&task_id) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(!pair.windows_reviews().contains(&task_id), "Windows no longer asks its user");
+    assert_eq!(claude.runs().len(), 2, "it never ran");
 }
 
 #[test]

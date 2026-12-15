@@ -36,6 +36,7 @@ mod dispatch;
 mod act;
 mod movement;
 mod see;
+mod shared;
 pub(crate) mod link;
 pub(crate) mod local;
 

@@ -7,9 +7,9 @@
 //! - `request`: another device's request waiting for Accept (an executor
 //!   Review, 15 minutes);
 //! - `approval`: a local run waiting for a native approval;
-//! - `finished`, `failed`, `unknown`: a local run that ended and that no
-//!   device has opened since, newest first, with the commands it left
-//!   running. Opening it on the phone (`TaskStatus`) or reading it while
+//! - `finished`, `failed`, `unknown`: a run that ended and that no device
+//!   has opened since, newest first: one this Host ran (with the commands it
+//!   left running), or one it asked another device for (`onHostRef`). Opening it on the phone (`TaskStatus`) or reading it while
 //!   Maris is in front marks it seen, and it leaves the list everywhere.
 //!
 //! Each item carries the state version a Decide, Act or Direct request must
@@ -43,6 +43,9 @@ pub(crate) struct AttentionItemV1 {
     /// For an ended run: commands it started that may still be running.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) leftover_commands: Option<usize>,
+    /// For a run this Host asked another device for: that device.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) on_host_ref: Option<String>,
     pub(crate) state_version: String,
 }
 
@@ -72,6 +75,7 @@ pub(crate) fn attention(state: &AppState, now: i64) -> AttentionV1 {
                 expires_at: Some(review.expires_at),
                 ended_at: None,
                 leftover_commands: None,
+                on_host_ref: None,
                 state_version: review_version(&review),
             });
         }
@@ -93,6 +97,7 @@ pub(crate) fn attention(state: &AppState, now: i64) -> AttentionV1 {
                         expires_at: None,
                         ended_at: None,
                         leftover_commands: None,
+                        on_host_ref: None,
                         state_version: task_version(&status),
                     })
             })
@@ -113,6 +118,7 @@ pub(crate) fn attention(state: &AppState, now: i64) -> AttentionV1 {
                 expires_at: None,
                 ended_at: Some(run.ended_at),
                 leftover_commands: (run.leftover_commands > 0).then_some(run.leftover_commands),
+                on_host_ref: run.host_ref,
                 state_version: task_version(&status),
             })
         }));
