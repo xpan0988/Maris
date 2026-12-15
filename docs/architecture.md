@@ -1,8 +1,60 @@
 # Maris architecture
 
-Maris is cross-device infrastructure for general-capability Agents. A Host is a device and execution locality; a capability is an ability that Host exposes; and an Agent is an intelligence or execution participant that makes or proposes task decisions over capabilities and resources. A general-capability Agent is not architecturally confined to one Host, tool, provider, model, capability family, or local execution environment. Hosts expose capabilities and resources, Agents reason over them, and Maris makes authorized decisions executable across devices.
+Maris is described at three levels:
 
-Maris has a capability-neutral Native Agent path for Codex and local Claude Code conversations, and a distinct Generic Managed Worker path. Bridge traffic can use the LAN, an overlay address or the optional internet carrier (direct P2P with relay fallback). Source code, validators and tests are authoritative. See [development](development.md#automated-local-and-physical-evidence) for physical acceptance and its limits.
+| Level | Statement | Status |
+| --- | --- | --- |
+| Product | **Agent Continuity Infrastructure**: work continues across AI providers, agents, sessions, workspaces and devices. | Partly released (Pastey 2.0.0); mostly on main, planned for Maris 2.1 |
+| Architecture | **A vendor-independent Agent Governance Plane**: native agents keep their own capabilities; Maris governs execution placement and authority, moves resources, owns the task lifecycle and recovery, and coordinates continuity. | Implemented for Codex and Claude Code |
+| Vision | **Personal Distributed Intelligence Infrastructure**: a person's devices, compute and the intelligence different vendors provide, organised into one governable distributed environment. | Long-term direction; not implemented |
+
+This document describes the architecture. Maris is not a remote-execution tool, a multi-agent collaboration framework, or a client for one AI vendor; running an agent on another Host is one way work continues. See [Agent Continuity](concepts/agent-continuity.md) for the product, and [Design direction](#design-direction-general-capability-agents) for the vision's architectural form.
+
+Maris has a capability-neutral Native Agent path for Codex and Claude Code (on this Host, or for a paired Host in a folder it shares), Runs, Places and Sources over it, and a distinct Generic Managed Worker path. Bridge traffic can use the LAN, an overlay address or the optional internet carrier (direct P2P with relay fallback). Source code, validators and tests are authoritative. See [development](development.md#automated-local-and-physical-evidence) for physical acceptance and its limits.
+
+## The governance plane
+
+The architecture is read top-down in three planes. Each rests on the one below; the native agents sit beside them, called and never reimplemented.
+
+```text
+┌──────────────────────────────────────────────────────────────────┐
+│ Continuity         Places · Runs · Sources · Continue with… ·    │  Layer 5 (Runs, Places, Sources)
+│                    lineage · Handoff                             │
+├──────────────────────────────────────────────────────────────────┤
+│ Governance & state executor admission (Accept / Full Access) ·   │  Layer 5 admission and lifecycle,
+│                    share switches · Source grants · execution    │  Layer 3 capacity
+│                    profiles · task ownership · Stop · Reconcile ·│
+│                    at-most-once · exact Return / Apply · Burn    │
+├──────────────────────────────────────────────────────────────────┤
+│ Device             pairing and identity · Bridges (LAN, overlay, │  Layers 4, 2 and 1
+│ infrastructure     internet) · encrypted transfer · movement     │
+└──────────────────────────────────────────────────────────────────┘
+        ▲ invokes, never reimplements
+  Native agents (Codex, Claude Code today): model, tools, reasoning,
+  sandbox, their own approvals, their own session records
+```
+
+- **Continuity** makes prior work addressable and readable under the user's authority, wherever and by whichever agent it continues. Its current core design is pull-based: the next agent reads the earlier session through read-only tools and decides how much to read; Maris writes no summary, calls no model and relays no messages ([Runs, Places and Sources](layers/layer-5-agent.md#current-capability-matrix), [continuity redesign](research/continuity-redesign.md)). Pull-based continuity is the implementation, not the product definition.
+- **Governance and state** decide where work runs and who may start it, keep one owner per task, and recover without rerunning anything ([invariants](#architecture-invariants)).
+- **Device infrastructure** connects a person's own devices and moves resources only when capability and resource placement differ ([system and dependency direction](#system-and-dependency-direction)).
+
+The separate Generic Managed Worker path (immutable Plans, Review, Search / Transform / Transfer / Execute) uses the same governance and device planes. It is built, has no UI entry for drafting a Plan, and is not the primary product path ([Current managed Plan path](#current-managed-plan-path)).
+
+## Design principles
+
+These principles held from Pastey to Maris and each is enforced in code ([invariants](#architecture-invariants)):
+
+1. **The native capability owns HOW.** Maris never reimplements an agent, answers its approvals, interprets its input or output, or substitutes its own reasoning.
+2. **Local authority.** The Host that runs work, and its user, decide whether it runs: by Accept each time, or by Full Access that user gave exactly one device. Reading another Host's sessions is a separate grant that nothing else implies.
+3. **Communication and observation are not authority.** Bridge membership, an authenticated session, connectivity and capability observations never grant execution.
+4. **Movement is explicit.** Resources cross Hosts only through a reviewed movement, and results return exactly, never overwriting a changed source.
+5. **Nothing is claimed that was not observed.** An unknown outcome is never success, restart never reruns native work, and Burn cuts authority even when cleanup cannot be proven.
+6. **Maris is not a third reasoner.** It provides access and facts; it does not summarise, brief, schedule or coordinate agents.
+7. **Evidence bounds claims.** Product and documentation claims are limited to what tests and physical acceptance have shown ([development](development.md#automated-local-and-physical-evidence)).
+
+## Design direction: general-capability Agents
+
+The vision, Personal Distributed Intelligence Infrastructure, is expressed architecturally in terms of Hosts, capabilities and Agents. A Host is a device and execution locality; a capability is an ability that Host exposes; and an Agent is an intelligence or execution participant that makes or proposes task decisions over capabilities and resources. A general-capability Agent is not architecturally confined to one Host, tool, provider, model, capability family, or local execution environment. Hosts expose capabilities and resources, Agents reason over them, and Maris makes authorized decisions executable across devices. This is a design direction: Maris does not integrate arbitrary Agents or capabilities today, and observation never selects a Host or grants execution.
 
 ## Product name and internal codename
 
@@ -181,6 +233,8 @@ A current-session Room Control capability query may ask an exact remote Host for
 The low-friction Capability Acquisition confirmation foundation is also implemented, but generic capability acquisition/install behavior is not. An acquisition request binds one generic bounded semantic ID to an exact durable `HostRef` and renderer-safe display facts; valid intents include `runtime.java`, `tool.cmake`, `sdk.android`, and `model.whisper` even though they are outside the fixed-probe request vocabulary. The confirmation result is only `Confirmed` or `Cancelled`. It creates no installer behavior, probe, process binding, execution authority, Plan/topology mutation, Host selection, or Developer Mode change. Any future Host-side acquisition flow must reuse the existing Host probe → capability projection → NodeList/Settings refresh path; confirmation itself changes none of those facts.
 
 ## Current managed Plan path
+
+Status: built; no UI entry for drafting a Plan; not the primary product path (feature inventory: Incomplete).
 
 The following sequence describes the **current managed Plan path**, not every native capability:
 

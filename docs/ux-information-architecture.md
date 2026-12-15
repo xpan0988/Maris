@@ -19,7 +19,7 @@ How the desktop UI is organized, and why. Product rules (authority, movement, re
 
 ### Inside the Bridge, not in Settings
 
-A Bridge is the collaboration context the user already set up, so everything that concerns only that Bridge is done there. Before, letting the Mac read Windows's sessions meant leaving the Bridge for Settings → Permissions → Session reading, choosing the Mac again and choosing the folder again; running Codex there meant typing the Windows path on the Mac. Now:
+A Bridge is the shared context the user already set up, so everything that concerns only that Bridge is done there. Before, letting the Mac read Windows's sessions meant leaving the Bridge for Settings → Permissions → Session reading, choosing the Mac again and choosing the folder again; running Codex there meant typing the Windows path on the Mac. Now:
 - **Windows:** this Bridge → Bridge details → Workspaces → Share a workspace…, choose the folder with Windows's own picker, turn on Sessions (and Agent requests to let the Mac run or continue there). If the Mac is not trusted yet, the same place offers Trust… with the fingerprint, once.
 - **Mac:** this Bridge → Agents on Windows. The navigator lists what Windows shares, by name and with what each allows; a workspace opens to New conversation and its sessions, listed by themselves; a session opens as a conversation whose composer continues it, and the run is followed in that conversation. Every missing permission is explained in place with the exact step on Windows, never as an unexplained grey button.
 - Each device shows its identity to the Bridge's other devices once per connection while the Bridge is open (it grants nothing), so the other device can trust it without a step here.

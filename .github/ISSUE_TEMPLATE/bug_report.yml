@@ -1,0 +1,54 @@
+name: Bug report
+description: Something in Maris behaves differently from what its documentation says.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security issues: do not file them here. Use the Security tab → Report a vulnerability (see SECURITY.md).
+        Leave out credentials, session ids, private paths and transcript content.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. On the Mac, … 2. On the Windows PC, …"
+    validations:
+      required: true
+  - type: textarea
+    id: devices
+    attributes:
+      label: Devices
+      description: For each device involved, the Maris (or Pastey) version and the operating system.
+      placeholder: "Mac: Maris 2.0.0 built from main at <commit>, macOS 27.2\nPC: Pastey 2.0.0, Windows 11 24H2"
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: How the devices were connected
+      options:
+        - One device only
+        - Same LAN
+        - Overlay network (Tailscale, WireGuard)
+        - Across the internet, direct
+        - Across the internet, relayed
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Native agent and version, if one was involved
+      placeholder: "Claude Code 2.1.319 on the PC"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: Logs are in ~/Library/Application Support/pastey/logs (macOS) or %LOCALAPPDATA%\pastey\logs (Windows). Remove anything private.
+      render: text

@@ -10,7 +10,11 @@ Retained source trees:
 - `codex-rs/utils/absolute-path/` -> `../codex-utils-absolute-path/`;
 - `codex-rs/utils/string/` -> `../codex-utils-string/`.
 
-The upstream Apache-2.0 `LICENSE` and `NOTICE` are included in this directory.
+The upstream Apache-2.0 `LICENSE` and `NOTICE` are included in this directory,
+and in each retained utility crate, whose `NOTICE` also names the MIT-licensed
+code it carries (wezterm in `codex-utils-pty`, path-absolutize in
+`codex-utils-absolute-path`). `THIRD_PARTY_NOTICES.md` at the repository root
+lists them with every other third-party package Maris ships.
 Pastey's adapter is outside this crate in
 `src-tauri/src/windows_codex_backend.rs`. Pastey authority types do not enter
 the derived crate.

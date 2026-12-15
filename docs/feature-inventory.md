@@ -2,7 +2,7 @@
 
 Taken from the code at `02a000c` (version 2.0.0) on 9 December 2026, then updated the same day for the continuity redesign (Collaboration retired; Runs and Sources added; Sources from the shell, lineage and Continue with… on another device) and the removal of unreachable code, and on 13 December 2026 for the desktop closure (pairing across the internet, Send this folder with Sources, exact remote sessions, Sources bound to one conversation, the remaining multi-peer work). The visual Feature Map in `feature-map.html` is generated from the same data.
 
-**141 features in 14 areas: 124 implemented, 9 gated, 1 experimental, 7 incomplete.** The shipped product is the native-Agent path (Codex and Claude Code across two paired devices) plus Share, Inbox and Sources (a conversation reading earlier sessions you attach). What is gated or incomplete sits mostly in two places: the multi-peer Bridge (built, admission off) and the generic managed Plan path (backend complete, no way to draft a Plan from the UI).
+**141 features in 14 areas: 124 implemented, 9 gated, 1 experimental, 7 incomplete.** The product on main is the native-Agent path (Codex and Claude Code across two paired devices) plus Share, Inbox and Sources (a conversation reading earlier sessions you attach). What is gated or incomplete sits mostly in two places: the multi-peer Bridge (built, admission off) and the generic managed Plan path (backend complete, no way to draft a Plan from the UI).
 
 ## Status definitions
 
@@ -12,6 +12,12 @@ Taken from the code at `02a000c` (version 2.0.0) on 9 December 2026, then update
 | Gated | Built, but off until something turns it on: a setting that defaults off, the Developer tools switch, a compile-time constant, or a platform check. |
 | Experimental | Labelled experimental in the app, or research instrumentation reachable only through commands, with limited live verification. |
 | Incomplete | Partly built: a backend with no UI entry point, a missing platform, or pieces the docs record as pending. |
+
+### Implemented is not released
+
+The statuses describe the code on `main` at the dates above, not a release. The latest release is Pastey 2.0.0 (29 October 2026). Everything in the CHANGELOG's `Unreleased` section is implemented on main but not released; it is planned for Maris 2.1 — Agent Continuity, after the physical acceptance in [development](development.md). In particular these Implemented features are on main only: Sources and Continue with… (local, remote and with Send this folder), session lineage, Claude Code as a native agent (here and on another device), first pairing across the internet, the model picker, transfer resume, and the run settings (execution profile, Codex network by folder, notifications). The README's [Status](../README.md#status) section summarises the split.
+
+Not yet in this inventory: the phone Companion (built after 13 December; its Host side is off in the product by `companion::local::COMPANIONS = false`, and the iOS app is in development). See [mobile product definition §11](research/mobile-product-definition.md#11-implementation-status).
 
 ## Feature Map
 

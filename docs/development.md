@@ -306,12 +306,12 @@ On macOS and Windows in both controller/Host directions, verify prompt/VT render
 `src-tauri/Cargo.toml` is the authoritative packaged app version. Release with:
 
 ```bash
-npm run release:version -- 2.0.0-beta.3 "Pastey 2.0 Beta 3" --dry-run
-npm run release:version -- 2.0.0-beta.3 "Pastey 2.0 Beta 3"
+npm run release:version -- 2.1.0-beta.1 "Maris 2.1 Beta 1" --dry-run
+npm run release:version -- 2.1.0-beta.1 "Maris 2.1 Beta 1"
 git push origin main --tags
 ```
 
-Stable versions use the same command, for example `npm run release:version -- 2.0.0 "Pastey 2.0" --dry-run` followed by the command without `--dry-run` and the tag push. The script requires an unused version with greater SemVer precedence than the packaged version. Prereleases sort below the corresponding stable version; build metadata does not change precedence. It rejects malformed versions before editing files and refuses a dirty worktree unless `--allow-dirty` is explicit.
+Stable versions use the same command. The next stable release is planned as **Maris 2.1 — Agent Continuity**: `npm run release:version -- 2.1.0 "Maris 2.1 — Agent Continuity" --dry-run`, then the command without `--dry-run` and the tag push. It is the first release named Maris, so the [rename release gate](#release-gate-the-rename-from-pastey-to-maris) applies, together with the [Remote Claude Code](#remote-claude-code-physical-acceptance), [Sources](#sources-validation-and-physical-acceptance) and [desktop closure](#physical-acceptance-for-the-desktop-closure) physical acceptance (items A–D; E stays off). A capability whose acceptance has not passed is released, if at all, only as a preview named as such in the release notes and the README. Its release notes go in `.github/release-notes/v2.1.0.md`. The script requires an unused version with greater SemVer precedence than the packaged version. Prereleases sort below the corresponding stable version; build metadata does not change precedence. It rejects malformed versions before editing files and refuses a dirty worktree unless `--allow-dirty` is explicit.
 
 The command updates `src-tauri/Cargo.toml`, `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.lock` to the exact version. It archives the current `## Unreleased` CHANGELOG body under the new version and date, leaving a clean section for later beta fixes. When `docs/release-notes/` exists, it also writes a short note for that version. It runs Cargo formatting, Cargo check, and `npm run check:version`, stages only release files, commits `chore(release): v<version>`, and creates annotated tag `v<version>`. The dry run previews these actions without writes; the command never pushes automatically.
 

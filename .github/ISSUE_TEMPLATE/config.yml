@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/xpan0988/Maris/security/advisories/new
+    about: Report privately through GitHub. Do not open a public issue.
+  - name: Documentation
+    url: https://github.com/xpan0988/Maris/blob/main/docs/README.md
+    about: Guides, concepts, architecture and status.

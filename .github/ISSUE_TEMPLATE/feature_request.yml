@@ -1,0 +1,26 @@
+name: Feature request
+description: Suggest a capability or a change.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Maris keeps work continuous across AI providers, agents, sessions, workspaces and devices, and leaves what each agent does to the agent itself. Requests that fit that boundary are the easiest to act on.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Where does your work stop today?
+      description: Which boundary (provider, agent, session, workspace, device, time) gets in the way, and what you do about it now.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like Maris to do?
+    validations:
+      required: true
+  - type: textarea
+    id: authority
+    attributes:
+      label: Who should have to allow it?
+      description: Which device and user should approve this, and how it should be revoked.
