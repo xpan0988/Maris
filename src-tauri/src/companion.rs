@@ -37,6 +37,7 @@ mod act;
 mod movement;
 mod see;
 mod shared;
+pub(crate) mod items;
 pub(crate) mod link;
 pub(crate) mod local;
 
@@ -154,6 +155,9 @@ pub(crate) struct GrantCompanionV1 {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct AuthorizedRequestV1 {
     pub(crate) grant_id: String,
+    /// The phone the grant names, and the link session it asked on.
+    pub(crate) phone_host_ref: String,
+    pub(crate) session_pair: String,
     pub(crate) attempt_id: String,
     pub(crate) state_version: Option<String>,
     pub(crate) class: CommandClassV1,
@@ -626,6 +630,8 @@ impl CompanionService {
         storage::touch_companion_grant(paths, &grant.grant_id, now).map_err(CompanionRefusalV1::storage)?;
         Ok(AuthorizedRequestV1 {
             grant_id: grant.grant_id,
+            phone_host_ref: link.phone_host_ref.clone(),
+            session_pair: session_pair.to_owned(),
             attempt_id: request.attempt_id.clone(),
             state_version: request.state_version.clone(),
             class,

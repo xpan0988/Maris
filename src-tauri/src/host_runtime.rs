@@ -43,6 +43,17 @@ pub struct HostEvent {
 
 pub trait HostEventSink: Send + Sync {
     fn emit(&self, event: HostEvent) -> AppResult<()>;
+
+    /// Puts text on this computer's clipboard, as the desk's Copy does.
+    fn write_clipboard(&self, _text: &str) -> AppResult<()> {
+        Err(crate::error::AppError::InvalidInput("This computer's clipboard is not available.".into()))
+    }
+
+    /// What tests' sinks were asked to put on the clipboard.
+    #[cfg(test)]
+    fn clipboard_for_test(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 pub type RuntimeTask = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
@@ -173,6 +184,16 @@ pub struct HostRuntime {
 }
 
 impl HostRuntime {
+    /// Puts text on this computer's clipboard.
+    pub(crate) fn write_clipboard(&self, text: &str) -> AppResult<()> {
+        self.event_sink.write_clipboard(text)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn clipboard_for_test(&self) -> Vec<String> {
+        self.event_sink.clipboard_for_test()
+    }
+
     /// Performs the existing Host startup sequence against explicitly supplied
     /// paths. Desktop path discovery remains in the Tauri adapter.
     pub fn initialize(

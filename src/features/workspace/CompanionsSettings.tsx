@@ -1,18 +1,25 @@
 import { useCallback, useEffect, useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
 import {
   closeCompanionPairing,
   forgetCompanionPhone,
   grantCompanion,
+  listCompanionItems,
   listCompanions,
   openCompanionPairing,
+  removeCompanionItem,
   revokeCompanion,
+  sendFileToCompanion,
+  sendTextToCompanion,
   setCompanionStepUpPolicy,
   type CompanionPairing,
   type CompanionPhone,
+  type CompanionSharedItem,
   type Companions,
   type CompanionStepUpPolicy,
   type WaitingCompanion,
 } from "../../lib/tauri";
+import { formatBytes } from "../../lib/format";
 import { Badge, Dialog, Icon, ListRow, Notice, errorText } from "./ui";
 
 /** How often the section asks again while it is open: a phone pairing or
@@ -61,6 +68,7 @@ export function CompanionsSettings() {
   const [choosing, setChoosing] = useState<CompanionPhone | null>(null);
   const [revoking, setRevoking] = useState<CompanionPhone | null>(null);
   const [forgetting, setForgetting] = useState<CompanionPhone | null>(null);
+  const [sending, setSending] = useState<CompanionPhone | null>(null);
 
   const refresh = useCallback(async () => {
     setState(await listCompanions().catch(() => null));
@@ -100,6 +108,7 @@ export function CompanionsSettings() {
           ? `Companion since ${dateLabel(phone.companion.grantedAt)} · ${phone.companion.lastUsedAt ? `last used ${dateLabel(phone.companion.lastUsedAt)}` : "not used yet"} · ${faceIdSummary(phone.companion.stepUpPolicy)}`
           : `Paired ${dateLabel(phone.pairedAt)} · ${waiting.some((asking) => asking.phoneHostRef === phone.phoneHostRef) ? "asks to be your Companion" : "not a Companion: open Maris on it to ask"}`}
         side={<span className="row">
+          {phone.companion ? <button type="button" className="btn btn-sm" disabled={pending} onClick={() => setSending(phone)}>Send…</button> : null}
           {phone.companion ? <button type="button" className="btn btn-sm" disabled={pending} onClick={() => setChoosing(phone)}>Face ID…</button> : null}
           {phone.companion ? <button type="button" className="btn btn-danger btn-sm" disabled={pending} onClick={() => setRevoking(phone)}>Revoke…</button> : null}
           <button type="button" className="btn btn-danger btn-sm" disabled={pending} onClick={() => setForgetting(phone)}>Forget…</button>
@@ -115,6 +124,7 @@ export function CompanionsSettings() {
       <p>From now on {revoking.deviceName} cannot see or do anything on this computer, and Maris on it is signed out here now. It stays paired: to add it again, open Maris on it and add it here.</p>
       <p className="small muted">Runs it started keep running: they are yours. Stop them here if you want them to end.</p>
     </Dialog> : null}
+    {sending ? <SendToPhoneDialog phone={sending} onClose={() => setSending(null)} /> : null}
     {forgetting ? <Dialog title={`Forget ${forgetting.deviceName}?`} onClose={() => { if (!pending) setForgetting(null); }} footer={<><button type="button" className="btn" disabled={pending} onClick={() => setForgetting(null)}>Cancel</button><button type="button" className="btn btn-danger-solid" disabled={pending} onClick={() => void act(() => forgetCompanionPhone(forgetting.phoneHostRef), "Maris could not forget the phone.").then(() => setForgetting(null))}>Forget phone</button></>}>
       <p>It can no longer connect to this computer{forgetting.companion ? ", and it is no longer your Companion here" : ""}. To use it again, pair it with a new code.</p>
     </Dialog> : null}
@@ -196,3 +206,54 @@ function FaceIdDialog({ phone, policy: current, pending, onClose, onSave }: { ph
     <PolicyChecks policy={policy} disabled={pending} onChange={setPolicy} />
   </Dialog>;
 }
+
+/** "Send to <phone>": text or a file waits here until the phone fetches it,
+ * the next time Maris is open on it. Nothing is pushed into the phone. */
+function SendToPhoneDialog({ phone, onClose }: { phone: CompanionPhone; onClose: () => void }) {
+  const [text, setText] = useState("");
+  const [held, setHeld] = useState<CompanionSharedItem[]>([]);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    const items = await listCompanionItems().catch(() => null);
+    if (items) setHeld(items.filter((item) => item.direction === "to_phone" && item.phoneHostRef === phone.phoneHostRef));
+  }, [phone.phoneHostRef]);
+  useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
+
+  async function run(action: () => Promise<unknown>, fallback: string): Promise<boolean> {
+    setPending(true); setError(null);
+    try { await action(); await refresh(); return true; }
+    catch (nextError) { setError(errorText(nextError, fallback)); return false; }
+    finally { setPending(false); }
+  }
+
+  async function chooseFile() {
+    const chosen = await open({ multiple: false, directory: false });
+    if (typeof chosen === "string") await run(() => sendFileToCompanion(phone.phoneHostRef, chosen), "Maris could not keep the file for the phone.");
+  }
+
+  return <Dialog title={`Send to ${phone.deviceName}`} onClose={() => { if (!pending) onClose(); }} footer={<button type="button" className="btn" disabled={pending} onClick={onClose}>Done</button>}>
+    <p className="small muted">It waits on this computer until Maris on {phone.deviceName} fetches it. Up to 256 MB a file.</p>
+    <textarea className="input" rows={3} value={text} placeholder="Text or a link" aria-label={`Text for ${phone.deviceName}`} onChange={(event) => setText(event.target.value)} />
+    <div className="row">
+      <button type="button" className="btn btn-sm btn-primary" disabled={pending || !text.trim()} onClick={() => void run(() => sendTextToCompanion(phone.phoneHostRef, text), "Maris could not keep the text for the phone.").then((ok) => { if (ok) setText(""); })}>Send text</button>
+      <button type="button" className="btn btn-sm" disabled={pending} onClick={() => void chooseFile()}><Icon name="file" small />Choose file…</button>
+    </div>
+    {error ? <p className="error-text" role="alert">{error}</p> : null}
+    {held.length ? <div className="list">
+      {held.map((item) => <ListRow
+        key={item.itemId}
+        leading={<Icon name={item.kind === "text" ? "copy" : "file"} />}
+        title={item.kind === "text" ? (item.text ?? "Text") : (item.name ?? "File")}
+        meta={`${item.kind === "file" ? `${formatBytes(item.size)} · ` : ""}${item.fetchedAt ? `opened on the phone ${dateLabel(item.fetchedAt)}` : "waiting for the phone"}`}
+        side={<button type="button" className="btn btn-ghost btn-sm" disabled={pending} onClick={() => void run(() => removeCompanionItem(item.itemId), "Maris could not remove it.")}>Remove</button>}
+      />)}
+    </div> : null}
+  </Dialog>;
+}
+

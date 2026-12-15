@@ -283,10 +283,25 @@ pub(crate) fn dispatch(state: &Arc<AppState>, request: AuthorizedRequestV1) -> R
             }
             .map_err(refused)
         }
-        _ => Err(CompanionRefusalV1 {
-            code: "companion_not_available",
-            message: "This computer cannot do that from the phone yet. Update Maris on it.".into(),
-        }),
+        // Sharing on the link (`items`).
+        CompanionCommandV1::ListShared => super::items::list(state, &request.phone_host_ref).map_err(refused),
+        CompanionCommandV1::FetchShared { item_id } => {
+            super::items::fetch(state, &request.session_pair, &request.phone_host_ref, item_id).map_err(refused)
+        }
+        CompanionCommandV1::ShareText { text, copy_to_clipboard } => {
+            super::items::share_text(state, &request.phone_host_ref, text, *copy_to_clipboard).map_err(refused)
+        }
+        // Files land only whole; this computer's clipboard takes text.
+        CompanionCommandV1::ShareFile { name, mime_type, size, blake3, .. } => super::items::announce(
+            state,
+            &request.session_pair,
+            &request.phone_host_ref,
+            name,
+            mime_type,
+            *size,
+            blake3,
+        )
+        .map_err(refused),
     }
 }
 

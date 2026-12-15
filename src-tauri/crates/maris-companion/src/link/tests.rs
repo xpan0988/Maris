@@ -153,3 +153,29 @@ fn link_messages_keep_their_wire_shape() {
     assert_eq!(refused["type"], "refused");
     assert_eq!(refused["code"], "companion_link_not_proved");
 }
+
+/// A transfer frame carries at most one chunk of real bytes, under a valid
+/// transfer id, and nothing else: a frame that fits the link fits the rule.
+#[test]
+fn transfer_frames_carry_one_bounded_chunk() {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let chunk = |id: &str, bytes: &[u8]| ChunkV1 { transfer_id: id.into(), offset: 0, bytes: STANDARD.encode(bytes) };
+    let full = vec![7u8; TRANSFER_CHUNK_BYTES];
+    assert_eq!(chunk("t-1", &full).decoded().unwrap().len(), TRANSFER_CHUNK_BYTES);
+    assert!(chunk("t-1", &vec![7u8; TRANSFER_CHUNK_BYTES + 1]).decoded().is_none(), "one byte too many");
+    assert!(chunk("t-1", b"").decoded().is_none(), "empty");
+    assert!(chunk("has space", b"x").decoded().is_none(), "a bad transfer id");
+    let malformed = ChunkV1 { transfer_id: "t-1".into(), offset: 0, bytes: "not base64!".into() };
+    assert!(malformed.decoded().is_none());
+
+    // A full chunk, framed as a call, fits a link frame.
+    let call = LinkCallV1 { id: u64::MAX, call: CallV1::Upload(chunk("t-1", &full)) };
+    assert!(serde_json::to_vec(&call).unwrap().len() < MAX_LINK_FRAME_BYTES);
+    let wire = serde_json::to_value(&call).unwrap();
+    assert_eq!(wire["call"]["call"], "upload");
+    let mut extra = wire.clone();
+    extra["call"]["args"]["path"] = "/etc".into();
+    assert!(serde_json::from_value::<LinkCallV1>(extra).is_err(), "an extra field is refused");
+    let download = serde_json::to_value(CallV1::Download(ChunkAtV1 { transfer_id: "t-1".into(), offset: 9 })).unwrap();
+    assert_eq!(download, serde_json::json!({ "call": "download", "args": { "transferId": "t-1", "offset": 9 } }));
+}

@@ -161,8 +161,9 @@ pub(crate) async fn serve(
     logging::write_transfer_line("[pastey companion] event=link_opened");
     state.companion.lock().link_opened(&phone.session_pair, phone.device_key, &phone.phone_host_ref);
     let CarrierStream { reader, mut writer } = stream;
-    let result = serve_calls(state, reader, &mut writer, &phone.session_pair).await;
+    let result = serve_calls(state, reader, &mut writer, &phone.session_pair, &phone.phone_host_ref).await;
     state.companion.lock().link_closed(&phone.session_pair);
+    super::items::link_closed(&phone.session_pair);
     let _ = writer.shutdown().await;
     logging::write_transfer_line("[pastey companion] event=link_closed");
     result
@@ -327,7 +328,13 @@ async fn reconnect(
 /// Answers the phone's calls in order and, while its app session is open,
 /// tells it when the attention list moves. Calls are read on their own task,
 /// so an event never interrupts a half-read call.
-async fn serve_calls(state: &Arc<AppState>, mut reader: Reader, writer: &mut Writer, session_pair: &str) -> AppResult<()> {
+async fn serve_calls(
+    state: &Arc<AppState>,
+    mut reader: Reader,
+    writer: &mut Writer,
+    session_pair: &str,
+    phone_host_ref: &str,
+) -> AppResult<()> {
     let (calls_sender, mut calls) = tokio::sync::mpsc::channel(8);
     let reading = tokio::spawn(async move {
         loop {
@@ -340,6 +347,7 @@ async fn serve_calls(state: &Arc<AppState>, mut reader: Reader, writer: &mut Wri
     });
     let mut tick = tokio::time::interval(ATTENTION_TICK);
     let mut told: Option<String> = None;
+    let mut told_shared: Option<String> = None;
     let result = loop {
         tokio::select! {
             next = calls.recv() => match next {
@@ -370,6 +378,12 @@ async fn serve_calls(state: &Arc<AppState>, mut reader: Reader, writer: &mut Wri
                         break Err(error);
                     }
                 }
+                if let Some(version) = shared_moved(state, session_pair, phone_host_ref, &mut told_shared) {
+                    let event = HostFrameV1::Event { event: LinkEventV1::SharedChanged { version } };
+                    if let Err(error) = write_to(writer, &event).await {
+                        break Err(error);
+                    }
+                }
             }
         }
     };
@@ -386,6 +400,20 @@ fn attention_moved(state: &AppState, session_pair: &str, told: &mut Option<Strin
         return None;
     }
     let version = super::attention::attention(state, now).version;
+    (told.as_deref() != Some(version.as_str())).then(|| {
+        *told = Some(version.clone());
+        version
+    })
+}
+
+/// What this Host holds for the phone and has from it, when an app session
+/// is open and it moved since the phone was last told.
+fn shared_moved(state: &AppState, session_pair: &str, phone_host_ref: &str, told: &mut Option<String>) -> Option<String> {
+    if !state.companion.lock().session_open(session_pair, storage::now_ts()) {
+        *told = None;
+        return None;
+    }
+    let version = super::items::shared_version(state, phone_host_ref)?;
     (told.as_deref() != Some(version.as_str())).then(|| {
         *told = Some(version.clone());
         version
@@ -413,6 +441,14 @@ fn answer(state: &Arc<AppState>, session_pair: &str, call: CallV1) -> Result<ser
                 return companion.issue_step_up_nonce(session_pair, now).map(|nonce| json!({ "nonce": nonce }))
             }
             CallV1::Request(request) => companion.authorize(paths, session_pair, &request, now)?,
+            CallV1::Upload(chunk) => {
+                drop(companion);
+                return super::items::upload(state, session_pair, &chunk);
+            }
+            CallV1::Download(at) => {
+                drop(companion);
+                return super::items::download(state, session_pair, &at);
+            }
         }
     };
     super::dispatch::dispatch(state, authorized)

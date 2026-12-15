@@ -1,6 +1,7 @@
 import { peerAddressProblem } from "../../lib/bridgeAddress";
 import { useEffect, useRef, useState } from "react";
 import type { NearbyDevice, NearbyJoinPending, RoomInfo, RoomItem } from "../../lib/types";
+import { phoneItemAsRoomItem, usePhoneItems } from "./phoneItems";
 import { MessageCard } from "./BridgeWorkspace";
 import { Badge, Dot, EmptyState, Field, Icon, ListRow, Notice, Segmented } from "./ui";
 import { receivedFrom, uniqueNearbyDevices } from "./workspaceViewModel";
@@ -136,22 +137,27 @@ function nearbyDeviceSummary(device: NearbyDevice): string {
 
 type InboxFilter = "all" | "text" | "files";
 
-/** Everything received on this device, across Bridges. */
+/** Everything received on this device, across Bridges and from your
+ * phones. */
 export function InboxScreen({ items, rooms, inboxDir, onRevealInFolder, menuButton }: { items: RoomItem[]; rooms: RoomInfo[]; inboxDir?: string | null; onRevealInFolder?: (path: string) => Promise<void>; menuButton?: React.ReactNode }) {
-  const received = items.filter((item) => item.direction === "incoming").sort((left, right) => right.created_at - left.created_at);
+  const phoneItems = usePhoneItems();
+  const phoneNames = new Map(phoneItems.map((item) => [`companion:${item.itemId}`, item.phoneName]));
+  const received = [...items.filter((item) => item.direction === "incoming"), ...phoneItems.map(phoneItemAsRoomItem)]
+    .sort((left, right) => right.created_at - left.created_at);
+  const from = (item: RoomItem) => phoneNames.get(item.id) ?? receivedFrom(item, rooms.find((room) => room.id === item.room_id));
   const folderTarget = inboxDir ?? received.find((item) => item.saved_path)?.saved_path ?? null;
   const [filter, setFilter] = useState<InboxFilter>("all");
   const filtered = received.filter((item) => filter === "all" || (filter === "text" ? item.payload_type === "text" : item.payload_type === "file"));
   const count = (value: InboxFilter) => value === "all" ? received.length : received.filter((item) => value === "text" ? item.payload_type === "text" : item.payload_type === "file").length;
   return (
     <section className="page">
-      <header className="page-header">{menuButton}<div className="page-header-main"><h1>Inbox</h1><p>Text and files received on this device, from every Bridge.</p></div>
+      <header className="page-header">{menuButton}<div className="page-header-main"><h1>Inbox</h1><p>Text and files received on this device, from every Bridge and your phones.</p></div>
         <div className="page-header-actions"><button type="button" className="btn btn-sm" disabled={!folderTarget || !onRevealInFolder} onClick={() => { if (folderTarget && onRevealInFolder) void onRevealInFolder(folderTarget); }}><Icon name="folder" small />Open folder</button></div></header>
       <div className="page-body"><div className="content stack-lg">
         <Segmented label="Show" value={filter} onChange={setFilter} options={(["all", "text", "files"] as const).map((value) => ({ value, label: `${value === "all" ? "All" : value === "text" ? "Text" : "Files"} ${count(value)}` }))} />
         {filtered.length === 0 ? <EmptyState title="Nothing here yet">Text and files other devices send you appear here.</EmptyState> : <div className="stack-lg">
           {filtered.map((item) => <div key={item.id} className="stack" style={{ gap: 4 }}>
-            <span className="xsmall subtle">From {receivedFrom(item, rooms.find((room) => room.id === item.room_id))}</span>
+            <span className="xsmall subtle">From {from(item)}</span>
             <MessageCard item={item} onRevealInFolder={onRevealInFolder} />
           </div>)}
         </div>}

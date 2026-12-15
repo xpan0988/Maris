@@ -264,7 +264,9 @@ async fn a_phone_pairs_with_the_code_and_acts_only_once_granted() {
     };
     // With the app session open, the Host tells the phone the attention
     // list's version, and the phone reads the same version.
-    let LinkEventV1::AttentionChanged { version } = next_event(&mut stream).await;
+    let LinkEventV1::AttentionChanged { version } = next_event(&mut stream).await else {
+        panic!("the attention list's version comes first");
+    };
     let attention = setup.phone.session.sign_request(&linked.session_pair, "attempt-0", None, CompanionCommandV1::Attention, None);
     let read = value(call(&mut stream, 8, CallV1::Request(attention)).await);
     assert_eq!(read["version"], version.as_str());
@@ -278,9 +280,9 @@ async fn a_phone_pairs_with_the_code_and_acts_only_once_granted() {
         "companion_attempt_repeated",
         "an attempt is answered once"
     );
-    let unwired =
+    let shared =
         setup.phone.session.sign_request(&linked.session_pair, "attempt-2", None, CompanionCommandV1::ListShared, None);
-    assert_eq!(refusal_code(call(&mut stream, 7, CallV1::Request(unwired)).await), "companion_not_available");
+    assert!(value(call(&mut stream, 7, CallV1::Request(shared)).await)["items"].as_array().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -467,4 +469,133 @@ async fn companions_over_a_browser_bridge() {
         _ = phone => {}
         _ = crate::ui_bridge::wait_for_stop() => {}
     }
+}
+
+/// One signed request on the open link, its attempt id named by `id`.
+async fn ask(setup: &Setup, stream: &mut CarrierStream, linked: &LinkedHostV1, id: u64, command: CompanionCommandV1) -> OutcomeV1 {
+    let request = setup.phone.session.sign_request(&linked.session_pair, &format!("share-{id}"), None, command, None);
+    call(stream, id, CallV1::Request(request)).await
+}
+
+/// Sends `bytes` as the announced upload, one chunk at a time; returns the
+/// last answer.
+async fn upload(stream: &mut CarrierStream, first_id: u64, transfer_id: &str, bytes: &[u8]) -> OutcomeV1 {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use maris_companion::link::{ChunkV1, TRANSFER_CHUNK_BYTES};
+    let mut last = None;
+    for (index, chunk) in bytes.chunks(TRANSFER_CHUNK_BYTES).enumerate() {
+        let frame = ChunkV1 {
+            transfer_id: transfer_id.to_owned(),
+            offset: (index * TRANSFER_CHUNK_BYTES) as u64,
+            bytes: STANDARD.encode(chunk),
+        };
+        last = Some(call(stream, first_id + index as u64, CallV1::Upload(frame)).await);
+    }
+    last.unwrap()
+}
+
+/// Sharing on the link, both ways. The phone's text lands here, and on the
+/// clipboard when asked. Its file lands in the Inbox folder only whole and
+/// matching the digest it signed; a chunk out of order, an unknown transfer
+/// or a wrong digest lands nothing. What the desk sends the phone waits
+/// here, the phone is told, and it fetches the text and reads the file
+/// back byte for byte. Forgetting the phone drops what waited for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_phone_and_the_desk_share_text_and_files_on_the_link() {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use maris_companion::link::{ChunkAtV1, ChunkV1, TRANSFER_CHUNK_BYTES};
+    use crate::companion::items;
+    let setup = setup();
+    let host = &setup.host;
+    let (mut stream, linked, _) = granted_link(&setup).await;
+    let phone = storage::list_companion_devices(&host.paths).unwrap()[0].phone_host_ref.clone();
+
+    // Text from the phone, onto this computer's clipboard too.
+    let shared = value(
+        ask(&setup, &mut stream, &linked, 10, CompanionCommandV1::ShareText { text: "From the phone".into(), copy_to_clipboard: true }).await,
+    );
+    assert_eq!(shared["copied"], true, "{shared}");
+    assert_eq!(host.clipboard_for_test(), ["From the phone"]);
+    let desk = items::desk_items(host).unwrap();
+    assert_eq!((desk[0].text.as_deref(), desk[0].phone_name.as_str()), (Some("From the phone"), "Test iPhone"));
+    assert_eq!(desk[0].item.direction, "from_phone");
+
+    // A file: announced with its digest, then its bytes.
+    let bytes: Vec<u8> = (0..300_001u32).map(|index| (index * 7 % 251) as u8).collect();
+    let digest = blake3::hash(&bytes).to_hex().to_string();
+    let announce = |blake3: &str| CompanionCommandV1::ShareFile {
+        name: "Photo.jpg".into(),
+        mime_type: "image/jpeg".into(),
+        size: bytes.len() as u64,
+        blake3: blake3.into(),
+        copy_to_clipboard: false,
+    };
+    let opened = value(ask(&setup, &mut stream, &linked, 11, announce(&digest)).await);
+    assert_eq!(opened["chunkBytes"], TRANSFER_CHUNK_BYTES);
+    let transfer_id = opened["transferId"].as_str().unwrap().to_owned();
+    let stray = ChunkV1 { transfer_id: "not-a-transfer".into(), offset: 0, bytes: STANDARD.encode(b"x") };
+    assert_eq!(refusal_code(call(&mut stream, 12, CallV1::Upload(stray)).await), "companion_transfer_unknown");
+    let ahead = ChunkV1 { transfer_id: transfer_id.clone(), offset: TRANSFER_CHUNK_BYTES as u64, bytes: STANDARD.encode(b"x") };
+    assert_eq!(refusal_code(call(&mut stream, 13, CallV1::Upload(ahead)).await), "companion_command_refused");
+    let landed = value(upload(&mut stream, 20, &transfer_id, &bytes).await);
+    assert_eq!(landed["received"], bytes.len());
+    assert_eq!(landed["item"]["blake3"], digest.as_str());
+    let file = items::desk_items(host).unwrap().into_iter().find(|item| item.item.kind == "file").unwrap();
+    let path = std::path::PathBuf::from(file.path.unwrap());
+    assert!(path.starts_with(&host.paths.inbox_dir), "{path:?}");
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    let again = ChunkV1 { transfer_id: transfer_id.clone(), offset: 0, bytes: STANDARD.encode(&bytes[..10]) };
+    assert_eq!(refusal_code(call(&mut stream, 30, CallV1::Upload(again)).await), "companion_transfer_unknown", "ended");
+
+    // A file whose bytes do not match what was signed lands nothing.
+    let wrong = blake3::hash(b"something else").to_hex().to_string();
+    let opened = value(ask(&setup, &mut stream, &linked, 31, announce(&wrong)).await);
+    let outcome = upload(&mut stream, 40, opened["transferId"].as_str().unwrap(), &bytes).await;
+    assert_eq!(refusal_code(outcome), "companion_command_refused");
+    assert_eq!(items::desk_items(host).unwrap().len(), 2, "nothing more landed");
+
+    // The desk sends the phone text and a file; the phone is told.
+    let picked = setup._root.join("Notes.pdf");
+    std::fs::write(&picked, &bytes[..200_000]).unwrap();
+    items::hold_text(host, &phone, "From the desk").unwrap();
+    let held = items::hold_file(host, &phone, &picked).unwrap();
+    std::fs::remove_file(&picked).unwrap();
+    let listed = value(ask(&setup, &mut stream, &linked, 50, CompanionCommandV1::ListShared).await);
+    loop {
+        if let LinkEventV1::SharedChanged { version } = next_event(&mut stream).await {
+            if version == listed["version"] {
+                break;
+            }
+        }
+    }
+    let waiting: Vec<_> = listed["items"].as_array().unwrap().iter().filter(|item| item["direction"] == "to_phone").cloned().collect();
+    assert_eq!(waiting.len(), 2, "{listed}");
+    assert!(waiting.iter().all(|item| item["fetchedAt"].is_null()));
+
+    // It fetches the text, then reads the file back.
+    let text_id = waiting.iter().find(|item| item["kind"] == "text").unwrap()["itemId"].as_str().unwrap().to_owned();
+    let fetched = value(ask(&setup, &mut stream, &linked, 51, CompanionCommandV1::FetchShared { item_id: text_id }).await);
+    assert_eq!(fetched["text"], "From the desk");
+    let opened = value(ask(&setup, &mut stream, &linked, 52, CompanionCommandV1::FetchShared { item_id: held.item.item_id.clone() }).await);
+    let transfer_id = opened["transferId"].as_str().unwrap().to_owned();
+    let mut read = Vec::new();
+    for id in 53.. {
+        let part = value(call(&mut stream, id, CallV1::Download(ChunkAtV1 { transfer_id: transfer_id.clone(), offset: read.len() as u64 })).await);
+        read.extend(STANDARD.decode(part["bytes"].as_str().unwrap()).unwrap());
+        if part["done"] == true {
+            break;
+        }
+    }
+    assert_eq!(read, &bytes[..200_000]);
+    assert_eq!(blake3::hash(&read).to_hex().as_str(), held.item.blake3);
+    let past = ChunkAtV1 { transfer_id, offset: 0 };
+    assert_eq!(refusal_code(call(&mut stream, 70, CallV1::Download(past)).await), "companion_transfer_unknown");
+    let listed = value(ask(&setup, &mut stream, &linked, 71, CompanionCommandV1::ListShared).await);
+    assert!(listed["items"].as_array().unwrap().iter().filter(|item| item["direction"] == "to_phone").all(|item| item["fetchedAt"].is_i64()));
+
+    // Forgotten, the phone has nothing waiting; what it sent stays.
+    crate::companion::local::forget(host, &phone).unwrap();
+    let left = items::desk_items(host).unwrap();
+    assert!(left.iter().all(|item| item.item.direction == "from_phone") && left.len() == 2);
+    assert!(!host.paths.app_data_dir.join("companion-outbox").join(&held.item.item_id).exists());
 }

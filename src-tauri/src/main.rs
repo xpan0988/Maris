@@ -104,7 +104,7 @@ use crate::{
         list_authorized_search_folders, list_bridge_plan_workspace, list_bridge_workspace_shares,
         list_full_access, list_known_devices, list_managed_runtime_options,
         list_companions, open_companion_pairing, close_companion_pairing, grant_companion,
-        revoke_companion, set_companion_step_up_policy, forget_companion_phone, list_places, remember_place,
+        revoke_companion, set_companion_step_up_policy, forget_companion_phone, list_companion_items, send_text_to_companion, send_file_to_companion, remove_companion_item, list_places, remember_place,
         list_native_agent_capabilities, list_native_invocation_reviews, list_nearby_devices,
         list_received_room_control_events, list_remote_native_agent_capabilities,
         list_remote_shared_workspaces, list_room_items, list_rooms, list_seen_peer_devices,
@@ -147,6 +147,14 @@ impl HostEventSink for TauriHostEventSink {
         self.app_handle
             .emit(event.name, event.payload)
             .map_err(|error| AppError::InvalidInput(format!("failed to emit Host event: {error}")))
+    }
+
+    fn write_clipboard(&self, text: &str) -> AppResult<()> {
+        use tauri_plugin_clipboard_manager::ClipboardExt;
+        self.app_handle
+            .clipboard()
+            .write_text(text.to_owned())
+            .map_err(|error| AppError::InvalidInput(format!("The clipboard could not be written: {error}")))
     }
 }
 
@@ -275,7 +283,7 @@ fn main() {
             grant_companion,
             revoke_companion,
             set_companion_step_up_policy,
-            forget_companion_phone,
+            forget_companion_phone, list_companion_items, send_text_to_companion, send_file_to_companion, remove_companion_item,
             list_places,
             remember_place,
             forget_known_device,

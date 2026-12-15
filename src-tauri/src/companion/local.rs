@@ -138,6 +138,7 @@ pub(crate) fn forget(state: &AppState, phone_host_ref: &str) -> AppResult<Compan
     if !state.companion.lock().forget_phone(&state.paths, phone_host_ref, storage::now_ts()).map_err(refused)? {
         return Err(AppError::NotFound("That phone is not paired with this computer.".into()));
     }
+    super::items::forget_phone(state, phone_host_ref)?;
     companions(state)
 }
 

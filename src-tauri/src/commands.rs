@@ -5152,6 +5152,50 @@ pub fn set_companion_step_up_policy(
     crate::companion::local::set_step_up_policy(&state, &grant_id, policy).map_err(|error| error.message())
 }
 
+/// What paired phones shared with this computer, and what it holds for
+/// them, newest first.
+#[tauri::command]
+pub fn list_companion_items(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<crate::companion::items::DeskSharedItemV1>, String> {
+    crate::companion::items::desk_items(&state).map_err(|error| error.message())
+}
+
+/// "Send to <phone>": text held here until the phone fetches it.
+#[tauri::command]
+pub fn send_text_to_companion(
+    phone_host_ref: String,
+    text: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::companion::items::DeskSharedItemV1, String> {
+    crate::companion::items::hold_text(&state, &phone_host_ref, &text).map_err(|error| error.message())
+}
+
+/// "Send to <phone>": a copy of a file the user picked, held here until
+/// the phone fetches it.
+#[tauri::command]
+pub async fn send_file_to_companion(
+    phone_host_ref: String,
+    path: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::companion::items::DeskSharedItemV1, String> {
+    let state = state.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        let path = resolve_user_path(&path)?;
+        crate::companion::items::hold_file(&state, &phone_host_ref, &path)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.message())
+}
+
+/// Removes a shared item: a held copy goes with it; a received file stays
+/// in the Inbox folder.
+#[tauri::command]
+pub fn remove_companion_item(item_id: String, state: State<'_, Arc<AppState>>) -> Result<bool, String> {
+    crate::companion::items::remove(&state, &item_id).map_err(|error| error.message())
+}
+
 /// Forgets a paired phone: it cannot connect until paired again, and its
 /// grant ends.
 #[tauri::command]

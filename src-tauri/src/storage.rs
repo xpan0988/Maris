@@ -259,6 +259,28 @@ pub fn init_database(paths: &AppPaths) -> AppResult<()> {
             paired_at INTEGER NOT NULL
         );
 
+        -- What a Companion phone shared with this Host (from_phone), and
+        -- what this Host's user holds for it until it fetches (to_phone)
+        -- (src/companion/items.rs). Text is sealed with the master key; a
+        -- received file lands in the Inbox folder, and a held file is kept
+        -- as a copy in app data until it is removed.
+        CREATE TABLE IF NOT EXISTS companion_items (
+            item_id TEXT PRIMARY KEY,
+            phone_host_ref TEXT NOT NULL,
+            direction TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            display_name TEXT,
+            mime_type TEXT,
+            size_bytes INTEGER NOT NULL,
+            blake3 TEXT NOT NULL,
+            sealed TEXT,
+            sealed_nonce TEXT,
+            file_path TEXT,
+            created_at INTEGER NOT NULL,
+            fetched_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_companion_items_phone ON companion_items(phone_host_ref, created_at);
+
         -- The folders this Host's user works in with Agents (Places), most
         -- recently used first, as the desk chose them with its own folder
         -- dialog. A phone names one only by its id (src/places.rs).
@@ -864,6 +886,111 @@ pub(crate) fn companion_device_by_carrier(
         )
         .optional()?;
     Ok(device)
+}
+
+/// One item a Companion phone shared with this Host, or that this Host
+/// holds for it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct StoredCompanionItem {
+    pub(crate) item_id: String,
+    pub(crate) phone_host_ref: String,
+    /// `from_phone` or `to_phone`.
+    pub(crate) direction: String,
+    /// `text` or `file`.
+    pub(crate) kind: String,
+    pub(crate) display_name: Option<String>,
+    pub(crate) mime_type: Option<String>,
+    pub(crate) size_bytes: i64,
+    pub(crate) blake3: String,
+    pub(crate) sealed: Option<String>,
+    pub(crate) sealed_nonce: Option<String>,
+    pub(crate) file_path: Option<String>,
+    pub(crate) created_at: i64,
+    pub(crate) fetched_at: Option<i64>,
+}
+
+const COMPANION_ITEM_COLUMNS: &str = "item_id, phone_host_ref, direction, kind, display_name, mime_type, size_bytes, blake3, \
+     sealed, sealed_nonce, file_path, created_at, fetched_at";
+
+fn companion_item_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredCompanionItem> {
+    Ok(StoredCompanionItem {
+        item_id: row.get(0)?,
+        phone_host_ref: row.get(1)?,
+        direction: row.get(2)?,
+        kind: row.get(3)?,
+        display_name: row.get(4)?,
+        mime_type: row.get(5)?,
+        size_bytes: row.get(6)?,
+        blake3: row.get(7)?,
+        sealed: row.get(8)?,
+        sealed_nonce: row.get(9)?,
+        file_path: row.get(10)?,
+        created_at: row.get(11)?,
+        fetched_at: row.get(12)?,
+    })
+}
+
+pub(crate) fn insert_companion_item(paths: &AppPaths, item: &StoredCompanionItem) -> AppResult<()> {
+    let conn = connection(paths)?;
+    conn.execute(
+        &format!(
+            "INSERT INTO companion_items ({COMPANION_ITEM_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)"
+        ),
+        params![
+            &item.item_id,
+            &item.phone_host_ref,
+            &item.direction,
+            &item.kind,
+            &item.display_name,
+            &item.mime_type,
+            item.size_bytes,
+            &item.blake3,
+            &item.sealed,
+            &item.sealed_nonce,
+            &item.file_path,
+            item.created_at,
+            item.fetched_at,
+        ],
+    )?;
+    Ok(())
+}
+
+/// One phone's items, or every phone's, newest first.
+pub(crate) fn list_companion_items(paths: &AppPaths, phone_host_ref: Option<&str>) -> AppResult<Vec<StoredCompanionItem>> {
+    let conn = connection(paths)?;
+    let mut statement = conn.prepare(&format!(
+        "SELECT {COMPANION_ITEM_COLUMNS} FROM companion_items
+         WHERE ?1 IS NULL OR phone_host_ref = ?1 ORDER BY created_at DESC, item_id"
+    ))?;
+    let items = statement.query_map(params![phone_host_ref], companion_item_row)?.collect::<Result<Vec<_>, _>>()?;
+    Ok(items)
+}
+
+pub(crate) fn companion_item(paths: &AppPaths, item_id: &str) -> AppResult<Option<StoredCompanionItem>> {
+    let conn = connection(paths)?;
+    let item = conn
+        .query_row(
+            &format!("SELECT {COMPANION_ITEM_COLUMNS} FROM companion_items WHERE item_id = ?1"),
+            params![item_id],
+            companion_item_row,
+        )
+        .optional()?;
+    Ok(item)
+}
+
+/// Records that the phone fetched a held item; the first time only.
+pub(crate) fn companion_item_fetched(paths: &AppPaths, item_id: &str, now: i64) -> AppResult<()> {
+    let conn = connection(paths)?;
+    conn.execute(
+        "UPDATE companion_items SET fetched_at = ?2 WHERE item_id = ?1 AND fetched_at IS NULL",
+        params![item_id, now],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn delete_companion_item(paths: &AppPaths, item_id: &str) -> AppResult<bool> {
+    let conn = connection(paths)?;
+    Ok(conn.execute("DELETE FROM companion_items WHERE item_id = ?1", params![item_id])? > 0)
 }
 
 /// Forgets a paired phone and revokes its Companion grants: it can no longer

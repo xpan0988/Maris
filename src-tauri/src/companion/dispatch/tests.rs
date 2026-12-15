@@ -8,9 +8,14 @@ use maris_companion::CommandClassV1;
 use super::*;
 use crate::room_control::runtime_pair_tests::{install_windows_codex, RuntimePairV1};
 
+/// The phone the test's requests come from.
+const PHONE: &str = "host:phone-1";
+
 fn authorized(attempt: &str, state_version: Option<String>, command: CompanionCommandV1) -> AuthorizedRequestV1 {
     AuthorizedRequestV1 {
         grant_id: "grant-1".into(),
+        phone_host_ref: PHONE.into(),
+        session_pair: "pair-1".into(),
         attempt_id: attempt.into(),
         state_version,
         class: command.class(),
@@ -538,15 +543,14 @@ async fn the_phone_works_in_a_folder_another_device_shares() {
     assert_eq!(claude.runs().len(), 2, "it never ran");
 }
 
+/// A command's own refusal reaches the phone as itself.
 #[test]
-fn commands_not_wired_are_refused_plainly() {
+fn an_unknown_task_is_refused_plainly() {
     let root = std::env::temp_dir().join(format!("maris_companion_dispatch_{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&root).unwrap();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let _guard = runtime.enter();
     let host = crate::room_control::runtime_pair_tests::bare_host(&root, "host");
-    let result = dispatch(&host, authorized("a1", None, CompanionCommandV1::ListShared));
-    assert_eq!(code(result), "companion_not_available");
     let result = dispatch(&host, authorized("a2", Some("task:x".into()), CompanionCommandV1::Stop { task_id: "missing".into() }));
     assert_eq!(code(result), "companion_command_refused", "an unknown task is the command's own refusal");
 }

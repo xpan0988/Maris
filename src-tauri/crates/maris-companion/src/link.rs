@@ -36,6 +36,10 @@ pub const COMPANION_ROOM: &str = "maris-companion-link";
 /// The largest frame either side reads on a companion stream.
 pub const MAX_LINK_FRAME_BYTES: usize = 256 * 1024;
 
+/// The most file bytes one `Upload` or `Download` frame carries: base64 of
+/// it fits a frame with room to spare.
+pub const TRANSFER_CHUNK_BYTES: usize = 128 * 1024;
+
 const BINDING_DOMAIN: &[u8] = b"maris-companion-carrier-binding-v1\0";
 const SESSION_PAIR_DOMAIN: &[u8] = b"maris-companion-link-session-v1\0";
 
@@ -134,6 +138,41 @@ pub enum CallV1 {
     StepUpNonce,
     /// One request on the allow-list, signed by the app-session key.
     Request(CompanionRequestV1),
+    /// The next bytes of a file a `ShareFile` request announced, at
+    /// `offset`. The upload id the Host gave is good only on this link,
+    /// while its app session is open, and the whole file is checked against
+    /// the digest the request signed.
+    Upload(ChunkV1),
+    /// Bytes of an item `FetchShared` opened, from `offset`; the same
+    /// limits apply.
+    Download(ChunkAtV1),
+}
+
+/// File bytes at an offset, base64 (at most `TRANSFER_CHUNK_BYTES`).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChunkV1 {
+    pub transfer_id: String,
+    pub offset: u64,
+    pub bytes: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChunkAtV1 {
+    pub transfer_id: String,
+    pub offset: u64,
+}
+
+impl ChunkV1 {
+    /// The bytes, when the frame is well formed and within bounds.
+    pub fn decoded(&self) -> Option<Vec<u8>> {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        if !crate::valid_id(&self.transfer_id) || self.bytes.len() > TRANSFER_CHUNK_BYTES.div_ceil(3) * 4 {
+            return None;
+        }
+        STANDARD.decode(&self.bytes).ok().filter(|bytes| !bytes.is_empty() && bytes.len() <= TRANSFER_CHUNK_BYTES)
+    }
 }
 
 /// What the Host sends on an open link.
@@ -151,6 +190,9 @@ pub enum HostFrameV1 {
 pub enum LinkEventV1 {
     /// The attention list's version moved.
     AttentionChanged { version: String },
+    /// What this Host holds for the phone, or has from it, changed:
+    /// `ListShared` reads it.
+    SharedChanged { version: String },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

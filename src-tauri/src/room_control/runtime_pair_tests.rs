@@ -28,6 +28,7 @@ pub(crate) const ROOM: &str = "room-control-pair";
 #[derive(Default)]
 pub(crate) struct PairEvents {
     transfer: parking_lot::Mutex<Vec<(std::time::Instant, serde_json::Value)>>,
+    clipboard: parking_lot::Mutex<Vec<String>>,
 }
 
 impl PairEvents {
@@ -44,6 +45,15 @@ impl HostEventSink for PairEvents {
                 .push((std::time::Instant::now(), event.payload));
         }
         Ok(())
+    }
+
+    fn write_clipboard(&self, text: &str) -> AppResult<()> {
+        self.clipboard.lock().push(text.to_owned());
+        Ok(())
+    }
+
+    fn clipboard_for_test(&self) -> Vec<String> {
+        self.clipboard.lock().clone()
     }
 }
 

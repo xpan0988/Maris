@@ -731,6 +731,44 @@ export function setCompanionStepUpPolicy(grantId: string, policy: CompanionStepU
   return invoke("set_companion_step_up_policy", { grantId, policy });
 }
 
+/** Text or a file a paired phone shared with this computer (`from_phone`),
+ * or that this computer holds for it until it fetches it (`to_phone`). */
+export interface CompanionSharedItem {
+  itemId: string;
+  direction: "from_phone" | "to_phone";
+  kind: "text" | "file";
+  name?: string | null;
+  mimeType?: string | null;
+  size: number;
+  blake3: string;
+  createdAt: number;
+  fetchedAt?: number | null;
+  phoneHostRef: string;
+  phoneName: string;
+  text?: string | null;
+  path?: string | null;
+}
+
+export function listCompanionItems(): Promise<CompanionSharedItem[]> {
+  return invoke("list_companion_items");
+}
+
+/** Holds text here until the phone fetches it. */
+export function sendTextToCompanion(phoneHostRef: string, text: string): Promise<CompanionSharedItem> {
+  return invoke("send_text_to_companion", { phoneHostRef, text });
+}
+
+/** Holds a copy of the file here until the phone fetches it. */
+export function sendFileToCompanion(phoneHostRef: string, path: string): Promise<CompanionSharedItem> {
+  return invoke("send_file_to_companion", { phoneHostRef, path });
+}
+
+/** Removes an item: a held copy goes with it; a received file stays in the
+ * Inbox folder. */
+export function removeCompanionItem(itemId: string): Promise<boolean> {
+  return invoke("remove_companion_item", { itemId });
+}
+
 /** Forgets a paired phone: it cannot connect until paired again. */
 export function forgetCompanionPhone(phoneHostRef: string): Promise<Companions> {
   return invoke("forget_companion_phone", { phoneHostRef });
