@@ -147,6 +147,27 @@ pub(crate) fn dispatch(state: &Arc<AppState>, request: AuthorizedRequestV1) -> R
         CompanionCommandV1::DecideNative { task_id, review_ref, content_digest, decision } => {
             let mut native = state.native_agents.lock();
             expect(&request, &task_version(&native.task_status(task_id).map_err(refused)?))?;
+            // respond_remote_native_decision, for a run this Host asked
+            // another device for: that device checks it again before its
+            // Agent sees it. Delivery is not application; the task's status
+            // tells what happened.
+            if let Some((bridge_id, _, _)) = native.remote_task(task_id) {
+                drop(native);
+                let decision = match decision {
+                    CompanionDecisionV1::ApproveOnce => NativeDecisionV1::Accept,
+                    CompanionDecisionV1::Deny => NativeDecisionV1::Decline,
+                };
+                super::movement::wait(crate::commands::respond_remote_native_decision_for(
+                    state.clone(),
+                    bridge_id,
+                    task_id.clone(),
+                    review_ref.clone(),
+                    content_digest.clone(),
+                    decision,
+                ))
+                .map_err(refused)?;
+                return state.native_agents.lock().task_status(task_id).map(task_answer).map_err(refused);
+            }
             let decision = NativeAgentDecisionV1 {
                 schema_version: NATIVE_AGENT_PROTOCOL_SCHEMA.into(),
                 decision_id: uuid::Uuid::new_v4().to_string(),

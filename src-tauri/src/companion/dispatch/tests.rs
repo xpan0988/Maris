@@ -550,3 +550,90 @@ fn commands_not_wired_are_refused_plainly() {
     let result = dispatch(&host, authorized("a2", Some("task:x".into()), CompanionCommandV1::Stop { task_id: "missing".into() }));
     assert_eq!(code(result), "companion_command_refused", "an unknown task is the command's own refusal");
 }
+
+/// When Codex on Windows, in a run the Mac asked for, waits for approval,
+/// the Mac's phone sees it in Attention and answers it as the Mac's user:
+/// only as it read the run, and Windows gives the answer to Codex.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_phone_answers_an_approval_of_a_run_on_another_device() {
+    use crate::native_agent::NativeAgentTaskStateV1;
+    use crate::room_control::runtime_pair_tests::ROOM;
+    use maris_companion::{NativeDecisionV1 as CompanionDecisionV1, PlaceRefV1};
+    let pair = RuntimePairV1::new().await;
+    let codex = install_windows_codex(&pair);
+    pair.windows.runtime.native_agents.lock().use_codex_for_test(&codex.program);
+    pair.windows_shares(&codex, true, true).await;
+    codex.asks_approval();
+    let mac = pair.mac.runtime.clone();
+    let windows_host = pair.windows.host_ref().as_str().to_owned();
+    let call = |attempt: &'static str, version: Option<String>, command: CompanionCommandV1| {
+        let mac = mac.clone();
+        async move { tokio::task::spawn_blocking(move || dispatch(&mac, authorized(attempt, version, command))).await.unwrap() }
+    };
+
+    let shared = call("d0", None, CompanionCommandV1::SharedWith { bridge_id: ROOM.into(), host_ref: windows_host.clone() })
+        .await
+        .unwrap();
+    let scope = &shared["scopes"][0];
+    let place = PlaceRefV1::Shared {
+        bridge_id: ROOM.into(),
+        host_ref: windows_host.clone(),
+        scope_ref: scope["scope"]["scopeRef"].as_str().unwrap().to_owned(),
+    };
+    let queued = call(
+        "d1",
+        Some(scope["stateVersion"].as_str().unwrap().to_owned()),
+        CompanionCommandV1::NewConversation {
+            place,
+            agent: "codex".into(),
+            text: "Build it".into(),
+            model: None,
+            effort: None,
+            conversation_id: None,
+        },
+    )
+    .await
+    .unwrap();
+    let task_id = queued["status"]["taskId"].as_str().unwrap().to_owned();
+    pair.windows_review_appears(&task_id).await;
+    pair.windows_accepts(&task_id).unwrap();
+
+    // Codex there waits; the Mac's attention list says so, naming Windows.
+    let mut item = Value::Null;
+    for _ in 0..200 {
+        let attention = call("d2", None, CompanionCommandV1::Attention).await.unwrap();
+        if let Some(found) = attention["items"].as_array().unwrap().iter().find(|item| item["kind"] == "approval") {
+            item = found.clone();
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    if item.is_null() {
+        let mac_status = mac.native_agents.lock().task_status(&task_id);
+        let windows_status = pair.windows.runtime.native_agents.lock().task_status(&task_id);
+        panic!("no approval: starts {:?}\nmac {mac_status:?}\nwindows {windows_status:?}", codex.turn_start_lines());
+    }
+    assert_eq!(item["taskId"], task_id.as_str(), "{item}");
+    assert_eq!(item["onHostRef"], windows_host.as_str());
+    assert_eq!(item["agent"], "Codex");
+    let status = call("d3", None, CompanionCommandV1::TaskStatus { task_id: task_id.clone() }).await.unwrap();
+    let review = &status["status"]["nativeDecisions"][0];
+    let decide = || CompanionCommandV1::DecideNative {
+        task_id: task_id.clone(),
+        review_ref: review["reviewRef"].as_str().unwrap().to_owned(),
+        content_digest: review["contentDigest"].as_str().unwrap().to_owned(),
+        decision: CompanionDecisionV1::ApproveOnce,
+    };
+    assert_eq!(code(call("d4", Some("task:other".into()), decide()).await), "companion_state_moved");
+    assert!(codex.approval_answers().is_empty(), "nothing reached Codex");
+    call("d5", Some(item["stateVersion"].as_str().unwrap().to_owned()), decide()).await.unwrap();
+
+    // Windows gives Codex the answer, once, and the run finishes.
+    assert_eq!(pair.mac_task_ends(&task_id).await.state, NativeAgentTaskStateV1::Completed);
+    let answers = codex.approval_answers();
+    assert_eq!(answers.len(), 1, "{answers:?}");
+    assert!(answers[0].contains("accept"), "{answers:?}");
+    let attention = call("d6", None, CompanionCommandV1::Attention).await.unwrap();
+    assert!(!attention["items"].as_array().unwrap().iter().any(|item| item["kind"] == "approval"), "{attention}");
+}

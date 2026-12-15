@@ -297,6 +297,7 @@ pub(crate) struct WindowsCodexV1 {
     pub(crate) workspace: PathBuf,
     turn_starts: PathBuf,
     pub(crate) program: PathBuf,
+    root: PathBuf,
 }
 
 impl Drop for WindowsCodexV1 {
@@ -308,6 +309,19 @@ impl Drop for WindowsCodexV1 {
 }
 
 impl WindowsCodexV1 {
+    /// From now on each turn asks Windows's user to approve `make` before
+    /// it runs, and finishes once answered.
+    pub(crate) fn asks_approval(&self) {
+        std::fs::write(self.root.join("ask-approval"), "").unwrap();
+    }
+
+    /// Each answer Codex received to an approval request.
+    pub(crate) fn approval_answers(&self) -> Vec<String> {
+        std::fs::read_to_string(self.root.join("approval-answers"))
+            .map(|text| text.lines().map(str::to_owned).collect())
+            .unwrap_or_default()
+    }
+
     pub(crate) fn turn_starts(&self) -> usize {
         std::fs::read_to_string(&self.turn_starts)
             .map(|text| text.lines().count())
@@ -346,15 +360,21 @@ if [ "$2" = "--help" ]; then exit 0; fi
 while IFS= read -r line; do
   case "$line" in
     *'"id":1,'*) echo '{{"id":1,"result":{{"userAgent":"Pastey/0.163.0 (fixture)"}}}}' ;;
+    *'"id":2,'*) echo '{{"id":2,"result":{{"thread":{{"id":"{THREAD}"}}}}}}' ;;
     *'"id":6,'*) touch '{lock}'; echo '{{"id":6,"result":{{"thread":{{"id":"{THREAD}"}}}}}}' ;;
     *'"id":7,'*) echo '{{"id":7,"result":{{"data":[{{"id":"{MARKER}","status":"completed"}}]}}}}' ;;
     *'"id":8,'*) echo '{{"id":8,"result":{{"thread":{{"id":"{THREAD}","cwd":"{cwd}"}}}}}}' ;;
     *'"id":9,'*) echo '{{"id":9,"result":{{"data":[{{"id":"{THREAD}","cwd":"{cwd}"}}],"nextCursor":null}}}}' ;;
     *'"method":"model/list"'*) id=$(printf '%s' "$line" | sed -n 's/^{{"id":\([0-9]*\).*/\1/p')
       echo "{{\"id\":$id,\"result\":{{\"data\":[{{\"id\":\"gpt-6-luna\",\"displayName\":\"GPT-6-Luna\",\"description\":\"Fast\",\"hidden\":false,\"isDefault\":false,\"defaultReasoningEffort\":\"low\",\"supportedReasoningEfforts\":[{{\"reasoningEffort\":\"low\",\"description\":\"Fast\"}}]}}],\"nextCursor\":null}}}}" ;;
+    *'"id":"approval-1"'*) printf '%s\n' "$line" >> '{answers}'
+      echo '{{"method":"item/completed","params":{{"threadId":"{THREAD}","turnId":"turn-new","item":{{"type":"agentMessage","id":"m1","text":"done","phase":"final_answer"}}}}}}'
+      echo '{{"method":"turn/completed","params":{{"threadId":"{THREAD}","turn":{{"id":"turn-new","items":[],"status":"completed","error":null}}}}}}' ;;
     *'"id":3,'*) printf '%s\n' "$line" >> '{starts}'
       echo '{{"id":3,"result":{{"turn":{{"id":"turn-new"}}}}}}'
-      if [ ! -f '{hold}' ]; then
+      if [ -f '{ask}' ]; then
+      echo '{{"id":"approval-1","method":"item/commandExecution/requestApproval","params":{{"threadId":"{THREAD}","turnId":"turn-new","itemId":"cmd-1","startedAtMs":1,"command":"make","cwd":"{cwd}"}}}}'
+      elif [ ! -f '{hold}' ]; then
       echo '{{"method":"item/completed","params":{{"threadId":"{THREAD}","turnId":"turn-new","item":{{"type":"agentMessage","id":"m1","text":"continued","phase":"final_answer"}}}}}}'
       echo '{{"method":"turn/completed","params":{{"threadId":"{THREAD}","turn":{{"id":"turn-new","items":[],"status":"completed","error":null}}}}}}'
       fi ;;
@@ -368,6 +388,8 @@ rm -f '{lock}'
         cwd = workspace.display(),
         starts = turn_starts.display(),
         hold = pair.root.join("hold-turns").display(),
+        ask = pair.root.join("ask-approval").display(),
+        answers = pair.root.join("approval-answers").display(),
         interrupts = pair.root.join("interrupts").display(),
     );
     let program = pair.root.join("codex-fixture");
@@ -382,6 +404,7 @@ rm -f '{lock}'
         workspace,
         turn_starts,
         program,
+        root: pair.root.clone(),
     }
 }
 

@@ -7,6 +7,8 @@
 //! - `request`: another device's request waiting for Accept (an executor
 //!   Review, 15 minutes);
 //! - `approval`: a local run waiting for a native approval;
+//! - `approval` also covers a run this Host asked another device for
+//!   (`onHostRef`), whose Agent there waits for this Host's user.
 //! - `finished`, `failed`, `unknown`: a run that ended and that no device
 //!   has opened since, newest first: one this Host ran (with the commands it
 //!   left running), or one it asked another device for (`onHostRef`). Opening it on the phone (`TaskStatus`) or reading it while
@@ -18,7 +20,7 @@
 use serde::Serialize;
 
 use super::dispatch::{review_version, task_version};
-use crate::{host_runtime::HostRuntime as AppState, native_agent::NativeDecisionStateV1};
+use crate::{host_runtime::HostRuntime as AppState, native_agent::{NativeAgentTaskStateV1, NativeDecisionStateV1}};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -102,6 +104,25 @@ pub(crate) fn attention(state: &AppState, now: i64) -> AttentionV1 {
                     })
             })
             .collect();
+        // A run this Host asked another device for, whose Agent there waits
+        // for this Host's user.
+        waiting.extend(native.remote_tasks().into_iter().filter_map(|(_, host_ref, status)| {
+            (status.state == NativeAgentTaskStateV1::Running
+                && status.native_decisions.iter().any(|decision| decision.state == NativeDecisionStateV1::Pending))
+            .then(|| AttentionItemV1 {
+                id: format!("approval:{}", status.task_id),
+                kind: "approval",
+                task_id: status.task_id.clone(),
+                agent: if status.agent_id.contains("claude") { "Claude Code" } else { "Codex" }.to_owned(),
+                place: Some(status.workspace_name.clone()),
+                from_host_ref: None,
+                expires_at: None,
+                ended_at: None,
+                leftover_commands: None,
+                on_host_ref: Some(host_ref),
+                state_version: task_version(&status),
+            })
+        }));
         waiting.sort_by(|a, b| a.task_id.cmp(&b.task_id));
         items.extend(waiting);
         // A run this Host no longer knows has nothing to open; it is left

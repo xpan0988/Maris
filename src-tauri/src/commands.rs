@@ -2062,6 +2062,18 @@ pub async fn respond_remote_native_decision(
     decision: crate::native_agent::NativeDecisionV1,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
+    respond_remote_native_decision_for(state.inner().clone(), room_id, task_id, review_ref, content_digest, decision).await
+}
+
+/// `respond_remote_native_decision`, for the desk and for a Companion.
+pub(crate) async fn respond_remote_native_decision_for(
+    state: Arc<AppState>,
+    room_id: String,
+    task_id: String,
+    review_ref: String,
+    content_digest: String,
+    decision: crate::native_agent::NativeDecisionV1,
+) -> Result<(), String> {
     let target_host_ref = state
         .native_agents
         .lock()
@@ -2076,7 +2088,7 @@ pub async fn respond_remote_native_decision(
     let binding = session.binding().clone();
     // The executing Host accepts a decision only from the device key that
     // requested the task, proven in this exact session.
-    present_device_identity_over(state.inner().clone(), &binding)
+    present_device_identity_over(state.clone(), &binding)
         .await
         .map_err(|error| error.message())?;
     let request = crate::native_agent::NativeAgentDecisionV1 {
@@ -2102,7 +2114,7 @@ pub async fn respond_remote_native_decision(
     )
     .map_err(|error| error.message())?;
     crate::room_control::send_room_control_event(
-        state.inner().clone(),
+        state.clone(),
         &room_id,
         event,
         Some(crate::room_control::selected_peer_route(
