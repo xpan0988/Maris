@@ -8,26 +8,58 @@
 
 /* Begin PBXBuildFile section */
 		3488506AE4B6DCA7581125EE /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C646AB46D24360ED75D11710 /* Metal.framework */; };
+		3E05C47FE412274B93639937 /* MarisNotices.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D3AF4C221E5F43AD98ED5EF2 /* MarisNotices.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		4C8C6749D69B6F304A767937 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1E403D0DC590BB94934E2DB1 /* SystemConfiguration.framework */; };
 		53A70D82C8379D365C50C412 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 70C78A6F7AAA557C2EF7C90D /* assets */; };
 		57E045CE0D3AF8BE5A9AE5EC /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 992CC8068E542D29646CBB08 /* MetalKit.framework */; };
+		6106D85A12C7D3A7E02AD824 /* libapp.a in Resources */ = {isa = PBXBuildFile; fileRef = AD9A14E86E49E4D25FAED3B8 /* libapp.a */; };
 		732FDD1B4D68CB9B3380E503 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F51BDD6D290FA21449E3FD78 /* Assets.xcassets */; };
+		73FD0F42FA0E3CD3B54AB791 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 120BF3236CF3BE543F4A28E4 /* NotificationService.swift */; };
 		86B3EF4F17A0DBEBEA50A6CF /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8E322D3BEBFE15FBDBF46486 /* WebKit.framework */; };
+		8DB07E30E4AD128280A4EFCD /* libresolv.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = F79106E3776858CBB2CCD1F3 /* libresolv.tbd */; };
 		91E7C860C0DDE97ED8E2BFEB /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = DBC18AAA940CA53ED7914DCE /* libapp.a */; };
 		A9413D3C51535C80B5CE0171 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 30C4775BB6B679AF0AC85505 /* CoreGraphics.framework */; };
 		B1846AEBC020DE06B12D995C /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EDE336D999916A7A4CF5F946 /* Security.framework */; };
-		37667EFA632AE1D894CF6BC4 /* libresolv.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 13A5112B6273404A411B36A8 /* libresolv.tbd */; };
-		099FDAA1E402A17F00EAEFC2 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1A4A2D385390A4F73BC25AB /* SystemConfiguration.framework */; };
 		BE8A373CFE761E9110606FB7 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E009C3D64BA5D04588A70F62 /* QuartzCore.framework */; };
 		C1EAB4DC4D82584237C353DD /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3ABFB0C386714977B5A8B71B /* UIKit.framework */; };
 		D19FCD1B305AE7727B87ED2C /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 23A7D490555A52404837AC2F /* LaunchScreen.storyboard */; };
 		F76FED17405EB501D97F5EE9 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = 43420BD50585C70919E9B62F /* main.mm */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		800A9315D571656AE12DA49A /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AF9DE8F3EF3E652598D17AB0 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 6DA6A0CDE512E3E14B59A847;
+			remoteInfo = MarisNotices;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		8050F5F1FEE83398CCCDF305 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				3E05C47FE412274B93639937 /* MarisNotices.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
 		0C810DE8DD1EA266BD2FB376 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		120BF3236CF3BE543F4A28E4 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
+		1E403D0DC590BB94934E2DB1 /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
 		23A7D490555A52404837AC2F /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		271E7D3FEAB05D4773C367E9 /* maris-companion-app_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "maris-companion-app_iOS.entitlements"; sourceTree = "<group>"; };
 		30C4775BB6B679AF0AC85505 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		35C28B858555977942D12C58 /* phone.rs */ = {isa = PBXFileReference; path = phone.rs; sourceTree = "<group>"; };
+		38B4200FD2CDE0190B8265CA /* MarisNotices.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MarisNotices.entitlements; sourceTree = "<group>"; };
+		395A5745B345FBF2344C6AE0 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		3ABFB0C386714977B5A8B71B /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
 		43420BD50585C70919E9B62F /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
 		6F990ECA7A1E6EE93F28E3A3 /* maris-companion-app_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "maris-companion-app_iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -35,14 +67,15 @@
 		74E60E359F7F67F9B4DD8930 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
 		8E322D3BEBFE15FBDBF46486 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
 		992CC8068E542D29646CBB08 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
+		AD9A14E86E49E4D25FAED3B8 /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
 		C646AB46D24360ED75D11710 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
 		CE1231EE9124FBF3FA63271F /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
+		D3AF4C221E5F43AD98ED5EF2 /* MarisNotices.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = MarisNotices.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		DBC18AAA940CA53ED7914DCE /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
 		E009C3D64BA5D04588A70F62 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		EDE336D999916A7A4CF5F946 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
-		13A5112B6273404A411B36A8 /* libresolv.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libresolv.tbd; path = usr/lib/libresolv.tbd; sourceTree = SDKROOT; };
-		E1A4A2D385390A4F73BC25AB /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
 		F51BDD6D290FA21449E3FD78 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		F79106E3776858CBB2CCD1F3 /* libresolv.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libresolv.tbd; path = usr/lib/libresolv.tbd; sourceTree = SDKROOT; };
 		F894A1FC31AF2AB4F3BCE63F /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -57,8 +90,8 @@
 				57E045CE0D3AF8BE5A9AE5EC /* MetalKit.framework in Frameworks */,
 				BE8A373CFE761E9110606FB7 /* QuartzCore.framework in Frameworks */,
 				B1846AEBC020DE06B12D995C /* Security.framework in Frameworks */,
-				37667EFA632AE1D894CF6BC4 /* libresolv.tbd in Frameworks */,
-				099FDAA1E402A17F00EAEFC2 /* SystemConfiguration.framework in Frameworks */,
+				4C8C6749D69B6F304A767937 /* SystemConfiguration.framework in Frameworks */,
+				8DB07E30E4AD128280A4EFCD /* libresolv.tbd in Frameworks */,
 				C1EAB4DC4D82584237C353DD /* UIKit.framework in Frameworks */,
 				86B3EF4F17A0DBEBEA50A6CF /* WebKit.framework in Frameworks */,
 			);
@@ -83,6 +116,7 @@
 				23A7D490555A52404837AC2F /* LaunchScreen.storyboard */,
 				DEFF7FC035CE9113101F25B6 /* Externals */,
 				EA449641B6711775600AE20E /* maris-companion-app_iOS */,
+				8A7CE875E3F012C317C97317 /* MarisNotices */,
 				F6AF10BE76B5122F2E240FA1 /* Sources */,
 				E0CD823EC3B298BDA8A6FAAF /* src */,
 				269C0C5F0CAC8F8D2FE984EA /* Frameworks */,
@@ -95,29 +129,57 @@
 			children = (
 				30C4775BB6B679AF0AC85505 /* CoreGraphics.framework */,
 				DBC18AAA940CA53ED7914DCE /* libapp.a */,
+				F79106E3776858CBB2CCD1F3 /* libresolv.tbd */,
 				C646AB46D24360ED75D11710 /* Metal.framework */,
 				992CC8068E542D29646CBB08 /* MetalKit.framework */,
 				E009C3D64BA5D04588A70F62 /* QuartzCore.framework */,
 				EDE336D999916A7A4CF5F946 /* Security.framework */,
-				13A5112B6273404A411B36A8 /* libresolv.tbd */,
-				E1A4A2D385390A4F73BC25AB /* SystemConfiguration.framework */,
+				1E403D0DC590BB94934E2DB1 /* SystemConfiguration.framework */,
 				3ABFB0C386714977B5A8B71B /* UIKit.framework */,
 				8E322D3BEBFE15FBDBF46486 /* WebKit.framework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
+		7E04298D58634D0E40FB7FFF /* arm64 */ = {
+			isa = PBXGroup;
+			children = (
+				AAC2BEB7953702D1C70E838D /* debug */,
+			);
+			path = arm64;
+			sourceTree = "<group>";
+		};
+		8A7CE875E3F012C317C97317 /* MarisNotices */ = {
+			isa = PBXGroup;
+			children = (
+				395A5745B345FBF2344C6AE0 /* Info.plist */,
+				38B4200FD2CDE0190B8265CA /* MarisNotices.entitlements */,
+				120BF3236CF3BE543F4A28E4 /* NotificationService.swift */,
+			);
+			path = MarisNotices;
+			sourceTree = "<group>";
+		};
 		946E64E96214C38618A6D53B /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				6F990ECA7A1E6EE93F28E3A3 /* maris-companion-app_iOS.app */,
+				D3AF4C221E5F43AD98ED5EF2 /* MarisNotices.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		AAC2BEB7953702D1C70E838D /* debug */ = {
+			isa = PBXGroup;
+			children = (
+				AD9A14E86E49E4D25FAED3B8 /* libapp.a */,
+			);
+			path = debug;
 			sourceTree = "<group>";
 		};
 		DEFF7FC035CE9113101F25B6 /* Externals */ = {
 			isa = PBXGroup;
 			children = (
+				7E04298D58634D0E40FB7FFF /* arm64 */,
 			);
 			path = Externals;
 			sourceTree = "<group>";
@@ -127,6 +189,7 @@
 			children = (
 				74E60E359F7F67F9B4DD8930 /* lib.rs */,
 				CE1231EE9124FBF3FA63271F /* main.rs */,
+				35C28B858555977942D12C58 /* phone.rs */,
 			);
 			name = src;
 			path = ../../src;
@@ -158,9 +221,33 @@
 			path = Sources;
 			sourceTree = "<group>";
 		};
+		"TEMP_8CC99B6B-17B4-424F-9DB0-BD626F74B80D" /* x86_64 */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = x86_64;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		6DA6A0CDE512E3E14B59A847 /* MarisNotices */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F20BB2173CB9366FB7564E0D /* Build configuration list for PBXNativeTarget "MarisNotices" */;
+			buildPhases = (
+				A54C137CAB0519654267F3FA /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MarisNotices;
+			packageProductDependencies = (
+			);
+			productName = MarisNotices;
+			productReference = D3AF4C221E5F43AD98ED5EF2 /* MarisNotices.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		EE41EF889045CF98BC7BFE4A /* maris-companion-app_iOS */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 177646973443D5AEE8D1BB63 /* Build configuration list for PBXNativeTarget "maris-companion-app_iOS" */;
@@ -169,10 +256,12 @@
 				76ED603816E39782D708EC62 /* Sources */,
 				D7A6FCC1887E891C3344E29A /* Resources */,
 				B32A648B3477870A092CEF3E /* Frameworks */,
+				8050F5F1FEE83398CCCDF305 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				62FA1FCF29E26F6CD97D249D /* PBXTargetDependency */,
 			);
 			name = "maris-companion-app_iOS";
 			packageProductDependencies = (
@@ -207,6 +296,7 @@
 			projectRoot = "";
 			targets = (
 				EE41EF889045CF98BC7BFE4A /* maris-companion-app_iOS */,
+				6DA6A0CDE512E3E14B59A847 /* MarisNotices */,
 			);
 		};
 /* End PBXProject section */
@@ -219,6 +309,7 @@
 				732FDD1B4D68CB9B3380E503 /* Assets.xcassets in Resources */,
 				D19FCD1B305AE7727B87ED2C /* LaunchScreen.storyboard in Resources */,
 				53A70D82C8379D365C50C412 /* assets in Resources */,
+				6106D85A12C7D3A7E02AD824 /* libapp.a in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -257,7 +348,23 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A54C137CAB0519654267F3FA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				73FD0F42FA0E3CD3B54AB791 /* NotificationService.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		62FA1FCF29E26F6CD97D249D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 6DA6A0CDE512E3E14B59A847 /* MarisNotices */;
+			targetProxy = 800A9315D571656AE12DA49A /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		2BDF452CDD449FB39A836AB9 /* release */ = {
@@ -378,6 +485,46 @@
 			};
 			name = release;
 		};
+		7A89BAA7854361E7885E0C7D /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = (
+					arm64,
+				);
+				CODE_SIGN_ENTITLEMENTS = MarisNotices/MarisNotices.entitlements;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				INFOPLIST_FILE = MarisNotices/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.localfirst.maris.companion.notices;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = release;
+		};
+		A7B0D1D01CF1229B35D00661 /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = (
+					arm64,
+				);
+				CODE_SIGN_ENTITLEMENTS = MarisNotices/MarisNotices.entitlements;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				INFOPLIST_FILE = MarisNotices/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.localfirst.maris.companion.notices;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = debug;
+		};
 		C3266D9A075654B630F4216B /* debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -458,6 +605,15 @@
 			buildConfigurations = (
 				63B8E9CB557124F1BEADD6C8 /* debug */,
 				2BDF452CDD449FB39A836AB9 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+		F20BB2173CB9366FB7564E0D /* Build configuration list for PBXNativeTarget "MarisNotices" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A7B0D1D01CF1229B35D00661 /* debug */,
+				7A89BAA7854361E7885E0C7D /* release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = debug;

@@ -83,12 +83,25 @@ input:not([type="checkbox"]), textarea {
   width: 100%;
 }
 
-.card { background: var(--surface); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; display: grid; gap: 8px; }
+.card { background: var(--surface); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.card p { overflow-wrap: anywhere; }
+.card .meta { white-space: normal; }
 .card p { margin: 0; }
 .code { font-family: ui-monospace, Menlo, monospace; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
-.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 
 .hint { color: var(--muted); font-size: 14px; margin: 4px; }
 .problem { color: var(--danger); font-size: 14px; margin: 8px 4px; }
 .foot { display: grid; gap: 4px; margin-top: 32px; color: var(--muted); font-size: 13px; text-align: center; }
 .warn { color: var(--warn); }
+
+.stack { display: grid; gap: 2px; min-width: 0; }
+.thread { display: grid; gap: 8px; margin-bottom: 16px; }
+.bubble { background: var(--surface); border-radius: 14px; padding: 10px 12px; max-width: 88%; display: grid; gap: 4px; }
+.bubble p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble.mine { justify-self: end; background: var(--accent); color: var(--accent-text); }
+.result { white-space: pre-wrap; overflow-wrap: anywhere; }
+select { font: inherit; font-size: 16px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; }
+.segments { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.segment { background: var(--surface); border: none; padding: 10px; color: var(--text); }
+.segment.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }

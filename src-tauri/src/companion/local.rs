@@ -15,10 +15,10 @@ use crate::{
     storage,
 };
 
-/// Companions in the product. Off until the phone app ships: without it,
-/// there is nothing to pair. Test builds (the tests and the UI bridge) have
-/// it on.
-const COMPANIONS: bool = false;
+/// Companions in the product: the desk shows them, and a phone running the
+/// Companion app can pair. Turning this off hides them again; test builds
+/// (the tests and the UI bridge) always have them.
+const COMPANIONS: bool = true;
 
 pub(crate) fn companions_available() -> bool {
     COMPANIONS || cfg!(test)

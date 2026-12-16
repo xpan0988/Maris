@@ -237,3 +237,126 @@ async fn a_host_for_the_simulator() {
         }
     }
 }
+
+/// A Host with work for the simulator's app (run by hand, like
+/// `a_host_for_the_simulator`): Windows of a real two-device Bridge, with a
+/// Place, an existing Claude Code session there, a fixture Codex and the
+/// Mac able to ask it for a run. It grants the first phone that enrolls.
+/// Files in `MARIS_SIM_HOST`: it writes `pairing.txt` and `granted.txt`;
+/// creating `request` makes the Mac ask (then `requested.txt`); creating
+/// `ask` makes Codex's next turn wait for an approval; `stop` ends it. It
+/// prints the Agents' runs as they start.
+///
+/// MARIS_SIM_HOST=$TMPDIR/sim-host cargo test --bin pastey -- --ignored --nocapture a_working_host_for_the_simulator
+///
+/// It sends pushes too: run `tools/push-relay` with `--log-only` on
+/// 127.0.0.1 and turn notifications on in the app with that address.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore]
+async fn a_working_host_for_the_simulator() {
+    use crate::native_agent::PairClaudeFixtureV1;
+    use crate::room_control::runtime_pair_tests::{install_windows_codex, RuntimePairV1};
+    let out = std::path::PathBuf::from(std::env::var("MARIS_SIM_HOST").expect("MARIS_SIM_HOST"));
+    let minutes: u64 = std::env::var("MARIS_SIM_MINUTES").ok().and_then(|value| value.parse().ok()).unwrap_or(20);
+    std::fs::create_dir_all(&out).unwrap();
+    for name in ["request", "ask", "stop", "requested.txt", "granted.txt"] {
+        let _ = std::fs::remove_file(out.join(name));
+    }
+    let pair = RuntimePairV1::new().await;
+    let codex = install_windows_codex(&pair);
+    let host = pair.windows.runtime.clone();
+    let claude = PairClaudeFixtureV1::install(&mut host.native_agents.lock(), &codex.workspace);
+    claude.existing_session();
+    {
+        let mut native = host.native_agents.lock();
+        native.use_codex_for_test(&codex.program);
+        native.read_claude_sessions_at_for_test(&claude.config());
+        native.ask_claude_at_for_test(&claude.cli());
+    }
+    pair.windows_shares(&codex, true, true).await;
+    crate::places::remember(&host.paths, codex.workspace.to_str().unwrap()).unwrap();
+    // Pushes, as the app sends them, to the relay the phone turns on.
+    crate::companion::push::start(&host);
+
+    let iroh = IrohCarrier::start_local(connectivity::inbound_sink(&host)).await.unwrap();
+    let card = CarrierCardV1 { direct_addrs: iroh.bound_addrs(), relay_url: None, ..iroh.local_card() };
+    let serving = iroh.clone();
+    connectivity::use_carrier(&host, move |_| serving as Arc<dyn Carrier>);
+    let pairing = open_companion_pairing(&host).unwrap();
+    let mut ticket = parse_ticket(&pairing.ticket, &["iroh"]).unwrap();
+    ticket.card = card;
+    let text = maris_link::wire::encode_ticket(&ticket).unwrap();
+    std::fs::write(out.join("pairing.txt"), format!("{text}\n{}\n", pairing.code)).unwrap();
+    println!("ticket: {text}\ncode: {}", pairing.code);
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(minutes * 60);
+    let mut granted = false;
+    let (mut codex_runs, mut claude_runs) = (0, 0);
+    let mut last_push_view = String::new();
+    while std::time::Instant::now() < deadline && !out.join("stop").exists() {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        if !granted {
+            let waiting = host.companion.lock().pending_enrollments(storage::now_ts());
+            if let Some(waiting) = waiting.first() {
+                println!("granting {}, fingerprint {}", waiting.label, waiting.fingerprint);
+                host.companion
+                    .lock()
+                    .grant(
+                        &host.paths,
+                        &GrantCompanionV1 {
+                            enrollment_id: waiting.enrollment_id.clone(),
+                            expected_fingerprint: waiting.fingerprint.clone(),
+                            step_up_policy: None,
+                            lapse_days: None,
+                            understood: true,
+                        },
+                        storage::now_ts(),
+                    )
+                    .unwrap();
+                granted = true;
+                std::fs::write(out.join("granted.txt"), &waiting.fingerprint).unwrap();
+            }
+        }
+        if out.join("request").exists() {
+            let _ = std::fs::remove_file(out.join("request"));
+            let scope = pair.mac_lists_shares().await.unwrap().scopes[0].scope_ref.clone();
+            let queued = pair.mac_continues(&scope).await.unwrap();
+            pair.windows_review_appears(&queued.task_id).await;
+            println!("the Mac asks: {}", queued.task_id);
+            std::fs::write(out.join("requested.txt"), &queued.task_id).unwrap();
+        }
+        if out.join("ask").exists() {
+            let _ = std::fs::remove_file(out.join("ask"));
+            codex.asks_approval();
+            println!("Codex's next turn waits for an approval");
+        }
+        // What the push sender sees, when it changes.
+        let push_view = {
+            let now = storage::now_ts();
+            let targets = storage::companion_push_targets(&host.paths).unwrap_or_default().len();
+            let open = storage::list_companion_devices(&host.paths)
+                .unwrap_or_default()
+                .iter()
+                .any(|phone| host.companion.lock().phone_session_open(&phone.phone_host_ref, now));
+            let waiting = crate::companion::attention::attention(&host, now).items.len();
+            format!("push targets {targets}, phone open {open}, attention {waiting}")
+        };
+        if push_view != last_push_view {
+            println!("{push_view}");
+            last_push_view = push_view;
+        }
+        for line in codex.turn_start_lines().into_iter().skip(codex_runs) {
+            println!("codex turn: {}", line.chars().take(240).collect::<String>());
+            codex_runs += 1;
+        }
+        for line in claude.runs().into_iter().skip(claude_runs) {
+            println!("claude run: {}", line.chars().take(240).collect::<String>());
+            claude_runs += 1;
+        }
+        let answers = codex.approval_answers();
+        if !answers.is_empty() {
+            std::fs::write(out.join("answers.txt"), answers.join("\n")).unwrap();
+        }
+    }
+}

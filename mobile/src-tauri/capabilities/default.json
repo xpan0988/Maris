@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "The Companion shell's single window.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "maris-native:allow-register-listener", "maris-native:allow-remove-listener"]
 }

@@ -343,7 +343,7 @@ D12 leaves the remaining decisions to judgement. Taken on 2026-12-14:
 
 ## 11. Implementation status
 
-As of 2026-12-14:
+As of 2026-12-16:
 
 **Feasibility**
 - **Signature interoperability (S2, part).** A P-256 key created in the Secure Enclave with CryptoKit on an Apple-silicon Mac signed a message, and `ring` (already Maris's crypto library) verified the DER signature against the key's X9.63 form. The recorded vector is a test in the protocol crate (`a_secure_enclave_signature_verifies`). The macOS sandbox Claude Code runs commands in hides the Secure Enclave, so this ran outside it.
@@ -439,24 +439,50 @@ As of 2026-12-14:
       - on the in-memory carrier, covering pair, not granted, enroll, grant, unlock, read, confirm (unconfirmed, confirmed, a stranger's key), share text and a file, be told and fetch text and a file, reconnect, and another phone's keys refused;
       - on the production iroh carrier between two endpoints on this machine: pair, enroll, unlock, and come back.
     - The app itself in the simulator, against a Host (`a_host_for_the_simulator`, an ignored test that serves one over iroh on loopback). The user's steps were driven in the UI: pair with the ticket and code, then Unlock. The Host showed the fingerprint the phone showed, and the harness granted it as the desk's user would. "Hello from the desk" was fetched, the phone's text reached the Host, and the pairing survived a restart.
-  - **Not done:**
-    - QR scanning: the ticket is pasted for now.
-    - The Keychain and the Secure Enclave key: these need a device.
-    - Push registration in the app and the notification service extension.
-    - Conversations and Direct actions on the phone.
-- **The desk: Settings → Devices & trust → Companions** (`src-tauri/src/companion/local.rs`, `CompanionsSettings.tsx`). The local commands (`list_companions`, `open_companion_pairing`, `close_companion_pairing`, `grant_companion`, `revoke_companion`, `set_companion_step_up_policy`, `forget_companion_phone`) are the only way a grant is made, changed or ended. **Pair a phone…** shows the ticket as a QR code (SVG drawn on the Host with the `qrcode` crate, SVG only) beside the 8-digit code, which is typed on the phone and never in the QR code. A paired phone is listed as Connected; once it asks, a Review opens the consent dialog. It says what the phone can and cannot do and shows its Companion key fingerprint to compare. It also offers the Face ID choices (Direct on by default) and an optional lapse after 7, 30 or 90 days unused. Add stays disabled until the fingerprint is confirmed and consent ticked. Each phone then shows Signed in, when added and last used, and what asks for Face ID, with **Face ID…**, **Revoke…** (stays paired) and **Forget…** (must pair again). The section asks every 2 seconds while open. **Off in the product** (`COMPANIONS = false`, as with adding Bridge devices) until the phone app exists, since nothing could pair yet; test builds and the UI bridge have it on. Tests: the desk flow end to end on the in-memory carrier (show the code, the phone pairs and asks, a wrong fingerprint or no consent adds nothing, add, signed in, Face ID, Revoke, Forget), the QR code at the longest ticket a phone accepts, no code shown without internet connectivity, and the consent dialog's disabled Add. Checked in a browser against a real Host with the test phone through the UI bridge (`companions_over_a_browser_bridge`).
-- **`mobile/`**, the Companion app (Tauri 2, iOS project generated under `mobile/src-tauri/gen/apple`): `npm run tauri -- ios build --target aarch64-sim --debug` from `mobile/`. The build succeeds; its last step, exporting the archive, needs signing and fails. Run the app from `gen/apple/build/maris-companion-app_iOS.xcarchive/Products/Applications/Maris.app`. To pair it with a Host on this Mac, run `MARIS_SIM_HOST=<dir> cargo test --bin pastey -- --ignored --nocapture a_host_for_the_simulator` and use the ticket and code it writes to `<dir>/pairing.txt`.
+  - **Not done:** the Keychain and the Secure Enclave key, which need a device.
+- **The app, finished on the simulator** (`mobile/`, `mobile/native`, `mobile/src-tauri/gen/apple/MarisNotices`).
+  - **Native pieces.** A small Tauri plugin of the app's own (`tauri-plugin-maris-native`, Swift on iOS). Only the app's Rust calls it; the page only listens for a tapped notification.
+  - **Scanning.** Pair scans the desk's QR code with the camera. Where there is no camera (the simulator), it reads the code from a photo the user picks. The ticket can still be pasted.
+  - **Conversations.** For each computer: its sessions by Place, a session's recent history, the next turn in it, a new conversation with an Agent in a Place, and a run's status with **Stop**. Each sends the version it read, as §11 above describes for the Host.
+  - **Direct actions.** Accept or Deny another device's request, and Approve once or Deny an Agent's approval, showing its exact content. Where the Host's policy asks, the Companion key confirms the action over the Host's nonce: on a phone, that is the Face ID prompt. A run's screen offers its approval only when the Host's attention list carries it for this phone. A run another device asked for is decided by that device (D8), so the screen says it waits for that device.
+  - **Push in the app.** Settings → Notifications asks iOS for permission, gets the APNs token, and registers it with a relay the user names, which answers a send capability. The app then makes a notification key for each Host and tells it `SetPush` at its next unlock. It tells each Host once, so a target the desk turned off stays off until the phone turns notifications on again, or pairs with that Host again. **Turn off** clears the target on each Host it told. The keys are kept in the App Group folder the extension shares.
+  - **The notification service extension** (`MarisNotices`). It opens the sealed notice with CryptoKit's ChaCha20-Poly1305, under the key of the Host the notice names. Its title is the computer's name and its body the notice's line, worded as `PushNoticeV1::line` words it. A notice it cannot open keeps the relay's text, which says nothing.
+  - **Into the app.** A tapped notification, or a `maris://host/<HostRef>/item/<collapse id>` link, opens that computer. Once it is unlocked, the app opens the request or approval whose collapse id matches; for an item that is gone, it returns to the computer's home and says "That is no longer waiting here." Links work while the app runs (tao's `Opened` event) and on a cold start. tao drops a cold start's link, so the plugin wraps tao's `application:configurationForConnectingSceneSession:options:` to keep it.
+  - **Checked in the simulator,** against a working Host (`a_working_host_for_the_simulator`) and the relay in log-only mode:
+    - a picked photo of the QR code read into the ticket;
+    - sessions and a session's history;
+    - a request from the other device accepted: Codex started its turn there, and the run's screen showed it waiting for approval. Approving it was refused, rightly, since the other device started it; this showed the run screen offering it, now fixed;
+    - notifications turned on, and the Host told on unlock, with the key in the App Group folder;
+    - with the app closed, a new request made the Host send a 428-byte sealed notice to the relay;
+    - a notification shown while the app was open, and opened by a tap, both with the app running and from a cold start;
+    - a link opened with the app running and from a cold start, and a link to an item that is gone.
+  - **What the simulator cannot show:**
+    - **No APNs token.** The simulator's push daemon never answers without Apple's service, so registration is checked with a stand-in token. The app gives up after 30 seconds and says so.
+    - **The extension does not run** for `xcrun simctl push`. Its code was checked on macOS instead: a notice sealed by the Rust protocol opened to "Codex waits for your approval in scheduler · Studio Mac", and a wrong key opened nothing.
+    - So the tap tests carried the Host and item fields that the extension adds.
+  - **Not yet driven in the simulator:** Approve once and Stop on a run the phone started, and a next turn that completes. The harness can't show them:
+    - Its Claude Code fixture speaks only the headless protocol. With no model or effort, a continue on macOS uses the background mechanism, so in the harness it ends `native_agent_outcome_unknown` and never runs. Its own tests and the installed-Claude-Code test cover that path.
+    - A run accepted for another device holds the folder until it ends, so a second Codex run there is refused.
+
+    The Host side of each is tested over the link (above).
+  - **Found, not fixed:**
+    - A run this Host accepted for another device is not in `ListSessions`' runs, so the phone cannot see or Stop it there.
+    - A run refused because the folder is busy shows the Host's raw text: "Native capability already has an unresolved invocation for this resource."
+- **The desk: Settings → Devices & trust → Companions** (`src-tauri/src/companion/local.rs`, `CompanionsSettings.tsx`). The local commands (`list_companions`, `open_companion_pairing`, `close_companion_pairing`, `grant_companion`, `revoke_companion`, `set_companion_step_up_policy`, `forget_companion_phone`) are the only way a grant is made, changed or ended. **Pair a phone…** shows the ticket as a QR code (SVG drawn on the Host with the `qrcode` crate, SVG only) beside the 8-digit code, which is typed on the phone and never in the QR code. A paired phone is listed as Connected; once it asks, a Review opens the consent dialog. It says what the phone can and cannot do and shows its Companion key fingerprint to compare. It also offers the Face ID choices (Direct on by default) and an optional lapse after 7, 30 or 90 days unused. Add stays disabled until the fingerprint is confirmed and consent ticked. Each phone then shows Signed in, when added and last used, and what asks for Face ID, with **Face ID…**, **Revoke…** (stays paired) and **Forget…** (must pair again). The section asks every 2 seconds while open. **On in the product** (`COMPANIONS = true`) since the phone app runs. It was off until then, as adding Bridge devices was, since nothing could pair. Tests: the desk flow end to end on the in-memory carrier (show the code, the phone pairs and asks, a wrong fingerprint or no consent adds nothing, add, signed in, Face ID, Revoke, Forget), the QR code at the longest ticket a phone accepts, no code shown without internet connectivity, and the consent dialog's disabled Add. Checked in a browser against a real Host with the test phone through the UI bridge (`companions_over_a_browser_bridge`).
+- **`mobile/`**, the Companion app (Tauri 2, iOS project generated under `mobile/src-tauri/gen/apple`): `npm run tauri -- ios build --target aarch64-sim --debug` from `mobile/`. The build succeeds; its last step, exporting the archive, needs signing and fails, and can leave a stale copy in the archive. Install the app Xcode built, `Build/Products/debug-iphonesimulator/Maris.app` in the project's DerivedData folder.
+  - **The Xcode project.** It comes from `gen/apple/project.yml`, which also declares the extension and both targets' entitlements (push, the App Group). `xcodegen generate` rewrites the app's `Info.plist` without its scene manifest, so restore that file after running it.
+  - **A Host to pair with.** On this Mac, run `MARIS_SIM_HOST=<dir> cargo test --bin pastey -- --ignored --nocapture a_working_host_for_the_simulator`. It writes the ticket and code to `<dir>/pairing.txt`, grants the first phone, and has work to show. `touch <dir>/request` makes the other device ask; `ask` makes the next Codex turn wait for approval. `a_host_for_the_simulator` is the bare Host.
+  - **Push.** Run `tools/push-relay serve --log-only` on 127.0.0.1 and turn notifications on in the app with that address.
 - **`tools/push-relay`**, the push relay (above): `new-secret`, then `serve` with the APNs key or `--log-only`.
 - **`tools/companion-ios-probe`**, the S1 probe: `listen` on the Mac, `dial <id> <relay|-> [addrs] [--runs N] [--relay-only]` from the simulator, CSV out.
 - **Executor Review wait 2 → 15 minutes** (`INVOCATION_REVIEW_TTL_SECONDS`), with the Layer 5 doc and the changelog updated.
 
 **Next, in order**
-1. Finish the iOS app on the simulator, then turn on `COMPANIONS`:
-   - QR scanning of the ticket;
-   - conversations (read, send a turn, continue), and Direct actions with their step-up;
-   - push registration through the relay, and a notification service extension that opens the sealed notice, exercised with `xcrun simctl push`;
-   - the deep link to an item.
-2. With an iPhone and the Apple Developer Program: the Keychain and the Secure Enclave key behind Face ID (S2), APNs delivery through the relay (S3), TestFlight, and the probe on Wi-Fi and cellular.
+1. With an iPhone and the Apple Developer Program:
+   - the Keychain and the Secure Enclave key behind Face ID (S2);
+   - APNs delivery through the relay, with the extension opening a real notice (S3);
+   - TestFlight;
+   - the probe on Wi-Fi and cellular.
 
 ## Sources
 

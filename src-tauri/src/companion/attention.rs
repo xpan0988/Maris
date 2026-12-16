@@ -37,6 +37,9 @@ pub(crate) struct AttentionItemV1 {
     /// For a request: the Host that asks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) from_host_ref: Option<String>,
+    /// For a request: that device, as this Host names it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) from_device: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) expires_at: Option<i64>,
     /// For an ended run: when it ended.
@@ -62,11 +65,14 @@ pub(crate) struct AttentionV1 {
 pub(crate) fn attention(state: &AppState, now: i64) -> AttentionV1 {
     let mut items = Vec::new();
     let runs = state.runs.local_runs();
+    // Who asks is named once the Agents' lock is let go.
+    let mut askers = Vec::new();
     {
         let mut native = state.native_agents.lock();
         let mut reviews = native.invocation_reviews(now);
         reviews.sort_by(|a, b| a.expires_at.cmp(&b.expires_at).then_with(|| a.task_id.cmp(&b.task_id)));
         for review in reviews {
+            askers.push((items.len(), review.bridge_id.clone(), review.peer_host_ref.clone()));
             items.push(AttentionItemV1 {
                 id: format!("request:{}", review.task_id),
                 kind: "request",
@@ -74,6 +80,7 @@ pub(crate) fn attention(state: &AppState, now: i64) -> AttentionV1 {
                 agent: review.capability_display_name.clone(),
                 place: review.shared_folder.clone(),
                 from_host_ref: Some(review.peer_host_ref.clone()),
+                from_device: None,
                 expires_at: Some(review.expires_at),
                 ended_at: None,
                 leftover_commands: None,
@@ -96,6 +103,7 @@ pub(crate) fn attention(state: &AppState, now: i64) -> AttentionV1 {
                         agent,
                         place: Some(place),
                         from_host_ref: None,
+                        from_device: None,
                         expires_at: None,
                         ended_at: None,
                         leftover_commands: None,
@@ -116,6 +124,7 @@ pub(crate) fn attention(state: &AppState, now: i64) -> AttentionV1 {
                 agent: if status.agent_id.contains("claude") { "Claude Code" } else { "Codex" }.to_owned(),
                 place: Some(status.workspace_name.clone()),
                 from_host_ref: None,
+                from_device: None,
                 expires_at: None,
                 ended_at: None,
                 leftover_commands: None,
@@ -136,6 +145,7 @@ pub(crate) fn attention(state: &AppState, now: i64) -> AttentionV1 {
                 agent: run.agent,
                 place: Some(run.place),
                 from_host_ref: None,
+                from_device: None,
                 expires_at: None,
                 ended_at: Some(run.ended_at),
                 leftover_commands: (run.leftover_commands > 0).then_some(run.leftover_commands),
@@ -143,6 +153,9 @@ pub(crate) fn attention(state: &AppState, now: i64) -> AttentionV1 {
                 state_version: task_version(&status),
             })
         }));
+    }
+    for (index, bridge_id, host_ref) in askers {
+        items[index].from_device = Some(super::shared::device_label(state, &bridge_id, &host_ref));
     }
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"maris-companion-attention-v1\0");

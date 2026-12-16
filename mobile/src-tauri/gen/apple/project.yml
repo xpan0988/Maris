@@ -53,8 +53,14 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         CFBundleShortVersionString: 0.1.0
         CFBundleVersion: "0.1.0"
+    # xcodegen writes these files from the properties here.
     entitlements:
       path: maris-companion-app_iOS/maris-companion-app_iOS.entitlements
+      properties:
+        # Push (§7.5); a release build is signed for production.
+        aps-environment: development
+        # The notification extension reads the notification keys there.
+        com.apple.security.application-groups: [group.dev.localfirst.maris.companion]
     scheme:
       environmentVariables:
         RUST_BACKTRACE: full
@@ -70,6 +76,8 @@ targets:
         EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
       groups: [app]
     dependencies:
+      # Opens sealed notices (push).
+      - target: MarisNotices
       - framework: libapp.a
         embed: false
       - sdk: CoreGraphics.framework
@@ -89,3 +97,26 @@ targets:
         outputFiles:
           - $(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a
           - $(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a
+  MarisNotices:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: MarisNotices
+    info:
+      path: MarisNotices/Info.plist
+      properties:
+        CFBundleDisplayName: Maris notices
+        CFBundleShortVersionString: 0.1.0
+        CFBundleVersion: "0.1.0"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    entitlements:
+      path: MarisNotices/MarisNotices.entitlements
+      properties:
+        com.apple.security.application-groups: [group.dev.localfirst.maris.companion]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.localfirst.maris.companion.notices
+        ARCHS: [arm64]
+        EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64

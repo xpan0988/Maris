@@ -8,16 +8,26 @@
 //!   signature here would be a Face ID prompt there.
 //! - **Links.** One per Host, dialed when the user unlocks it, with the
 //!   Host's events sent on to the screens as `host-event`.
+//! - **Push.** Turned on with a relay (§7.5): the relay's send capability
+//!   for this phone's token, and one notification key per Host, which the
+//!   notification extension reads from the folder they share. Each Host is
+//!   told the next time it is unlocked.
+//! - **Links into the app.** A tapped notification, or a `maris://` link,
+//!   becomes the Host and item to open.
 
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
-use maris_companion::{link::LinkEventV1, CompanionCommandV1};
+use maris_companion::{
+    link::LinkEventV1,
+    push::{collapse_id, item_link, new_notification_key, PushTargetV1},
+    CompanionCommandV1,
+};
 use maris_phone::{
     dial::{Dialer, RelaysV1},
     link::parse_ticket,
     AppSessionV1, CompanionKey, HostLink, PairedHostV1, PhoneErrorV1, PhoneKeysV1, SoftwareCompanionKey,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::{Mutex, OnceCell};
@@ -25,6 +35,22 @@ use tokio::sync::{Mutex, OnceCell};
 /// How long an app session lasts at most; the screens end it sooner, when
 /// the phone locks or the app stays in the background.
 const SESSION_SECONDS: i64 = 60 * 60;
+
+/// Push, once turned on: where the relay is, its send capability for this
+/// phone, and the Hosts told so far.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PushV1 {
+    relay_url: String,
+    send_capability: String,
+    told: Vec<String>,
+}
+
+/// The file the notification extension opens notices with: each Host's
+/// notification key, by HostRef.
+const NOTICE_KEYS: &str = "notice-keys.json";
+
+type Native = tauri_plugin_maris_native::Native<tauri::Wry>;
 
 struct Connected {
     link: Arc<HostLink>,
@@ -38,6 +64,9 @@ pub struct Phone {
     dialer: OnceCell<Dialer>,
     hosts: std::sync::Mutex<Vec<PairedHostV1>>,
     links: Mutex<HashMap<String, Connected>>,
+    push: std::sync::Mutex<Option<PushV1>>,
+    /// A `maris://` link the system opened the app with, until taken.
+    opened: std::sync::Mutex<Option<String>>,
 }
 
 /// An error the screens show as it is.
@@ -97,6 +126,7 @@ impl Phone {
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
+        let push = std::fs::read(dir.join("push.json")).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
         Ok(Self {
             dir,
             keys,
@@ -104,7 +134,82 @@ impl Phone {
             dialer: OnceCell::new(),
             hosts: std::sync::Mutex::new(hosts),
             links: Mutex::new(HashMap::new()),
+            push: std::sync::Mutex::new(push),
+            opened: std::sync::Mutex::new(None),
         })
+    }
+
+    /// The system opened the app with a link.
+    /// The link the app was last opened with, if the screens have not taken it.
+    fn take_opened(&self) -> Option<String> {
+        let opened = self.opened.lock().expect("not poisoned").take();
+        #[cfg(target_os = "ios")]
+        let opened = opened.or_else(|| tauri_plugin_maris_native::launch::take().filter(|url| url.starts_with("maris://")));
+        opened
+    }
+
+    pub fn opened(&self, url: &str) {
+        if url.starts_with("maris://") {
+            *self.opened.lock().expect("not poisoned") = Some(url.to_owned());
+        }
+    }
+
+    fn save_push(&self, push: Option<&PushV1>) -> Answer<()> {
+        let path = self.dir.join("push.json");
+        let written = match push {
+            Some(push) => std::fs::write(&path, serde_json::to_vec(push).expect("serializes")),
+            None => std::fs::remove_file(&path).or_else(|error| if error.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(error) }),
+        };
+        written.map_err(|error| problem("phone_storage", error.to_string()))
+    }
+
+    /// The notification keys the extension reads, by HostRef.
+    fn notice_keys(app: &AppHandle) -> Answer<(PathBuf, HashMap<String, String>)> {
+        let folder = app.state::<Native>().shared_folder().map_err(|message| problem("phone_push", message))?;
+        let path = folder.join(NOTICE_KEYS);
+        let keys = std::fs::read(&path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+        Ok((path, keys))
+    }
+
+    fn save_notice_keys(path: &PathBuf, keys: &HashMap<String, String>) -> Answer<()> {
+        std::fs::write(path, serde_json::to_vec(keys).expect("serializes")).map_err(|error| problem("phone_storage", error.to_string()))
+    }
+
+    /// One command to an unlocked Host.
+    async fn call(&self, app: &AppHandle, host_ref: &str, command: CompanionCommandV1, state_version: Option<&str>) -> Answer {
+        let (link, session) = {
+            let mut links = self.links.lock().await;
+            let connected = self.connected(app, &mut links, host_ref).await?;
+            let session = connected
+                .session
+                .clone()
+                .ok_or_else(|| problem("companion_session_required", "Unlock this computer first."))?;
+            (connected.link.clone(), session)
+        };
+        let confirm: Option<&dyn CompanionKey> = session.needs_confirmation(&command).then_some(&self.companion);
+        Ok(link.request(&session, command, state_version, confirm).await?)
+    }
+
+    /// Gives an unlocked Host this phone's push target, with a key of its
+    /// own, unless it was told already.
+    async fn tell_host(&self, app: &AppHandle, host_ref: &str) -> Answer<()> {
+        let Some(push) = self.push.lock().expect("not poisoned").clone() else { return Ok(()) };
+        if push.told.iter().any(|told| told == host_ref) {
+            return Ok(());
+        }
+        let (path, mut keys) = Self::notice_keys(app)?;
+        let key = keys.entry(host_ref.to_owned()).or_insert_with(new_notification_key).clone();
+        Self::save_notice_keys(&path, &keys)?;
+        let target = PushTargetV1 { relay_url: push.relay_url.clone(), send_capability: push.send_capability.clone(), notification_key: key };
+        self.call(app, host_ref, CompanionCommandV1::SetPush { push: Some(target) }, None).await?;
+        let mut current = self.push.lock().expect("not poisoned");
+        if let Some(current) = current.as_mut() {
+            if current.relay_url == push.relay_url && !current.told.iter().any(|told| told == host_ref) {
+                current.told.push(host_ref.to_owned());
+                self.save_push(Some(current))?;
+            }
+        }
+        Ok(())
     }
 
     async fn dialer(&self) -> Answer<&Dialer> {
@@ -203,6 +308,7 @@ pub async fn phone_status(phone: State<'_, Phone>) -> Answer {
         "fingerprint": phone.companion.fingerprint()?,
         "softwareKey": true,
         "hosts": hosts,
+        "push": phone.push.lock().expect("not poisoned").as_ref().map(|push| json!({ "relayUrl": push.relay_url, "told": push.told })),
     }))
 }
 
@@ -224,6 +330,17 @@ pub async fn pair_host(app: AppHandle, phone: State<'_, Phone>, ticket: String, 
         hosts.push(paired.clone());
         phone.save_hosts(&hosts)?;
     }
+    // A new grant there has no push target yet: tell it at the next unlock.
+    // Otherwise a Host is told once, so a target its desk turned off stays off.
+    {
+        let mut push = phone.push.lock().expect("not poisoned");
+        if let Some(push) = push.as_mut() {
+            if push.told.iter().any(|told| told == &paired.host_ref) {
+                push.told.retain(|told| told != &paired.host_ref);
+                phone.save_push(Some(push))?;
+            }
+        }
+    }
     let link = Arc::new(link);
     Phone::forward_events(&app, &paired.host_ref, &link);
     phone.links.lock().await.insert(paired.host_ref.clone(), Connected { link, session: None });
@@ -243,7 +360,11 @@ pub async fn unlock_host(app: AppHandle, phone: State<'_, Phone>, host_ref: Stri
     let session = connected.link.open_session(&phone.keys, &phone.companion, SESSION_SECONDS).await?;
     let opened = json!(session.opened());
     connected.session = Some(Arc::new(session));
-    Ok(opened)
+    drop(links);
+    // Push turned on since this Host was last unlocked: tell it now. Not
+    // being able to is no reason to refuse the unlock.
+    let told = phone.tell_host(&app, &host_ref).await.err().map(|problem| problem.message);
+    Ok(json!({ "session": opened, "pushProblem": told }))
 }
 
 /// Ends every app session: the phone locked, or the app stayed in the
@@ -268,17 +389,7 @@ pub async fn host_call(
 ) -> Answer {
     let command: CompanionCommandV1 =
         serde_json::from_value(command).map_err(|error| problem("phone_bad_command", error.to_string()))?;
-    let (link, session) = {
-        let mut links = phone.links.lock().await;
-        let connected = phone.connected(&app, &mut links, &host_ref).await?;
-        let session = connected
-            .session
-            .clone()
-            .ok_or_else(|| problem("companion_session_required", "Unlock this computer first."))?;
-        (connected.link.clone(), session)
-    };
-    let confirm: Option<&dyn CompanionKey> = session.needs_confirmation(&command).then_some(&phone.companion);
-    Ok(link.request(&session, command, state_version.as_deref(), confirm).await?)
+    phone.call(&app, &host_ref, command, state_version.as_deref()).await
 }
 
 /// Forgets a computer on this phone. It stays paired there until its user
@@ -289,4 +400,108 @@ pub async fn forget_host(phone: State<'_, Phone>, host_ref: String) -> Answer<()
     let mut hosts = phone.hosts.lock().expect("not poisoned");
     hosts.retain(|host| host.host_ref != host_ref);
     phone.save_hosts(&hosts)
+}
+
+/// Reads the QR code a computer shows: its pairing ticket.
+#[tauri::command]
+pub async fn scan_code(app: AppHandle) -> Answer<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<tauri_plugin_maris_native::Native<tauri::Wry>>().scan_code()
+    })
+    .await
+    .map_err(|error| problem("phone_scan", error.to_string()))?
+    .map_err(|message| problem("phone_scan", message))
+}
+
+/// Turns notifications on through a relay: the user allows them, the relay
+/// seals this phone's token, and each unlocked Host is told now, the others
+/// when next unlocked.
+#[tauri::command]
+pub async fn turn_on_push(app: AppHandle, phone: State<'_, Phone>, relay_url: String) -> Answer {
+    let relay_url = relay_url.trim().trim_end_matches('/').to_owned();
+    if !maris_companion::push::relay_url_ok(&relay_url) {
+        return Err(problem("phone_push", "A relay is an https:// address (or http:// on this phone)."));
+    }
+    let native = app.clone();
+    let relay = relay_url.clone();
+    let send_capability = tauri::async_runtime::spawn_blocking(move || native.state::<Native>().register_push(&relay))
+        .await
+        .map_err(|error| problem("phone_push", error.to_string()))?
+        .map_err(|message| problem("phone_push", message))?;
+    let push = PushV1 { relay_url, send_capability, told: Vec::new() };
+    phone.save_push(Some(&push))?;
+    *phone.push.lock().expect("not poisoned") = Some(push);
+    let unlocked: Vec<String> = phone
+        .links
+        .lock()
+        .await
+        .iter()
+        .filter(|(_, connected)| connected.session.is_some() && !connected.link.is_closed())
+        .map(|(host_ref, _)| host_ref.clone())
+        .collect();
+    let mut problems = Vec::new();
+    for host_ref in unlocked {
+        if let Err(found) = phone.tell_host(&app, &host_ref).await {
+            problems.push(json!({ "hostRef": host_ref, "message": found.message }));
+        }
+    }
+    Ok(json!({ "problems": problems }))
+}
+
+/// Turns notifications off: unlocked Hosts are told to stop, the others stop
+/// when their sends find the token gone or the phone tells them later.
+#[tauri::command]
+pub async fn turn_off_push(app: AppHandle, phone: State<'_, Phone>) -> Answer<()> {
+    let told = phone.push.lock().expect("not poisoned").take().map(|push| push.told).unwrap_or_default();
+    phone.save_push(None)?;
+    for host_ref in told {
+        let _ = phone.call(&app, &host_ref, CompanionCommandV1::SetPush { push: None }, None).await;
+    }
+    if let Ok((path, _)) = Phone::notice_keys(&app) {
+        let _ = std::fs::remove_file(path);
+    }
+    Ok(())
+}
+
+/// Where a tapped notification or an opened `maris://` link points, once:
+/// the Host and the item's collapse id.
+#[tauri::command]
+pub async fn take_link(app: AppHandle, phone: State<'_, Phone>) -> Answer {
+    let native = app.clone();
+    let tapped = tauri::async_runtime::spawn_blocking(move || native.state::<Native>().take_tapped())
+        .await
+        .map_err(|error| problem("phone_link", error.to_string()))?;
+    let link = match tapped {
+        Some((host_ref, item_id)) => Some(item_link(&host_ref, &item_id)),
+        None => phone.take_opened(),
+    };
+    Ok(match link.as_deref().and_then(parse_link) {
+        Some((host_ref, collapse)) => json!({ "hostRef": host_ref, "collapseId": collapse }),
+        None => Value::Null,
+    })
+}
+
+/// `maris://host/<HostRef>/item/<collapse id>`.
+fn parse_link(link: &str) -> Option<(String, String)> {
+    let rest = link.strip_prefix("maris://host/")?;
+    let (host_ref, collapse) = rest.split_once("/item/")?;
+    (!host_ref.is_empty() && collapse.len() == 32 && collapse.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .then(|| (host_ref.to_owned(), collapse.to_owned()))
+}
+
+/// The attention or shared item of a Host a link names by collapse id, as
+/// the Host lists it now; none when it is gone.
+#[tauri::command]
+pub async fn find_item(app: AppHandle, phone: State<'_, Phone>, host_ref: String, collapse_id: String) -> Answer {
+    let wanted = collapse_id;
+    let matches = |id: &str| self::collapse_id(&host_ref, id) == wanted;
+    let attention = phone.call(&app, &host_ref, CompanionCommandV1::Attention, None).await?;
+    if let Some(item) = attention["items"].as_array().into_iter().flatten().find(|item| item["id"].as_str().is_some_and(matches)) {
+        return Ok(json!({ "kind": "attention", "item": item }));
+    }
+    let shared = phone.call(&app, &host_ref, CompanionCommandV1::ListShared, None).await?;
+    if let Some(item) = shared["items"].as_array().into_iter().flatten().find(|item| item["itemId"].as_str().is_some_and(matches)) {
+        return Ok(json!({ "kind": "shared", "item": item }));
+    }
+    Ok(Value::Null)
 }

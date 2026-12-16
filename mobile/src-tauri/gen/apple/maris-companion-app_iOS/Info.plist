@@ -57,5 +57,18 @@
 			</array>
 		</dict>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Maris reads the pairing code your computer shows.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>dev.localfirst.maris.companion</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>maris</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>
