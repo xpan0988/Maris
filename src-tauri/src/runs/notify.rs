@@ -69,6 +69,17 @@ pub(crate) struct NeedsYouV1 {
     pub(crate) agent: Option<String>,
     /// Short, shown locally; sent to the program only with details allowed.
     pub(crate) text: String,
+    /// Where a Companion opens it: `maris://host/<HostRef>/item/<id>`, the
+    /// item of the attention list. Identifiers only, so the program gets it
+    /// with or without details.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) link: Option<String>,
+}
+
+/// The link a Companion opens at an attention item of this Host; it names
+/// the item by its collapse id, never by an internal id.
+pub(crate) fn item_link(host_ref: &str, item_id: &str) -> String {
+    maris_companion::push::item_link(host_ref, item_id)
 }
 
 fn title(item: &NeedsYouV1) -> String {
@@ -91,7 +102,10 @@ pub(crate) fn payload(items: &[NeedsYouV1], details: bool) -> String {
             if details {
                 serde_json::to_value(item).unwrap_or_default()
             } else {
-                serde_json::json!({ "kind": item.kind })
+                match &item.link {
+                    Some(link) => serde_json::json!({ "kind": item.kind, "link": link }),
+                    None => serde_json::json!({ "kind": item.kind }),
+                }
             }
         })
         .collect();
@@ -181,12 +195,15 @@ mod tests {
             kind: "failed",
             agent: Some("Claude Code".into()),
             text: "The turn failed.".into(),
+            link: Some(item_link("host:mac", "failed:native-agent:1")),
         }];
         let bare = payload(&items, false);
         assert!(bare.contains("\"count\":1"));
         assert!(bare.contains("\"kind\":\"failed\""));
         assert!(!bare.contains("The turn failed") && !bare.contains("mobile") && !bare.contains("Claude"));
         assert!(bare.contains("grants nothing"));
+        assert!(bare.contains("\"link\":\"maris://host/host:mac/item/"), "where to open it, with or without details");
+        assert!(!bare.contains("native-agent:1"));
         let detailed = payload(&items, true);
         assert!(detailed.contains("The turn failed.") && detailed.contains("\"agent\":\"Claude Code\""));
         assert!(!detailed.contains("native-agent:1"), "internal ids stay local");

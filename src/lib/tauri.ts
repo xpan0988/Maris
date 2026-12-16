@@ -696,6 +696,8 @@ export interface CompanionPhone {
   connected: boolean;
   signedIn: boolean;
   companion?: CompanionGrant;
+  /** The relay its notifications go through, when the phone turned them on. */
+  pushRelay?: string;
 }
 
 export interface WaitingCompanion { enrollmentId: string; phoneHostRef: string; label: string; fingerprint: string; expiresAt: number }
@@ -767,6 +769,12 @@ export function sendFileToCompanion(phoneHostRef: string, path: string): Promise
  * Inbox folder. */
 export function removeCompanionItem(itemId: string): Promise<boolean> {
   return invoke("remove_companion_item", { itemId });
+}
+
+/** Turns a phone's notifications from this computer off; the phone can
+ * turn them on again. */
+export function turnOffCompanionPush(grantId: string): Promise<Companions> {
+  return invoke("turn_off_companion_push", { grantId });
 }
 
 /** Forgets a paired phone: it cannot connect until paired again. */

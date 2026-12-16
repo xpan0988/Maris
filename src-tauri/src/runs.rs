@@ -344,7 +344,7 @@ impl RunsV1 {
 
     /// What a run's end tells the user, if anything. Unless Maris is in
     /// front, the end also waits to be seen.
-    fn ended(&self, ended: &TurnEndedV1) -> Vec<notify::NeedsYouV1> {
+    fn ended(&self, ended: &TurnEndedV1, host_ref: &str) -> Vec<notify::NeedsYouV1> {
         self.told_waits.lock().remove(&ended.task_id);
         let Some(run) = self.local.lock().remove(&ended.task_id) else {
             return Vec::new();
@@ -352,7 +352,9 @@ impl RunsV1 {
         let place = folder_name(&run.workspace);
         let agent = Some(run.provider.name().to_owned());
         let Some((kind, text)) = end_kind(ended) else { return Vec::new() };
-        let mut items = vec![notify::NeedsYouV1 { place: place.clone(), kind, agent: agent.clone(), text: text.to_owned() }];
+        let link = Some(notify::item_link(host_ref, &format!("{kind}:{}", ended.task_id)));
+        let mut items =
+            vec![notify::NeedsYouV1 { place: place.clone(), kind, agent: agent.clone(), text: text.to_owned(), link: link.clone() }];
         let (open, labels) = ended.activity.as_ref().map(|activity| activity.unfinished_commands()).unwrap_or_default();
         self.wait_to_be_seen(EndedRunV1 {
             task_id: ended.task_id.clone(),
@@ -370,6 +372,7 @@ impl RunsV1 {
                 kind: "leftover",
                 agent,
                 text: format!("{open} command(s) it started may still be running{named}. Maris does not stop them."),
+                link,
             });
         }
         items
@@ -453,7 +456,7 @@ pub(crate) fn start_listener(runtime: &Arc<HostRuntime>) {
                     runtime.runs.remote_ended(&ended, status.workspace_name, &status.agent_id, host_ref);
                 }
                 _ => {
-                    let items = runtime.runs.ended(&ended);
+                    let items = runtime.runs.ended(&ended, runtime.local_host_ref.as_str());
                     runtime.runs.tell(items);
                 }
             }
@@ -481,11 +484,12 @@ pub(crate) fn start_listener(runtime: &Arc<HostRuntime>) {
         let items: Vec<notify::NeedsYouV1> = waiting
             .into_iter()
             .filter(|(task_id, _)| told.insert(task_id.clone()))
-            .map(|(_, run)| notify::NeedsYouV1 {
+            .map(|(task_id, run)| notify::NeedsYouV1 {
                 place: folder_name(&run.workspace),
                 kind: "approval",
                 agent: Some(run.provider.name().to_owned()),
                 text: "It waits for an approval only you can give, in Maris or in the Agent.".into(),
+                link: Some(notify::item_link(runtime.local_host_ref.as_str(), &format!("approval:{task_id}"))),
             })
             .collect();
         drop(told);

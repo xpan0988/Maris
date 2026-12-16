@@ -12,6 +12,7 @@ import {
   sendFileToCompanion,
   sendTextToCompanion,
   setCompanionStepUpPolicy,
+  turnOffCompanionPush,
   type CompanionPairing,
   type CompanionPhone,
   type CompanionSharedItem,
@@ -105,11 +106,12 @@ export function CompanionsSettings() {
         leading={<Icon name="device" />}
         title={<>{phone.deviceName}{" "}{phone.signedIn ? <Badge tone="ok">Signed in</Badge> : phone.connected ? <Badge tone="live">Connected</Badge> : null}{phone.companion?.lapsed ? <> <Badge tone="warn">Lapsed</Badge></> : null}</>}
         meta={phone.companion
-          ? `Companion since ${dateLabel(phone.companion.grantedAt)} · ${phone.companion.lastUsedAt ? `last used ${dateLabel(phone.companion.lastUsedAt)}` : "not used yet"} · ${faceIdSummary(phone.companion.stepUpPolicy)}`
+          ? `Companion since ${dateLabel(phone.companion.grantedAt)} · ${phone.companion.lastUsedAt ? `last used ${dateLabel(phone.companion.lastUsedAt)}` : "not used yet"} · ${faceIdSummary(phone.companion.stepUpPolicy)} · ${phone.pushRelay ? `notifications through ${phone.pushRelay}` : "no notifications"}`
           : `Paired ${dateLabel(phone.pairedAt)} · ${waiting.some((asking) => asking.phoneHostRef === phone.phoneHostRef) ? "asks to be your Companion" : "not a Companion: open Maris on it to ask"}`}
         side={<span className="row">
           {phone.companion ? <button type="button" className="btn btn-sm" disabled={pending} onClick={() => setSending(phone)}>Send…</button> : null}
           {phone.companion ? <button type="button" className="btn btn-sm" disabled={pending} onClick={() => setChoosing(phone)}>Face ID…</button> : null}
+          {phone.companion && phone.pushRelay ? <button type="button" className="btn btn-sm" disabled={pending} title="The phone can turn them on again" onClick={() => void act(() => turnOffCompanionPush(phone.companion!.grantId), "Maris could not turn notifications off.")}>Turn off notifications</button> : null}
           {phone.companion ? <button type="button" className="btn btn-danger btn-sm" disabled={pending} onClick={() => setRevoking(phone)}>Revoke…</button> : null}
           <button type="button" className="btn btn-danger btn-sm" disabled={pending} onClick={() => setForgetting(phone)}>Forget…</button>
         </span>}

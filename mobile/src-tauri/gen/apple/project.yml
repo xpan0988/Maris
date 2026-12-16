@@ -77,6 +77,9 @@ targets:
       - sdk: MetalKit.framework
       - sdk: QuartzCore.framework
       - sdk: Security.framework
+      # iroh's network monitoring and DNS (the phone core's carrier).
+      - sdk: SystemConfiguration.framework
+      - sdk: libresolv.tbd
       - sdk: UIKit.framework
       - sdk: WebKit.framework
     preBuildScripts:

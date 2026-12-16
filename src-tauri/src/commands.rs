@@ -1422,6 +1422,7 @@ pub async fn test_notification(state: State<'_, Arc<AppState>>) -> Result<Vec<St
                 kind: "test",
                 agent: None,
                 text: "This is a test. Nothing needs you.".into(),
+                link: None,
             }],
         )
     })
@@ -5150,6 +5151,15 @@ pub fn set_companion_step_up_policy(
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::companion::local::CompanionsV1, String> {
     crate::companion::local::set_step_up_policy(&state, &grant_id, policy).map_err(|error| error.message())
+}
+
+/// Turns a phone's notifications from this computer off.
+#[tauri::command]
+pub fn turn_off_companion_push(
+    grant_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::companion::local::CompanionsV1, String> {
+    crate::companion::local::turn_off_push(&state, &grant_id).map_err(|error| error.message())
 }
 
 /// What paired phones shared with this computer, and what it holds for

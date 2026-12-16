@@ -76,6 +76,8 @@ tauri = { version = "2", features = ["tray-icon", "test"] }
 # Tests only: an in-process relay and path pinning for the shaped two-Host
 # WAN tests (`connectivity/shaped_net.rs`). Not in a normal build.
 iroh = { version = "1.3", default-features = false, features = ["tls-ring", "test-utils", "unstable-custom-transports"] }
+# The phone's side of the Companion, driven against this Host in tests.
+maris-phone = { path = "crates/maris-phone", features = ["iroh"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-codex-sandbox = { path = "crates/windows-codex-sandbox" }

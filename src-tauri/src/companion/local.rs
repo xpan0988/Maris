@@ -50,6 +50,9 @@ pub(crate) struct CompanionPhoneV1 {
     pub(crate) signed_in: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) companion: Option<CompanionGrantViewV1>,
+    /// The relay its notifications go through, when it turned them on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) push_relay: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -90,12 +93,18 @@ pub(crate) fn companions(state: &AppState) -> AppResult<CompanionsV1> {
         let mut companion = state.companion.lock();
         (companion.pending_enrollments(now), companion.connected_phones(now))
     };
+    let relays = super::push::relays(state);
     let phones = storage::list_companion_devices(&state.paths)?
         .into_iter()
-        .map(|device| CompanionPhoneV1 {
+        .map(|device| {
+            let companion = grants.iter().find(|grant| grant.phone_host_ref == device.phone_host_ref).cloned();
+            (device, companion)
+        })
+        .map(|(device, companion)| CompanionPhoneV1 {
             connected: connected.contains_key(&device.phone_host_ref),
             signed_in: connected.get(&device.phone_host_ref).copied().unwrap_or(false),
-            companion: grants.iter().find(|grant| grant.phone_host_ref == device.phone_host_ref).cloned(),
+            push_relay: companion.as_ref().and_then(|grant| relays.get(&grant.grant_id).cloned()),
+            companion,
             phone_host_ref: device.phone_host_ref,
             device_name: device.device_name,
             paired_at: device.paired_at,
@@ -131,6 +140,13 @@ pub(crate) fn revoke(state: &AppState, grant_id: &str) -> AppResult<CompanionsV1
 
 pub(crate) fn set_step_up_policy(state: &AppState, grant_id: &str, policy: StepUpPolicyV1) -> AppResult<CompanionsV1> {
     state.companion.lock().set_step_up_policy(&state.paths, grant_id, policy).map_err(refused)?;
+    companions(state)
+}
+
+/// Turns a phone's notifications from this computer off; the phone can turn
+/// them on again.
+pub(crate) fn turn_off_push(state: &AppState, grant_id: &str) -> AppResult<CompanionsV1> {
+    super::push::turn_off(state, grant_id)?;
     companions(state)
 }
 

@@ -195,6 +195,17 @@ pub enum LinkEventV1 {
     SharedChanged { version: String },
 }
 
+/// What `OpenSession` answers: until when the app session lasts, and the
+/// grant it is under, which a step-up signs over, with the step-up policy
+/// the user set for it at this Host.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionOpenedV1 {
+    pub not_after: i64,
+    pub grant_id: String,
+    pub step_up_policy: crate::StepUpPolicyV1,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum OutcomeV1 {

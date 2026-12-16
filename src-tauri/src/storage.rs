@@ -281,6 +281,20 @@ pub fn init_database(paths: &AppPaths) -> AppResult<()> {
         );
         CREATE INDEX IF NOT EXISTS idx_companion_items_phone ON companion_items(phone_host_ref, created_at);
 
+        -- Where this Host tells a Companion phone that something needs it
+        -- while it is closed (src/companion/push.rs): the relay, the send
+        -- capability the relay sealed, and the phone's notification key,
+        -- sealed with the master key. Set by the phone; one per grant, and
+        -- it ends with the grant.
+        CREATE TABLE IF NOT EXISTS companion_push (
+            grant_id TEXT PRIMARY KEY,
+            relay_url TEXT NOT NULL,
+            send_capability TEXT NOT NULL,
+            sealed_key TEXT NOT NULL,
+            sealed_key_nonce TEXT NOT NULL,
+            set_at INTEGER NOT NULL
+        );
+
         -- The folders this Host's user works in with Agents (Places), most
         -- recently used first, as the desk chose them with its own folder
         -- dialog. A phone names one only by its id (src/places.rs).
@@ -976,6 +990,56 @@ pub(crate) fn companion_item(paths: &AppPaths, item_id: &str) -> AppResult<Optio
         )
         .optional()?;
     Ok(item)
+}
+
+/// Where a Companion phone is told while it is closed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct StoredCompanionPush {
+    pub(crate) grant_id: String,
+    pub(crate) relay_url: String,
+    pub(crate) send_capability: String,
+    pub(crate) sealed_key: String,
+    pub(crate) sealed_key_nonce: String,
+    pub(crate) set_at: i64,
+}
+
+/// Sets a grant's push target, or removes it.
+pub(crate) fn set_companion_push(paths: &AppPaths, grant_id: &str, push: Option<&StoredCompanionPush>) -> AppResult<()> {
+    let conn = connection(paths)?;
+    match push {
+        Some(push) => conn.execute(
+            "INSERT INTO companion_push (grant_id, relay_url, send_capability, sealed_key, sealed_key_nonce, set_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(grant_id) DO UPDATE SET relay_url = ?2, send_capability = ?3, sealed_key = ?4,
+                 sealed_key_nonce = ?5, set_at = ?6",
+            params![grant_id, &push.relay_url, &push.send_capability, &push.sealed_key, &push.sealed_key_nonce, push.set_at],
+        )?,
+        None => conn.execute("DELETE FROM companion_push WHERE grant_id = ?1", params![grant_id])?,
+    };
+    Ok(())
+}
+
+/// Every push target whose grant is not revoked.
+pub(crate) fn companion_push_targets(paths: &AppPaths) -> AppResult<Vec<StoredCompanionPush>> {
+    let conn = connection(paths)?;
+    let mut statement = conn.prepare(
+        "SELECT push.grant_id, push.relay_url, push.send_capability, push.sealed_key, push.sealed_key_nonce, push.set_at
+         FROM companion_push push JOIN companion_grants grants ON grants.grant_id = push.grant_id
+         WHERE grants.revoked_at IS NULL ORDER BY push.grant_id",
+    )?;
+    let targets = statement
+        .query_map([], |row| {
+            Ok(StoredCompanionPush {
+                grant_id: row.get(0)?,
+                relay_url: row.get(1)?,
+                send_capability: row.get(2)?,
+                sealed_key: row.get(3)?,
+                sealed_key_nonce: row.get(4)?,
+                set_at: row.get(5)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(targets)
 }
 
 /// Records that the phone fetched a held item; the first time only.

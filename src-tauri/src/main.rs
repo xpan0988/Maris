@@ -104,7 +104,7 @@ use crate::{
         list_authorized_search_folders, list_bridge_plan_workspace, list_bridge_workspace_shares,
         list_full_access, list_known_devices, list_managed_runtime_options,
         list_companions, open_companion_pairing, close_companion_pairing, grant_companion,
-        revoke_companion, set_companion_step_up_policy, forget_companion_phone, list_companion_items, send_text_to_companion, send_file_to_companion, remove_companion_item, list_places, remember_place,
+        revoke_companion, set_companion_step_up_policy, forget_companion_phone, list_companion_items, send_text_to_companion, send_file_to_companion, remove_companion_item, turn_off_companion_push, list_places, remember_place,
         list_native_agent_capabilities, list_native_invocation_reviews, list_nearby_devices,
         list_received_room_control_events, list_remote_native_agent_capabilities,
         list_remote_shared_workspaces, list_room_items, list_rooms, list_seen_peer_devices,
@@ -223,6 +223,7 @@ fn main() {
             // Run ends: Source access ends with its task, and the user hears
             // what needs them.
             runs::start_listener(&state);
+            companion::push::start(&state);
             let antenna_state = state.clone();
             state.spawn(async move {
                 if discovery::ensure_service(antenna_state.clone())
@@ -283,7 +284,7 @@ fn main() {
             grant_companion,
             revoke_companion,
             set_companion_step_up_policy,
-            forget_companion_phone, list_companion_items, send_text_to_companion, send_file_to_companion, remove_companion_item,
+            forget_companion_phone, list_companion_items, send_text_to_companion, send_file_to_companion, remove_companion_item, turn_off_companion_push,
             list_places,
             remember_place,
             forget_known_device,

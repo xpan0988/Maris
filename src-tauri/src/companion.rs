@@ -39,6 +39,7 @@ mod see;
 mod shared;
 pub(crate) mod items;
 pub(crate) mod link;
+pub(crate) mod push;
 pub(crate) mod local;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -507,6 +508,15 @@ impl CompanionService {
 
     /// Whether an app session is open on this link session now. Events wait
     /// for one: the phone sees nothing without its user.
+    /// Whether a phone has an app session open on any link: then it hears
+    /// what changes there, and needs no push.
+    pub(crate) fn phone_session_open(&self, phone_host_ref: &str, now: i64) -> bool {
+        self.links.values().any(|link| {
+            link.phone_host_ref == phone_host_ref
+                && link.session.as_ref().is_some_and(|session| session.verified.not_after > now)
+        })
+    }
+
     pub(crate) fn session_open(&self, session_pair: &str, now: i64) -> bool {
         self.links
             .get(session_pair)
@@ -516,7 +526,13 @@ impl CompanionService {
 
     /// Opens the phone's app session on this link session. Returns when it
     /// ends here.
-    pub(crate) fn open_app_session(&mut self, paths: &AppPaths, session_pair: &str, proof: &SessionProofV1, now: i64) -> Refusable<i64> {
+    pub(crate) fn open_app_session(
+        &mut self,
+        paths: &AppPaths,
+        session_pair: &str,
+        proof: &SessionProofV1,
+        now: i64,
+    ) -> Refusable<protocol::link::SessionOpenedV1> {
         let link = self.links.get_mut(session_pair).ok_or_else(CompanionRefusalV1::no_link)?;
         Self::spend_nonce(link, &proof.host_nonce)?;
         let grant = Self::active_grant(paths, &link.phone_device_key, now)?;
@@ -532,7 +548,11 @@ impl CompanionService {
                 now,
             },
         )?;
-        let not_after = verified.not_after;
+        let opened = protocol::link::SessionOpenedV1 {
+            not_after: verified.not_after,
+            grant_id: grant.grant_id.clone(),
+            step_up_policy: policy_of(&grant),
+        };
         link.session = Some(AppSession {
             grant_id: grant.grant_id.clone(),
             verified,
@@ -541,7 +561,7 @@ impl CompanionService {
             step_up_nonces: HashMap::new(),
         });
         storage::touch_companion_grant(paths, &grant.grant_id, now).map_err(CompanionRefusalV1::storage)?;
-        Ok(not_after)
+        Ok(opened)
     }
 
     /// A one-shot nonce for one step-up, within an open app session.

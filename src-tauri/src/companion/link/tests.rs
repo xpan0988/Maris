@@ -599,3 +599,111 @@ async fn the_phone_and_the_desk_share_text_and_files_on_the_link() {
     assert!(left.iter().all(|item| item.item.direction == "from_phone") && left.len() == 2);
     assert!(!host.paths.app_data_dir.join("companion-outbox").join(&held.item.item_id).exists());
 }
+
+/// A relay on this machine that records what it is asked to send, and
+/// says a token is gone for the capability `gone`.
+async fn fake_relay() -> (String, Arc<parking_lot::Mutex<Vec<maris_companion::push::RelaySendV1>>>) {
+    use axum::{routing::post, Json, Router};
+    use maris_companion::push::{RelayAnswerV1, RelaySendV1};
+    let received: Arc<parking_lot::Mutex<Vec<RelaySendV1>>> = Arc::default();
+    let recorded = received.clone();
+    let router = Router::new().route(
+        "/v1/send",
+        post(move |Json(send): Json<RelaySendV1>| {
+            let recorded = recorded.clone();
+            async move {
+                let gone = send.send_capability == "gone";
+                recorded.lock().push(send);
+                Json(RelayAnswerV1 { sent: !gone, gone })
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (format!("http://{address}"), received)
+}
+
+/// Push, end to end on this side of the relay. The phone turns it on with a
+/// target the Host checks; nothing is told while its app session is open,
+/// nor what waited before; each new item is told once, sealed so only the
+/// phone's key opens it, at most six a minute; a relay saying the token is
+/// gone ends the target, and so does Revoke.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_closed_phone_is_told_once_per_item_through_its_relay() {
+    use crate::companion::{items, push};
+    use maris_companion::push::{new_notification_key, open_notice, PushTargetV1};
+    let setup = setup();
+    let host = &setup.host;
+    let (relay_url, received) = fake_relay().await;
+    let (mut stream, linked, grant_id) = granted_link(&setup).await;
+    let phone = storage::list_companion_devices(&host.paths).unwrap()[0].phone_host_ref.clone();
+    let key = new_notification_key();
+    let target = |url: &str, capability: &str| PushTargetV1 {
+        relay_url: url.into(),
+        send_capability: capability.into(),
+        notification_key: key.clone(),
+    };
+
+    // Only a secure relay, or one on this machine.
+    let insecure = CompanionCommandV1::SetPush { push: Some(target("http://push.example.org", "cap")) };
+    assert!(!refusal_code(ask(&setup, &mut stream, &linked, 100, insecure).await).is_empty());
+    let on = CompanionCommandV1::SetPush { push: Some(target(&relay_url, "cap")) };
+    assert_eq!(value(ask(&setup, &mut stream, &linked, 101, on).await)["push"], true);
+    let view = crate::companion::local::companions(host).unwrap();
+    assert_eq!(view.phones[0].push_relay.as_deref(), Some(relay_url.trim_start_matches("http://")));
+
+    // While the app is open, the link tells it; no push.
+    items::hold_text(host, &phone, "Waiting before").unwrap();
+    assert!(push::due(host, storage::now_ts()).is_empty());
+    drop(stream);
+    for _ in 0..100 {
+        if !host.companion.lock().phone_session_open(&phone, storage::now_ts()) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    // Closed: what waited already is not told; what comes next is, once.
+    assert!(push::due(host, storage::now_ts()).is_empty(), "what waited is not told");
+    let held = items::hold_text(host, &phone, "For later").unwrap();
+    let due = push::due(host, storage::now_ts());
+    assert_eq!(due.len(), 1);
+    let client = reqwest::Client::new();
+    for outgoing in due {
+        assert!(push::send(host, &client, outgoing).await.unwrap().sent);
+    }
+    assert!(push::due(host, storage::now_ts()).is_empty(), "told once");
+    let sent = received.lock()[0].clone();
+    assert_eq!(sent.send_capability, "cap");
+    assert!(!sent.sealed_notice.contains("shared"), "sealed");
+    let notice = open_notice(&key, &sent.sealed_notice).unwrap();
+    assert_eq!((notice.kind.as_str(), notice.item_id.as_str()), ("shared", format!("shared:{}", held.item.item_id).as_str()));
+    assert_eq!(notice.host_ref, host.local_host_ref.as_str());
+    assert_eq!(sent.collapse_id, maris_companion::push::collapse_id(host.local_host_ref.as_str(), &notice.item_id));
+
+    // A burst: six this minute, the rest the next.
+    for index in 0..8 {
+        items::hold_text(host, &phone, &format!("Burst {index}")).unwrap();
+    }
+    let now = storage::now_ts();
+    assert_eq!(push::due(host, now).len(), 5, "one of the six went a moment ago");
+    assert!(push::due(host, now).is_empty());
+    assert_eq!(push::due(host, now + 61).len(), 3);
+
+    // The relay says the token is gone: the target ends.
+    push::set(host, &grant_id, Some(&target(&relay_url, "gone"))).unwrap();
+    assert!(push::due(host, storage::now_ts()).is_empty(), "a new target starts from what waits");
+    items::hold_text(host, &phone, "Nobody hears this").unwrap();
+    for outgoing in push::due(host, storage::now_ts()) {
+        assert!(push::send(host, &client, outgoing).await.unwrap().gone);
+    }
+    assert!(storage::companion_push_targets(&host.paths).unwrap().is_empty());
+    assert!(crate::companion::local::companions(host).unwrap().phones[0].push_relay.is_none());
+
+    // Revoked, it is told nothing more.
+    push::set(host, &grant_id, Some(&target(&relay_url, "cap"))).unwrap();
+    crate::companion::local::revoke(host, &grant_id).unwrap();
+    assert!(storage::companion_push_targets(&host.paths).unwrap().is_empty());
+}
+
+mod phone_core;

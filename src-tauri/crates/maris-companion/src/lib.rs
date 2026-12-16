@@ -36,6 +36,7 @@
 //! [mobile product definition §7]: ../../../../docs/research/mobile-product-definition.md
 
 pub mod link;
+pub mod push;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use ring::{
@@ -590,6 +591,9 @@ pub enum CompanionCommandV1 {
     /// The phone gives up its own grant here; it can only take authority
     /// away, so it names no state version.
     GiveUpGrant,
+    /// Turns this Host's notifications to the phone on (with where and how
+    /// to reach it) or off. It names no state version.
+    SetPush { push: Option<push::PushTargetV1> },
     // Direct.
     AcceptRequest { review_id: String },
     /// Proposes sending a Place's folder to a device of a Bridge for Codex
@@ -615,7 +619,7 @@ impl CompanionCommandV1 {
             DecideNative { .. } => CommandClassV1::Decide,
             Stop { .. } | Reconcile { .. } | RetryReturn { .. } | SendTurn { .. } | NewConversation { .. }
             | ContinueSession { .. } | AttachSource { .. } | DetachSource { .. } | ContinueWith { .. }
-            | DenyRequest { .. } | GiveUpGrant => CommandClassV1::Act,
+            | DenyRequest { .. } | GiveUpGrant | SetPush { .. } => CommandClassV1::Act,
             AcceptRequest { .. } | ProposeMovement { .. } | ApproveMovement { .. } => CommandClassV1::Direct,
         }
     }
@@ -651,6 +655,7 @@ impl CompanionCommandV1 {
             ContinueWith { .. } => "continue_with",
             DenyRequest { .. } => "deny_request",
             GiveUpGrant => "give_up_grant",
+            SetPush { .. } => "set_push",
             AcceptRequest { .. } => "accept_request",
             ProposeMovement { .. } => "propose_movement",
             ApproveMovement { .. } => "approve_movement",
@@ -665,6 +670,7 @@ impl CompanionCommandV1 {
         let ok = match self {
             Attention | HostStatus | ListPlaces | ListMovements | DevicesAndPermissions | HostConfiguration
             | ListShared | GiveUpGrant => true,
+            SetPush { push } => push.as_ref().is_none_or(push::PushTargetV1::valid),
             ListSessions { place_id } => option_ok(place_id),
             SharedWith { bridge_id, host_ref } => ids_ok(&[bridge_id, host_ref]),
             SessionHistory { session } => session.valid(),

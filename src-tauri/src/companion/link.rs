@@ -435,7 +435,7 @@ fn answer(state: &Arc<AppState>, session_pair: &str, call: CallV1) -> Result<ser
             CallV1::OpenSession(proof) => {
                 return companion
                     .open_app_session(paths, session_pair, &proof, now)
-                    .map(|not_after| json!({ "notAfter": not_after }))
+                    .map(|opened| json!(opened))
             }
             CallV1::StepUpNonce => {
                 return companion.issue_step_up_nonce(session_pair, now).map(|nonce| json!({ "nonce": nonce }))

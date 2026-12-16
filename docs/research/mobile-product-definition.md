@@ -400,15 +400,63 @@ As of 2026-12-14:
     - forgetting the phone drops the held items and keeps what it sent.
 
     The protocol crate checks the chunk bounds and the wire form (16 tests, also in the iOS simulator).
+- **Push: the Host's sender and the relay** (`src-tauri/crates/maris-companion/src/push.rs`, `src-tauri/src/companion/push.rs`, `tools/push-relay`; D5).
+  - **Protocol.** The phone turns push on or off for each Host with `SetPush { push }` (class Act, no state version). `PushTargetV1` holds three things:
+    - the relay's address, which must be `https://`, or `http://` only to the Host's own machine;
+    - the send capability, which is opaque to the Host;
+    - a 32-byte notification key for this Host, kept sealed with the master key.
+
+    A notice (`PushNoticeV1`: kind, Agent, Place name, Host, item id, time; never content) is sealed under that key with ChaCha20-Poly1305 by `seal_notice` and opened on the phone by `open_notice`. The phone's notification extension will use the same code. Its deep link is `maris://host/<HostRef>/item/<collapse id>`. It names the item by its collapse id, a stable hash, so no internal id leaves the Host; the app finds the attention item with that collapse id.
+  - **Host sender.** Every 3 seconds the sender looks for what is new to tell a closed phone:
+    - each item that newly appears in the attention list (`request`, `approval`, `finished`, `failed`, `unknown`, including those of runs on other devices);
+    - each item newly held for that phone (`shared`).
+
+    Each item is told once, with its collapse id. Nothing is sent while the phone has an app session open, because the link tells it then. What waited when push was turned on, or when the Host started, is not sent; nor is anything to a lapsed or revoked grant. At most 6 notices go out a minute; the rest go the next minute. A relay answering `gone` ends the target. The desk shows "notifications through <relay>" on the phone's row, with **Turn off notifications**; the phone can turn them on again. The notify program's payload now carries the same deep link, with or without details, and still no internal id.
+  - **Relay** (`tools/push-relay`). A separate binary. It depends on the protocol crate only, not the Host. `POST /v1/register` seals an APNs token under the relay's secret into a send capability. `POST /v1/send` opens it, and sends APNs an alert with `mutable-content`, the collapse id and a 30-minute expiry. The alert's text is "Something needs you in Maris." until the extension replaces it, and it carries the sealed notice. APNs authentication uses an ES256 provider token from the publisher's .p8 key, renewed every 50 minutes, over HTTP/2. APNs `410` and `BadDeviceToken` are answered `gone`. Bodies are capped at 8 KiB and notices at 2 KiB. The relay logs status lines only. A `--log-only` mode delivers nothing, for trying a Host without Apple keys.
+  - **Tests.**
+    - The protocol crate: a notice opens only with its key and intact, and reads as one line; target validation; stable collapse ids; deep links carry no internal id. 20 tests.
+    - The Host, against a relay on this machine: an insecure target is refused. Nothing is sent while the app is open, nor what waited. A new shared item is sent once, sealed, with its collapse id. A burst is held to six a minute and the rest go a minute later. `gone` ends the target, and Revoke leaves nothing to send to.
+    - The relay: a registered phone is reached with its capability, and the notice is forwarded unread. A capability from another secret, a tampered one, malformed or oversized bodies, and an extra field are refused. `gone` is passed on. The APNs request carries the right endpoint, headers and payload, and a provider token that verifies against the key, kept 50 minutes and then made again.
+    - The binary was also run in log-only mode with `curl`; its log shows no token, capability or content.
+  - **Not verified:** delivery through real APNs. That needs the Apple Developer Program key and an iPhone.
+- **The phone's core and the first iOS app** (`src-tauri/crates/maris-phone`, `mobile/`).
+  - **`maris-phone`** is what the iOS and Android apps share, built on the protocol crates.
+    - Keys: the phone's device identity, its carrier key and its HostRef, derived as a desktop derives its own. A `CompanionKey` trait stands for the hardware key; `SoftwareCompanionKey` stands in for it in tests and the simulator, and says so.
+    - The link: pair with the ticket and code, or reconnect on the pinned key. One task reads the Host's frames, gives each reply to its call and passes each event on. When the link ends every waiting call fails; nothing is sent again by itself.
+    - The app session: enroll; open the session with a certificate the Companion key signs; sign each request with a fresh attempt id and the state version shown. Where the Host's policy asks, the action is confirmed with the Companion key over a one-shot nonce. Files move both ways in 128 KiB chunks, checked against their digest.
+    - The iroh dialer (feature `iroh`): dial only, accept nothing, through n0's relays or the user's own.
+    - It builds for `aarch64-apple-ios-sim`. Its tests pass on macOS and inside the simulator.
+  - **`OpenSession` now answers the grant id and the step-up policy** (`SessionOpenedV1`), so the phone can sign a step-up and knows when to ask for Face ID.
+  - **The app** (`mobile/`, Tauri 2):
+    - Screens: Computers; Pair (ticket and code, showing the fingerprint to compare); for each computer, Unlock, Needs you (an approval opens its exact content, with Approve once and Deny), and Share (send text, open what the desk sent).
+    - Behaviour: app sessions end after 5 minutes in the background. The Host's events refresh the screens.
+    - Storage and keys: keys and paired Hosts are kept in the app's data folder. A software Companion key stands in for Face ID, and the app shows a "Simulator key" note.
+    - Fixes needed to run on iOS 27:
+      - **Scene life cycle.** UIKit stops an app built with the iOS 27 SDK that does not adopt the UIScene life cycle. `Info.ios.plist` declares tao's scene delegate, with multiple scenes allowed, because tao attaches its window to a scene only then.
+      - **Linking.** iroh needs SystemConfiguration and libresolv linked.
+  - **Tests.**
+    - The phone core against this Host's production link handler:
+      - on the in-memory carrier, covering pair, not granted, enroll, grant, unlock, read, confirm (unconfirmed, confirmed, a stranger's key), share text and a file, be told and fetch text and a file, reconnect, and another phone's keys refused;
+      - on the production iroh carrier between two endpoints on this machine: pair, enroll, unlock, and come back.
+    - The app itself in the simulator, against a Host (`a_host_for_the_simulator`, an ignored test that serves one over iroh on loopback). The user's steps were driven in the UI: pair with the ticket and code, then Unlock. The Host showed the fingerprint the phone showed, and the harness granted it as the desk's user would. "Hello from the desk" was fetched, the phone's text reached the Host, and the pairing survived a restart.
+  - **Not done:**
+    - QR scanning: the ticket is pasted for now.
+    - The Keychain and the Secure Enclave key: these need a device.
+    - Push registration in the app and the notification service extension.
+    - Conversations and Direct actions on the phone.
 - **The desk: Settings → Devices & trust → Companions** (`src-tauri/src/companion/local.rs`, `CompanionsSettings.tsx`). The local commands (`list_companions`, `open_companion_pairing`, `close_companion_pairing`, `grant_companion`, `revoke_companion`, `set_companion_step_up_policy`, `forget_companion_phone`) are the only way a grant is made, changed or ended. **Pair a phone…** shows the ticket as a QR code (SVG drawn on the Host with the `qrcode` crate, SVG only) beside the 8-digit code, which is typed on the phone and never in the QR code. A paired phone is listed as Connected; once it asks, a Review opens the consent dialog. It says what the phone can and cannot do and shows its Companion key fingerprint to compare. It also offers the Face ID choices (Direct on by default) and an optional lapse after 7, 30 or 90 days unused. Add stays disabled until the fingerprint is confirmed and consent ticked. Each phone then shows Signed in, when added and last used, and what asks for Face ID, with **Face ID…**, **Revoke…** (stays paired) and **Forget…** (must pair again). The section asks every 2 seconds while open. **Off in the product** (`COMPANIONS = false`, as with adding Bridge devices) until the phone app exists, since nothing could pair yet; test builds and the UI bridge have it on. Tests: the desk flow end to end on the in-memory carrier (show the code, the phone pairs and asks, a wrong fingerprint or no consent adds nothing, add, signed in, Face ID, Revoke, Forget), the QR code at the longest ticket a phone accepts, no code shown without internet connectivity, and the consent dialog's disabled Add. Checked in a browser against a real Host with the test phone through the UI bridge (`companions_over_a_browser_bridge`).
-- **`mobile/`**, the Companion shell (Tauri 2, iOS project generated under `mobile/src-tauri/gen/apple`): `npm run tauri -- ios build --target aarch64-sim --debug` from `mobile/`.
+- **`mobile/`**, the Companion app (Tauri 2, iOS project generated under `mobile/src-tauri/gen/apple`): `npm run tauri -- ios build --target aarch64-sim --debug` from `mobile/`. The build succeeds; its last step, exporting the archive, needs signing and fails. Run the app from `gen/apple/build/maris-companion-app_iOS.xcarchive/Products/Applications/Maris.app`. To pair it with a Host on this Mac, run `MARIS_SIM_HOST=<dir> cargo test --bin pastey -- --ignored --nocapture a_host_for_the_simulator` and use the ticket and code it writes to `<dir>/pairing.txt`.
+- **`tools/push-relay`**, the push relay (above): `new-secret`, then `serve` with the APNs key or `--log-only`.
 - **`tools/companion-ios-probe`**, the S1 probe: `listen` on the Mac, `dial <id> <relay|-> [addrs] [--runs N] [--relay-only]` from the simulator, CSV out.
 - **Executor Review wait 2 → 15 minutes** (`INVOCATION_REVIEW_TTL_SECONDS`), with the Layer 5 doc and the changelog updated.
 
 **Next, in order**
-1. Push sender and relay: tell a closed phone that an approval waits or that something was sent to it.
-2. The iOS app on the shell (turning on `COMPANIONS` when it ships): an iroh dialer for the link and pairing by QR ticket and code, then the Needs you, Hosts and conversation screens. Alongside, without hardware: a notification service extension that decrypts a payload, exercised in the simulator with `xcrun simctl push` (S3 short of APNs).
-3. With an iPhone and the Apple Developer Program: the Secure Enclave key behind Face ID (S2), APNs, TestFlight, and the probe on Wi-Fi and cellular.
+1. Finish the iOS app on the simulator, then turn on `COMPANIONS`:
+   - QR scanning of the ticket;
+   - conversations (read, send a turn, continue), and Direct actions with their step-up;
+   - push registration through the relay, and a notification service extension that opens the sealed notice, exercised with `xcrun simctl push`;
+   - the deep link to an item.
+2. With an iPhone and the Apple Developer Program: the Keychain and the Secure Enclave key behind Face ID (S2), APNs delivery through the relay (S3), TestFlight, and the probe on Wi-Fi and cellular.
 
 ## Sources
 

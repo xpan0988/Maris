@@ -1,0 +1,239 @@
+//! The phone's own core (`maris-phone`, what the iOS and Android apps run)
+//! against this Host's production link handler: once on the in-memory
+//! carrier, once on the production iroh carrier between two endpoints on
+//! this machine.
+
+use maris_companion::link::LinkEventV1;
+use maris_companion::{CompanionCommandV1, StepUpPolicyV1};
+use maris_phone::{
+    dial::{Dialer, RelaysV1},
+    link::{parse_ticket, LinkStreamV1},
+    session::FetchedContentV1,
+    CompanionKey, HostLink, PhoneKeysV1, SoftwareCompanionKey,
+};
+
+use super::*;
+use crate::companion::items;
+use crate::connectivity::{iroh_carrier::IrohCarrier, memory_carrier};
+
+const CORE_KEY: &str = "phone-core-carrier-key";
+
+async fn memory_stream(carrier: &Arc<dyn Carrier>, card: &CarrierCardV1) -> LinkStreamV1 {
+    let link = carrier.connect(card).await.unwrap();
+    let stream = link.open_stream().await.unwrap();
+    LinkStreamV1 { reader: stream.reader, writer: stream.writer }
+}
+
+/// The desk's user grants the waiting enrollment, as the consent dialog
+/// does, checking the fingerprint the phone shows.
+fn grant(host: &AppState, enrollment: &serde_json::Value, companion: &dyn CompanionKey, policy: Option<StepUpPolicyV1>) -> String {
+    host.companion
+        .lock()
+        .grant(
+            &host.paths,
+            &GrantCompanionV1 {
+                enrollment_id: enrollment["enrollmentId"].as_str().unwrap().to_owned(),
+                expected_fingerprint: companion.fingerprint().unwrap(),
+                step_up_policy: policy,
+                lapse_days: None,
+                understood: true,
+            },
+            storage::now_ts(),
+        )
+        .unwrap()
+        .grant_id
+}
+
+/// Everything the app does with a Host, through the phone's core: pair
+/// with the code, enroll, open the app session with the Companion key,
+/// read, share both ways, confirm what the Host's policy asks to confirm,
+/// hear what changed, and come back on the pinned key.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_phone_core_pairs_enrolls_and_works_with_a_real_host() {
+    let setup = setup();
+    let host = &setup.host;
+    let keys = PhoneKeysV1::generate().unwrap();
+    let companion = SoftwareCompanionKey::generate().unwrap();
+    let carrier = setup.network.carrier(CORE_KEY, Arc::new(NoInbound));
+
+    let pairing = open_companion_pairing(host).unwrap();
+    let ticket = parse_ticket(&pairing.ticket, &[memory_carrier::CARRIER]).unwrap();
+    let stream = memory_stream(&carrier, &ticket.card).await;
+    let (link, paired) = HostLink::pair(stream, &ticket, &pairing.code, &keys, CORE_KEY, "Core iPhone").await.unwrap();
+    assert_eq!(paired.host_ref, host.local_host_ref.as_str());
+    assert_eq!(paired.card, ticket.card);
+    let phone = storage::list_companion_devices(&host.paths).unwrap()[0].phone_host_ref.clone();
+    assert_eq!(phone, keys.host_ref(), "the Host names the phone by the HostRef its keys derive");
+
+    // Paired is not granted.
+    let refused = link.open_session(&keys, &companion, 600).await.err().unwrap();
+    assert_eq!(refused.code(), "companion_grant_inactive");
+    let enrollment = link.enroll(&keys, &companion, "Core iPhone").await.unwrap();
+    let policy = StepUpPolicyV1 { act: true, ..StepUpPolicyV1::default() };
+    let grant_id = grant(host, &enrollment, &companion, Some(policy));
+
+    let session = link.open_session(&keys, &companion, 600).await.unwrap();
+    assert_eq!(session.opened().grant_id, grant_id);
+    assert_eq!(session.opened().step_up_policy, policy);
+    let configuration = link.request(&session, CompanionCommandV1::HostConfiguration, None, None).await.unwrap();
+    assert!(configuration.is_object(), "{configuration}");
+
+    // What the policy asks to confirm is confirmed with the Companion key
+    // over the Host's nonce; the Host checks it, then the command's own
+    // state (no such task).
+    let stop = || CompanionCommandV1::Stop { task_id: "no-such-task".into() };
+    assert!(session.needs_confirmation(&stop()));
+    let unconfirmed = link.request(&session, stop(), None, None).await.err().unwrap();
+    assert_eq!(unconfirmed.code(), "companion_step_up_required");
+    let confirmed = link.request(&session, stop(), None, Some(&companion)).await.err().unwrap();
+    assert_eq!(confirmed.code(), "companion_command_refused", "{confirmed}");
+    let stranger = SoftwareCompanionKey::generate().unwrap();
+    let forged = link.request(&session, stop(), None, Some(&stranger)).await.err().unwrap();
+    assert_eq!(forged.code(), "companion_step_up_invalid", "{forged}");
+
+    // Sharing: text and a file from the phone, then what the desk holds.
+    let shared = CompanionCommandV1::ShareText { text: "From the core".into(), copy_to_clipboard: false };
+    link.request(&session, shared, None, None).await.unwrap();
+    let bytes: Vec<u8> = (0..200_003u32).map(|index| (index * 13 % 251) as u8).collect();
+    let landed = link.share_file(&session, None, "Scan.pdf", "application/pdf", &bytes, false).await.unwrap();
+    assert_eq!(landed["received"], bytes.len());
+    let file = items::desk_items(host).unwrap().into_iter().find(|item| item.item.kind == "file").unwrap();
+    assert_eq!(std::fs::read(file.path.unwrap()).unwrap(), bytes);
+
+    let picked = setup._root.join("Notes.bin");
+    std::fs::write(&picked, &bytes[..150_000]).unwrap();
+    let text = items::hold_text(host, &phone, "From the desk").unwrap();
+    let held = items::hold_file(host, &phone, &picked).unwrap();
+    let listed = link.request(&session, CompanionCommandV1::ListShared, None, None).await.unwrap();
+    let version = listed["version"].as_str().unwrap().to_owned();
+    // Earlier events said "read again" for what the phone itself sent; it
+    // is told of this one too.
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            match link.next_event().await {
+                Some(LinkEventV1::SharedChanged { version: told }) if told == version => break,
+                Some(_) => continue,
+                None => panic!("the link ended"),
+            }
+        }
+    })
+    .await
+    .unwrap();
+    let fetched = link.fetch_shared(&session, &text.item.item_id).await.unwrap();
+    assert_eq!(fetched.content, FetchedContentV1::Text("From the desk".into()));
+    let fetched = link.fetch_shared(&session, &held.item.item_id).await.unwrap();
+    assert_eq!(fetched.content, FetchedContentV1::File(bytes[..150_000].to_vec()));
+
+    // Back on the pinned key: a new link, a new app session.
+    link.close().await;
+    let stream = memory_stream(&carrier, &paired.card).await;
+    let again = HostLink::reconnect(stream, &paired, &keys, CORE_KEY, "Core iPhone").await.unwrap();
+    assert_ne!(again.linked().session_pair, "", "a new link session");
+    let session = again.open_session(&keys, &companion, 600).await.unwrap();
+    again.request(&session, CompanionCommandV1::HostConfiguration, None, None).await.unwrap();
+
+    // Another phone's keys do not come back as this one.
+    let other = PhoneKeysV1::generate().unwrap();
+    let stream = memory_stream(&carrier, &paired.card).await;
+    assert!(HostLink::reconnect(stream, &paired, &other, CORE_KEY, "Core iPhone").await.is_err());
+}
+
+/// The same, on the production carrier: the phone's iroh dialer reaches
+/// this Host's iroh endpoint (direct, on this machine), pairs, opens an app
+/// session and comes back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_phone_core_reaches_a_host_over_iroh() {
+    let root = temp_root();
+    let host = bare_host(&root, "host");
+    let iroh = IrohCarrier::start_local(connectivity::inbound_sink(&host)).await.unwrap();
+    let card = CarrierCardV1 { direct_addrs: iroh.bound_addrs(), relay_url: None, ..iroh.local_card() };
+    let serving = iroh.clone();
+    connectivity::use_carrier(&host, move |_| serving as Arc<dyn Carrier>);
+
+    let keys = PhoneKeysV1::generate().unwrap();
+    let companion = SoftwareCompanionKey::generate().unwrap();
+    let dialer = Dialer::start(&keys, RelaysV1::None).await.unwrap();
+    let pairing = open_companion_pairing(&host).unwrap();
+    let mut ticket = parse_ticket(&pairing.ticket, &["iroh"]).unwrap();
+    ticket.card = card;
+    let stream = dialer.open(&ticket.card).await.unwrap();
+    let (link, paired) = HostLink::pair(stream, &ticket, &pairing.code, &keys, &dialer.carrier_key(), "Core iPhone").await.unwrap();
+    let enrollment = link.enroll(&keys, &companion, "Core iPhone").await.unwrap();
+    grant(&host, &enrollment, &companion, None);
+    let session = link.open_session(&keys, &companion, 600).await.unwrap();
+    link.request(&session, CompanionCommandV1::HostConfiguration, None, None).await.unwrap();
+    link.close().await;
+
+    let stream = dialer.open(&paired.card).await.unwrap();
+    let again = HostLink::reconnect(stream, &paired, &keys, &dialer.carrier_key(), "Core iPhone").await.unwrap();
+    let session = again.open_session(&keys, &companion, 600).await.unwrap();
+    again.request(&session, CompanionCommandV1::ListShared, None, None).await.unwrap();
+    dialer.close().await;
+}
+
+/// Not a test: a Host for the app in the iOS simulator to pair with, on
+/// this machine's loopback. It writes the ticket and code to
+/// `$MARIS_SIM_HOST/pairing.txt`, grants the first phone that enrolls (as
+/// the desk's user would, after comparing the fingerprint it prints),
+/// holds a text for it, and prints what the phone sends, for as long as
+/// `MARIS_SIM_MINUTES` (default 10).
+///
+/// MARIS_SIM_HOST=$TMPDIR/sim-host cargo test --bin pastey -- --ignored --nocapture a_host_for_the_simulator
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore]
+async fn a_host_for_the_simulator() {
+    let out = std::path::PathBuf::from(std::env::var("MARIS_SIM_HOST").expect("MARIS_SIM_HOST"));
+    let minutes: u64 = std::env::var("MARIS_SIM_MINUTES").ok().and_then(|value| value.parse().ok()).unwrap_or(10);
+    std::fs::create_dir_all(&out).unwrap();
+    let root = temp_root();
+    let host = bare_host(&root, "host");
+    let iroh = IrohCarrier::start_local(connectivity::inbound_sink(&host)).await.unwrap();
+    let card = CarrierCardV1 { direct_addrs: iroh.bound_addrs(), relay_url: None, ..iroh.local_card() };
+    let serving = iroh.clone();
+    connectivity::use_carrier(&host, move |_| serving as Arc<dyn Carrier>);
+    let pairing = open_companion_pairing(&host).unwrap();
+    let mut ticket = parse_ticket(&pairing.ticket, &["iroh"]).unwrap();
+    ticket.card = card;
+    let text = maris_link::wire::encode_ticket(&ticket).unwrap();
+    std::fs::write(out.join("pairing.txt"), format!("{text}\n{}\n", pairing.code)).unwrap();
+    println!("ticket: {text}\ncode: {}", pairing.code);
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(minutes * 60);
+    let mut granted: Option<String> = None;
+    let mut seen = 0;
+    while std::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        if granted.is_none() {
+            let waiting = host.companion.lock().pending_enrollments(storage::now_ts());
+            if let Some(waiting) = waiting.first() {
+                println!("granting {} ({}), fingerprint {}", waiting.label, waiting.phone_host_ref, waiting.fingerprint);
+                host.companion
+                    .lock()
+                    .grant(
+                        &host.paths,
+                        &GrantCompanionV1 {
+                            enrollment_id: waiting.enrollment_id.clone(),
+                            expected_fingerprint: waiting.fingerprint.clone(),
+                            step_up_policy: None,
+                            lapse_days: None,
+                            understood: true,
+                        },
+                        storage::now_ts(),
+                    )
+                    .unwrap();
+                items::hold_text(&host, &waiting.phone_host_ref, "Hello from the desk").unwrap();
+                granted = Some(waiting.phone_host_ref.clone());
+                std::fs::write(out.join("granted.txt"), &waiting.fingerprint).unwrap();
+            }
+        }
+        let desk = items::desk_items(&host).unwrap();
+        for item in desk.iter().filter(|item| item.item.direction == "from_phone").skip(seen) {
+            println!("from the phone: {:?}", item.text);
+            std::fs::write(out.join("received.txt"), item.text.clone().unwrap_or_default()).unwrap();
+        }
+        seen = desk.iter().filter(|item| item.item.direction == "from_phone").count();
+        if out.join("stop").exists() {
+            break;
+        }
+    }
+}

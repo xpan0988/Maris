@@ -281,8 +281,9 @@ fn the_app_session_ends_when_its_certificate_does_and_with_its_link() {
     let phone = Phone::new();
     granted(&mut service, &paths, &phone, None);
     let nonce = service.issue_nonce(PAIR).unwrap();
-    let not_after = service.open_app_session(&paths, PAIR, &phone.proof(PAIR, &nonce, 600), NOW).unwrap();
-    assert_eq!(not_after, NOW + 600);
+    let opened = service.open_app_session(&paths, PAIR, &phone.proof(PAIR, &nonce, 600), NOW).unwrap();
+    assert_eq!(opened.not_after, NOW + 600);
+    assert_eq!(opened.step_up_policy, maris_companion::StepUpPolicyV1::default());
     let refused = service.authorize(&paths, PAIR, &phone.request("a1", stop("t")), NOW + 600).unwrap_err();
     assert_eq!(refused.code, "companion_session_expired");
     // A proof replayed with a spent nonce does not reopen it.

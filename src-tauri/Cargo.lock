@@ -3393,6 +3393,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "maris-phone"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "blake3",
+ "iroh",
+ "maris-companion",
+ "maris-link",
+ "ring",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "markup5ever"
 version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4363,6 +4378,7 @@ dependencies = [
  "libc",
  "maris-companion",
  "maris-link",
+ "maris-phone",
  "mime_guess",
  "noq-proto",
  "parking_lot",

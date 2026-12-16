@@ -242,6 +242,7 @@ pub(crate) fn dispatch(state: &Arc<AppState>, request: AuthorizedRequestV1) -> R
             .map_err(refused)
         }
         // The phone gives up its own grant (revoke_companion, for itself).
+        CompanionCommandV1::SetPush { push } => super::push::set(state, &request.grant_id, push.as_ref()).map_err(refused),
         CompanionCommandV1::GiveUpGrant => {
             state.companion.lock().revoke(&state.paths, &request.grant_id, now)?;
             Ok(json!({ "givenUp": true }))

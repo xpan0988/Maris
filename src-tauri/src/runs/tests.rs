@@ -35,21 +35,22 @@ fn a_local_run_end_is_told_with_its_leftover_commands_and_other_runs_are_not() {
         code: code.map(str::to_owned),
         activity: None,
     };
-    assert!(runs.ended(&ended("peer-task", NativeAgentTaskStateV1::Completed, None)).is_empty(), "only runs this user started here");
+    assert!(runs.ended(&ended("peer-task", NativeAgentTaskStateV1::Completed, None), "host:test").is_empty(), "only runs this user started here");
     for (task, state, code, kind) in [
         ("a", NativeAgentTaskStateV1::Completed, None, "finished"),
         ("b", NativeAgentTaskStateV1::Failed, None, "failed"),
         ("c", NativeAgentTaskStateV1::Interrupted, Some("native_agent_outcome_unknown"), "unknown"),
     ] {
         runs.local.lock().insert(task.into(), LocalRunV1 { provider: ProviderV1::Codex, workspace: PathBuf::from("/work/api"), conversation: None });
-        let items = runs.ended(&ended(task, state, code));
+        let items = runs.ended(&ended(task, state, code), "host:test");
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].kind, kind);
         assert_eq!(items[0].place, "api");
+        assert_eq!(items[0].link.as_deref(), Some(crate::runs::notify::item_link("host:test", &format!("{kind}:{task}")).as_str()));
         assert!(runs.local.lock().get(task).is_none(), "told once");
     }
     runs.local.lock().insert("d".into(), LocalRunV1 { provider: ProviderV1::ClaudeCode, workspace: PathBuf::from("/work/web"), conversation: None });
-    assert!(runs.ended(&ended("d", NativeAgentTaskStateV1::Cancelled, None)).is_empty(), "the user stopped it");
+    assert!(runs.ended(&ended("d", NativeAgentTaskStateV1::Cancelled, None), "host:test").is_empty(), "the user stopped it");
 }
 
 #[test]
@@ -57,7 +58,7 @@ fn an_ended_run_waits_to_be_seen_unless_maris_was_in_front() {
     let runs = RunsV1::default();
     let end = |task: &str, state| {
         runs.local.lock().insert(task.into(), LocalRunV1 { provider: ProviderV1::Codex, workspace: PathBuf::from("/work/api"), conversation: None });
-        runs.ended(&TurnEndedV1 { task_id: task.into(), state, code: None, activity: None });
+        runs.ended(&TurnEndedV1 { task_id: task.into(), state, code: None, activity: None }, "host:test");
     };
     end("a", NativeAgentTaskStateV1::Completed);
     end("b", NativeAgentTaskStateV1::Failed);
