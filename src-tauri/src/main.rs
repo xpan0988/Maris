@@ -156,6 +156,14 @@ impl HostEventSink for TauriHostEventSink {
             .write_text(text.to_owned())
             .map_err(|error| AppError::InvalidInput(format!("The clipboard could not be written: {error}")))
     }
+
+    fn write_clipboard_image(&self, rgba: Vec<u8>, width: u32, height: u32) -> AppResult<()> {
+        use tauri_plugin_clipboard_manager::ClipboardExt;
+        self.app_handle
+            .clipboard()
+            .write_image(&tauri::image::Image::new_owned(rgba, width, height))
+            .map_err(|error| AppError::InvalidInput(format!("The clipboard could not be written: {error}")))
+    }
 }
 
 struct TauriRuntimeTaskSpawner;

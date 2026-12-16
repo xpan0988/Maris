@@ -3221,8 +3221,9 @@ impl NativeAgentServiceV1 {
         movement_id: &str,
         task_workspace: &Path,
     ) -> AppResult<NativeAgentTaskStatusV1> {
+        let executable = self.codex.executable();
         self.start_received_workspace_task_with_executable(
-            Path::new("codex"),
+            &executable,
             movement_id,
             task_workspace,
         )
@@ -4723,8 +4724,11 @@ impl NativeAgentServiceV1 {
             }
             return Ok(existing);
         }
+        // The adapter's executable: `codex` in the product, and the fixture
+        // a test set, never the installed Codex behind a test's back.
+        let executable = self.codex.executable();
         self.start_codex_task_with_executable_options(
-            Path::new("codex"),
+            &executable,
             task_id,
             &workspace,
             task,
@@ -5774,7 +5778,7 @@ impl NativeAgentServiceV1 {
             movement_id,
         )? {
             return invalid(
-                "Native capability already has an unresolved invocation for this resource.",
+                "Another Agent run still holds this folder or session. Wait for it to end, or stop it first.",
             );
         }
         // A conversation belongs to exactly one owner, capability and scope.
@@ -6497,6 +6501,22 @@ impl NativeAgentServiceV1 {
             .iter()
             .filter_map(|(task_id, host_ref)| {
                 Some((self.task_bridges.get(task_id)?.clone(), host_ref.clone(), tasks.get(task_id)?.clone()))
+            })
+            .collect();
+        found.sort_by(|a, b| a.2.task_id.cmp(&b.2.task_id));
+        found
+    }
+
+    /// Tasks this Host runs because a device of one of its Bridges asked:
+    /// their Bridge, that device, and each task as it stands here.
+    pub(crate) fn hosted_tasks(&self) -> Vec<(String, String, NativeAgentTaskStatusV1)> {
+        let Ok(tasks) = self.tasks.lock() else { return Vec::new() };
+        let mut found: Vec<_> = self
+            .task_bridges
+            .iter()
+            .filter(|(task_id, _)| !self.remote_targets.contains_key(*task_id))
+            .filter_map(|(task_id, bridge_id)| {
+                Some((bridge_id.clone(), self.task_peer(task_id)?.to_owned(), tasks.get(task_id)?.clone()))
             })
             .collect();
         found.sort_by(|a, b| a.2.task_id.cmp(&b.2.task_id));
@@ -18982,7 +19002,7 @@ done
         assert!(second
             .unwrap_err()
             .message()
-            .contains("unresolved invocation"));
+            .contains("Another Agent run still holds"));
         // The first one delivered again: the same task, nothing sent again.
         let replay = service
             .start_local_invocation(CODEX_THREAD_CAPABILITY, "native-agent:first", &input)

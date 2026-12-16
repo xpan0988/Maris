@@ -54,6 +54,9 @@ sanitize-filename = "0.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+# Decodes an image a phone sends to put it on the clipboard (already built
+# for the clipboard's own use; JPEG added).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 socket2 = "0.6"
 spake2 = "0.4"
 tauri = { version = "2", features = ["tray-icon"] }

@@ -2567,6 +2567,7 @@ dependencies = [
 name = "maris-companion-app"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "maris-companion",
  "maris-phone",
  "serde",

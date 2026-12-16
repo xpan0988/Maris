@@ -52,6 +52,12 @@ impl HostEventSink for PairEvents {
         Ok(())
     }
 
+    fn write_clipboard_image(&self, rgba: Vec<u8>, width: u32, height: u32) -> AppResult<()> {
+        assert_eq!(rgba.len(), (width * height * 4) as usize);
+        self.clipboard.lock().push(format!("image {width}x{height}"));
+        Ok(())
+    }
+
     fn clipboard_for_test(&self) -> Vec<String> {
         self.clipboard.lock().clone()
     }

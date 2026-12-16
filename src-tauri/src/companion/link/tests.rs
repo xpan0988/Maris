@@ -554,6 +554,29 @@ async fn the_phone_and_the_desk_share_text_and_files_on_the_link() {
     assert_eq!(refusal_code(outcome), "companion_command_refused");
     assert_eq!(items::desk_items(host).unwrap().len(), 2, "nothing more landed");
 
+    // An image asked onto the clipboard goes there, as its pixels, once whole;
+    // a file that is no PNG or JPEG lands and says why it was not copied.
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(3, 2, image::Rgba([10, 20, 30, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let share = |name: &str, mime: &str, bytes: &[u8]| CompanionCommandV1::ShareFile {
+        name: name.into(),
+        mime_type: mime.into(),
+        size: bytes.len() as u64,
+        blake3: blake3::hash(bytes).to_hex().to_string(),
+        copy_to_clipboard: true,
+    };
+    let opened = value(ask(&setup, &mut stream, &linked, 32, share("Screenshot.png", "image/png", &png)).await);
+    let landed = value(upload(&mut stream, 33, opened["transferId"].as_str().unwrap(), &png).await);
+    assert_eq!((landed["copied"].as_bool(), landed["copyProblem"].is_null()), (Some(true), true), "{landed}");
+    assert_eq!(host.clipboard_for_test(), ["From the phone", "image 3x2"]);
+    let opened = value(ask(&setup, &mut stream, &linked, 34, share("Data.bin", "image/png", &bytes[..1000])).await);
+    let landed = value(upload(&mut stream, 35, opened["transferId"].as_str().unwrap(), &bytes[..1000]).await);
+    assert_eq!(landed["copied"], false);
+    assert!(landed["copyProblem"].as_str().unwrap().contains("the file is in the Inbox"), "{landed}");
+    assert_eq!(host.clipboard_for_test().len(), 2, "nothing more copied");
+
     // The desk sends the phone text and a file; the phone is told.
     let picked = setup._root.join("Notes.pdf");
     std::fs::write(&picked, &bytes[..200_000]).unwrap();
@@ -596,7 +619,7 @@ async fn the_phone_and_the_desk_share_text_and_files_on_the_link() {
     // Forgotten, the phone has nothing waiting; what it sent stays.
     crate::companion::local::forget(host, &phone).unwrap();
     let left = items::desk_items(host).unwrap();
-    assert!(left.iter().all(|item| item.item.direction == "from_phone") && left.len() == 2);
+    assert!(left.iter().all(|item| item.item.direction == "from_phone") && left.len() == 4);
     assert!(!host.paths.app_data_dir.join("companion-outbox").join(&held.item.item_id).exists());
 }
 

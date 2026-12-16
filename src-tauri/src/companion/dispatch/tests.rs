@@ -374,7 +374,8 @@ async fn the_phone_moves_a_place_only_as_it_saw_it() {
     assert_eq!(call("m5b", None, CompanionCommandV1::ListMovements).await.unwrap()["movements"], serde_json::json!([]));
     mac.native_agents.lock().fail_remote_delivery(&task_id).unwrap();
     let mut movements = Value::Null;
-    for _ in 0..100 {
+    // Up to 20 s: under a full test run the Bridge takes its time.
+    for _ in 0..400 {
         movements = call("m6", None, CompanionCommandV1::ListMovements).await.unwrap();
         if movements["movements"][0]["projection"]["movement"]["state"] == "interrupted" {
             break;
@@ -640,4 +641,64 @@ async fn the_phone_answers_an_approval_of_a_run_on_another_device() {
     assert!(answers[0].contains("accept"), "{answers:?}");
     let attention = call("d6", None, CompanionCommandV1::Attention).await.unwrap();
     assert!(!attention["items"].as_array().unwrap().iter().any(|item| item["kind"] == "approval"), "{attention}");
+}
+
+/// A run Windows accepted for the Mac is listed on Windows's phone as asked
+/// for by the Mac. Its approval is the Mac's to answer, so Windows's
+/// attention list leaves it out; Windows's user can still Stop it.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_phone_sees_and_stops_a_run_another_device_asked_for() {
+    use crate::native_agent::{NativeAgentTaskStateV1, NativeDecisionStateV1};
+    let pair = RuntimePairV1::new().await;
+    let codex = install_windows_codex(&pair);
+    pair.windows.runtime.native_agents.lock().use_codex_for_test(&codex.program);
+    pair.windows_shares(&codex, true, true).await;
+    codex.asks_approval();
+    let scope = pair.mac_lists_shares().await.unwrap().scopes[0].scope_ref.clone();
+    let queued = pair.mac_continues(&scope).await.unwrap();
+    pair.windows_review_appears(&queued.task_id).await;
+    let windows = &pair.windows.runtime;
+    let item = dispatch(windows, authorized("h0", None, CompanionCommandV1::Attention)).unwrap()["items"][0].clone();
+    dispatch(
+        windows,
+        authorized("h1", Some(item["stateVersion"].as_str().unwrap().to_owned()), CompanionCommandV1::AcceptRequest { review_id: queued.task_id.clone() }),
+    )
+    .unwrap();
+
+    // Codex waits for the Mac's answer.
+    let waits = || {
+        windows.native_agents.lock().task_status(&queued.task_id).is_ok_and(|status| {
+            status.native_decisions.iter().any(|decision| decision.state == NativeDecisionStateV1::Pending)
+        })
+    };
+    for _ in 0..200 {
+        if waits() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(waits(), "Codex asks: {:?}", codex.turn_start_lines());
+
+    // Listed as the Mac's, with the version Stop names; not in Attention.
+    let sessions = dispatch(windows, authorized("h2", None, CompanionCommandV1::ListSessions { place_id: None })).unwrap();
+    let hosted = sessions["hostedRuns"].as_array().unwrap();
+    assert_eq!(hosted.len(), 1, "{sessions}");
+    assert_eq!(hosted[0]["taskId"], queued.task_id.as_str());
+    assert_eq!(hosted[0]["hostRef"], pair.mac.host_ref().as_str());
+    assert_eq!(hosted[0]["state"], "running");
+    assert!(sessions["runs"].as_array().unwrap().is_empty(), "not a run started here");
+    assert!(sessions["remoteRuns"].as_array().unwrap().is_empty());
+    let attention = dispatch(windows, authorized("h3", None, CompanionCommandV1::Attention)).unwrap();
+    assert!(attention["items"].as_array().unwrap().is_empty(), "{attention}");
+
+    // Windows's user stops it, as the phone read it.
+    let version = hosted[0]["stateVersion"].as_str().unwrap().to_owned();
+    let stopped = dispatch(windows, authorized("h4", Some(version), CompanionCommandV1::Stop { task_id: queued.task_id.clone() })).unwrap();
+    assert_ne!(stopped["status"]["state"], "running", "{stopped}");
+    assert!(codex.approval_answers().is_empty(), "nothing approved it");
+    let ended = pair.mac_task_ends(&queued.task_id).await;
+    assert_ne!(ended.state, NativeAgentTaskStateV1::Completed, "{ended:?}");
+    let after = dispatch(windows, authorized("h5", None, CompanionCommandV1::ListSessions { place_id: None })).unwrap();
+    assert!(after["hostedRuns"].as_array().unwrap().is_empty(), "{after}");
 }

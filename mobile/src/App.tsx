@@ -20,6 +20,7 @@ import {
   phoneStatus,
   problemOf,
   scanCode,
+  sendFile,
   sessionHistory,
   shareText,
   stopTask,
@@ -38,6 +39,7 @@ import {
   type Paired,
   type PhoneStatus,
   type Place,
+  type Fetched,
   type Problem,
   type Session,
   type SessionEntry,
@@ -503,6 +505,7 @@ function HostScreen({
           onBack={home}
           onOpen={(entry) => go({ name: "session", placeId: entry.placeId!, session: entry.session })}
           onNew={() => go({ name: "new" })}
+          onTask={(taskId) => go({ name: "task", taskId, back: view })}
         />
       ) : view.name === "session" ? (
         <SessionScreen
@@ -647,8 +650,31 @@ function Share({ hostRef, items, onShared }: { hostRef: string; items: SharedIte
   const [copy, setCopy] = useState(true);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
-  const [fetched, setFetched] = useState<string | null>(null);
+  const [fetched, setFetched] = useState<Fetched | null>(null);
+  const [sent, setSent] = useState<string | null>(null);
   const waiting = items.filter((item) => item.direction === "to_phone");
+
+  // A photo or file, chosen from the phone; an image also goes on the
+  // computer's clipboard when asked.
+  const sendPicked = (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    setProblem(null);
+    setSent(null);
+    sendFile(hostRef, file, copy)
+      .then((answer) => {
+        setSent(
+          answer.copyProblem
+            ? `${file.name || "The photo"} is in the computer's Inbox. ${answer.copyProblem}`
+            : answer.copied
+              ? `${file.name || "The photo"} is in the computer's Inbox and on its clipboard.`
+              : `${file.name || "The photo"} is in the computer's Inbox.`
+        );
+        onShared();
+      })
+      .catch((reason) => setProblem(problemOf(reason)))
+      .finally(() => setBusy(false));
+  };
 
   const send = () => {
     setBusy(true);
@@ -665,7 +691,7 @@ function Share({ hostRef, items, onShared }: { hostRef: string; items: SharedIte
   const open = (item: SharedItem) => {
     fetchShared(hostRef, item.itemId)
       .then((answer) => {
-        setFetched(answer.text ?? `${item.name ?? "A file"} (${item.size} bytes)`);
+        setFetched(answer);
         onShared();
       })
       .catch((reason) => setProblem(problemOf(reason)));
@@ -688,6 +714,19 @@ function Share({ hostRef, items, onShared }: { hostRef: string; items: SharedIte
         </label>
         {problem ? <p className="problem" role="alert">{problem.message}</p> : null}
         <button type="submit" className="primary" disabled={busy || !text.trim()}>Send</button>
+        <label className={`button quiet${busy ? " disabled" : ""}`}>
+          Send a photo or file
+          <input
+            type="file"
+            hidden
+            disabled={busy}
+            onChange={(event) => {
+              sendPicked(event.target.files?.[0]);
+              event.target.value = "";
+            }}
+          />
+        </label>
+        {sent ? <p className="hint">{sent}</p> : null}
       </form>
       {waiting.length > 0 ? (
         <ul className="list">
@@ -701,7 +740,13 @@ function Share({ hostRef, items, onShared }: { hostRef: string; items: SharedIte
           ))}
         </ul>
       ) : null}
-      {fetched ? <pre className="card code">{fetched}</pre> : null}
+      {fetched?.text !== undefined ? <pre className="card code">{fetched.text}</pre> : null}
+      {fetched?.savedAs ? (
+        <div className="card">
+          {fetched.picture ? <img className="picture" src={fetched.picture} alt={fetched.item.name ?? "From the computer"} /> : null}
+          <p className="hint">Saved as {fetched.savedAs} in Files, under On My iPhone › Maris.</p>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -763,8 +808,23 @@ function RequestScreen({ hostRef, item, onDone, onTask }: { hostRef: string; ite
 }
 
 /** The Agents' sessions in this computer's folders, newest first. */
-function ConversationsScreen({ hostRef, changes, onBack, onOpen, onNew }: { hostRef: string; changes: number; onBack: () => void; onOpen: (entry: SessionEntry) => void; onNew: () => void }) {
+function ConversationsScreen({
+  hostRef,
+  changes,
+  onBack,
+  onOpen,
+  onNew,
+  onTask,
+}: {
+  hostRef: string;
+  changes: number;
+  onBack: () => void;
+  onOpen: (entry: SessionEntry) => void;
+  onNew: () => void;
+  onTask: (taskId: string) => void;
+}) {
   const [entries, setEntries] = useState<SessionEntry[] | null>(null);
+  const [running, setRunning] = useState<{ taskId: string; title: string; meta: string }[]>([]);
   const [places, setPlaces] = useState<Place[]>([]);
   const [unavailable, setUnavailable] = useState<string[]>([]);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -774,6 +834,11 @@ function ConversationsScreen({ hostRef, changes, onBack, onOpen, onNew }: { host
     listSessions(hostRef)
       .then((answer) => {
         setEntries(answer.sessions.filter((entry) => entry.placeId));
+        setRunning([
+          ...answer.runs.map((run) => ({ taskId: run.taskId, title: `${run.agent} in ${run.place}`, meta: "Started here" })),
+          ...answer.hostedRuns.map((run) => ({ taskId: run.taskId, title: `${agentName(run.agentId)} in ${run.place}`, meta: `Asked by ${run.deviceName}` })),
+          ...answer.remoteRuns.map((run) => ({ taskId: run.taskId, title: `${agentName(run.agentId)} in ${run.place}`, meta: `On ${run.deviceName}` })),
+        ]);
         setUnavailable(answer.unavailable.map((place) => `${place.name}: ${place.reason}`));
       })
       .catch((reason) => setProblem(problemOf(reason)));
@@ -789,6 +854,25 @@ function ConversationsScreen({ hostRef, changes, onBack, onOpen, onNew }: { host
         <button type="button" className="link" onClick={onNew}>New</button>
       </div>
       {problem ? <p className="problem" role="alert">{problem.message}</p> : null}
+      {running.length > 0 ? (
+        <>
+          <h2>Running now</h2>
+          <ul className="list">
+            {running.map((run) => (
+              <li key={run.taskId}>
+                <button type="button" className="row" onClick={() => onTask(run.taskId)}>
+                  <span className="stack">
+                    <span className="title">{run.title}</span>
+                    <span className="meta">{run.meta}</span>
+                  </span>
+                  <span className="meta">Open</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <h2>Sessions</h2>
+        </>
+      ) : null}
       {!entries ? <p className="hint">Reading…</p> : entries.length === 0 ? (
         <p className="hint">No sessions in this computer's folders yet. Start one with New.</p>
       ) : (
@@ -946,6 +1030,17 @@ function NewConversationScreen({ hostRef, onBack, onTask }: { hostRef: string; o
 }
 
 /** One run the phone started or accepted: how it goes, and what it waits for. */
+/** Why a run ended, in words, for the codes a person meets; others show as they are. */
+const endedWhy: Record<string, string> = {
+  native_agent_cancelled: "It was stopped before it finished.",
+  native_agent_failed: "The Agent ended with an error.",
+  native_agent_interrupted: "It was interrupted before it finished.",
+  native_agent_interrupted_on_restart: "The computer restarted while it ran.",
+  native_agent_outcome_unknown: "The computer could not tell how it ended.",
+  native_agent_start_failed: "The Agent could not start.",
+  native_agent_full_access_revoked: "Full Access was turned off while it ran.",
+};
+
 function TaskScreen({ hostRef, taskId, changes, onBack, onApproval }: { hostRef: string; taskId: string; changes: number; onBack: () => void; onApproval: (item: AttentionItem) => void }) {
   const [current, setCurrent] = useState<Task | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -1002,7 +1097,9 @@ function TaskScreen({ hostRef, taskId, changes, onBack, onApproval }: { hostRef:
         <div className="card">
           <p className="meta">{agentName(current.status.agentId)} in {current.status.workspaceName}</p>
           {current.status.result ? <p className="result">{current.status.result}</p> : going ? <p className="hint">It runs on the computer; you can leave this screen.</p> : null}
-          {current.status.code && !going ? <p className="hint">({current.status.code})</p> : null}
+          {current.status.code && !going && current.status.code !== "native_agent_completed" ? (
+            <p className="hint">{endedWhy[current.status.code] ?? `(${current.status.code})`}</p>
+          ) : null}
           {asks && mine ? (
             <button type="button" className="primary" onClick={() => onApproval(mine)}>
               It waits for your approval

@@ -175,17 +175,20 @@ impl Phone {
         std::fs::write(path, serde_json::to_vec(keys).expect("serializes")).map_err(|error| problem("phone_storage", error.to_string()))
     }
 
+    /// An unlocked Host's link and app session.
+    async fn unlocked(&self, app: &AppHandle, host_ref: &str) -> Answer<(Arc<HostLink>, Arc<AppSessionV1>)> {
+        let mut links = self.links.lock().await;
+        let connected = self.connected(app, &mut links, host_ref).await?;
+        let session = connected
+            .session
+            .clone()
+            .ok_or_else(|| problem("companion_session_required", "Unlock this computer first."))?;
+        Ok((connected.link.clone(), session))
+    }
+
     /// One command to an unlocked Host.
     async fn call(&self, app: &AppHandle, host_ref: &str, command: CompanionCommandV1, state_version: Option<&str>) -> Answer {
-        let (link, session) = {
-            let mut links = self.links.lock().await;
-            let connected = self.connected(app, &mut links, host_ref).await?;
-            let session = connected
-                .session
-                .clone()
-                .ok_or_else(|| problem("companion_session_required", "Unlock this computer first."))?;
-            (connected.link.clone(), session)
-        };
+        let (link, session) = self.unlocked(app, host_ref).await?;
         let confirm: Option<&dyn CompanionKey> = session.needs_confirmation(&command).then_some(&self.companion);
         Ok(link.request(&session, command, state_version, confirm).await?)
     }
@@ -504,4 +507,112 @@ pub async fn find_item(app: AppHandle, phone: State<'_, Phone>, host_ref: String
         return Ok(json!({ "kind": "shared", "item": item }));
     }
     Ok(Value::Null)
+}
+
+/// Largest file the phone sends or keeps from a computer here: the Host's
+/// own bound.
+const MAX_FILE_BYTES: usize = 256 * 1024 * 1024;
+
+/// A file or photo for an unlocked computer: its bytes are the request's
+/// body; `x-maris-host` names the computer and `x-maris-file` carries
+/// `{name, mimeType, copy}` as percent-encoded JSON. It lands in that
+/// computer's Inbox only whole; with `copy`, an image also goes on its
+/// clipboard.
+#[tauri::command]
+pub async fn send_file(app: AppHandle, phone: State<'_, Phone>, request: tauri::ipc::Request<'_>) -> Answer {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct FileV1 {
+        name: String,
+        mime_type: String,
+        copy: bool,
+    }
+    let header = |name: &str| request.headers().get(name).and_then(|value| value.to_str().ok()).map(percent_decoded);
+    let host_ref = header("x-maris-host").ok_or_else(|| problem("phone_bad_command", "No computer named."))?;
+    let file: FileV1 = header("x-maris-file")
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .ok_or_else(|| problem("phone_bad_command", "The file is not described."))?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(problem("phone_bad_command", "The file's bytes are missing."));
+    };
+    if bytes.is_empty() || bytes.len() > MAX_FILE_BYTES {
+        return Err(problem("phone_file_size", "A file for a computer holds 1 byte to 256 MB."));
+    }
+    let (link, session) = phone.unlocked(&app, &host_ref).await?;
+    // Whether it asks for Face ID depends on the command's class only;
+    // `share_file` signs the real one, with the digest.
+    let command = CompanionCommandV1::ShareFile {
+        name: file.name.clone(),
+        mime_type: file.mime_type.clone(),
+        size: bytes.len() as u64,
+        blake3: String::new(),
+        copy_to_clipboard: file.copy,
+    };
+    let confirm: Option<&dyn CompanionKey> = session.needs_confirmation(&command).then_some(&phone.companion);
+    Ok(link.share_file(&session, confirm, &file.name, &file.mime_type, bytes, file.copy).await?)
+}
+
+/// Something the computer holds for this phone: text as it is; a file
+/// checked and kept in the app's Documents folder, which Files shows under
+/// Maris, with a picture of it when it is a small image.
+#[tauri::command]
+pub async fn fetch_shared_item(app: AppHandle, phone: State<'_, Phone>, host_ref: String, item_id: String) -> Answer {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use maris_phone::session::FetchedContentV1;
+    let (link, session) = phone.unlocked(&app, &host_ref).await?;
+    let fetched = link.fetch_shared(&session, &item_id).await?;
+    let bytes = match fetched.content {
+        FetchedContentV1::Text(text) => return Ok(json!({ "item": fetched.item, "text": text })),
+        FetchedContentV1::File(bytes) => bytes,
+    };
+    let folder = app.path().document_dir().map_err(|error| problem("phone_storage", error.to_string()))?;
+    std::fs::create_dir_all(&folder).map_err(|error| problem("phone_storage", error.to_string()))?;
+    let name = fetched.item["name"].as_str().map(safe_name).unwrap_or_else(|| "From the computer".into());
+    let path = unused_path(&folder, &name);
+    std::fs::write(&path, &bytes).map_err(|error| problem("phone_storage", error.to_string()))?;
+    let mime = fetched.item["mimeType"].as_str().unwrap_or("application/octet-stream").to_owned();
+    let picture = (mime.starts_with("image/") && bytes.len() <= 8 * 1024 * 1024).then(|| format!("data:{mime};base64,{}", STANDARD.encode(&bytes)));
+    let saved = path.file_name().and_then(|name| name.to_str()).unwrap_or_default().to_owned();
+    Ok(json!({ "item": fetched.item, "savedAs": saved, "picture": picture }))
+}
+
+/// A file name for this phone's folder: no folders, nothing hidden.
+fn safe_name(name: &str) -> String {
+    let cleaned: String = name.chars().map(|c| if c == '/' || c == '\\' || c.is_control() { '_' } else { c }).collect();
+    let cleaned = cleaned.trim().trim_start_matches('.').to_owned();
+    if cleaned.is_empty() { "From the computer".into() } else { cleaned.chars().take(120).collect() }
+}
+
+/// `name` in `folder`, or `name (2)` and so on if that is taken.
+fn unused_path(folder: &std::path::Path, name: &str) -> PathBuf {
+    let path = folder.join(name);
+    if !path.exists() {
+        return path;
+    }
+    let (stem, extension) = match name.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() => (stem.to_owned(), format!(".{extension}")),
+        _ => (name.to_owned(), String::new()),
+    };
+    (2..).map(|n| folder.join(format!("{stem} ({n}){extension}"))).find(|path| !path.exists()).expect("some name is free")
+}
+
+/// `%XX` sequences decoded, as `encodeURIComponent` made them.
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let hex = |at: usize| bytes.get(at).and_then(|byte| (*byte as char).to_digit(16));
+        match (bytes[index], hex(index + 1), hex(index + 2)) {
+            (b'%', Some(high), Some(low)) => {
+                out.push((high * 16 + low) as u8);
+                index += 3;
+            }
+            (byte, ..) => {
+                out.push(byte);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }

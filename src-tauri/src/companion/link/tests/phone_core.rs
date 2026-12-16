@@ -240,8 +240,9 @@ async fn a_host_for_the_simulator() {
 
 /// A Host with work for the simulator's app (run by hand, like
 /// `a_host_for_the_simulator`): Windows of a real two-device Bridge, with a
-/// Place, an existing Claude Code session there, a fixture Codex and the
-/// Mac able to ask it for a run. It grants the first phone that enrolls.
+/// Place, an existing Claude Code session there (continued as on macOS),
+/// a second Place, a fixture Codex and the Mac able to ask it for a run. It
+/// grants the first phone that enrolls.
 /// Files in `MARIS_SIM_HOST`: it writes `pairing.txt` and `granted.txt`;
 /// creating `request` makes the Mac ask (then `requested.txt`); creating
 /// `ask` makes Codex's next turn wait for an approval; `stop` ends it. It
@@ -266,6 +267,8 @@ async fn a_working_host_for_the_simulator() {
     let pair = RuntimePairV1::new().await;
     let codex = install_windows_codex(&pair);
     let host = pair.windows.runtime.clone();
+    // As the app does at launch: ended runs leave the phone's Running now.
+    crate::runs::start_listener(&host);
     let claude = PairClaudeFixtureV1::install(&mut host.native_agents.lock(), &codex.workspace);
     claude.existing_session();
     {
@@ -275,6 +278,11 @@ async fn a_working_host_for_the_simulator() {
         native.ask_claude_at_for_test(&claude.cli());
     }
     pair.windows_shares(&codex, true, true).await;
+    // A second Place, so the phone can start a run while the Mac's holds
+    // the shared folder.
+    let second = codex.workspace.parent().unwrap().join("Scratch");
+    std::fs::create_dir_all(&second).unwrap();
+    crate::places::remember(&host.paths, second.to_str().unwrap()).unwrap();
     crate::places::remember(&host.paths, codex.workspace.to_str().unwrap()).unwrap();
     // Pushes, as the app sends them, to the relay the phone turns on.
     crate::companion::push::start(&host);

@@ -292,8 +292,9 @@ pub(crate) fn dispatch(state: &Arc<AppState>, request: AuthorizedRequestV1) -> R
         CompanionCommandV1::ShareText { text, copy_to_clipboard } => {
             super::items::share_text(state, &request.phone_host_ref, text, *copy_to_clipboard).map_err(refused)
         }
-        // Files land only whole; this computer's clipboard takes text.
-        CompanionCommandV1::ShareFile { name, mime_type, size, blake3, .. } => super::items::announce(
+        // Files land only whole; an image asked for also goes on this
+        // computer's clipboard then.
+        CompanionCommandV1::ShareFile { name, mime_type, size, blake3, copy_to_clipboard } => super::items::announce(
             state,
             &request.session_pair,
             &request.phone_host_ref,
@@ -301,6 +302,7 @@ pub(crate) fn dispatch(state: &Arc<AppState>, request: AuthorizedRequestV1) -> R
             mime_type,
             *size,
             blake3,
+            *copy_to_clipboard,
         )
         .map_err(refused),
     }

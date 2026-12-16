@@ -6,8 +6,8 @@
 //!   by name, size and digest (all signed with the request), and its bytes
 //!   follow as `Upload` frames on the same link. The file lands in the
 //!   Inbox folder, as a received Bridge file does, only once every byte
-//!   arrived and matches the signed digest. Text can also go to this
-//!   computer's clipboard.
+//!   arrived and matches the signed digest. Text, and a PNG or JPEG image
+//!   once it landed, can also go to this computer's clipboard.
 //! - For the phone: the desk's "Send to <phone>" holds text or a copy of a
 //!   file here. Nothing is pushed: the phone lists (`ListShared`), and
 //!   `FetchShared` returns the text, or opens a download whose bytes it
@@ -60,6 +60,8 @@ struct UploadV1 {
     file: fs::File,
     hasher: blake3::Hasher,
     received: u64,
+    /// Put it on the clipboard once whole, if it is an image.
+    copy: bool,
 }
 
 struct DownloadV1 {
@@ -243,6 +245,7 @@ pub(crate) fn announce(
     mime_type: &str,
     size: u64,
     blake3: &str,
+    copy: bool,
 ) -> AppResult<Value> {
     if size == 0 || size > MAX_SHARED_FILE_BYTES {
         return Err(AppError::InvalidInput(format!(
@@ -263,6 +266,7 @@ pub(crate) fn announce(
         file,
         hasher: blake3::Hasher::new(),
         received: 0,
+        copy,
     };
     match open_transfer(session_pair, TransferKindV1::Upload(upload)) {
         Ok(transfer_id) => Ok(json!({ "transferId": transfer_id, "chunkBytes": TRANSFER_CHUNK_BYTES })),
@@ -319,7 +323,7 @@ pub(crate) fn upload(state: &AppState, session_pair: &str, chunk: &ChunkV1) -> R
 
 /// A whole upload: checked, then moved into the Inbox folder.
 fn land(state: &AppState, upload: UploadV1) -> AppResult<Value> {
-    let UploadV1 { phone_host_ref, name, mime_type, size, blake3, part, file, hasher, .. } = upload;
+    let UploadV1 { phone_host_ref, name, mime_type, size, blake3, part, file, hasher, copy, .. } = upload;
     file.sync_all()?;
     drop(file);
     if hasher.finalize().to_hex().as_str() != blake3 {
@@ -337,7 +341,38 @@ fn land(state: &AppState, upload: UploadV1) -> AppResult<Value> {
     item.mime_type = Some(mime_type);
     item.file_path = Some(landed.display().to_string());
     storage::insert_companion_item(&state.paths, &item)?;
-    Ok(json!({ "item": SharedItemV1::from(&item), "received": size }))
+    let copy_problem = copy.then(|| copy_image(state, &landed).err()).flatten();
+    Ok(json!({
+        "item": SharedItemV1::from(&item),
+        "received": size,
+        "copied": copy && copy_problem.is_none(),
+        "copyProblem": copy_problem,
+    }))
+}
+
+/// Largest image put on the clipboard, each side, in pixels.
+const MAX_CLIPBOARD_SIDE: u32 = 16_384;
+
+/// A landed image onto this computer's clipboard, as its pixels. Only PNG
+/// and JPEG are read, within bounds; any other file stays in the Inbox only.
+fn copy_image(state: &AppState, path: &std::path::Path) -> Result<(), String> {
+    let only_inbox = "Only text and PNG or JPEG images go on this computer's clipboard; the file is in the Inbox.";
+    let mut reader = image::ImageReader::open(path)
+        .and_then(|reader| reader.with_guessed_format())
+        .map_err(|_| only_inbox.to_owned())?;
+    if !matches!(reader.format(), Some(image::ImageFormat::Png | image::ImageFormat::Jpeg)) {
+        return Err(only_inbox.into());
+    }
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_CLIPBOARD_SIDE);
+    limits.max_image_height = Some(MAX_CLIPBOARD_SIDE);
+    reader.limits(limits);
+    let decoded = reader
+        .decode()
+        .map_err(|_| "The image could not be read for the clipboard; the file is in the Inbox.".to_owned())?
+        .into_rgba8();
+    let (width, height) = decoded.dimensions();
+    state.write_clipboard_image(decoded.into_raw(), width, height).map_err(|error| error.message())
 }
 
 /// The version of what this Host has from `phone_host_ref` and holds for it.

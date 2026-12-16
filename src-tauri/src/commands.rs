@@ -1662,10 +1662,19 @@ pub(crate) async fn learn_remote_task_session(
     task_id: &str,
 ) -> Option<crate::native_agent::LocalNativeSessionRefV1> {
     use crate::native_agent::sessions::remote::{RemoteSessionOperationV1, RemoteSessionOutcomeV1, RemoteSessionQueryV1};
-    if let Some(known) = state.native_agents.lock().remote_task_native_session(task_id) {
+    let (known, host) = {
+        let native = state.native_agents.lock();
+        (native.remote_task_native_session(task_id), native.remote_task_host(task_id))
+    };
+    if let Some(known) = known {
+        // Another caller may have named it and not yet recorded what it
+        // continues; recording it again changes nothing once done.
+        if let Some((room_id, host_ref)) = &host {
+            state.sources.remote_session(task_id, room_id, host_ref, &known.session_id);
+        }
         return Some(known);
     }
-    let (room_id, host_ref) = state.native_agents.lock().remote_task_host(task_id)?;
+    let (room_id, host_ref) = host?;
     let target = crate::host_identity::HostRef::parse_peer(host_ref.clone(), &state.local_host_ref).ok()?;
     let session = state.resolve_current_remote_host_session(&room_id, &target).await.ok()?;
     let answer = session

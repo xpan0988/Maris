@@ -28,6 +28,8 @@ pub fn run() {
             phone::turn_off_push,
             phone::take_link,
             phone::find_item,
+            phone::send_file,
+            phone::fetch_shared_item,
         ])
         .build(tauri::generate_context!())
         .expect("the Companion shell could not start");

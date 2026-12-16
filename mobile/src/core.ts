@@ -111,8 +111,19 @@ export const attention = (hostRef: string) => hostCall<Attention>(hostRef, { com
 export const listShared = (hostRef: string) => hostCall<{ items: SharedItem[]; version: string }>(hostRef, { command: "list_shared" });
 export const shareText = (hostRef: string, text: string, copyToClipboard: boolean) =>
   hostCall(hostRef, { command: "share_text", args: { text, copy_to_clipboard: copyToClipboard } });
-export const fetchShared = (hostRef: string, itemId: string) =>
-  hostCall<{ item: SharedItem; text?: string }>(hostRef, { command: "fetch_shared", args: { item_id: itemId } });
+/** What the computer holds for this phone: text, or a file kept in Files (Maris). */
+export type Fetched = { item: SharedItem; text?: string; savedAs?: string; picture?: string | null };
+export const fetchShared = (hostRef: string, itemId: string) => invoke<Fetched>("fetch_shared_item", { hostRef, itemId });
+
+/** A file or photo for the computer; `copied` says whether an image reached its clipboard. */
+export type FileSent = { item: SharedItem; copied: boolean; copyProblem: string | null };
+export async function sendFile(hostRef: string, file: File, copy: boolean): Promise<FileSent> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const described = JSON.stringify({ name: file.name || "Photo", mimeType: file.type || "application/octet-stream", copy });
+  return invoke<FileSent>("send_file", bytes, {
+    headers: { "x-maris-host": encodeURIComponent(hostRef), "x-maris-file": encodeURIComponent(described) },
+  });
+}
 export const taskStatus = (hostRef: string, taskId: string) =>
   hostCall<{ status: { nativeDecisions: DecisionReview[] } }>(hostRef, { command: "task_status", args: { task_id: taskId } });
 export const decide = (hostRef: string, item: AttentionItem, review: DecisionReview, decision: "approve_once" | "deny") =>
@@ -144,9 +155,18 @@ export type Session = {
 
 export type SessionEntry = { placeId: string | null; session: Session; stateVersion: string };
 
+/** A run still going: started here (`runs`), or one device asked another for. */
+export type LocalRun = { taskId: string; place: string; agent: string };
+export type DeviceRun = { taskId: string; bridgeId: string; deviceName: string; hostRef: string; place: string; agentId: string; state: string; stateVersion: string };
+
 export type Sessions = {
   sessions: SessionEntry[];
   unavailable: { placeId: string; name: string; reason: string }[];
+  runs: LocalRun[];
+  /** Runs other devices asked this computer for. */
+  hostedRuns: DeviceRun[];
+  /** Runs this computer asked other devices for. */
+  remoteRuns: DeviceRun[];
 };
 
 export type SessionHistory = {

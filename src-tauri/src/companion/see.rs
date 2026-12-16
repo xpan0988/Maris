@@ -17,7 +17,7 @@ use crate::{
     host_runtime::HostRuntime as AppState,
     native_agent::{
         sessions::{self, NativeSessionQueryV1, PROVIDER_CLAUDE_CODE, PROVIDER_CODEX},
-        NativeAgentTaskStateV1,
+        NativeAgentTaskStateV1, NativeAgentTaskStatusV1,
     },
     places::{self, PlaceV1},
     storage,
@@ -39,8 +39,10 @@ pub(crate) fn places(state: &AppState) -> AppResult<Value> {
 }
 
 /// The Agents' sessions in one Place, or in every Place, newest activity
-/// first, each with its Place id; and the runs the desk started that are
-/// still going. A Place discovery cannot look in is listed with why.
+/// first, each with its Place id; and the runs still going: those the desk
+/// started, those other devices asked this Host for (`hostedRuns`) and
+/// those this Host asked other devices for (`remoteRuns`). A Place discovery
+/// cannot look in is listed with why.
 pub(crate) fn sessions(state: &AppState, place_id: Option<&str>) -> AppResult<Value> {
     let chosen = match place_id {
         Some(place_id) => vec![places::resolve(&state.paths, place_id)?],
@@ -61,8 +63,9 @@ pub(crate) fn sessions(state: &AppState, place_id: Option<&str>) -> AppResult<Va
         .map(|(task_id, place, agent)| json!({ "taskId": task_id, "place": place, "agent": agent }))
         .collect();
     let remote_runs = remote_runs(state);
+    let hosted_runs = hosted_runs(state);
     if usable.is_empty() {
-        return Ok(json!({ "sessions": [], "unavailable": unavailable, "runs": runs, "remoteRuns": remote_runs }));
+        return Ok(json!({ "sessions": [], "unavailable": unavailable, "runs": runs, "hostedRuns": hosted_runs, "remoteRuns": remote_runs }));
     }
     let folders: Vec<PathBuf> = usable.iter().map(|(_, folder)| folder.clone()).collect();
     let query = NativeSessionQueryV1 {
@@ -93,6 +96,7 @@ pub(crate) fn sessions(state: &AppState, place_id: Option<&str>) -> AppResult<Va
         "sessions": listed,
         "unavailable": unavailable,
         "runs": runs,
+        "hostedRuns": hosted_runs,
         "remoteRuns": remote_runs,
     }))
 }
@@ -101,6 +105,18 @@ pub(crate) fn sessions(state: &AppState, place_id: Option<&str>) -> AppResult<Va
 /// with its Bridge, that device and the task's version (Stop names it).
 fn remote_runs(state: &AppState) -> Vec<Value> {
     let tasks = state.native_agents.lock().remote_tasks();
+    going(state, tasks)
+}
+
+/// The runs other devices asked this Host for that are still going, in the
+/// same form: here the device is the one that asked. This Host's user may
+/// Stop them; only that device decides their approvals.
+fn hosted_runs(state: &AppState) -> Vec<Value> {
+    let tasks = state.native_agents.lock().hosted_tasks();
+    going(state, tasks)
+}
+
+fn going(state: &AppState, tasks: Vec<(String, String, NativeAgentTaskStatusV1)>) -> Vec<Value> {
     tasks
         .into_iter()
         .filter(|(_, _, status)| matches!(status.state, NativeAgentTaskStateV1::Queued | NativeAgentTaskStateV1::Running))

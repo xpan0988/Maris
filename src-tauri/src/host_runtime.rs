@@ -49,6 +49,11 @@ pub trait HostEventSink: Send + Sync {
         Err(crate::error::AppError::InvalidInput("This computer's clipboard is not available.".into()))
     }
 
+    /// Puts an image (RGBA, row by row) on this computer's clipboard.
+    fn write_clipboard_image(&self, _rgba: Vec<u8>, _width: u32, _height: u32) -> AppResult<()> {
+        Err(crate::error::AppError::InvalidInput("This computer's clipboard is not available.".into()))
+    }
+
     /// What tests' sinks were asked to put on the clipboard.
     #[cfg(test)]
     fn clipboard_for_test(&self) -> Vec<String> {
@@ -187,6 +192,10 @@ impl HostRuntime {
     /// Puts text on this computer's clipboard.
     pub(crate) fn write_clipboard(&self, text: &str) -> AppResult<()> {
         self.event_sink.write_clipboard(text)
+    }
+
+    pub(crate) fn write_clipboard_image(&self, rgba: Vec<u8>, width: u32, height: u32) -> AppResult<()> {
+        self.event_sink.write_clipboard_image(rgba, width, height)
     }
 
     #[cfg(test)]

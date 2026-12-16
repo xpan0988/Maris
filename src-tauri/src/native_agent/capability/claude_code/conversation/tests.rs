@@ -29,6 +29,21 @@ case "$1" in
   stop) printf '[]' > "$ROOT/registry.json"; exit 0 ;;
   --version) cat "$ROOT/version"; exit 0 ;;
   auth) cat "$ROOT/auth"; exit 0 ;;
+  --bg)
+    # `claude --bg --resume <id> -- <prompt>`, as a session continued with
+    # no options runs on macOS and Linux: the prompt lands, the session is
+    # busy, then the reply lands and it goes idle.
+    sid="$3"; prompt="$5"; short=$(printf '%s' "$sid" | cut -c1-8); WS=$(pwd -P)
+    T="$ROOT/claude-config/projects/$(printf '%s' "$WS" | sed 's/[^A-Za-z0-9]/-/g')/$sid.jsonl"
+    stamp() { date -u +%Y-%m-%dT%H:%M:%S.000Z; }
+    parent=$(grep -o '"uuid":"[^"]*"' "$T" 2>/dev/null | tail -1 | sed 's/.*:"\(.*\)"/\1/')
+    printf '{"type":"user","cwd":"%s","uuid":"bg-%s-u","parentUuid":"%s","timestamp":"%s","sessionId":"%s","message":{"role":"user","content":"%s"}}\n' "$WS" "$$" "$parent" "$(stamp)" "$sid" "$prompt" >> "$T"
+    printf '[{"sessionId":"%s","kind":"background","status":"busy"}]' "$sid" > "$ROOT/registry.json"
+    printf 'backgrounded · %s · name\n' "$short"
+    ( sleep 0.3
+      printf '{"type":"assistant","cwd":"%s","uuid":"bg-%s-a","parentUuid":"bg-%s-u","timestamp":"%s","message":{"role":"assistant","content":[{"type":"text","text":"Reply for Pastey"}],"stop_reason":"end_turn"}}\n' "$WS" "$$" "$$" "$(stamp)" >> "$T"
+      printf '[{"sessionId":"%s","kind":"background","status":"idle"}]' "$sid" > "$ROOT/registry.json" ) >/dev/null 2>&1 &
+    exit 0 ;;
 esac
 sid=""; flag=""
 while [ $# -gt 0 ]; do
@@ -1192,6 +1207,22 @@ fn an_existing_session_continues_in_place_with_the_model_and_effort_its_user_cho
         1,
         "no other session was created"
     );
+}
+
+#[cfg(not(windows))]
+#[test]
+fn an_existing_session_with_no_options_continues_in_the_background() {
+    // As a phone continues it: the Agent's own defaults, so Claude Code's
+    // background mechanism (the module's), not a `-p` run.
+    let fixture = FixtureV1::new("complete");
+    let transcript = fixture.existing_session();
+    let (mut service, _) = fixture.session_service();
+    let terminal = continue_existing(&mut service, &fixture, Some("a-1"), &options(None, None));
+    assert_eq!(terminal.state, NativeAgentTaskStateV1::Completed, "{terminal:?}");
+    assert!(fixture.runs().is_empty(), "no -p run");
+    let invocations = fixture.invocations();
+    assert!(invocations.iter().any(|line| line.starts_with(&format!("--bg --resume {EXISTING} --"))), "{invocations:?}");
+    assert!(fs::read_to_string(&transcript).unwrap().contains("Reply for Pastey"));
 }
 
 #[test]
