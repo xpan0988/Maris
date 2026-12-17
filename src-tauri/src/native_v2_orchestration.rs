@@ -90,6 +90,9 @@ pub(crate) struct NativeV2ReadinessV1 {
     pub(crate) host_ref: HostRef,
     pub(crate) session_pair_ref: String,
     pub(crate) ready: bool,
+    // Pastey 2.0 accepts a missing optional reason, but Room Control
+    // rejects the field name even for null. Keep the reason on the voter.
+    #[serde(skip_serializing)]
     pub(crate) code: Option<String>,
     pub(crate) expires_at: i64,
 }
@@ -5472,6 +5475,123 @@ mod tests {
             assert!(!vote.ready);
             assert_eq!(vote.code, Some("managed_platform_unavailable"));
             let _ = std::fs::remove_dir_all(paths.app_data_dir);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn remote_file_readiness_missing_root_fails_requester() {
+        check_remote_file_vote(Some("managed_root_unavailable")).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn remote_file_readiness_missing_route_fails_requester() {
+        check_remote_file_vote(Some("transfer_route_unavailable")).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn remote_file_readiness_positive_vote_reaches_requester() {
+        check_remote_file_vote(None).await;
+    }
+
+    async fn check_remote_file_vote(expected_code: Option<&str>) {
+        use crate::room_control::runtime_pair_tests::{introduce, start_host, RuntimePairV1, ROOM};
+        let pair = RuntimePairV1::new().await;
+        let requester = &pair.mac.runtime;
+        let voter = pair.windows.host_ref();
+        let local = pair.mac.host_ref();
+        let mut participants = vec![local.clone(), voter.clone()];
+        let (source, destination) = match expected_code {
+            Some("managed_root_unavailable") => (voter.clone(), local.clone()),
+            Some("transfer_route_unavailable") => {
+                // The requester can reach both peers, but the destination
+                // has no route to the source.
+                let third = start_host(&pair.root, "third").await;
+                introduce(&pair.mac, &third);
+                introduce(&third, &pair.mac);
+                participants.push(third.host_ref());
+                (third.host_ref(), voter.clone())
+            }
+            None => (local.clone(), voter.clone()),
+            _ => unreachable!(),
+        };
+        let object = NativeV2ObjectRevisionDtoV1 {
+            logical_object_id: format!("managed-object:v1:{}", "b".repeat(64)),
+            revision: 1,
+        };
+        let revision = compose_revision(NativeV2ComposeRequestV1 {
+            plan_id: "vote-plan".into(),
+            revision_id: "vote-revision".into(),
+            revision_number: 1,
+            bridge_id: ROOM.into(),
+            requester_host_ref: local.as_str().into(),
+            participant_host_refs: participants.iter().map(|h| h.as_str().into()).collect(),
+            roots: vec![NativeV2RootDraftV1 {
+                root_id: "root".into(),
+                object: object.clone(),
+                host_ref: source.as_str().into(),
+            }],
+            original_user_goal: "Move a file.".into(),
+            expected_outcome: "The destination receives the exact revision.".into(),
+            steps: vec![NativeV2StepDraftV1::Transfer {
+                step_id: "transfer".into(),
+                depends_on: vec![],
+                source_host_ref: source.as_str().into(),
+                destination_host_ref: destination.as_str().into(),
+                input: object.clone(),
+                output: object,
+            }],
+        })
+        .unwrap();
+        let now = storage::now_ts();
+        let store = NativeV2ProductStore::new(&requester.paths);
+        store.create_draft(&revision, &local, now).unwrap();
+        store
+            .approve(&revision.revision_id, "approval", now + 600, now)
+            .unwrap();
+        let actions = prepare_requester_attempt(requester, "approval", "attempt", now + 500, now)
+            .await
+            .unwrap();
+        // Leave the other participant pending to isolate this one vote.
+        for action in actions {
+            if let NativeV2CoordinatorActionV1::RemoteIntent(intent) = action {
+                if intent.binding.peer_host_ref == voter {
+                    send_native_v2_intent(requester.clone(), intent)
+                        .await
+                        .unwrap();
+                }
+            }
+        }
+        let code: Option<String> = connection(&pair.windows.runtime.paths)
+            .unwrap()
+            .query_row(
+                "SELECT readiness_code FROM native_v2_receiver_reviews WHERE attempt_id = 'attempt'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(code.as_deref(), expected_code);
+        let conn = connection(&requester.paths).unwrap();
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let (vote, state, failure): (String, String, Option<String>) = conn.query_row(
+                "SELECT h.readiness_state, a.state, a.failure_code FROM native_v2_product_hosts h
+                 JOIN native_v2_product_attempts a USING (attempt_id)
+                 WHERE h.attempt_id = 'attempt' AND h.host_ref = ?1",
+                [voter.as_str()], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            ).unwrap();
+            if vote != "pending" || tokio::time::Instant::now() >= deadline {
+                if expected_code.is_some() {
+                    assert_eq!(vote, "unavailable");
+                    assert_eq!(state, "failed");
+                    assert_eq!(failure.as_deref(), Some("whole_plan_unavailable"));
+                } else {
+                    assert_eq!(vote, "ready");
+                    assert_eq!(state, "checking_readiness");
+                    assert_eq!(failure, None);
+                }
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
     }
 
