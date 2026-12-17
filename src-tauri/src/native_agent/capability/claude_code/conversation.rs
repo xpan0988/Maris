@@ -1347,11 +1347,7 @@ impl ConversationRunV1 {
         if let Some(mode) = self.execution.as_ref().and_then(|execution| execution.permission_mode_arg()) {
             args.extend(["--permission-mode", mode]);
         }
-        // Measured with 2.1.318 (tools/collab-probe): with this a `-p` run
-        // takes no message from the user's other Claude Code sessions;
-        // without it one arrives between tool calls of the running turn.
-        // A member's rules and sandbox ride in the same per-run settings,
-        // applied above the user's own files and below managed settings.
+        // Only the run's explicit profile contributes per-run settings.
         let settings = self.run_settings();
         if let Some(settings) = settings.as_deref() {
             args.extend(["--settings", settings]);

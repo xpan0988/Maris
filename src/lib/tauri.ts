@@ -344,7 +344,7 @@ export function cancelRemoteNativeAgentTask(
 }
 
 /** This device's user's explicit decision on one native request of a task
- * this device owns (started here, by this user or their collaboration). */
+ * this device owns and its user started locally. */
 export function respondLocalNativeDecision(
   taskId: string, reviewRef: string, contentDigest: string, decision: NativeDecision,
 ): Promise<NativeAgentTaskStatus> {

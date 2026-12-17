@@ -4137,7 +4137,7 @@ pub fn set_room_item_status(
     Ok(())
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn burn_room(
     paths: &AppPaths,
     room_id: &str,
@@ -4444,33 +4444,6 @@ pub fn migrate_bridge_payload_keys(paths: &AppPaths, master_key: &[u8; 32]) -> A
         ensure_bridge_payload_key(paths, master_key, &room.id)?;
     }
     Ok(())
-}
-
-/// The key that seals data this device keeps for one Bridge (an Agent
-/// collaboration's Journal shared with that device): the Bridge's payload
-/// key, created when missing. None once the Bridge is burned or gone, so
-/// sealed data is unreadable after Burn, which deletes this key.
-#[cfg(test)]
-pub(crate) fn bridge_sealing_key(
-    paths: &AppPaths,
-    master_key: &[u8; 32],
-    room_id: &str,
-) -> AppResult<Option<[u8; 32]>> {
-    if is_burned_bridge(paths, room_id)? {
-        return Ok(None);
-    }
-    match read_bridge_payload_key(paths, room_id, master_key) {
-        Ok(key) => Ok(Some(key)),
-        Err(AppError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
-            match get_room_by_id(paths, room_id) {
-                Ok(room) if room.status == RoomStatus::Active => {
-                    ensure_bridge_payload_key(paths, master_key, room_id).map(Some)
-                }
-                _ => Ok(None),
-            }
-        }
-        Err(error) => Err(error),
-    }
 }
 
 fn ensure_bridge_payload_key(
@@ -5982,7 +5955,8 @@ mod tests {
         // Every launch runs this migration; a received file must not stop it.
         migrate_bridge_payload_keys(&paths, &master_key).unwrap();
         migrate_bridge_payload_keys(&paths, &master_key).unwrap();
-        assert!(bridge_sealing_key(&paths, &master_key, "room").unwrap().is_some());
+        // Reading directly ensures the assertion cannot create a missing key.
+        read_bridge_payload_key(&paths, "room", &master_key).unwrap();
     }
 
     #[test]

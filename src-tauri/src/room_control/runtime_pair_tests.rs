@@ -63,9 +63,7 @@ impl HostEventSink for PairEvents {
     }
 }
 
-/// Background work runs for real, as in the product, on the test's runtime
-/// from any thread (as the product's Tauri runtime does): the collaboration
-/// scheduler spawns from its own thread.
+/// Spawn background work on the pair's runtime, including from other threads.
 struct TokioSpawner(tokio::runtime::Handle);
 
 impl RuntimeTaskSpawner for TokioSpawner {

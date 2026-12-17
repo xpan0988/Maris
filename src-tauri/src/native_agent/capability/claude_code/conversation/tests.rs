@@ -422,7 +422,7 @@ fn a_runs_execution_profile_reaches_claude_code_as_native_settings() {
     let fixture = FixtureV1::new("complete");
     let (mut service, _) = fixture.service();
     let profile = crate::native_agent::execution_profile::ExecutionProfileV1::unattended_engineering();
-    let member = service
+    let profiled_run = service
         .start_claude_code_turn(
             &fixture.workspace,
             "Do the task",
@@ -432,7 +432,7 @@ fn a_runs_execution_profile_reaches_claude_code_as_native_settings() {
             None,
         )
         .unwrap();
-    assert_eq!(wait_terminal(&service, &member.task_id).state, NativeAgentTaskStateV1::Completed);
+    assert_eq!(wait_terminal(&service, &profiled_run.task_id).state, NativeAgentTaskStateV1::Completed);
     wait_released(&service, &fixture.workspace);
     let ordinary = service
         .start_claude_code_conversation_task(

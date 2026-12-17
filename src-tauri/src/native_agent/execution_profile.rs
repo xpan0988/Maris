@@ -1,6 +1,4 @@
-//! Execution profiles: the native permission, sandbox and approval settings
-//! a collaboration member's turns run with (R1 of
-//! `docs/research/unattended-collaboration.md`).
+//! Native permission, sandbox and approval settings for locally started turns.
 //!
 //! A profile is data Pastey hands to the native runtime's own mechanisms;
 //! Pastey approves nothing itself:
@@ -10,13 +8,9 @@
 //! - Codex: `turn/start`'s `approvalPolicy`, `approvalsReviewer` and
 //!   `sandboxPolicy` (schema of 0.170.0's app-server).
 //!
-//! Authority boundary: a profile never travels in invocation input, which a
-//! paired peer can also send. Core attaches it only to a task this Host's
-//! own collaboration started for a Locally owned conversation
-//! (`NativeConversationV1::execution`). A native auto-reviewer (Claude
-//! Code's `auto` mode, Codex's `auto_review`) is a model judgement, never a
-//! boundary: the boundary is the native sandbox, its network allow-list and
-//! deny rules.
+//! Only the local user's run settings can supply a profile. It never travels
+//! in invocation input from a paired device. Native auto-review is a model
+//! judgement. The sandbox, network allow-list and deny rules bound the run.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -83,8 +77,7 @@ pub(crate) struct CodexExecutionV1 {
     pub(crate) writable_roots: Vec<String>,
 }
 
-/// What both providers' turns run with. Each member uses its provider's
-/// half.
+/// Each adapter reads only its own part of the profile.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ExecutionProfileV1 {
@@ -202,7 +195,7 @@ impl ExecutionProfileV1 {
     }
 
     /// Routine engineering without prompts, bounded by the native sandboxes:
-    /// edits and sandboxed commands in the member's folder, package
+    /// edits and sandboxed commands in the run's folder, package
     /// registries only, package caches writable; pushing, publishing and
     /// releasing denied (Claude Code: deterministic deny rules). Codex keeps
     /// network off, so any network use is an escalation its `auto_review`
@@ -269,8 +262,7 @@ impl ClaudeExecutionV1 {
         self.permission_mode.as_deref()
     }
 
-    /// The settings this profile adds to a run's `--settings` (merged with
-    /// the member's `crossSessionInbound: refuse`). Null when it adds none.
+    /// Claude Code receives `--settings` only when this object has entries.
     pub(crate) fn settings(&self) -> Value {
         let mut settings = json!({});
         if !self.allow.is_empty() || !self.deny.is_empty() {

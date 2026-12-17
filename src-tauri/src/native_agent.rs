@@ -4261,7 +4261,6 @@ impl NativeAgentServiceV1 {
         )
     }
 
-    #[allow(dead_code)]
     fn apply_exact_workspace_result_with_crash(
         &mut self,
         movement_id: &str,
@@ -12512,11 +12511,11 @@ done
         ));
         let mut service = NativeAgentServiceV1::default();
         let profile = execution_profile::ExecutionProfileV1::unattended_engineering();
-        service.register_execution("task-member", Some(&profile)).unwrap();
+        service.register_execution("task-local-run", Some(&profile)).unwrap();
         let started = service
             .start_codex_task_with_executable_options(
                 &agent,
-                "task-member",
+                "task-local-run",
                 &workspace,
                 "work",
                 false,
@@ -12570,9 +12569,9 @@ done
             config: PathBuf::from("/data/source-tools/abc.json"),
             claude_config: PathBuf::from("/data/source-tools/abc.mcp.json"),
         };
-        service.task_tools.insert("task-member".into(), tools);
+        service.task_tools.insert("task-local-run".into(), tools);
         let started = service
-            .start_codex_task_with_executable_options(&agent, "task-member", &workspace, "work", false, &NativeSessionOptionsV1::default())
+            .start_codex_task_with_executable_options(&agent, "task-local-run", &workspace, "work", false, &NativeSessionOptionsV1::default())
             .unwrap();
         assert_eq!(wait_for_terminal(&service, &started.task_id).state, NativeAgentTaskStateV1::Completed);
         assert!(service.task_tools.is_empty(), "taken at start");

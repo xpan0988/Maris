@@ -1,6 +1,4 @@
-//! What a running native turn is doing, as its own harness reports it: the
-//! live card of a run (first measured for the retired collaboration work,
-//! `docs/research/agent-collaboration-links.md`, "Progress during a turn").
+//! Bounded activity reported by the native harness for a run's live card.
 //!
 //! Adapters already receive these events (Codex `item/*` and
 //! `turn/plan/updated`; Claude Code stream-json `tool_use` and
@@ -95,8 +93,7 @@ pub(crate) struct RecentActionV1 {
     pub(crate) state: ActionStateV1,
 }
 
-/// One task's activity so far: what the live card shows, and what the
-/// Journal keeps of a turn once it ends.
+/// Recent actions and progress for one native task.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TaskActivityV1 {
