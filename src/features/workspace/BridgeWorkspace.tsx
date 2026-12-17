@@ -348,35 +348,19 @@ export function TransferEntry({ direction, name, detail, progress }: { direction
   </div>;
 }
 
-/** A managed Plan for this Bridge, pinned above the thread while it is
- * open: review, Host readiness, execution and the terminal state Core
- * reports. Nothing here synthesizes a result. */
+/** Status and cancellation for an existing v2 attempt reported by the Host. */
 function TaskConversation({ task }: { task: AgentTaskController }) {
   const status = task.status;
   if (!status || !task.presentation) return null;
-  const isReview = status.state === "draft";
   const isTerminal = ["completed", "failed", "interrupted", "cancelled"].includes(status.state);
-  return isReview ? <PlanReviewCard task={task} /> : <>
+  return <>
     <PlanExecutionCard task={task} />
     {isTerminal ? <ResultCard task={task} /> : null}
   </>;
 }
 
-function PlanReviewCard({ task }: { task: AgentTaskController }) {
-  const status = task.status!;
-  return <article className="card" aria-label="Plan review">
-    <header className="card-header"><div className="stack" style={{ gap: 2 }}><h3>Review this Plan</h3><span className="xsmall subtle">Nothing runs until you approve it.</span></div><StatusBadge tone="pending">Needs review</StatusBadge></header>
-    <div className="card-body">
-      <dl className="facts"><dt>Steps</dt><dd>{status.totalSteps || "—"}</dd><dt>Devices</dt><dd>{status.totalHosts || "—"}</dd></dl>
-      <Notice tone="info">Your approval covers this exact revision only. Each device still admits the Plan before any step runs. Step details stay with the Host and are not shown here.</Notice>
-    </div>
-    <footer className="card-footer"><button type="button" className="btn" disabled={task.busy !== null} onClick={task.closeRevision}>Close</button><button type="button" className="btn btn-primary" disabled={task.busy !== null} onClick={() => void task.approve()}>{task.busy === "approve" ? "Approving…" : "Approve Plan"}</button></footer>
-  </article>;
-}
-
 function PlanExecutionCard({ task }: { task: AgentTaskController }) {
   const status = task.status!;
-  const canStart = status.state === "approved" && Boolean(status.approvalId);
   const canStop = ["checking_readiness", "preparing", "running"].includes(status.state);
   return <article className="card" aria-label="Plan execution">
     <header className="card-header"><div className="stack" style={{ gap: 2 }}><h3>Plan</h3><span className="xsmall subtle">{task.presentation?.detail}</span></div><StatusBadge tone={task.presentation?.tone ?? "neutral"}>{task.busy === "cancel" ? "Cancelling" : task.presentation?.label}</StatusBadge></header>
@@ -388,9 +372,8 @@ function PlanExecutionCard({ task }: { task: AgentTaskController }) {
         {status.code ? <><dt>Host status</dt><dd className="mono">{status.code}</dd></> : null}
       </dl>
     </div>
-    {canStart || canStop ? <footer className="card-footer">
-      {canStop ? <button type="button" className="btn btn-danger" disabled={task.busy !== null} onClick={() => void task.cancel()}>{task.busy === "cancel" ? "Cancelling…" : "Stop task"}</button> : null}
-      {canStart ? <button type="button" className="btn btn-primary" disabled={task.busy !== null} onClick={() => void task.beginReadiness()}>{task.busy === "start" ? "Preparing…" : "Begin Host readiness"}</button> : null}
+    {canStop ? <footer className="card-footer">
+      <button type="button" className="btn btn-danger" disabled={task.busy !== null} onClick={() => void task.cancel()}>{task.busy === "cancel" ? "Cancelling…" : "Stop task"}</button>
     </footer> : null}
   </article>;
 }

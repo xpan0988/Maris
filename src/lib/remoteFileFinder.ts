@@ -2,10 +2,15 @@
  * Inbox, through the existing Bridge Plan Search → Select → Transfer flow.
  * Renderer state only: Rust owns the immutable revision, the receiving
  * device owns where it searches, and nothing names a path. */
-import type { ComposerBlock, SafeSearchScope } from "./bridgePlanComposer";
 import { parseBridgePlanSearchCandidates, parseBridgePlanSearchTerminalResult, type BridgePlanSearchCandidate } from "./bridgePlanSearchResults";
 import type { BridgePlanWorkspace } from "./tauri";
 import type { ReceivedRoomControlEvent } from "./types";
+
+type SafeSearchScope = "downloads" | "desktop" | "documents" | "pastey_shared" | "authorized_folders";
+
+export type FindFileBlock =
+  | { primitive: "Search"; executionDevice: "selected_device"; filenameHint: string; extension: string; safeScopes: SafeSearchScope[] }
+  | { primitive: "Transfer"; source: "selected_device"; destination: "requesting_device"; landingMode: "final_delivery" };
 
 /** Another device searches only folders its own user shared with this
  * Bridge; it refuses its Downloads, Desktop, Documents and other built-in
@@ -22,7 +27,7 @@ export interface RemoteFindInput {
 
 /** Search on the selected device, then Transfer only the chosen file to
  * this device's Inbox. */
-export function remoteFindBlocks(input: RemoteFindInput): { blocks: ComposerBlock[] | null; error: string | null } {
+export function remoteFindBlocks(input: RemoteFindInput): { blocks: FindFileBlock[] | null; error: string | null } {
   const filenameHint = input.filenameHint.trim();
   if (!filenameHint || filenameHint.length > 128 || !/[a-z0-9]/i.test(filenameHint)) {
     return { blocks: null, error: "Enter part of the file name to look for." };

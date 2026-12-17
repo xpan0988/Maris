@@ -16,7 +16,7 @@ The generic peer capability projection carries `0..N` bounded capability facts. 
 
 Native capabilities are observed the same way. Each native capability registered on a Host contributes one fact with its capability ID (for example `agent.coding.codex`), effect `native_agent_compatibility`, and either `available` with the exact Maris Native Agent protocols it supports, or an `unavailable` observation with reason `native_agent_incompatible` (detected but not usable by this build) or `native_agent_unavailable`. Protocol support decides only which Native Agent messages the requester may send. Availability is not invocation permission: a remote invocation still waits for the executing Host's executor Review ([Layer 5](layer-5-agent.md)).
 
-The bounded system-probe request vocabulary is global, but its fixed probe implementations are Host-local. For one requested vocabulary ID, a successful local probe yields `Available`, a failed local probe yields `Unavailable`, and a Host without a fixed implementation yields `Unsupported`; no matching current-session fact means no observation and remains unknown. These states are observations only. They are separate from generic semantic capability IDs accepted by the capability-acquisition confirmation contract.
+The bounded system-probe request vocabulary is global, but its fixed probe implementations are Host-local. For one requested vocabulary ID, a successful local probe yields `Available`, a failed local probe yields `Unavailable`, and a Host without a fixed implementation yields `Unsupported`; no matching current-session fact means no observation and remains unknown. These states are observations only.
 
 ## Scope
 

@@ -46,17 +46,6 @@ const FILE_BRIDGE_ROUTE_SCHEMA_VERSION: &str = "pastey-bridge-file-route-v1";
 const BRIDGE_PLAN_APPROVAL_TTL_SECONDS: i64 = 24 * 60 * 60;
 const BRIDGE_PLAN_CONTROL_LIFETIME_SECONDS: i64 = 120;
 
-/// Returns one inert, typed user decision for a future AI-side acquisition
-/// continuation. It changes no capability projection, Host binding, Plan,
-/// Worker/Core authority, topology, or Developer Mode state.
-#[tauri::command]
-pub fn confirm_capability_acquisition(
-    input: crate::capability_acquisition_confirmation::CapabilityAcquisitionConfirmationInputV1,
-) -> Result<crate::capability_acquisition_confirmation::CapabilityAcquisitionConfirmationV1, String>
-{
-    Ok(crate::capability_acquisition_confirmation::confirm_capability_acquisition(input))
-}
-
 /// Produces one ephemeral, non-authorizing diagnostics projection for an exact
 /// durable remote Host. All current-session and route interpretation remains
 /// behind the canonical Layer 4 resolver and its semantic operations.
@@ -275,58 +264,7 @@ pub fn revoke_authorized_search_folder(
         .map_err(|error| error.message())
 }
 
-/// Deterministically seals an explicitly authored native-v2 Plan. This command
-/// does not plan, select Hosts, bind providers, or consume execution authority.
-#[tauri::command]
-pub fn compose_native_v2_plan(
-    request: crate::native_v2_orchestration::NativeV2ComposeRequestV1,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::native_v2_orchestration::NativeV2PlanStatusV1, String> {
-    state
-        .compose_native_v2_product_plan(request, storage::now_ts())
-        .map_err(|error| error.message())
-}
-
-/// Resolves an untrusted alias-only Natural-v2 proposal and creates a native-v2
-/// Draft review candidate. It cannot approve or start the resulting revision.
-#[tauri::command]
-pub fn compose_natural_v2_candidate(
-    request: crate::natural_v2::NaturalV2ComposeCandidateRequestV1,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::natural_v2::NaturalV2CandidateReviewV1, String> {
-    state
-        .compose_natural_v2_candidate(request, storage::now_ts())
-        .map_err(|error| error.message())
-}
-
-#[tauri::command]
-pub fn approve_native_v2_plan(
-    revision_id: String,
-    approval_id: String,
-    expires_at: i64,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::native_v2_orchestration::NativeV2PlanStatusV1, String> {
-    state
-        .approve_native_v2_product_plan(&revision_id, &approval_id, expires_at, storage::now_ts())
-        .map_err(|error| error.message())
-}
-
-#[tauri::command]
-pub async fn start_native_v2_plan_attempt(
-    approval_id: String,
-    attempt_id: String,
-    expires_at: i64,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::native_v2_orchestration::NativeV2PlanStatusV1, String> {
-    state
-        .inner()
-        .start_native_v2_product_attempt(&approval_id, &attempt_id, expires_at, storage::now_ts())
-        .await
-        .map_err(|error| error.message())
-}
-
-/// Lists native mature-Agent capabilities that this Host can invoke. These are
-/// not worker providers and reveal no native configuration details.
+/// Lists the native capabilities this Host can invoke without disclosing their configuration.
 #[tauri::command]
 pub fn list_native_agent_capabilities(
     state: State<'_, Arc<AppState>>,
@@ -798,8 +736,7 @@ pub async fn list_remote_native_agent_capabilities(
 }
 
 /// Starts one task in the Host-private native Codex session for this exact
-/// original workspace. No ManagedObject, Scratch lease, provider broker, or
-/// Worker effect is created by this local path.
+/// original workspace.
 #[tauri::command]
 pub fn start_native_codex_task(
     workspace: String,
@@ -1856,9 +1793,7 @@ pub fn deny_native_invocation_review(
 }
 
 /// Dispatches a native Codex task to one exact current Bridge Host. The
-/// workspace path is encrypted control input for that Host only; no managed
-/// resource, Scratch, Worker, or Transfer is introduced when it already exists
-/// there.
+/// workspace path is encrypted control input for that Host only. No workspace transfer is needed.
 #[tauri::command]
 pub async fn start_remote_native_codex_task(
     room_id: String,
@@ -2006,29 +1941,6 @@ fn remote_turn_sent(
             state.sources.remote_started(key, sources, &status.task_id, room_id, host_ref);
         }
     }
-}
-
-/// Invokes one native capability that the selected current Bridge Host
-/// advertises with the generic invoke protocol. `input` is the capability's
-/// own; Pastey only routes, records and correlates it.
-#[tauri::command]
-pub async fn start_remote_native_capability_task(
-    room_id: String,
-    peer_session_id: String,
-    target_host_ref: String,
-    agent_capability: String,
-    input: crate::native_agent::OpaqueCapabilityPayloadV1,
-    state: State<'_, Arc<AppState>>,
-) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
-    invoke_remote_native_capability(
-        state.inner().clone(),
-        room_id,
-        peer_session_id,
-        target_host_ref,
-        agent_capability,
-        input,
-    )
-    .await
 }
 
 /// Continues one session of another current Bridge Host, in the session
@@ -3194,20 +3106,10 @@ pub enum ComposedFileBlockRequest {
         extension: String,
         safe_scopes: Vec<String>,
     },
-    Transform {
-        execution_device: String,
-        target_revision: bridge_plan::LogicalObjectRevision,
-        modification_intent: String,
-    },
     Transfer {
         source: String,
         destination: String,
         landing_mode: String,
-    },
-    Execute {
-        execution_device: String,
-        target_revision: bridge_plan::LogicalObjectRevision,
-        execution_intent: String,
     },
 }
 
@@ -3835,12 +3737,6 @@ pub async fn join_room_at(
 #[tauri::command]
 pub fn open_internet_pairing(room_id: String, state: State<'_, Arc<AppState>>) -> Result<String, String> {
     crate::connectivity::open_internet_pairing(&state, &room_id).map_err(|error| error.message())
-}
-
-#[tauri::command]
-pub fn close_internet_pairing(room_id: String, state: State<'_, Arc<AppState>>) -> Result<(), String> {
-    crate::connectivity::close_internet_pairing(&state, &room_id);
-    Ok(())
 }
 
 /// Joins a Bridge whose creator is on another network, with no shared LAN
@@ -5378,9 +5274,7 @@ pub fn create_bridge_plan(
         .map_err(|error| error.message())
 }
 
-/// Creates exactly the guided Composer's explicit primitive sequence. Bridge
-/// roles are resolved to current sessions here; capability facts gate only the
-/// authored Transform executor and never select a route or insert movement.
+/// Resolve Find file roles against this Bridge before sealing the Search and Transfer.
 #[tauri::command]
 pub fn create_composed_file_bridge_plan(
     request: ComposedFileBridgePlanRequest,
@@ -5420,15 +5314,6 @@ pub fn create_composed_file_bridge_plan(
                     safe_scope_labels: safe_scopes,
                 }
             }
-            ComposedFileBlockRequest::Transform {
-                execution_device,
-                target_revision,
-                modification_intent,
-            } => bridge_plan::ComposedFilePlanBlock::Transform {
-                execution_device_ref: resolve_device(&execution_device)?,
-                target_revision,
-                modification_intent,
-            },
             ComposedFileBlockRequest::Transfer {
                 source,
                 destination,
@@ -5455,15 +5340,6 @@ pub fn create_composed_file_bridge_plan(
                     landing,
                 }
             }
-            ComposedFileBlockRequest::Execute {
-                execution_device,
-                target_revision,
-                execution_intent,
-            } => bridge_plan::ComposedFilePlanBlock::Execute {
-                execution_device_ref: resolve_device(&execution_device)?,
-                target_revision,
-                execution_intent,
-            },
         });
     }
     let revision = bridge_plan::build_composed_file_revision(
@@ -8723,7 +8599,6 @@ mod tests {
         let composer = &source[start..end];
         for forbidden in [
             "resolve_current_remote_host_session",
-            "compose_native_v2_plan",
             "select_",
             "approve_",
             "start_native",

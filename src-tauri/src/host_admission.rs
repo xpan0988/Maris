@@ -220,10 +220,12 @@ impl HostAdmissionService {
                 "The v2 Plan contains no work bound to this Host.",
             ));
         }
-        if local_steps
-            .iter()
-            .any(|step| matches!(step, PlanStepV2::Execute { .. } | PlanStepV2::Transform { .. }))
-        {
+        if local_steps.iter().any(|step| {
+            matches!(
+                step,
+                PlanStepV2::Execute { .. } | PlanStepV2::Transform { .. }
+            )
+        }) {
             return Ok(deny(
                 HostAdmissionDenialCode::UnsupportedOperation,
                 "This HostRuntime cannot safely provide a primitive required by its v2 Plan fragment.",

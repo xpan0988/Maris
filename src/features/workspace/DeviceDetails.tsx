@@ -22,7 +22,7 @@ import {
 import { controlClassLabel, controlHealth, controlReasonLabel, refusalLine } from "../../lib/controlDiagnostics";
 import type { BridgeDeviceDiagnostics, BridgeNodeListProjectionV1, DiagnosticState, KnownDevice, LinkBenchmarkResult, RoomInfo } from "../../lib/types";
 import { codexUnavailableCopy } from "./NativeAgentPanel";
-import { Badge, Dialog, Dot, Icon, Notice, Tabs, type Tone } from "./ui";
+import { Badge, Dialog, Icon, Notice, Tabs, type Tone } from "./ui";
 import { bridgeCode, roomMembers } from "./workspaceViewModel";
 
 type Section = "overview" | "connection" | "performance" | "agents" | "trust" | "advanced";
@@ -88,7 +88,7 @@ export function DeviceDetails({ room, hostRef, onClose, onOpenSettings }: {
     {section === "connection" ? <ConnectionSection connected={connected} liveness={String(liveness)} observedAt={node?.currentSession?.observedAt ?? null} link={link} address={address} internet={internet} /> : null}
     {section === "performance" ? <PerformanceSection room={room} hostRef={hostRef} name={name} connected={connected} linkBenchmark={link?.benchmark ?? null} /> : null}
     {section === "agents" ? <AgentsSection room={room} hostRef={hostRef} name={name} connected={connected} capabilities={node?.capabilities ?? []} /> : null}
-    {section === "trust" ? <TrustSection room={room} name={name} seen={seen} myFingerprint={myFingerprint} onChanged={refreshTrust} onOpenSettings={onOpenSettings} /> : null}
+    {section === "trust" ? <TrustSection name={name} seen={seen} myFingerprint={myFingerprint} onChanged={refreshTrust} onOpenSettings={onOpenSettings} /> : null}
     {section === "advanced" ? <ControlChannelSection room={room} name={name} /> : null}
   </Dialog>;
 }
@@ -182,8 +182,7 @@ function AgentsSection({ room, hostRef, name, connected, capabilities }: { room:
 }
 
 /** Both directions, each decided on its own device. */
-function TrustSection({ room, name, seen, myFingerprint, onChanged, onOpenSettings }: {
-  room: RoomInfo;
+function TrustSection({ name, seen, myFingerprint, onChanged, onOpenSettings }: {
   name: string;
   seen: SeenPeerDevice | null;
   myFingerprint: string | null;

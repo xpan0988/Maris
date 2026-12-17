@@ -2,7 +2,7 @@
 
 Taken from the code at `02a000c` (version 2.0.0) on 9 December 2026, then updated the same day for the continuity redesign (Collaboration retired; Runs and Sources added; Sources from the shell, lineage and Continue with… on another device) and the removal of unreachable code, and on 13 December 2026 for the desktop closure (pairing across the internet, Send this folder with Sources, exact remote sessions, Sources bound to one conversation, the remaining multi-peer work). Updated 18 December for native-only execution. The visual Feature Map in `feature-map.html` is generated from the same data.
 
-**131 features in 14 areas: 117 implemented, 8 gated, 1 experimental, 5 incomplete.** The product on main is the native-Agent path (Codex and Claude Code across two paired devices) plus Share, Inbox and Sources (a conversation reading earlier sessions you attach). Multi-peer Bridge admission and the phone Companion remain off in the product.
+**128 features in 14 areas: 117 implemented, 8 gated, 1 experimental, 2 incomplete.** The product on main is the native-Agent path (Codex and Claude Code across two paired devices) plus Share, Inbox and Sources (a conversation reading earlier sessions you attach). Multi-peer Bridge admission and the phone Companion remain off in the product.
 
 ## Status definitions
 
@@ -96,7 +96,7 @@ Organised as the product is: device-wide places from the sidebar, what lives ins
     - Getting
       - Get a file from the other device
     - Plans
-      - Managed Plan card
+      - File plan status
   - **Agents tab** · A Bridge → Agents
     - Navigator
       - Device switch and Access
@@ -185,7 +185,6 @@ Organised as the product is: device-wide places from the sidebar, what lives ins
       - Bridge NodeList projection
       - Remote fixed probes
       - Native capability facts
-      - Capability acquisition confirmation · *Incomplete*
   - **Native Agent runtime** · Layer 5, native path
     - Lifecycle
       - Capability-neutral lifecycle
@@ -196,12 +195,10 @@ Organised as the product is: device-wide places from the sidebar, what lives ins
       - Restart recovery and reconciliation
       - Source tools
       - Run notifications and defaults
-      - Generic remote capability start · *Incomplete*
   - **File plans** · Layer 5, Bridge Plan
     - Plans
-      - Native-v2 Plan lifecycle
+      - Bridge Plan v2 compatibility
       - Plan v1 Search → Transfer
-      - Natural-v2 proposals · *Incomplete*
 
 ## Inventory
 
@@ -267,7 +264,7 @@ Where: Sidebar → Settings.
 | Permissions | Shared workspaces, all Bridges | Implemented | Every share with Stop sharing. Created and changed in its Bridge. | `SessionReadingSettings.tsx` |
 | Permissions | Shared search folders | Implemented | Folders one Bridge's devices may search by name (at most 16); roots, home, system, hidden and Maris's own folders refused. | `SettingsScreens.tsx` |
 | Agents | Native Agents on this device | Implemented | Codex and Claude Code availability with each Agent's native default model and reasoning, read only; Check again. | `SettingsScreens.tsx` |
-| Agents | Approvals summary | Implemented | How Codex requests, Plans and terminals are reviewed. Explanatory, no controls. | `SettingsScreens.tsx` |
+| Agents | Approvals summary | Implemented | How Agent requests and terminals are reviewed. Explanatory, no controls. | `SettingsScreens.tsx` |
 | Agents | Unattended Agent runs | Implemented | Authorise one default execution profile (presets Ask and Unattended engineering) for the Codex and Claude Code turns you start on this device, after consent to exactly what it passes; revocable. Never applies to another device's request. | `ExecutionProfiles.tsx, runs.rs` |
 | Agents | Network for Codex, by folder | Implemented | Allow a folder… lets sandboxed Codex runs you start there reach the network from the next turn; Withdraw. | `ExecutionProfiles.tsx, runs.rs` |
 | Agents | Notification program | Implemented | Runs a program you choose with one JSON argument when a run you started finishes, fails, ends unknown, leaves commands running or waits for an approval, while Maris is in the background; details only if allowed; Send a test. | `runs/notify.rs` |
@@ -294,7 +291,7 @@ Where: A Bridge → Share.
 | Sending | Resume an interrupted transfer | Implemented | Sending the same file again sends only missing chunks; the receiver keeps up to 16 partials for 30 minutes in memory. | `transfer/resume.rs` |
 | Sending | Send to several devices | Gated | Choose a target, several targets or broadcast; only meaningful on a multi-peer Bridge, which production builds cannot form. | `bridgeRouting.ts` |
 | Getting | Get a file from the other device | Implemented | Name and type search in folders that device shared with this Bridge; review the Search, choose one result within 10 minutes; it arrives encrypted in the Inbox. | `RemoteFileFinder.tsx` |
-| Plans | Managed Plan card | Implemented | Pinned above the thread while open: Review this Plan, Approve Plan, Begin Host readiness, steps and progress, Cancel. | `BridgeWorkspace.tsx, AgentTaskLifecycle.tsx` |
+| Plans | File plan status | Implemented | Displays status from existing v2 attempts and offers cancellation while active. | `BridgeWorkspace.tsx` |
 
 #### Agents tab
 
@@ -412,7 +409,6 @@ Where: Layer 2.
 | Facts | Bridge NodeList projection | Implemented | Renderer-safe topology: each HostRef once, current links and capability facts; never a route or authority. | `peer_capabilities.rs` |
 | Facts | Remote fixed probes | Implemented | Ten runtime ids (Python, Node, Git, Cargo, Docker, ffmpeg, CUDA, PowerShell, zsh, bash): Available, Unavailable or Unsupported. | `peer_capabilities.rs` |
 | Facts | Native capability facts | Implemented | Per Agent: available with its protocols, incompatible, or unavailable. | `native_agent/capability.rs` |
-| Facts | Capability acquisition confirmation | Incomplete | Confirmed or Cancelled for an install intent; the command exists but no UI calls it, and no installation behaviour exists. | `capability_acquisition_confirmation.rs` |
 
 #### Native Agent runtime
 
@@ -428,7 +424,6 @@ Where: Layer 5, native path.
 | Lifecycle | Restart recovery and reconciliation | Implemented | Unknown outcomes are never success; restart never reruns work; durable results can retry Return. | `native_agent.rs` |
 | Lifecycle | Source tools | Implemented | Maris's executable serves five read-only tools (sources, outline, read, search, changes) over stdio MCP to a conversation's turns; each call is checked against the conversation's grant with a per-turn token; answers at most 32 KiB, paths redacted for remote reads. A short note names the Sources only when they change. | `sources.rs` |
 | Lifecycle | Run notifications and defaults | Implemented | The default profile, Codex network by folder and notifications apply to every turn this device's user starts (finished, failed, unknown, leftover commands, approval waits). | `runs.rs` |
-| Lifecycle | Generic remote capability start | Incomplete | start_remote_native_capability_task is registered with no UI caller; the app uses the Codex and Claude Code entry points. | `commands.rs` |
 
 #### File plans
 
@@ -436,9 +431,8 @@ Where: Layer 5, Bridge Plan.
 
 | Group | Feature | Status | What it does | Source |
 |---|---|---|---|---|
-| Plans | Native-v2 Plan lifecycle | Implemented | Deterministic Composer, immutable revision and hash, Review, approval, whole-Plan readiness, attempt-bound admission, commit, cancel. | `native_v2_orchestration.rs` |
+| Plans | Bridge Plan v2 compatibility | Implemented | Validates peer revisions, coordinates Search and Transfer, and refuses local Transform and Execute. | `native_v2_orchestration.rs` |
 | Plans | Plan v1 Search → Transfer | Implemented | The path behind Get a file. | `bridge_plan.rs` |
-| Plans | Natural-v2 proposals | Incomplete | A provider's proposal becomes an unapproved Draft. Backend command, TypeScript library and tests exist; no UI calls them. | `natural_v2.rs, naturalV2Plan.ts` |
 
 ## Cross-check against the implementation
 
@@ -448,11 +442,7 @@ Method: each command registered in `src-tauri/src/main.rs` was matched against f
 
 | What | Items |
 |---|---|
-| Commands with no frontend caller (2) | compose_native_v2_plan (Plan composition), start_remote_native_capability_task (the capability-neutral entry point; the app uses the Codex and Claude Code ones) |
-| Frontend wrappers no screen uses (2) | composeNaturalV2Candidate (Natural-v2 proposals, deferred), confirmCapabilityAcquisition (a foundation that installs nothing) |
-| Modules reached only from tests | lib/ai (Natural-v2 proposals, deferred until a provider or PM screen exists) |
 | Stored setting never read | auto_burn_after_download: no longer in the app's settings; config.json keeps it as false because Pastey 2.0 requires it |
-| Empty folders | legacy/microduck-gate-b, native/microduck (only a .claude folder; untracked, local only) |
 
 ### Where documentation and code disagree
 
@@ -486,4 +476,4 @@ Named in the docs as not implemented or out of scope. None of these exist in the
 | `tools/claude-code-adapter-probe, codex-session-probe, codex-stop-probe, native-session-handoff` | Live probes of the native Agent adapters. |
 | `tools/net-probe` | Raw path measurements for the internet carrier. |
 | `src-tauri tests, native_agent_pair_harness.rs, room_control/*_tests.rs` | Deterministic two- and three-Host harnesses. |
-| `scripts/*` | Release versioning, build-size and version checks, Windows bundle, transfer and natural-plan test runners. |
+| `scripts/*` | Release versioning, build-size and version checks, Windows bundle, transfer tests. |

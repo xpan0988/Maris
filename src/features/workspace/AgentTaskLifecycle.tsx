@@ -1,7 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  approveNativeV2Plan,
   approveRemoteNativeCodexWorkspaceMovement,
   cancelNativeV2PlanAttempt,
   cancelNativeAgentTask,
@@ -27,7 +26,6 @@ import {
   type NativeAgentTaskStatus,
   type NativeAgentRecoveryProjection,
   type NativeAgentWorkspaceMovement,
-  startNativeV2PlanAttempt,
   type NativeV2PlanStatus,
   type NativeV2ProductState,
   type NativeSessionOptions,
@@ -37,7 +35,6 @@ import { sameNativeSession, type NativeSessionIdentity } from "../../lib/session
 import { STOP_PENDING } from "../../lib/nativeTaskOutcome";
 import { newConversationId } from "../../lib/runs";
 
-const ONE_DAY_SECONDS = 24 * 60 * 60;
 
 export type LifecycleTone = "neutral" | "pending" | "live" | "danger" | "complete";
 
@@ -438,27 +435,22 @@ export const STATE_COPY: Record<NativeV2ProductState, { label: string; detail: s
   approved: { label: "Awaiting Host admission", detail: "Requester approval is recorded. Participating Hosts must still admit the Plan.", tone: "pending" },
   checking_readiness: { label: "Awaiting Host readiness", detail: "Maris is checking the whole Plan scope. Approval does not imply execution.", tone: "pending" },
   preparing: { label: "Preparing", detail: "Participating Hosts are deriving bounded local execution state.", tone: "pending" },
-  running: { label: "Running", detail: "Managed execution is active under the approved Plan.", tone: "live" },
+  running: { label: "Running", detail: "The Hosts are carrying out the approved file plan.", tone: "live" },
   completed: { label: "Completed", detail: "The Host reported the Plan terminal state.", tone: "complete" },
   failed: { label: "Failed", detail: "The Host reported a terminal failure.", tone: "danger" },
   interrupted: { label: "Interrupted / indeterminate", detail: "Maris cannot safely infer a successful result.", tone: "danger" },
-  cancelled: { label: "Cancelled", detail: "The managed attempt was cancelled. The Bridge was not burned.", tone: "neutral" },
+  cancelled: { label: "Cancelled", detail: "The Plan attempt was cancelled. The Bridge was not burned.", tone: "neutral" },
 };
-
-function nowSeconds(): number {
-  return Math.floor(Date.now() / 1_000);
-}
 
 function hasTauriRuntime(): boolean {
   return typeof window !== "undefined" && ("__TAURI_INTERNALS__" in window || "__TAURI__" in window);
 }
 
 export function useAgentTaskLifecycle() {
-  const [revisionInput, setRevisionInput] = useState("");
   const [revisionId, setRevisionId] = useState<string | null>(null);
   const [status, setStatus] = useState<NativeV2PlanStatus | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"open" | "approve" | "start" | "cancel" | null>(null);
+  const [busy, setBusy] = useState<"cancel" | null>(null);
   const revisionIdRef = useRef(revisionId);
 
   useEffect(() => {
@@ -495,47 +487,13 @@ export function useAgentTaskLifecycle() {
     return dispose;
   }, []);
 
-  const openRevision = useCallback(async () => {
-    const nextId = revisionInput.trim();
-    if (!nextId) return;
-    setBusy("open");
-    setRevisionId(nextId);
-    try {
-      setStatus(await getNativeV2PlanStatus(nextId));
-      setMessage(null);
-    } catch (error) {
-      setStatus(null);
-      setMessage(error instanceof Error ? error.message : "Maris could not open this Draft.");
-    } finally { setBusy(null); }
-  }, [revisionInput]);
-
-  const approve = useCallback(async () => {
-    if (!status || status.state !== "draft") return;
-    setBusy("approve");
-    try {
-      setStatus(await approveNativeV2Plan(status.revisionId, `native-v2-approval-${crypto.randomUUID()}`, nowSeconds() + ONE_DAY_SECONDS));
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Maris could not approve this Draft.");
-    } finally { setBusy(null); }
-  }, [status]);
-
-  const beginReadiness = useCallback(async () => {
-    if (status?.state !== "approved" || !status.approvalId) return;
-    setBusy("start");
-    try {
-      setStatus(await startNativeV2PlanAttempt(status.approvalId, `native-v2-attempt-${crypto.randomUUID()}`, nowSeconds() + ONE_DAY_SECONDS));
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Maris could not begin Host readiness.");
-    } finally { setBusy(null); }
-  }, [status]);
-
   const cancel = useCallback(async () => {
     if (!status?.attemptId || !["checking_readiness", "preparing", "running"].includes(status.state)) return;
     setBusy("cancel");
     try {
       setStatus(await cancelNativeV2PlanAttempt(status.attemptId));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Maris could not cancel this managed attempt.");
+      setMessage(error instanceof Error ? error.message : "Maris could not cancel this Plan attempt.");
     } finally { setBusy(null); }
   }, [status]);
 
@@ -549,13 +507,13 @@ export function useAgentTaskLifecycle() {
     ? `${status.completedSteps} of ${status.totalSteps} steps reported`
     : "Step projection unavailable", [status]);
 
-  return { status, presentation: status ? STATE_COPY[status.state] : null, progress, revisionInput, setRevisionInput, message, busy, openRevision, approve, beginReadiness, cancel, closeRevision, refresh };
+  return { status, presentation: status ? STATE_COPY[status.state] : null, progress, message, busy, cancel, closeRevision, refresh };
 }
 
 export type AgentTaskController = ReturnType<typeof useAgentTaskLifecycle>;
 
 /** Product-facing lifecycle for a Host-native mature Agent. It does not use
- * the managed Worker/Plan controller above. */
+ * the Bridge Plan controller above. */
 export function useNativeAgentTask(roomId: string) {
   const [capabilities, setCapabilities] = useState<NativeAgentCapability[]>([]);
   const [workspace, setWorkspace] = useState("");

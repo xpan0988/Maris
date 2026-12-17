@@ -20,15 +20,13 @@ This document owns concrete identifiers, bounds, configuration facts, and source
 | Boundary | Value / source |
 | --- | --- |
 | Packaged application metadata | `src-tauri/Cargo.toml`, mirrored by `package.json`, `src-tauri/tauri.conf.json`, and lockfiles |
-| Natural-v2 candidate | `CandidateSemanticPlanV2` — `src/lib/ai/naturalV2Plan.ts`; Core resolution in `src-tauri/src/natural_v2.rs` |
 | Plan v1 | `bridge-plan-v1`; `bridge-plan-revision-hash-v1:*` |
 | Plan protocol v1 | `pastey-bridge-plan-protocol-v1` |
 | Plan v2 | `bridge-plan-v2`; `bridge-plan-revision-hash-v2:*` |
 | Plan protocol v2 | `pastey-bridge-plan-protocol-v2` |
 | Product status DTO/event | `pastey-native-v2-product-v1`; `pastey://native-v2-plan-status` |
 | Peer capability facts | `pastey-peer-capabilities-v2` |
-| Fixed Host system-probe request | `capabilityIds`: at most 12 deduplicated IDs from `runtime.python`, `runtime.node`, `runtime.git`, `runtime.rust_cargo`, `runtime.docker`, `runtime.ffmpeg`, `runtime.cuda`, `runtime.powershell`, `runtime.zsh`, and `runtime.bash`. The receiving Host alone maps an ID to a fixed local probe. Results are `Available`, `Unavailable` (`system_probe_unavailable`), or `Unsupported` (`system_probe_unsupported`); absence is no observation/unknown. No path, command, args, shell, or acquisition fields. |
-| Capability-acquisition confirmation | `CapabilityAcquisitionRequestV1` / `confirm_capability_acquisition`: validated durable `HostRef`, one bounded semantic `capabilityId` (`[A-Za-z0-9._:-]`, 1–128 bytes), bounded renderer-safe display text, and only `confirmed` or `cancelled`. Valid semantic acquisition IDs include `runtime.java`, `tool.cmake`, `sdk.android`, and `model.whisper`; membership in the fixed-probe vocabulary is not required. Confirmed means consent to a future Host-side continuation only; it does not install, acquire, probe, bind, authorize, or mutate capability/Plan/topology/Host selection/Developer Mode state. Generic capability acquisition/install behavior is not implemented. Source: `src-tauri/src/capability_acquisition_confirmation.rs`. |
+| Fixed Host system-probe request | `capabilityIds`: at most 14 entries before deduplication from `runtime.python`, `runtime.node`, `runtime.git`, `runtime.rust_cargo`, `runtime.docker`, `runtime.ffmpeg`, `runtime.cuda`, `runtime.powershell`, `runtime.zsh`, `runtime.bash`, `agent.coding.codex` and `agent.coding.pi`. The receiving Host alone maps an ID to a fixed local probe. Results are `Available`, `Unavailable` (`system_probe_unavailable`), or `Unsupported` (`system_probe_unsupported`); absence is no observation/unknown. No path, command, args, shell, or acquisition fields. |
 | Bridge NodeList projection | `pastey-bridge-node-list-v1` |
 | Room Control route | `pastey-bridge-control-route-v1` |
 | Bridge authentication (pairing, reconnect, room requests) | `pastey-bridge-auth-v1` — `src-tauri/src/bridge_auth.rs` |
@@ -37,14 +35,10 @@ This document owns concrete identifiers, bounds, configuration facts, and source
 
 Registered Tauri commands:
 
-- `compose_natural_v2_candidate`
-- `compose_native_v2_plan`
-- `approve_native_v2_plan`
-- `start_native_v2_plan_attempt`
 - `get_native_v2_plan_status`
 - `cancel_native_v2_plan_attempt`
 
-The Natural-v2 candidate plus approve/start/status/cancel commands have TypeScript wrappers in `src/lib/tauri.ts`; the lifecycle wrappers are used by the current opened-revision UI. `compose_native_v2_plan` remains a backend seam without a TypeScript wrapper.
+The Share view can display and cancel an existing attempt reported by the Host. Find file originates its requests through v1.
 
 `NativeV2PlanStatusV1` exposes only: schema/Plan/revision/hash, optional approval and attempt ids, state, optional current step, completed/total step counts, ready/total Host counts, bounded code, and update time. It contains no credential, path, ObjectRef, grant, EffectEnvelope, or evidence.
 
@@ -120,7 +114,7 @@ Registered Native Agent Tauri commands:
 
 - `list_native_agent_capabilities`
 - `start_native_codex_task`, `start_native_claude_code_task`, `get_native_agent_task_status`, `cancel_native_agent_task`
-- `start_remote_native_codex_task`, `start_remote_native_capability_task` (invoke-v2; no renderer wrapper yet), `cancel_remote_native_agent_task`
+- `start_remote_native_codex_task`, `start_remote_native_claude_code_task`, `cancel_remote_native_agent_task`
 - `list_native_invocation_reviews`, `accept_native_invocation_review`, `deny_native_invocation_review`
 - `propose_remote_native_codex_workspace_movement`, `approve_remote_native_codex_workspace_movement`, `get_native_agent_workspace_movement_status`
 - `reveal_native_agent_conflict_result`, `discard_native_agent_conflict_result`
@@ -281,23 +275,10 @@ The requester's commands are `discover_remote_native_sessions(roomId, targetHost
 | Native mature-Agent sessions and cross-device task envelope | `src-tauri/src/native_agent.rs` |
 | Capability projection and generic semantic-ID syntax | `src-tauri/src/peer_capabilities.rs` |
 | Fixed Host capability probes | `src-tauri/src/capability_probe.rs` |
-| Capability-acquisition confirmation | `src-tauri/src/capability_acquisition_confirmation.rs`, `src-tauri/src/commands.rs`, `src/lib/tauri.ts`, `src/lib/types.ts` |
 | Managed objects | `src-tauri/src/managed_objects.rs` |
 | Safe physical identity | `src-tauri/src/safe_file_identity.rs` |
 | Bridge Device Check | `src-tauri/src/commands.rs`, `src-tauri/src/diagnostics.rs`, `src/lib/tauri.ts`, `src/lib/types.ts` |
 | Bridge NodeList projection | `src-tauri/src/diagnostics.rs`, `src-tauri/src/commands.rs`, `src-tauri/src/host_runtime.rs`, `src/lib/tauri.ts`, `src/lib/types.ts` |
-
-The fixed-probe and acquisition-ID domains are intentionally distinct:
-
-```text
-acquisition intent:
-  runtime.java → valid semantic ID
-
-fixed Host probe:
-  runtime.java → rejected until a fixed-probe vocabulary entry and implementation exist
-```
-
-Capability is not authority, probe availability is not executable binding, and acquisition confirmation is neither installation nor execution authority.
 
 ## Room Control message lifecycle and backpressure
 
@@ -461,9 +442,8 @@ The frontend uses `@xterm/xterm` and `@xterm/addon-fit`. Host shell selection is
 
 | Boundary | Focused validation |
 | --- | --- |
-| Natural proposals | `scripts/run-natural-v2-tests.mjs`, Rust `natural_v2` tests |
-| Plan lifecycle and native-v2 orchestration | Rust `host_identity`, `host_runtime`, `host_admission`, `bridge_plan`, `bridge_plan_v2`, `native_v2_orchestration`, and `managed_worker_coordinator` tests |
-| NodeList/capability/confirmation boundaries | Rust `diagnostics`, `commands`, `peer_capabilities`, `capability_probe`, and `capability_acquisition_confirmation` tests; frontend integration tests |
+| Plan lifecycle and native-v2 orchestration | Rust `host_identity`, `host_runtime`, `host_admission`, `bridge_plan`, `bridge_plan_v2` and `native_v2_orchestration` tests |
+| NodeList/capability boundaries | Rust `diagnostics`, `commands`, `peer_capabilities` and `capability_probe` tests; frontend integration tests |
 | Layer 4 and transfer | `scripts/run-layer4-validation-matrix.mjs`, `scripts/run-transfer-planner-tests.mjs`, Rust transport/protocol tests |
 | Bridge pairing, reconnect and room-request authentication | Rust `bridge_auth`, `transfer::join_authentication`, `discovery`, `bridge_lifecycle`, `storage` and `commands` tests |
 | Developer Terminal | Rust terminal/HostRuntime tests plus native physical platform checks |

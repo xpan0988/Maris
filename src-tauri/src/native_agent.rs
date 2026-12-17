@@ -1,7 +1,6 @@
 //! Native mature-Agent Host capabilities.
 //!
-//! This module is deliberately outside the managed Worker and object-flow
-//! machinery.  A native Agent owns its provider, authentication, tools,
+//! A native Agent owns its provider, authentication, tools,
 //! sandbox, workspace semantics, and conversation.  Pastey owns only the
 //! bounded task envelope and the lifecycle it needs for orchestration.
 
@@ -1517,7 +1516,7 @@ pub(crate) struct NativeAgentTaskStatusV1 {
 
 /// A small Host-private service: the native capability lifecycle over a
 /// fixed set of registered adapters. It is not a discoverable Agent
-/// marketplace, an authority source, or a Worker adapter.
+/// marketplace or an authority source.
 /// Who asked for one Bridge task: a device key proven over a session of
 /// that Bridge, from that peer Host.
 #[derive(Clone, Debug, Eq, PartialEq)]

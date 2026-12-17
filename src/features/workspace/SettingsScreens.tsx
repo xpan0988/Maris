@@ -234,7 +234,6 @@ function AgentSettings() {
       <div className="section-head"><h2>Approvals</h2></div>
       <div className="card">
         <div className="setting-row"><span><strong>Agent requests from other devices</strong><small>Each Codex or Claude Code request waits for your Accept on this device, unless you gave the requesting device Full Access (Settings → Permissions).</small></span><span className="value">Reviewed unless Full Access</span></div>
-        <div className="setting-row"><span><strong>Plans</strong><small>A Plan runs only after you approve its exact revision, and each device admits it.</small></span><span className="value">Always reviewed</span></div>
         <div className="setting-row"><span><strong>Developer Mode terminals</strong><small>Each terminal request needs a separate Accept on the device it opens on, unless that device gave the requester Full Access.</small></span><span className="value">Reviewed unless Full Access</span></div>
       </div>
     </section>

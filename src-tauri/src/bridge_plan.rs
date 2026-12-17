@@ -1,9 +1,5 @@
-//! Durable, Host-owned Bridge Plan foundation.
-//!
-//! This module intentionally has no Tauri command and is not connected to the
-//! current Ask Bridge UI or TaskGraph executor.  It stores safe workspace
-//! history only; all capability grants, ObjectRef backing, leases, and process
-//! state remain in their existing ephemeral Host-owned stores.
+//! Bridge Plan v1 for Find file: persist revisions and approvals while keeping
+//! Search grants and file bindings local to the current session.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -513,9 +509,8 @@ pub(crate) struct BridgePlanRevision {
     pub(crate) alternative: Option<AlternativeProposal>,
 }
 
-/// Bounded semantic blocks accepted from the guided Composer after command
-/// code resolves Bridge roles to current-session device references. These are
-/// product primitives, not execution grants or renderer-provided ObjectRefs.
+/// Find file blocks with session-bound roles. Tests also construct legacy worker
+/// blocks to verify the v1 hash, validation and rejection of unsupported work.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ComposedFilePlanBlock {
     Search {
@@ -524,6 +519,7 @@ pub(crate) enum ComposedFilePlanBlock {
         extensions: Vec<String>,
         safe_scope_labels: Vec<String>,
     },
+    #[cfg(test)]
     Transform {
         execution_device_ref: String,
         target_revision: LogicalObjectRevision,
@@ -534,6 +530,7 @@ pub(crate) enum ComposedFilePlanBlock {
         destination_device_ref: String,
         landing: ComposedTransferLanding,
     },
+    #[cfg(test)]
     Execute {
         execution_device_ref: String,
         target_revision: LogicalObjectRevision,
@@ -650,13 +647,11 @@ pub(crate) fn build_direct_file_transfer_revision(
     Ok(revision)
 }
 
-/// Lowers the exact authored block sequence into one immutable revision.
-/// Object locations are advanced only by explicit Transfer blocks; the final
-/// validator independently rejects wrong-device consumption and cycles.
 fn invalid_revision(message: &str) -> AppResult<BridgePlanRevision> {
     Err(AppError::InvalidInput(message.into()))
 }
 
+/// Seal the authored file flow without inserting movement.
 pub(crate) fn build_composed_file_revision(
     bridge_id: String,
     requesting_device_ref: String,
@@ -692,14 +687,17 @@ pub(crate) fn build_composed_file_revision(
     let mut explanations = Vec::with_capacity(blocks.len());
     let mut current_slot: Option<(String, ObjectContract)> = None;
     let mut current_device: Option<String> = None;
+    #[cfg(test)]
     let mut current_revision: Option<u64> = None;
     let mut previous_step: Option<String> = None;
 
     for (index, block) in blocks.into_iter().enumerate() {
         let step_id = match &block {
             ComposedFilePlanBlock::Search { .. } => "search".to_owned(),
+            #[cfg(test)]
             ComposedFilePlanBlock::Transform { .. } => format!("transform-{index}"),
             ComposedFilePlanBlock::Transfer { .. } => format!("transfer-{index}"),
+            #[cfg(test)]
             ComposedFilePlanBlock::Execute { .. } => format!("execute-{index}"),
         };
         let depends_on = previous_step.iter().cloned().collect::<Vec<_>>();
@@ -783,7 +781,10 @@ pub(crate) fn build_composed_file_revision(
                 if downstream_exists {
                     current_slot = Some(("selected_file".into(), object));
                     current_device = Some(execution_device_ref.clone());
-                    current_revision = Some(1);
+                    #[cfg(test)]
+                    {
+                        current_revision = Some(1);
+                    }
                 }
                 explanations.push(StepExplanation {
                     step_id: step_id.clone(),
@@ -799,6 +800,7 @@ pub(crate) fn build_composed_file_revision(
                     ),
                 });
             }
+            #[cfg(test)]
             ComposedFilePlanBlock::Transform {
                 execution_device_ref,
                 target_revision,
@@ -978,6 +980,7 @@ pub(crate) fn build_composed_file_revision(
                     expected_result: GeneratedUserVisibleText::from_semantic(if pipeline { "A one-use private object is local to the following approved step." } else { "The approved final destination receives the object." }),
                 });
             }
+            #[cfg(test)]
             ComposedFilePlanBlock::Execute {
                 execution_device_ref,
                 target_revision,

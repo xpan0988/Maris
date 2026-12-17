@@ -23,7 +23,6 @@ cargo test --manifest-path src-tauri/Cargo.toml -- --nocapture
 cargo check --manifest-path src-tauri/Cargo.toml --tests --target x86_64-pc-windows-gnu
 npm run build
 npm run test:frontend-integration
-node scripts/run-natural-v2-tests.mjs
 node scripts/run-layer4-validation-matrix.mjs
 node scripts/run-transfer-planner-tests.mjs
 npm run check:version
@@ -60,7 +59,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --bin pastey -- bridge_auth join
 
 ## Automated, local, and physical evidence
 
-- Rust and TypeScript tests cover deterministic composition, alias resolution, immutable correlation, whole-Plan readiness, replay, exact Transfer receipt, cancellation/revocation races, restart, and Burn.
+- Rust and TypeScript tests cover Bridge file plans, immutable correlation, whole-Plan readiness, replay, exact Transfer receipt, cancellation/revocation races, restart, and Burn.
 - A local dual-instance run covers desktop wiring, current-session Room Control, ordinary Transfer, and protocol interaction on one machine. It does not prove independent physical Hosts, LAN failure behavior, or native Windows.
 - Source-level Native Agent reliability and deterministic two-Host state validation are complete. The test-only pair harness uses two independent durable Host states; it does not exercise physical machines.
 - **2.0.0 release evidence.** The release owner reported packaged Mac ↔ Windows runs covering a Bridge across separate networks (home Wi-Fi and phone hotspot), remote Windows Codex from the Mac, Host identity and the secure session, unattended Full Access, connection and Agent recovery, and Developer Mode recovery. The per-step records are not in the repository. A separate Mac → Windows run found and inspected a Codex Desktop thread, refused to continue it while held, and continued it in place once the Codex clients were closed.

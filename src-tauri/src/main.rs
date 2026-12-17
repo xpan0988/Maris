@@ -2,7 +2,6 @@ mod bridge_auth;
 mod bridge_lifecycle;
 mod bridge_plan;
 mod bridge_plan_v2;
-mod capability_acquisition_confirmation;
 mod capability_probe;
 mod chunk_frame;
 mod cleanup;
@@ -30,7 +29,6 @@ mod managed_objects;
 mod models;
 mod native_agent;
 mod native_v2_orchestration;
-mod natural_v2;
 mod object_refs;
 mod peer_capabilities;
 mod places;
@@ -62,13 +60,13 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 use crate::{
     commands::{
         accept_developer_terminal, accept_native_invocation_review, accept_nearby_join,
-        approve_bridge_plan, approve_native_v2_plan,
+        approve_bridge_plan,
         approve_remote_native_codex_workspace_movement, authorize_search_folder,
         bind_bridge_plan_to_session, burn_room, cancel_native_agent_task,
         cancel_native_v2_plan_attempt, cancel_remote_native_agent_task, cancel_transfer,
         check_for_updates, close_developer_terminal,
-        close_hosted_developer_terminal, complete_nearby_join, compose_native_v2_plan,
-        compose_natural_v2_candidate, confirm_capability_acquisition, continue_native_session,
+        close_hosted_developer_terminal, complete_nearby_join,
+        continue_native_session,
         continue_remote_native_session, copy_last_error, copy_text_to_clipboard,
         create_composed_file_bridge_plan,
         create_room,
@@ -107,8 +105,7 @@ use crate::{
         send_developer_terminal_input, send_file_to_room, send_text_to_room,
         set_bridge_peer_address, set_internet_connectivity, share_bridge_workspace,
         start_bridge_plan_attempt, start_native_claude_code_task, start_native_codex_task, list_conversation_sources, attach_conversation_source, detach_conversation_source, continue_session_with, get_session_lineage, get_conversation_lineage,
-        start_native_v2_plan_attempt, start_remote_native_capability_task,
-        start_remote_native_claude_code_task, start_remote_native_codex_task, add_known_device_to_bridge, open_internet_pairing, close_internet_pairing, join_room_across_internet,
+        start_remote_native_claude_code_task, start_remote_native_codex_task, add_known_device_to_bridge, open_internet_pairing, join_room_across_internet,
         stop_bridge_native_agent_task, stop_sharing_workspace, trust_peer_device, update_config,
         update_transfer_window, update_workspace_share,
         withdraw_bridge_plan_revision,
@@ -303,10 +300,6 @@ fn main() {
             send_text_to_room,
             send_file_to_room,
             create_composed_file_bridge_plan,
-            compose_natural_v2_candidate,
-            compose_native_v2_plan,
-            approve_native_v2_plan,
-            start_native_v2_plan_attempt,
             get_native_v2_plan_status,
             cancel_native_v2_plan_attempt,
             list_native_agent_capabilities,
@@ -350,9 +343,7 @@ fn main() {
             start_remote_native_codex_task,
             add_known_device_to_bridge,
             open_internet_pairing,
-            close_internet_pairing,
             join_room_across_internet,
-            start_remote_native_capability_task,
             start_remote_native_claude_code_task,
             cancel_remote_native_agent_task,
             respond_local_native_decision,
@@ -399,7 +390,6 @@ fn main() {
             get_config,
             get_device_profile,
             get_device_capabilities,
-            confirm_capability_acquisition,
             get_bridge_node_list_projection,
             run_bridge_device_diagnostics,
             run_loopback_benchmark,

@@ -1,6 +1,5 @@
 import { isPairTicket } from "./lib/bridgeAddress";
 import { listen } from "@tauri-apps/api/event";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useEffect, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
 import { WorkspaceV2 } from "./features/workspace/WorkspaceV2";
@@ -61,7 +60,6 @@ import {
   summarizeMicroFlowGroupPlanning,
   type TransferLaunchPlannerResult,
   type TransferQueueInput,
-  type TransferQueueItem,
   type TransferQueueItemStatus,
   type TransferSchedulerState
 } from "./lib/transferScheduler";
@@ -1554,10 +1552,6 @@ function App() {
       />
     </>
   );
-}
-
-function isActiveQueueItem(item: TransferQueueItem): boolean {
-  return item.status === "queued" || item.status === "preparing" || item.status === "sending";
 }
 
 function logPlannerLaunchSummary(

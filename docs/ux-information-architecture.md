@@ -70,7 +70,7 @@ Continuation is Execution, started from Observation: a session's conversation co
 
 A session is saved history on its device, not a running program: the Codex app or a terminal quitting ends a process that had it open, not the session. Maris reads that history through a read-only Codex of its own, so finding a thread never needs the app, and says where each "is it open?" answer comes from (Codex's lock for this thread on macOS; the device's list of running Codex programs on Windows; Maris's own record of what it has open). Details: [Layer 5 → Sessions, processes and tasks](layers/layer-5-agent.md#sessions-processes-and-tasks).
 
-Managed Plans arrive by event and are pinned above the Share thread while open (review, readiness, execution, terminal state), because they are reviewed movement across the Bridge.
+The Share thread can show status and cancellation for a v2 file plan when the Host reports an existing attempt.
 
 Developer Mode is an elevated, rare action: Bridge **⋯ → Developer Mode** replaces the tabs until **Back to Bridge**.
 

@@ -270,20 +270,6 @@ test("Device checks use the exact HostRef and run only when the user asks", () =
   assert.match(bindings, /invoke\("run_bridge_device_diagnostics", \{ bridgeId, hostRef \}\)/);
 });
 
-test("capability acquisition confirmation binding remains display-only", () => {
-  const bindings = readFileSync("src/lib/tauri.ts", "utf8");
-  const types = readFileSync("src/lib/types.ts", "utf8");
-  assert.match(bindings, /invoke\("confirm_capability_acquisition", \{ input \}\)/);
-  assert.match(types, /CapabilityAcquisitionConfirmationOutcomeV1 = "confirmed" \| "cancelled"/);
-  const contract = types.slice(
-    types.indexOf("export interface CapabilityAcquisitionRequestV1"),
-    types.indexOf("export type BenchmarkMode")
-  );
-  for (const forbidden of ["path", "command", "args", "shell", "installer", "credentials", "authority"]) {
-    assert.doesNotMatch(contract.toLowerCase(), new RegExp(`\\b${forbidden}\\??\\s*:`));
-  }
-});
-
 test("Bridge Devices consumes the read-only NodeList without turning it into a Check or admission flow", () => {
   const details = readFileSync("src/features/workspace/BridgeDetails.tsx", "utf8");
   const bindings = readFileSync("src/lib/tauri.ts", "utf8");

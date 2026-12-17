@@ -528,17 +528,9 @@ V2 names participants by durable HostRef and binds each attempt to an approved r
 
 Pastey 2.0 Transform and Execute steps remain in the wire schema and revision hash. For work assigned to this Host, readiness returns `managed_platform_unavailable` and direct attempt admission denies `UnsupportedOperation`. The Host never dispatches those steps. Remote steps remain subject to the owning peer's admission.
 
-## Capability observation and acquisition confirmation
+## Capability observation
 
 The Bridge-native NodeList and bounded Host probes are complete observation foundations. `Available`, `Unavailable`, `Unsupported`, and no observation remain facts only: capability is not authority, probe availability is not executable binding, and execution-side exact Host binding remains separate.
-
-Low-friction Capability Acquisition confirmation foundation — DONE
-
-Generic capability acquisition/install behavior — not implemented
-
-Acquisition intents use the generic bounded semantic-ID syntax rather than the fixed-probe vocabulary. For example, `runtime.java`, `tool.cmake`, `sdk.android`, and `model.whisper` are valid acquisition intents, while `runtime.java` is rejected by the fixed Host probe path until that vocabulary and a fixed implementation support it. The renderer-safe request carries the exact durable `HostRef`, semantic ID, and bounded display facts only. Confirmation returns only `Confirmed` or `Cancelled` and creates no installer behavior, probe, process binding, execution authority, Plan/topology mutation, Host selection, or Developer Mode change.
-
-Native Agent integration does not provide a generic installer or capability-acquisition authority. Any future Host-side acquisition action must flow back through the existing probe → capability projection → NodeList/Settings refresh path. Confirmation itself performs none of those stages.
 
 ## Current capability matrix
 
@@ -550,10 +542,8 @@ Native Agent integration does not provide a generic installer or capability-acqu
 | Native Agent local original-workspace execution and direct remote invocation for a workspace already on the selected Host | Automatic or invisible topology mutation; remote movement remains visible and consented |
 | Native executor admission: immutable Local/Bridge task ownership, Bridge-bound cancel, and a one-shot, process-local Accept/Deny executor Review for every remote invocation and received workspace, unless the executing Host's user gave the paired requesting device Full Access | Per-capability ACLs or per-folder allowlists for Full Access |
 | Required remote workspace movement detection, requester movement Review/approval plus executor Accept, encrypted outbound/return movement, restart recovery, source revalidation, and durable conflict recovery | A second movement or Return while one is sending (refused by transfer capacity, [Layer 3](layer-3-orchestration.md#planner-and-capacity)) |
-| Bridge-native NodeList/capability projection, bounded fixed Host probes, and generic semantic-ID capability-acquisition confirmation | Confirmation performs no installation or execution |
-| Deterministic native-v2 Draft/Review/approval/readiness/status/cancel backend and 2.0 lifecycle UI for an opened revision | Renderer-safe Draft discovery/origination, PM context, reviewed topology, and result projection |
-| Proposal-only local/provider Natural-v2 to an unapproved Draft | PM/provider selection and settings presentation |
-| Whole-Plan remote and local-Host readiness, prepare, attempt-bound admission, commit, and exact continuation | Headless Host execution |
+| Bridge NodeList, native capability observations and bounded fixed Host probes | Generic capability acquisition or installation |
+| Pastey 2.0 file-plan readiness, admission, status and cancellation | New v2 drafts from the desktop |
 | Remote or local-Host Search and authored encrypted Transfer with exact receipt | Automatic topology repair for file plans |
 | Cancellation/revocation/restart/Burn fail closed in state and Core authority; Bridge Burn purges only Bridge-bound Native Agent outer state and retained app-owned results | Guaranteed cross-partition native-process termination |
 | Bounded non-secret task status events and authoritative lifecycle presentation, including Native Agent reconciliation/Stop/Return repair | Result content projection or Native Agent history/task browsing, apart from the sessions a user attached to a conversation as Sources, read by its Agent |

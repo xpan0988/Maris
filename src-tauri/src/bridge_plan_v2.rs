@@ -5,8 +5,8 @@
 //! logical Host topology in the immutable Plan and uses Layer 4 bindings only
 //! when delivering exact Host-bound work.
 
-#![allow(dead_code)] // The v2 Core/protocol seam is intentionally not exposed through the v1 UI.
-
+#[cfg(test)]
+use crate::host_identity::LocalExecutionFreshness;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
@@ -16,11 +16,9 @@ use serde_json::Value;
 use crate::{
     bridge_plan::StepOperation,
     error::{AppError, AppResult},
-    host_admission::{
-        HostAdmissionDecision, HostAdmissionRequestV2, HostAdmissionService,
-    },
+    host_admission::{HostAdmissionDecision, HostAdmissionRequestV2, HostAdmissionService},
     host_identity::{
-        HostExecutionFreshness, HostRef, HostSessionBinding, LocalExecutionFreshness,
+        HostExecutionFreshness, HostRef, HostSessionBinding,
         PlanParticipant, PlanParticipantRef, PlanParticipants,
     },
     storage::AppPaths,
@@ -403,6 +401,7 @@ pub(crate) fn canonical_revision_hash(revision: &PlanRevisionV2) -> AppResult<St
     ))
 }
 
+#[cfg(test)]
 pub(crate) fn seal_revision(mut revision: PlanRevisionV2) -> AppResult<PlanRevisionV2> {
     if !revision.revision_hash.is_empty() {
         return invalid("Bridge Plan v2 sealing requires an unhashed revision.");
@@ -515,6 +514,7 @@ impl<'a> BridgePlanV2Store<'a> {
         self.persist_review(review, now)
     }
 
+    #[cfg(test)]
     pub(crate) fn record_local_authority_snapshot(
         &self,
         review: &ReviewRequestV2,
@@ -847,6 +847,7 @@ fn validate_remote_review(review: &ReviewRequestV2, now: i64) -> AppResult<()> {
     Ok(())
 }
 
+#[cfg(test)]
 fn validate_local_authority_snapshot(review: &ReviewRequestV2, now: i64) -> AppResult<()> {
     validate_review_common(review, now)?;
     if review.target != review.sender {
@@ -873,6 +874,7 @@ fn validate_review_binding(
     Ok(())
 }
 
+#[cfg(test)]
 fn validate_local_review_freshness(
     review: &ReviewRequestV2,
     freshness: &LocalExecutionFreshness,

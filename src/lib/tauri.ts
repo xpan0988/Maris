@@ -4,8 +4,6 @@ import type {
   BenchmarkMode,
   BridgeDeviceDiagnostics,
   CapabilityProbeMode,
-  CapabilityAcquisitionConfirmationInputV1,
-  CapabilityAcquisitionConfirmationV1,
   DeviceCapabilities,
   DeviceProfile,
   BridgeNodeListProjectionV1,
@@ -18,7 +16,6 @@ import type {
   NearbyJoinOutcome,
   ReceivedRoomControlEvent,
   RoomControlDeliveryReceipt,
-  RoomControlSessionContext,
   RoomInfo,
   RoomItem
 } from "./types";
@@ -27,83 +24,7 @@ import type {
   FileBridgeRoutePayload,
   TextBridgeRoutePayload,
 } from "./bridgeRoutingRuntime";
-import type { ComposerBlock } from "./bridgePlanComposer";
-import type { CandidateSemanticPlanV2, NaturalV2Operation } from "./ai/naturalV2Plan";
-
-export interface NaturalV2HostSelection {
-  alias: string;
-  hostRef: string;
-  displayName: string;
-  capabilityFacts: string[];
-}
-
-export interface NaturalV2RootSelection {
-  rootAlias: string;
-  objectAlias: string;
-  logicalObjectId: string;
-  revision: number;
-  hostAlias: string;
-  displayName: string;
-}
-
-export interface NaturalV2ComposeCandidateRequest {
-  planId: string;
-  revisionId: string;
-  revisionNumber: number;
-  bridgeId: string;
-  requesterHostAlias: string;
-  originalUserGoal: string;
-  context: {
-    hosts: NaturalV2HostSelection[];
-    roots: NaturalV2RootSelection[];
-    allowedOperations: NaturalV2Operation[];
-    allowedTransferRoutes: Array<{ sourceHostAlias: string; destinationHostAlias: string }>;
-    allowedScopeLabels: string[];
-  };
-  candidate: CandidateSemanticPlanV2;
-}
-
-export interface NaturalV2CandidateReview {
-  schemaVersion: "pastey-natural-v2-review-v1";
-  title: string;
-  draft: {
-    schemaVersion: string;
-    planId: string;
-    revisionId: string;
-    revisionHash: string;
-    approvalId?: string | null;
-    attemptId?: string | null;
-    state: "draft";
-    currentStepId?: string | null;
-    completedSteps: number;
-    totalSteps: number;
-    readyHosts: number;
-    totalHosts: number;
-    code?: string | null;
-    updatedAt: number;
-  };
-  affectedHosts: Array<{ hostAlias: string; displayName: string }>;
-  topology: Array<{
-    stepAlias: string;
-    operation: NaturalV2Operation;
-    hostAliases: string[];
-    dependsOn: string[];
-    inputAlias?: string | null;
-    outputAlias?: string | null;
-  }>;
-  movements: Array<{
-    stepAlias: string;
-    objectAlias: string;
-    sourceHostAlias: string;
-    destinationHostAlias: string;
-  }>;
-}
-
-/** Proposal lowering only. A successful response is still an unapproved Draft. */
-export function composeNaturalV2Candidate(request: NaturalV2ComposeCandidateRequest): Promise<NaturalV2CandidateReview> {
-  return invoke<NaturalV2CandidateReview>("compose_natural_v2_candidate", { request });
-}
-
+import type { FindFileBlock } from "./remoteFileFinder";
 /** Public workspace projection. It contains reviewed plan semantics and safe
  * history only; execution grants and receiver-local resolution remain Rust
  * private. */
@@ -149,27 +70,11 @@ export function getNativeV2PlanStatus(revisionId: string): Promise<NativeV2PlanS
   return invoke("get_native_v2_plan_status", { revisionId });
 }
 
-export function approveNativeV2Plan(
-  revisionId: string,
-  approvalId: string,
-  expiresAt: number,
-): Promise<NativeV2PlanStatus> {
-  return invoke("approve_native_v2_plan", { revisionId, approvalId, expiresAt });
-}
-
-export function startNativeV2PlanAttempt(
-  approvalId: string,
-  attemptId: string,
-  expiresAt: number,
-): Promise<NativeV2PlanStatus> {
-  return invoke("start_native_v2_plan_attempt", { approvalId, attemptId, expiresAt });
-}
-
 export function cancelNativeV2PlanAttempt(attemptId: string): Promise<NativeV2PlanStatus> {
   return invoke("cancel_native_v2_plan_attempt", { attemptId });
 }
 
-/** A mature Agent is a Host capability, not a managed Worker/provider. */
+/** A native Agent capability advertised by this Host. */
 export interface NativeAgentCapability {
   agentId: string;
   displayName: string;
@@ -464,7 +369,7 @@ export function stopBridgeNativeAgentTask(
 export interface ComposedFileBridgePlanRequest {
   roomId: string;
   originalUserGoal: string;
-  blocks: ComposerBlock[];
+  blocks: FindFileBlock[];
 }
 
 export function createComposedFileBridgePlan(request: ComposedFileBridgePlanRequest): Promise<BridgePlanWorkspace> {
@@ -750,10 +655,6 @@ export async function markJoinPromptRendered(): Promise<boolean> {
  * device across the internet and is not secret; the code still pairs. */
 export function openInternetPairing(roomId: string): Promise<string> {
   return invoke("open_internet_pairing", { roomId });
-}
-
-export function closeInternetPairing(roomId: string): Promise<void> {
-  return invoke("close_internet_pairing", { roomId });
 }
 
 /** Joins with the other device's ticket and code, through the internet
@@ -1420,13 +1321,6 @@ export async function getDeviceCapabilities(options?: { forceRefresh?: boolean; 
     forceRefresh: options?.forceRefresh ?? false,
     probeMode: options?.probeMode ?? null
   });
-}
-
-/** Records only a user's decision for a future AI-side acquisition action. */
-export async function confirmCapabilityAcquisition(
-  input: CapabilityAcquisitionConfirmationInputV1
-): Promise<CapabilityAcquisitionConfirmationV1> {
-  return invoke("confirm_capability_acquisition", { input });
 }
 
 export async function getBridgeNodeListProjection(bridgeId: string): Promise<BridgeNodeListProjectionV1> {

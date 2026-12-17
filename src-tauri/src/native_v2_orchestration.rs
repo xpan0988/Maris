@@ -1,12 +1,5 @@
-//! Deterministic requester-side orchestration for authored native-v2 Plans.
-//!
-//! This module is a product/backend coordinator, not a planner. It accepts only
-//! explicit HostRefs, roots, and Search/Transform/Transfer/Execute steps, seals
-//! the existing v2 semantic representation, and coordinates that immutable
-//! revision. It never inserts a step, changes topology, or turns transport
-//! availability into managed effect authority.
-
-#![allow(dead_code)] // The service is intentionally broader than the first UI command seam.
+//! Bridge Plan v2 coordinates readiness, admission, Search and Transfer across Hosts.
+//! Keep legacy attempts correlated with their original session through cancellation or completion.
 
 use std::{
     collections::{BTreeMap, HashMap, VecDeque},
@@ -20,14 +13,13 @@ use serde_json::Value;
 use crate::{
     bridge_plan::StepOperation,
     bridge_plan_v2::{
-        participant_for_ref, seal_revision, verify_sealed_revision, AttemptStartV2,
-        ManagedObjectRevisionV2, PlanApprovalV2, PlanRevisionV2, PlanRootV2, PlanStepV2,
-        ReviewRequestV2, PROTOCOL_VERSION,
+        participant_for_ref, verify_sealed_revision, AttemptStartV2, ManagedObjectRevisionV2,
+        PlanApprovalV2, PlanRevisionV2, PlanStepV2, ReviewRequestV2, PROTOCOL_VERSION,
     },
     error::{AppError, AppResult},
     host_identity::{
         HostExecutionFreshness, HostRef, HostSessionBinding, LocalExecutionFreshness,
-        PlanParticipantRef, PlanParticipants,
+        PlanParticipantRef,
     },
     host_runtime::HostRuntime,
     storage::AppPaths,
@@ -48,95 +40,6 @@ const MAX_LIFETIME_SECONDS: i64 = 24 * 60 * 60;
 const MAX_ID: usize = 128;
 const MAX_TEXT: usize = 1_024;
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct NativeV2RootDraftV1 {
-    pub root_id: String,
-    pub object: NativeV2ObjectRevisionDtoV1,
-    pub host_ref: String,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct NativeV2ObjectRevisionDtoV1 {
-    pub logical_object_id: String,
-    pub revision: u64,
-}
-
-impl From<&ManagedObjectRevisionV2> for NativeV2ObjectRevisionDtoV1 {
-    fn from(value: &ManagedObjectRevisionV2) -> Self {
-        Self {
-            logical_object_id: value.logical_object_id.clone(),
-            revision: value.revision,
-        }
-    }
-}
-
-impl From<NativeV2ObjectRevisionDtoV1> for ManagedObjectRevisionV2 {
-    fn from(value: NativeV2ObjectRevisionDtoV1) -> Self {
-        Self {
-            logical_object_id: value.logical_object_id,
-            revision: value.revision,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(
-    tag = "operation",
-    rename_all = "snake_case",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum NativeV2StepDraftV1 {
-    Search {
-        step_id: String,
-        depends_on: Vec<String>,
-        host_ref: String,
-        output: NativeV2ObjectRevisionDtoV1,
-        query: String,
-        safe_scope_labels: Vec<String>,
-    },
-    Transform {
-        step_id: String,
-        depends_on: Vec<String>,
-        host_ref: String,
-        input: NativeV2ObjectRevisionDtoV1,
-        output: NativeV2ObjectRevisionDtoV1,
-        modification_intent: String,
-    },
-    Transfer {
-        step_id: String,
-        depends_on: Vec<String>,
-        source_host_ref: String,
-        destination_host_ref: String,
-        input: NativeV2ObjectRevisionDtoV1,
-        output: NativeV2ObjectRevisionDtoV1,
-    },
-    Execute {
-        step_id: String,
-        depends_on: Vec<String>,
-        host_ref: String,
-        target: NativeV2ObjectRevisionDtoV1,
-        execution_intent: String,
-    },
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct NativeV2ComposeRequestV1 {
-    pub plan_id: String,
-    pub revision_id: String,
-    pub revision_number: u32,
-    pub bridge_id: String,
-    pub requester_host_ref: String,
-    pub participant_host_refs: Vec<String>,
-    pub roots: Vec<NativeV2RootDraftV1>,
-    pub original_user_goal: String,
-    pub expected_outcome: String,
-    pub steps: Vec<NativeV2StepDraftV1>,
-}
-
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NativeV2ProductStateV1 {
@@ -149,22 +52,6 @@ pub enum NativeV2ProductStateV1 {
     Failed,
     Interrupted,
     Cancelled,
-}
-
-impl NativeV2ProductStateV1 {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Draft => "draft",
-            Self::Approved => "approved",
-            Self::CheckingReadiness => "checking_readiness",
-            Self::Preparing => "preparing",
-            Self::Running => "running",
-            Self::Completed => "completed",
-            Self::Failed => "failed",
-            Self::Interrupted => "interrupted",
-            Self::Cancelled => "cancelled",
-        }
-    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -379,66 +266,6 @@ pub(crate) struct NativeV2TransferMetadataV1 {
     pub(crate) expires_at: i64,
 }
 
-pub(crate) fn compose_revision(request: NativeV2ComposeRequestV1) -> AppResult<PlanRevisionV2> {
-    id(&request.plan_id, "plan id")?;
-    id(&request.revision_id, "revision id")?;
-    id(&request.bridge_id, "Bridge id")?;
-    text(&request.original_user_goal, "user goal")?;
-    text(&request.expected_outcome, "expected outcome")?;
-    let requester_host = HostRef::parse(request.requester_host_ref)?;
-    let mut hosts = request
-        .participant_host_refs
-        .into_iter()
-        .map(HostRef::parse)
-        .collect::<AppResult<Vec<_>>>()?;
-    if !hosts.contains(&requester_host) {
-        hosts.push(requester_host.clone());
-    }
-    let participants = PlanParticipants::new(&request.plan_id, hosts)?;
-    let by_host = participants
-        .as_slice()
-        .iter()
-        .map(|participant| {
-            (
-                participant.host_ref.clone(),
-                participant.participant_ref.clone(),
-            )
-        })
-        .collect::<BTreeMap<_, _>>();
-    let requester = participant(&by_host, &requester_host)?;
-    let roots = request
-        .roots
-        .into_iter()
-        .map(|root| {
-            let host = HostRef::parse(root.host_ref)?;
-            Ok(PlanRootV2 {
-                root_id: root.root_id,
-                object: root.object.into(),
-                host: participant(&by_host, &host)?,
-            })
-        })
-        .collect::<AppResult<Vec<_>>>()?;
-    let steps = request
-        .steps
-        .into_iter()
-        .map(|step| lower_step(step, &by_host))
-        .collect::<AppResult<Vec<_>>>()?;
-    seal_revision(PlanRevisionV2 {
-        schema_version: crate::bridge_plan_v2::PLAN_SCHEMA_VERSION.into(),
-        plan_id: request.plan_id,
-        revision_id: request.revision_id,
-        revision_number: request.revision_number,
-        revision_hash: String::new(),
-        bridge_id: request.bridge_id,
-        requester,
-        participants,
-        roots,
-        original_user_goal: request.original_user_goal,
-        expected_outcome: request.expected_outcome,
-        steps,
-    })
-}
-
 pub(crate) fn protocol_replay_id(
     kind: &str,
     payload: Value,
@@ -491,100 +318,6 @@ pub(crate) fn protocol_replay_id(
     Ok(format!("native-v2:{kind}:{message_id}"))
 }
 
-fn lower_step(
-    step: NativeV2StepDraftV1,
-    participants: &BTreeMap<HostRef, PlanParticipantRef>,
-) -> AppResult<PlanStepV2> {
-    Ok(match step {
-        NativeV2StepDraftV1::Search {
-            step_id,
-            depends_on,
-            host_ref,
-            output,
-            query,
-            safe_scope_labels,
-        } => {
-            if query.len() > 128 {
-                return invalid(
-                    "Native v2 Search query exceeds the deterministic filename adapter.",
-                );
-            }
-            let host = HostRef::parse(host_ref)?;
-            PlanStepV2::Search {
-                step_id,
-                depends_on,
-                host: participant(participants, &host)?,
-                output: output.into(),
-                query,
-                safe_scope_labels,
-            }
-        }
-        NativeV2StepDraftV1::Transform {
-            step_id,
-            depends_on,
-            host_ref,
-            input,
-            output,
-            modification_intent,
-        } => {
-            let host = HostRef::parse(host_ref)?;
-            PlanStepV2::Transform {
-                step_id,
-                depends_on,
-                host: participant(participants, &host)?,
-                input: input.into(),
-                output: output.into(),
-                modification_intent,
-            }
-        }
-        NativeV2StepDraftV1::Transfer {
-            step_id,
-            depends_on,
-            source_host_ref,
-            destination_host_ref,
-            input,
-            output,
-        } => {
-            let source = HostRef::parse(source_host_ref)?;
-            let destination = HostRef::parse(destination_host_ref)?;
-            PlanStepV2::Transfer {
-                step_id,
-                depends_on,
-                source: participant(participants, &source)?,
-                destination: participant(participants, &destination)?,
-                input: input.into(),
-                output: output.into(),
-            }
-        }
-        NativeV2StepDraftV1::Execute {
-            step_id,
-            depends_on,
-            host_ref,
-            target,
-            execution_intent,
-        } => {
-            let host = HostRef::parse(host_ref)?;
-            PlanStepV2::Execute {
-                step_id,
-                depends_on,
-                host: participant(participants, &host)?,
-                target: target.into(),
-                execution_intent,
-            }
-        }
-    })
-}
-
-fn participant(
-    participants: &BTreeMap<HostRef, PlanParticipantRef>,
-    host: &HostRef,
-) -> AppResult<PlanParticipantRef> {
-    participants
-        .get(host)
-        .cloned()
-        .ok_or_else(|| AppError::InvalidInput("Step Host is not a Plan participant.".into()))
-}
-
 pub(crate) struct NativeV2ProductStore<'a> {
     paths: &'a AppPaths,
 }
@@ -594,6 +327,7 @@ impl<'a> NativeV2ProductStore<'a> {
         Self { paths }
     }
 
+    #[cfg(test)]
     pub(crate) fn create_draft(
         &self,
         revision: &PlanRevisionV2,
@@ -633,6 +367,7 @@ impl<'a> NativeV2ProductStore<'a> {
         self.status_for_revision(&revision.revision_id)
     }
 
+    #[cfg(test)]
     pub(crate) fn approve(
         &self,
         revision_id: &str,
@@ -697,6 +432,7 @@ impl<'a> NativeV2ProductStore<'a> {
         Ok(revision)
     }
 
+    #[cfg(test)]
     pub(crate) fn approval(&self, approval_id: &str, now: i64) -> AppResult<PlanApprovalV2> {
         let stored = connection(self.paths)?
             .query_row(
@@ -827,6 +563,7 @@ pub(crate) struct NativeV2RemoteIntentV1 {
 #[derive(Clone)]
 pub(crate) enum NativeV2CoordinatorActionV1 {
     RemoteIntent(NativeV2RemoteIntentV1),
+    #[cfg(test)]
     LocalReadiness {
         review: ReviewRequestV2,
         request: NativeV2ReadinessRequestV1,
@@ -891,39 +628,7 @@ struct HostPreparedV1 {
 }
 
 impl HostRuntime {
-    pub(crate) fn compose_native_v2_product_plan(
-        &self,
-        request: NativeV2ComposeRequestV1,
-        now: i64,
-    ) -> AppResult<NativeV2PlanStatusV1> {
-        let revision = compose_revision(request)?;
-        let status = NativeV2ProductStore::new(&self.paths).create_draft(
-            &revision,
-            &self.local_host_ref,
-            now,
-        )?;
-        self.emit(PRODUCT_STATUS_EVENT, &status)?;
-        Ok(status)
-    }
-
-    pub(crate) fn approve_native_v2_product_plan(
-        &self,
-        revision_id: &str,
-        approval_id: &str,
-        expires_at: i64,
-        now: i64,
-    ) -> AppResult<NativeV2PlanStatusV1> {
-        NativeV2ProductStore::new(&self.paths).approve(
-            revision_id,
-            approval_id,
-            expires_at,
-            now,
-        )?;
-        let status = NativeV2ProductStore::new(&self.paths).status_for_revision(revision_id)?;
-        self.emit(PRODUCT_STATUS_EVENT, &status)?;
-        Ok(status)
-    }
-
+    #[cfg(test)]
     pub(crate) async fn start_native_v2_product_attempt(
         self: &Arc<Self>,
         approval_id: &str,
@@ -993,9 +698,17 @@ impl HostRuntime {
         }
         // Pastey 2.0 can still request worker steps. Report a negative vote
         // before resolving roots or routes, even for mixed plans.
-        if revision.steps.iter().any(|step| step.binds_participant(target)
-            && matches!(step, PlanStepV2::Transform { .. } | PlanStepV2::Execute { .. })) {
-            return Ok(LocalReadinessV1 { ready: false, code: Some("managed_platform_unavailable") });
+        if revision.steps.iter().any(|step| {
+            step.binds_participant(target)
+                && matches!(
+                    step,
+                    PlanStepV2::Transform { .. } | PlanStepV2::Execute { .. }
+                )
+        }) {
+            return Ok(LocalReadinessV1 {
+                ready: false,
+                code: Some("managed_platform_unavailable"),
+            });
         }
         for root in &revision.roots {
             if &root.host == target
@@ -1352,6 +1065,7 @@ pub(crate) fn accept_receiver_cancel(
     Ok(transfer_id)
 }
 
+#[cfg(test)]
 pub(crate) fn receiver_attempt_binding(
     paths: &AppPaths,
     attempt_id: &str,
@@ -1368,6 +1082,7 @@ pub(crate) fn receiver_attempt_binding(
         .transpose()
 }
 
+#[cfg(test)]
 async fn prepare_requester_attempt(
     runtime: &Arc<HostRuntime>,
     approval_id: &str,
@@ -2042,6 +1757,7 @@ fn host_result_from_remote(result: &NativeV2StepResultV1) -> HostStepResultV1 {
     }
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_step_result(
     revision: &PlanRevisionV2,
@@ -2381,35 +2097,6 @@ fn fail_receiver_external(
     Ok(())
 }
 
-fn fail_requester_attempt(
-    paths: &AppPaths,
-    attempt_id: &str,
-    code: &str,
-    now: i64,
-) -> AppResult<()> {
-    let mut conn = connection(paths)?;
-    let tx = conn.transaction()?;
-    let revision_id: String = tx.query_row(
-        "SELECT revision_id FROM native_v2_product_attempts WHERE attempt_id = ?1",
-        [attempt_id],
-        |row| row.get(0),
-    )?;
-    tx.execute(
-        "UPDATE native_v2_product_attempts SET state = 'failed', failure_code = ?2,
-         updated_at = ?3 WHERE attempt_id = ?1
-         AND state IN ('checking_readiness','preparing','running')",
-        params![attempt_id, code, now],
-    )?;
-    tx.execute(
-        "UPDATE native_v2_product_revisions SET state = 'failed', failure_code = ?2,
-         updated_at = ?3 WHERE revision_id = ?1
-         AND state IN ('checking_readiness','preparing','running')",
-        params![revision_id, code, now],
-    )?;
-    tx.commit()?;
-    Ok(())
-}
-
 pub(crate) async fn accept_readiness_request(
     runtime: &HostRuntime,
     request: NativeV2ReadinessRequestV1,
@@ -2482,6 +2169,7 @@ pub(crate) async fn accept_readiness_request(
     })
 }
 
+#[cfg(test)]
 async fn accept_local_readiness_request(
     runtime: &HostRuntime,
     review: &ReviewRequestV2,
@@ -3773,6 +3461,7 @@ fn action_attempt_id(action: Option<&NativeV2CoordinatorActionV1>) -> Option<Str
             .get("attemptId")
             .and_then(Value::as_str)
             .map(str::to_string),
+        #[cfg(test)]
         NativeV2CoordinatorActionV1::LocalReadiness { request, .. } => {
             Some(request.attempt_id.clone())
         }
@@ -3798,6 +3487,7 @@ async fn dispatch_native_v2_actions(
             NativeV2CoordinatorActionV1::RemoteIntent(intent) => {
                 send_native_v2_intent(runtime.clone(), intent).await?;
             }
+            #[cfg(test)]
             NativeV2CoordinatorActionV1::LocalReadiness {
                 review,
                 request,
@@ -3827,8 +3517,13 @@ async fn dispatch_native_v2_actions(
                 )?;
                 freshness.validate_current(&current, now)?;
                 let decision = crate::bridge_plan_v2::BridgePlanV2Store::new(&runtime.paths)
-                    .accept_attempt_start_with_freshness(&start, &HostExecutionFreshness::Local(freshness.clone()),
-                    &HostExecutionFreshness::Local(current), &runtime.host_admission, now)?;
+                    .accept_attempt_start_with_freshness(
+                        &start,
+                        &HostExecutionFreshness::Local(freshness.clone()),
+                        &HostExecutionFreshness::Local(current),
+                        &runtime.host_admission,
+                        now,
+                    )?;
                 let crate::bridge_plan_v2::AttemptStartDecisionV2::Accepted(accepted) = decision
                 else {
                     return invalid("Local Host admission denied.");
@@ -4057,18 +3752,6 @@ pub(crate) fn committed_step(
         "SELECT EXISTS(SELECT 1 FROM native_v2_step_commits
          WHERE attempt_id = ?1 AND step_id = ?2 AND state = 'committed')",
         params![attempt_id, step_id],
-        |row| row.get::<_, i64>(0),
-    )? == 1)
-}
-
-pub(crate) fn receiver_attempt_is_coordinated(
-    conn: &Connection,
-    attempt_id: &str,
-) -> AppResult<bool> {
-    Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM native_v2_receiver_attempts
-         WHERE attempt_id = ?1)",
-        [attempt_id],
         |row| row.get::<_, i64>(0),
     )? == 1)
 }
@@ -4617,6 +4300,7 @@ pub(crate) fn interrupt_attempts_for_bridge(
     interrupt_attempts(paths, Some(bridge_id), None, code, now).unwrap_or_default()
 }
 
+#[cfg(test)]
 pub(crate) fn interrupt_attempts_for_session(
     paths: &AppPaths,
     session_binding_ref: &str,
@@ -4738,6 +4422,7 @@ fn parse_product_state(value: &str) -> AppResult<NativeV2ProductStateV1> {
     }
 }
 
+#[cfg(test)]
 fn ensure_active_bridge(paths: &AppPaths, bridge_id: &str) -> AppResult<()> {
     let available: i64 = connection(paths)?.query_row(
         "SELECT EXISTS(SELECT 1 FROM rooms WHERE id = ?1 AND status = 'active')
@@ -4823,6 +4508,255 @@ mod tests {
         models::{BridgePeerJoinMethod, BridgePeerLiveness, LocalRole, StoredBridgePeerEndpoint},
         storage,
     };
+
+    use crate::{
+        bridge_plan_v2::{seal_revision, PlanRootV2},
+        host_identity::PlanParticipants,
+    };
+
+    // Build sealed Pastey 2.0 revisions for protocol and admission tests.
+    #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    pub struct NativeV2RootDraftV1 {
+        pub root_id: String,
+        pub object: NativeV2ObjectRevisionDtoV1,
+        pub host_ref: String,
+    }
+
+    #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    pub struct NativeV2ObjectRevisionDtoV1 {
+        pub logical_object_id: String,
+        pub revision: u64,
+    }
+
+    impl From<&ManagedObjectRevisionV2> for NativeV2ObjectRevisionDtoV1 {
+        fn from(value: &ManagedObjectRevisionV2) -> Self {
+            Self {
+                logical_object_id: value.logical_object_id.clone(),
+                revision: value.revision,
+            }
+        }
+    }
+
+    impl From<NativeV2ObjectRevisionDtoV1> for ManagedObjectRevisionV2 {
+        fn from(value: NativeV2ObjectRevisionDtoV1) -> Self {
+            Self {
+                logical_object_id: value.logical_object_id,
+                revision: value.revision,
+            }
+        }
+    }
+
+    #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+    #[serde(
+        tag = "operation",
+        rename_all = "snake_case",
+        rename_all_fields = "camelCase",
+        deny_unknown_fields
+    )]
+    pub enum NativeV2StepDraftV1 {
+        Search {
+            step_id: String,
+            depends_on: Vec<String>,
+            host_ref: String,
+            output: NativeV2ObjectRevisionDtoV1,
+            query: String,
+            safe_scope_labels: Vec<String>,
+        },
+        Transform {
+            step_id: String,
+            depends_on: Vec<String>,
+            host_ref: String,
+            input: NativeV2ObjectRevisionDtoV1,
+            output: NativeV2ObjectRevisionDtoV1,
+            modification_intent: String,
+        },
+        Transfer {
+            step_id: String,
+            depends_on: Vec<String>,
+            source_host_ref: String,
+            destination_host_ref: String,
+            input: NativeV2ObjectRevisionDtoV1,
+            output: NativeV2ObjectRevisionDtoV1,
+        },
+        Execute {
+            step_id: String,
+            depends_on: Vec<String>,
+            host_ref: String,
+            target: NativeV2ObjectRevisionDtoV1,
+            execution_intent: String,
+        },
+    }
+
+    #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    pub struct NativeV2ComposeRequestV1 {
+        pub plan_id: String,
+        pub revision_id: String,
+        pub revision_number: u32,
+        pub bridge_id: String,
+        pub requester_host_ref: String,
+        pub participant_host_refs: Vec<String>,
+        pub roots: Vec<NativeV2RootDraftV1>,
+        pub original_user_goal: String,
+        pub expected_outcome: String,
+        pub steps: Vec<NativeV2StepDraftV1>,
+    }
+
+    pub(crate) fn compose_revision(request: NativeV2ComposeRequestV1) -> AppResult<PlanRevisionV2> {
+        id(&request.plan_id, "plan id")?;
+        id(&request.revision_id, "revision id")?;
+        id(&request.bridge_id, "Bridge id")?;
+        text(&request.original_user_goal, "user goal")?;
+        text(&request.expected_outcome, "expected outcome")?;
+        let requester_host = HostRef::parse(request.requester_host_ref)?;
+        let mut hosts = request
+            .participant_host_refs
+            .into_iter()
+            .map(HostRef::parse)
+            .collect::<AppResult<Vec<_>>>()?;
+        if !hosts.contains(&requester_host) {
+            hosts.push(requester_host.clone());
+        }
+        let participants = PlanParticipants::new(&request.plan_id, hosts)?;
+        let by_host = participants
+            .as_slice()
+            .iter()
+            .map(|participant| {
+                (
+                    participant.host_ref.clone(),
+                    participant.participant_ref.clone(),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        let requester = participant(&by_host, &requester_host)?;
+        let roots = request
+            .roots
+            .into_iter()
+            .map(|root| {
+                let host = HostRef::parse(root.host_ref)?;
+                Ok(PlanRootV2 {
+                    root_id: root.root_id,
+                    object: root.object.into(),
+                    host: participant(&by_host, &host)?,
+                })
+            })
+            .collect::<AppResult<Vec<_>>>()?;
+        let steps = request
+            .steps
+            .into_iter()
+            .map(|step| lower_step(step, &by_host))
+            .collect::<AppResult<Vec<_>>>()?;
+        seal_revision(PlanRevisionV2 {
+            schema_version: crate::bridge_plan_v2::PLAN_SCHEMA_VERSION.into(),
+            plan_id: request.plan_id,
+            revision_id: request.revision_id,
+            revision_number: request.revision_number,
+            revision_hash: String::new(),
+            bridge_id: request.bridge_id,
+            requester,
+            participants,
+            roots,
+            original_user_goal: request.original_user_goal,
+            expected_outcome: request.expected_outcome,
+            steps,
+        })
+    }
+
+    fn lower_step(
+        step: NativeV2StepDraftV1,
+        participants: &BTreeMap<HostRef, PlanParticipantRef>,
+    ) -> AppResult<PlanStepV2> {
+        Ok(match step {
+            NativeV2StepDraftV1::Search {
+                step_id,
+                depends_on,
+                host_ref,
+                output,
+                query,
+                safe_scope_labels,
+            } => {
+                if query.len() > 128 {
+                    return invalid(
+                        "Native v2 Search query exceeds the deterministic filename adapter.",
+                    );
+                }
+                let host = HostRef::parse(host_ref)?;
+                PlanStepV2::Search {
+                    step_id,
+                    depends_on,
+                    host: participant(participants, &host)?,
+                    output: output.into(),
+                    query,
+                    safe_scope_labels,
+                }
+            }
+            NativeV2StepDraftV1::Transform {
+                step_id,
+                depends_on,
+                host_ref,
+                input,
+                output,
+                modification_intent,
+            } => {
+                let host = HostRef::parse(host_ref)?;
+                PlanStepV2::Transform {
+                    step_id,
+                    depends_on,
+                    host: participant(participants, &host)?,
+                    input: input.into(),
+                    output: output.into(),
+                    modification_intent,
+                }
+            }
+            NativeV2StepDraftV1::Transfer {
+                step_id,
+                depends_on,
+                source_host_ref,
+                destination_host_ref,
+                input,
+                output,
+            } => {
+                let source = HostRef::parse(source_host_ref)?;
+                let destination = HostRef::parse(destination_host_ref)?;
+                PlanStepV2::Transfer {
+                    step_id,
+                    depends_on,
+                    source: participant(participants, &source)?,
+                    destination: participant(participants, &destination)?,
+                    input: input.into(),
+                    output: output.into(),
+                }
+            }
+            NativeV2StepDraftV1::Execute {
+                step_id,
+                depends_on,
+                host_ref,
+                target,
+                execution_intent,
+            } => {
+                let host = HostRef::parse(host_ref)?;
+                PlanStepV2::Execute {
+                    step_id,
+                    depends_on,
+                    host: participant(participants, &host)?,
+                    target: target.into(),
+                    execution_intent,
+                }
+            }
+        })
+    }
+
+    fn participant(
+        participants: &BTreeMap<HostRef, PlanParticipantRef>,
+        host: &HostRef,
+    ) -> AppResult<PlanParticipantRef> {
+        participants
+            .get(host)
+            .cloned()
+            .ok_or_else(|| AppError::InvalidInput("Step Host is not a Plan participant.".into()))
+    }
 
     const NOW: i64 = 10_000;
 
@@ -5528,8 +5462,12 @@ mod tests {
         for device in ["b", "c"] {
             let paths = paths("legacy-worker-readiness");
             let runtime = requester_runtime(paths.clone(), device);
-            let target = PlanParticipantRef::for_host(&revision.plan_id, &runtime.local_host_ref).unwrap();
-            let vote = runtime.native_v2_local_readiness(&revision, &target, NOW).await.unwrap();
+            let target =
+                PlanParticipantRef::for_host(&revision.plan_id, &runtime.local_host_ref).unwrap();
+            let vote = runtime
+                .native_v2_local_readiness(&revision, &target, NOW)
+                .await
+                .unwrap();
             assert!(!vote.ready);
             assert_eq!(vote.code, Some("managed_platform_unavailable"));
             let _ = std::fs::remove_dir_all(paths.app_data_dir);

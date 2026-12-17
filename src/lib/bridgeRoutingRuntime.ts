@@ -5,7 +5,6 @@ import {
   type LegacyRoomBridgeInput,
 } from "./bridgeRoomAdapter";
 import {
-  bridgePeerSessionId,
   bridgeRouteError,
   validateBridgeRoute,
   type BridgeContentKind,
