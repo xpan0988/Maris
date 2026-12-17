@@ -26,7 +26,7 @@ pub mod dial;
 #[cfg(test)]
 mod tests;
 
-pub use keys::{CompanionKey, DeviceKey, PhoneKeysV1, SoftwareCompanionKey};
+pub use keys::{CompanionKey, DeviceKey, PhoneKeysV1, Presence, SoftwareCompanionKey};
 pub use link::{HostLink, LinkStreamV1, PairedHostV1};
 pub use session::{AppSessionV1, FetchedV1};
 
@@ -47,6 +47,9 @@ pub enum PhoneErrorV1 {
     Malformed(String),
     /// A key could not be made, read or used.
     Key(String),
+    /// The user did not confirm it is them (cancelled Face ID, no
+    /// passcode): `message` says why, for the user.
+    Presence(String),
 }
 
 impl PhoneErrorV1 {
@@ -58,6 +61,7 @@ impl PhoneErrorV1 {
             Self::Network(_) => "phone_network",
             Self::Malformed(_) => "phone_malformed",
             Self::Key(_) => "phone_key",
+            Self::Presence(_) => "phone_presence",
         }
     }
 }
@@ -71,6 +75,7 @@ impl std::fmt::Display for PhoneErrorV1 {
             Self::Network(message) => write!(formatter, "The computer could not be reached: {message}"),
             Self::Malformed(message) => write!(formatter, "The computer sent something this phone does not understand: {message}"),
             Self::Key(message) => write!(formatter, "This phone's key could not be used: {message}"),
+            Self::Presence(message) => formatter.write_str(message),
         }
     }
 }

@@ -1,7 +1,7 @@
 use maris_companion::CompanionPublicKey;
 use maris_link::transcript::{verify_bridge_transcript, TranscriptSigner};
 
-use crate::{CompanionKey, PhoneKeysV1, SoftwareCompanionKey};
+use crate::{CompanionKey, PhoneKeysV1, Presence, SoftwareCompanionKey};
 
 #[test]
 fn the_phones_keys_come_back_as_they_were_stored_and_name_it_as_a_host_would() {
@@ -28,8 +28,8 @@ fn the_device_key_signs_transcripts_the_host_verifies_and_the_companion_key_sign
 
     let companion = SoftwareCompanionKey::generate().unwrap();
     let public = CompanionPublicKey::from_x963(&companion.public_key()).unwrap();
-    public.verify(b"message", &companion.sign(b"message").unwrap()).unwrap();
-    assert!(public.verify(b"other", &companion.sign(b"message").unwrap()).is_err());
+    public.verify(b"message", &companion.sign(b"message", Presence::StepUp).unwrap()).unwrap();
+    assert!(public.verify(b"other", &companion.sign(b"message", Presence::StepUp).unwrap()).is_err());
     let back = SoftwareCompanionKey::from_pkcs8(companion.pkcs8()).unwrap();
     assert_eq!(back.public_key(), companion.public_key());
     assert_eq!(companion.fingerprint().unwrap(), public.fingerprint());

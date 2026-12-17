@@ -1,11 +1,13 @@
 import CryptoKit
 import Foundation
+import Security
 import UserNotifications
 
 /// Opens what a Host sealed for this phone (docs/research/mobile-product-definition.md
 /// §7.5) and shows it in place of the relay's placeholder. The relay and
 /// Apple carry only the sealed notice; the key is the one this phone gave
-/// that Host, kept in the folder the app shares with this extension.
+/// that Host, kept in the Keychain's App Group access group, which the app
+/// and this extension share.
 final class NotificationService: UNNotificationServiceExtension {
   override func didReceive(
     _ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
@@ -45,8 +47,7 @@ struct Notice: Decodable {
   static func open(_ sealed: String) -> Notice? {
     guard sealed.count <= 2048, let bytes = Data(base64Encoded: sealed), bytes.count > 1 + 12 + 16,
       bytes.first == version,
-      let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group),
-      let stored = try? Data(contentsOf: folder.appendingPathComponent("notice-keys.json")),
+      let stored = storedKeys(),
       let keys = try? JSONDecoder().decode([String: String].self, from: stored)
     else { return nil }
     let body = bytes.dropFirst()
@@ -64,6 +65,26 @@ struct Notice: Decodable {
       return notice
     }
     return nil
+  }
+
+  /// Each Host's notification key (JSON, by HostRef), as the app keeps it:
+  /// in the Keychain, or in the shared folder where a build before that
+  /// left it and the app has not started since.
+  static func storedKeys() -> Data? {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "dev.localfirst.maris.companion",
+      kSecAttrAccount as String: "notice-keys",
+      kSecAttrAccessGroup as String: group,
+      kSecReturnData as String: true,
+      kSecMatchLimit as String: kSecMatchLimitOne,
+    ]
+    var item: CFTypeRef?
+    if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data {
+      return data
+    }
+    guard let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
+    return try? Data(contentsOf: folder.appendingPathComponent("notice-keys.json"))
   }
 
   /// The line the phone shows; `PushNoticeV1::line` says the same.

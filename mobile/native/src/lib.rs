@@ -7,9 +7,17 @@
 //! - `shared_folder`: the folder the app shares with its notification
 //!   extension, which reads the notification keys there.
 //! - `take_tapped`: the notification the user tapped (its Host and item).
+//! - `read_secret` / `write_secret` / `delete_secret`: the phone's secrets
+//!   in the Keychain, on this device only; `shared` ones in the App Group's
+//!   access group, which the notification extension reads.
+//! - `companion_key` / `companion_sign`: the Companion key in the Secure
+//!   Enclave, behind Face ID, Touch ID or the passcode; presence is asked
+//!   once per app session (`end_presence` ends it) or fresh for a step-up.
+//!   `confirm_presence` asks the same where a software key stands in.
 //! - `launch::catch` / `launch::take`: the `maris://` link a cold start was
 //!   opened with, which tao does not pass on.
 
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::{de::DeserializeOwned, Deserialize};
 use tauri::{
     plugin::{Builder, TauriPlugin},
@@ -53,6 +61,44 @@ struct Tapped {
     item_id: String,
 }
 
+#[derive(Deserialize)]
+struct Secret {
+    found: bool,
+    value: String,
+}
+
+#[derive(Deserialize)]
+struct EnclaveKey {
+    enclave: bool,
+    #[serde(rename = "publicKey")]
+    public_key: String,
+}
+
+#[derive(Deserialize)]
+struct Signed {
+    signature: String,
+    declined: String,
+}
+
+#[derive(Deserialize)]
+struct Asked {
+    asked: bool,
+    declined: String,
+}
+
+/// Why the Companion key did not sign.
+#[derive(Debug)]
+pub enum NotSigned {
+    /// The user did not confirm it is them; the message is for them.
+    Declined(String),
+    /// The key or the phone failed.
+    Failed(String),
+}
+
+fn bytes(text: &str) -> Result<Vec<u8>, String> {
+    STANDARD.decode(text).map_err(|_| "The phone answered something unreadable.".to_owned())
+}
+
 impl<R: Runtime> Native<R> {
     #[allow(unused_variables)]
     fn run<T: DeserializeOwned>(&self, method: &str, args: serde_json::Value) -> Result<T, String> {
@@ -82,6 +128,56 @@ impl<R: Runtime> Native<R> {
 
     pub fn shared_folder(&self) -> Result<std::path::PathBuf, String> {
         self.run::<Folder>("sharedFolder", serde_json::json!({})).map(|folder| folder.path.into())
+    }
+
+    /// A secret kept in the Keychain, if there is one.
+    pub fn read_secret(&self, name: &str, shared: bool) -> Result<Option<Vec<u8>>, String> {
+        let secret = self.run::<Secret>("readSecret", serde_json::json!({ "name": name, "shared": shared }))?;
+        secret.found.then(|| bytes(&secret.value)).transpose()
+    }
+
+    pub fn write_secret(&self, name: &str, shared: bool, value: &[u8]) -> Result<(), String> {
+        let args = serde_json::json!({ "name": name, "shared": shared, "value": STANDARD.encode(value) });
+        self.run::<serde_json::Value>("writeSecret", args).map(|_| ())
+    }
+
+    pub fn delete_secret(&self, name: &str, shared: bool) -> Result<(), String> {
+        self.run::<serde_json::Value>("deleteSecret", serde_json::json!({ "name": name, "shared": shared })).map(|_| ())
+    }
+
+    /// The Secure Enclave Companion key's public half (X9.63), made the
+    /// first time; `None` where the phone has no Secure Enclave.
+    pub fn companion_key(&self) -> Result<Option<Vec<u8>>, String> {
+        let key = self.run::<EnclaveKey>("companionKey", serde_json::json!({}))?;
+        key.enclave.then(|| bytes(&key.public_key)).transpose()
+    }
+
+    /// A DER signature by the Secure Enclave key, once the user is there.
+    /// Blocks while the system asks: call it off the async runtime's
+    /// threads.
+    pub fn companion_sign(&self, message: &[u8], fresh: bool, reason: &str) -> Result<Vec<u8>, NotSigned> {
+        let args = serde_json::json!({ "message": STANDARD.encode(message), "fresh": fresh, "reason": reason });
+        let signed = self.run::<Signed>("companionSign", args).map_err(NotSigned::Failed)?;
+        if !signed.declined.is_empty() {
+            return Err(NotSigned::Declined(signed.declined));
+        }
+        bytes(&signed.signature).map_err(NotSigned::Failed)
+    }
+
+    /// Asks for the user's presence where a software key stands in for the
+    /// Secure Enclave's; whether the phone could ask. Blocks likewise.
+    pub fn confirm_presence(&self, fresh: bool, reason: &str) -> Result<bool, NotSigned> {
+        let args = serde_json::json!({ "message": "", "fresh": fresh, "reason": reason });
+        let asked = self.run::<Asked>("confirmPresence", args).map_err(NotSigned::Failed)?;
+        if !asked.declined.is_empty() {
+            return Err(NotSigned::Declined(asked.declined));
+        }
+        Ok(asked.asked)
+    }
+
+    /// The app session ended: the next asks for the user again.
+    pub fn end_presence(&self) {
+        let _ = self.run::<serde_json::Value>("endPresence", serde_json::json!({}));
     }
 
     /// The Host and item of the notification the user last tapped, once.

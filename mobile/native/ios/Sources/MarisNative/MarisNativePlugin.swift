@@ -1,5 +1,8 @@
 import AVFoundation
 import CoreImage
+import CryptoKit
+import LocalAuthentication
+import Security
 import PhotosUI
 import UniformTypeIdentifiers
 import Tauri
@@ -10,6 +13,21 @@ import WebKit
 /// The App Group the app and its notification extension share: the
 /// extension reads the notification keys there.
 let sharedGroup = "group.dev.localfirst.maris.companion"
+/// The Keychain service the phone's secrets are kept under.
+let keychainService = "dev.localfirst.maris.companion"
+/// The Secure Enclave Companion key's tag.
+let enclaveTag = Data("dev.localfirst.maris.companion.key".utf8)
+
+/// Why the phone could not do something, said for the user.
+struct Refusal: Error {
+  let message: String
+  /// The user did not confirm it is them, as opposed to a key that failed.
+  var declined = false
+  init(_ message: String, declined: Bool = false) {
+    self.message = message
+    self.declined = declined
+  }
+}
 
 /// The Companion app's native pieces. The app's Rust calls them through the
 /// plugin handle; the page cannot.
@@ -153,6 +171,235 @@ class MarisNativePlugin: Plugin {
       }
       answer(capability, nil)
     }.resume()
+  }
+
+  // MARK: Keychain
+
+  /// The phone's secrets, as generic passwords on this device only: never in
+  /// a backup or iCloud, readable once the phone was first unlocked after a
+  /// restart (a notice can arrive while it is locked). `shared` puts an item
+  /// in the App Group's access group, which the notification extension reads.
+  private static func secretQuery(_ name: String, shared: Bool) -> [String: Any] {
+    var query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: keychainService,
+      kSecAttrAccount as String: name,
+    ]
+    if shared { query[kSecAttrAccessGroup as String] = sharedGroup }
+    return query
+  }
+
+  private struct SecretArgs: Decodable {
+    let name: String
+    let shared: Bool
+    let value: String?
+  }
+
+  @objc public func readSecret(_ invoke: Invoke) {
+    guard let args = try? invoke.parseArgs(SecretArgs.self) else { return invoke.reject("No secret named.") }
+    var query = MarisNativePlugin.secretQuery(args.name, shared: args.shared)
+    query[kSecReturnData as String] = true
+    query[kSecMatchLimit as String] = kSecMatchLimitOne
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &item)
+    switch status {
+    case errSecSuccess:
+      invoke.resolve(["found": true, "value": (item as? Data)?.base64EncodedString() ?? ""])
+    case errSecItemNotFound:
+      invoke.resolve(["found": false, "value": ""])
+    default:
+      invoke.reject("The Keychain could not be read (\(status)).")
+    }
+  }
+
+  @objc public func writeSecret(_ invoke: Invoke) {
+    guard let args = try? invoke.parseArgs(SecretArgs.self), let value = args.value.flatMap({ Data(base64Encoded: $0) })
+    else { return invoke.reject("No secret to keep.") }
+    let query = MarisNativePlugin.secretQuery(args.name, shared: args.shared)
+    let attributes: [String: Any] = [
+      kSecValueData as String: value,
+      kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+    ]
+    var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+    if status == errSecItemNotFound {
+      status = SecItemAdd(query.merging(attributes) { $1 } as CFDictionary, nil)
+    }
+    status == errSecSuccess ? invoke.resolve() : invoke.reject("The Keychain could not keep it (\(status)).")
+  }
+
+  @objc public func deleteSecret(_ invoke: Invoke) {
+    guard let args = try? invoke.parseArgs(SecretArgs.self) else { return invoke.reject("No secret named.") }
+    let status = SecItemDelete(MarisNativePlugin.secretQuery(args.name, shared: args.shared) as CFDictionary)
+    status == errSecSuccess || status == errSecItemNotFound
+      ? invoke.resolve() : invoke.reject("The Keychain could not remove it (\(status)).")
+  }
+
+  // MARK: The Companion key and the user's presence
+
+  /// The user's presence for the open app session: asked once, used again
+  /// for each computer the session opens with, ended when the app locks.
+  private static var sessionPresence: LAContext?
+  /// One prompt at a time, off the main thread.
+  private static let presenceQueue = DispatchQueue(label: "dev.localfirst.maris.presence")
+
+  /// The user's presence, on `presenceQueue`: the session's if it is open
+  /// and `fresh` is false, else a new prompt. An error is for the user.
+  private static func presence(fresh: Bool, reason: String) -> Result<LAContext, Refusal> {
+    if !fresh, let context = sessionPresence { return .success(context) }
+    let context = LAContext()
+    context.localizedReason = reason
+    var answer: Result<LAContext, Refusal> = .failure(Refusal("Cancelled.", declined: true))
+    let done = DispatchSemaphore(value: 0)
+    context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { allowed, error in
+      answer = allowed ? .success(context) : .failure(Refusal(presenceProblem(error), declined: true))
+      done.signal()
+    }
+    done.wait()
+    if case .success(let context) = answer, !fresh { sessionPresence = context }
+    return answer
+  }
+
+  private static func presenceProblem(_ error: Error?) -> String {
+    switch (error as? LAError)?.code {
+    case .userCancel?, .appCancel?, .systemCancel?: return "Cancelled."
+    case .passcodeNotSet?: return "Set a passcode on this iPhone: Maris keeps its key behind it."
+    case .biometryLockout?: return "Face ID is locked. Unlock the iPhone with its passcode, then try again."
+    default: return error?.localizedDescription ?? "This iPhone could not tell that it is you."
+    }
+  }
+
+  /// Whether this phone can ask for its owner at all: Face ID, Touch ID or a
+  /// passcode.
+  private static var canAskPresence: Bool {
+    LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
+  }
+
+  private static func enclaveKey(context: LAContext?) -> SecKey? {
+    var query: [String: Any] = [
+      kSecClass as String: kSecClassKey,
+      kSecAttrApplicationTag as String: enclaveTag,
+      kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+      kSecAttrTokenID as String: kSecAttrTokenIDSecureEnclave,
+      kSecReturnRef as String: true,
+    ]
+    if let context = context { query[kSecUseAuthenticationContext as String] = context }
+    var item: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let item = item else { return nil }
+    return (item as! SecKey)
+  }
+
+  /// The Companion key in the Secure Enclave, made the first time: P-256,
+  /// never leaving this phone, usable only after Face ID, Touch ID or the
+  /// passcode, and only while a passcode is set. Answers its public key
+  /// (X9.63), or `enclave: false` where there is no Secure Enclave (the
+  /// simulator).
+  @objc public func companionKey(_ invoke: Invoke) {
+    MarisNativePlugin.presenceQueue.async {
+      // The iOS 27 simulator says it has a Secure Enclave, but makes no key in it.
+      #if targetEnvironment(simulator)
+        let enclave = false
+      #else
+        let enclave = SecureEnclave.isAvailable
+      #endif
+      guard enclave else { return invoke.resolve(["enclave": false, "publicKey": ""]) }
+      var key = MarisNativePlugin.enclaveKey(context: nil)
+      if key == nil {
+        guard MarisNativePlugin.canAskPresence else {
+          return invoke.reject("Set a passcode on this iPhone: Maris keeps its key behind it.")
+        }
+        var error: Unmanaged<CFError>?
+        guard
+          let access = SecAccessControlCreateWithFlags(
+            nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, [.privateKeyUsage, .userPresence], &error)
+        else { return invoke.reject("The key's access could not be set.") }
+        let attributes: [String: Any] = [
+          kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+          kSecAttrKeySizeInBits as String: 256,
+          kSecAttrTokenID as String: kSecAttrTokenIDSecureEnclave,
+          kSecPrivateKeyAttrs as String: [
+            kSecAttrIsPermanent as String: true,
+            kSecAttrApplicationTag as String: enclaveTag,
+            kSecAttrAccessControl as String: access,
+          ],
+        ]
+        key = SecKeyCreateRandomKey(attributes as CFDictionary, &error)
+        guard key != nil else {
+          let problem = error?.takeRetainedValue().localizedDescription ?? "no reason given"
+          return invoke.reject("The Secure Enclave made no key: \(problem)")
+        }
+      }
+      guard let made = key, let publicKey = SecKeyCopyPublicKey(made),
+        let bytes = SecKeyCopyExternalRepresentation(publicKey, nil) as Data?
+      else { return invoke.reject("The Companion key's public half could not be read.") }
+      invoke.resolve(["enclave": true, "publicKey": bytes.base64EncodedString()])
+    }
+  }
+
+  private struct SignArgs: Decodable {
+    let message: String
+    let fresh: Bool
+    let reason: String
+  }
+
+  /// Signs with the Secure Enclave key (ECDSA, SHA-256, DER) after the
+  /// user's presence: asked now if `fresh`, else once per app session.
+  @objc public func companionSign(_ invoke: Invoke) {
+    guard let args = try? invoke.parseArgs(SignArgs.self), let message = Data(base64Encoded: args.message) else {
+      return invoke.reject("Nothing to sign.")
+    }
+    MarisNativePlugin.presenceQueue.async {
+      switch MarisNativePlugin.sign(message, fresh: args.fresh, reason: args.reason, again: true) {
+      case .success(let signature): invoke.resolve(["signature": signature.base64EncodedString(), "declined": ""])
+      case .failure(let problem) where problem.declined: invoke.resolve(["signature": "", "declined": problem.message])
+      case .failure(let problem): invoke.reject(problem.message)
+      }
+    }
+  }
+
+  /// On `presenceQueue`.
+  private static func sign(_ message: Data, fresh: Bool, reason: String, again: Bool) -> Result<Data, Refusal> {
+    let context: LAContext
+    switch presence(fresh: fresh, reason: reason) {
+    case .success(let asked): context = asked
+    case .failure(let problem): return .failure(problem)
+    }
+    guard let key = enclaveKey(context: context) else {
+      return .failure(Refusal("This phone's Companion key is gone. Pair with your computers again."))
+    }
+    var error: Unmanaged<CFError>?
+    if let signature = SecKeyCreateSignature(key, .ecdsaSignatureMessageX962SHA256, message as CFData, &error) as Data? {
+      return .success(signature)
+    }
+    // The session's presence may have lapsed: ask once more.
+    if !fresh, again {
+      sessionPresence = nil
+      return sign(message, fresh: fresh, reason: reason, again: false)
+    }
+    return .failure(Refusal(error?.takeRetainedValue().localizedDescription ?? "The Companion key did not sign."))
+  }
+
+  /// Where there is no Secure Enclave (the simulator), a software key stands
+  /// in; this asks for the user's presence before it signs, as the hardware
+  /// key would, when the phone can ask (a simulator with Face ID enrolled).
+  /// Answers whether it asked.
+  @objc public func confirmPresence(_ invoke: Invoke) {
+    guard let args = try? invoke.parseArgs(SignArgs.self) else { return invoke.reject("No reason given.") }
+    MarisNativePlugin.presenceQueue.async {
+      guard MarisNativePlugin.canAskPresence else { return invoke.resolve(["asked": false, "declined": ""]) }
+      switch MarisNativePlugin.presence(fresh: args.fresh, reason: args.reason) {
+      case .success: invoke.resolve(["asked": true, "declined": ""])
+      case .failure(let problem): invoke.resolve(["asked": true, "declined": problem.message])
+      }
+    }
+  }
+
+  /// The app session ended (the app locked): the next one asks again.
+  @objc public func endPresence(_ invoke: Invoke) {
+    MarisNativePlugin.presenceQueue.async {
+      MarisNativePlugin.sessionPresence?.invalidate()
+      MarisNativePlugin.sessionPresence = nil
+      invoke.resolve()
+    }
   }
 
   /// Reads one QR code: with the camera, or, where there is none (the

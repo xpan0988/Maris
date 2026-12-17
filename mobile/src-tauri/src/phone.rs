@@ -1,11 +1,17 @@
 //! The app's side of the phone core (`maris-phone`): what the screens call.
 //!
-//! - **Keys.** The phone's keys and the Hosts it paired with live in the
-//!   app's data folder, which iOS encrypts while the phone is locked.
-//!   Moving the keys into the Keychain is still to do.
-//! - **Companion key.** A software key stands in for the Secure Enclave key
-//!   behind Face ID until that plugin exists (it needs a device): every
-//!   signature here would be a Face ID prompt there.
+//! - **Secrets.** The phone's keys, the relay's send capability and each
+//!   Host's notification key are Keychain items on this device only (never
+//!   in a backup or iCloud); the notification keys are in the App Group's
+//!   access group, which the notification extension reads. Files an earlier
+//!   build kept move there when the app starts. The Hosts it paired with
+//!   (their names, pinned keys and addresses) stay in the app's data
+//!   folder, which iOS encrypts while the phone is locked.
+//! - **Companion key.** The Secure Enclave's, behind Face ID, Touch ID or
+//!   the passcode: asked once to open the app session with every computer,
+//!   and again for each step-up. Where there is no Secure Enclave (the
+//!   simulator), a software key in the Keychain stands in, and the phone
+//!   still asks for Face ID before it signs when it can.
 //! - **Links.** One per Host, dialed when the user unlocks it, with the
 //!   Host's events sent on to the screens as `host-event`.
 //! - **Push.** Turned on with a relay (§7.5): the relay's send capability
@@ -25,7 +31,7 @@ use maris_companion::{
 use maris_phone::{
     dial::{Dialer, RelaysV1},
     link::parse_ticket,
-    AppSessionV1, CompanionKey, HostLink, PairedHostV1, PhoneErrorV1, PhoneKeysV1, SoftwareCompanionKey,
+    AppSessionV1, CompanionKey, HostLink, PairedHostV1, PhoneErrorV1, PhoneKeysV1, Presence, SoftwareCompanionKey,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -46,11 +52,182 @@ struct PushV1 {
     told: Vec<String>,
 }
 
-/// The file the notification extension opens notices with: each Host's
-/// notification key, by HostRef.
-const NOTICE_KEYS: &str = "notice-keys.json";
+/// The secret the notification extension opens notices with: each Host's
+/// notification key, by HostRef (JSON).
+const NOTICE_KEYS: &str = "notice-keys";
+const PHONE_KEYS: &str = "phone-keys";
+const COMPANION_KEY: &str = "companion-key";
+const PUSH: &str = "push";
 
 type Native = tauri_plugin_maris_native::Native<tauri::Wry>;
+
+/// Where the phone keeps its secrets: the Keychain on iOS; elsewhere (the
+/// app built for a desktop, to work on its screens) files in the app's data
+/// folder.
+struct Secrets {
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    app: AppHandle,
+    #[cfg_attr(target_os = "ios", allow(dead_code))]
+    dir: PathBuf,
+}
+
+impl Secrets {
+    /// Whether the notification extension reads it too.
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    fn shared(name: &str) -> bool {
+        name == NOTICE_KEYS
+    }
+
+    #[cfg(target_os = "ios")]
+    fn read(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        self.app.state::<Native>().read_secret(name, Self::shared(name))
+    }
+
+    #[cfg(target_os = "ios")]
+    fn write(&self, name: &str, value: &[u8]) -> Result<(), String> {
+        self.app.state::<Native>().write_secret(name, Self::shared(name), value)
+    }
+
+    #[cfg(target_os = "ios")]
+    fn delete(&self, name: &str) -> Result<(), String> {
+        self.app.state::<Native>().delete_secret(name, Self::shared(name))
+    }
+
+    #[cfg(not(target_os = "ios"))]
+    fn read(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        match std::fs::read(self.dir.join(name)) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    #[cfg(not(target_os = "ios"))]
+    fn write(&self, name: &str, value: &[u8]) -> Result<(), String> {
+        std::fs::write(self.dir.join(name), value).map_err(|error| error.to_string())
+    }
+
+    #[cfg(not(target_os = "ios"))]
+    fn delete(&self, name: &str) -> Result<(), String> {
+        match std::fs::remove_file(self.dir.join(name)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+            _ => Ok(()),
+        }
+    }
+
+    /// A secret an earlier build kept as a file moves into the Keychain, and
+    /// the file goes. Kept as it is if the Keychain cannot be used.
+    #[cfg(target_os = "ios")]
+    fn adopt(&self, name: &str, file: &std::path::Path) {
+        let Ok(bytes) = std::fs::read(file) else { return };
+        let kept = match self.read(name) {
+            Ok(Some(_)) => true,
+            Ok(None) => self.write(name, &bytes).is_ok(),
+            Err(_) => false,
+        };
+        if kept {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+
+    /// The secret `name`, or one made and kept now if there is none. A
+    /// Keychain that cannot be read makes nothing: new keys would be a new
+    /// phone to every Host.
+    fn read_or_make<T>(&self, name: &str, read: impl Fn(&[u8]) -> Option<T>, make: impl Fn() -> Option<(T, Vec<u8>)>) -> Result<T, String> {
+        match self.read(name)? {
+            Some(bytes) => read(&bytes).ok_or_else(|| format!("The stored {name} is unreadable.")),
+            None => {
+                let (value, bytes) = make().ok_or_else(|| format!("No {name} could be made."))?;
+                self.write(name, &bytes)?;
+                Ok(value)
+            }
+        }
+    }
+}
+
+/// The Companion key: the Secure Enclave's, or where there is none (the
+/// simulator) a software key standing in for it.
+enum Companion {
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    Enclave { app: AppHandle, public_key: Vec<u8> },
+    /// `app`: where the phone can still ask for the user (iOS).
+    Software { key: SoftwareCompanionKey, app: Option<AppHandle> },
+}
+
+impl Companion {
+    fn load(app: &AppHandle, secrets: &Secrets) -> Result<Self, String> {
+        #[cfg(target_os = "ios")]
+        if let Some(public_key) = app.state::<Native>().companion_key()? {
+            // A software key an earlier build made is no longer used.
+            let _ = secrets.delete(COMPANION_KEY);
+            return Ok(Self::Enclave { app: app.clone(), public_key });
+        }
+        let key = secrets.read_or_make(
+            COMPANION_KEY,
+            |bytes| SoftwareCompanionKey::from_pkcs8(bytes).ok(),
+            || {
+                let key = SoftwareCompanionKey::generate().ok()?;
+                let bytes = key.pkcs8().to_vec();
+                Some((key, bytes))
+            },
+        )?;
+        Ok(Self::Software { key, app: cfg!(target_os = "ios").then(|| app.clone()) })
+    }
+
+    fn is_software(&self) -> bool {
+        matches!(self, Self::Software { .. })
+    }
+
+    /// Asks for the user now, for what `presence` will sign later in this
+    /// app session. Where the phone cannot ask (no iOS), nothing.
+    fn ask(&self, presence: Presence) -> maris_phone::Result<()> {
+        let app = match self {
+            Self::Enclave { app, .. } => app,
+            Self::Software { app: Some(app), .. } => app,
+            Self::Software { app: None, .. } => return Ok(()),
+        };
+        waiting(|| app.state::<Native>().confirm_presence(presence.fresh(), presence.reason())).map(|_| ()).map_err(not_signed)
+    }
+}
+
+/// Runs `work`, which waits on the system's prompt for as long as the user
+/// takes, without holding up the async runtime's other tasks.
+fn waiting<T>(work: impl FnOnce() -> T) -> T {
+    match tokio::runtime::Handle::try_current() {
+        Ok(_) => tokio::task::block_in_place(work),
+        Err(_) => work(),
+    }
+}
+
+fn not_signed(refusal: tauri_plugin_maris_native::NotSigned) -> PhoneErrorV1 {
+    match refusal {
+        tauri_plugin_maris_native::NotSigned::Declined(message) => PhoneErrorV1::Presence(message),
+        tauri_plugin_maris_native::NotSigned::Failed(message) => PhoneErrorV1::Key(message),
+    }
+}
+
+impl CompanionKey for Companion {
+    fn public_key(&self) -> Vec<u8> {
+        match self {
+            Self::Enclave { public_key, .. } => public_key.clone(),
+            Self::Software { key, .. } => key.public_key(),
+        }
+    }
+
+    fn sign(&self, message: &[u8], presence: Presence) -> maris_phone::Result<Vec<u8>> {
+        match self {
+            Self::Enclave { app, .. } => {
+                waiting(|| app.state::<Native>().companion_sign(message, presence.fresh(), presence.reason())).map_err(not_signed)
+            }
+            Self::Software { key, app } => {
+                if let Some(app) = app {
+                    waiting(|| app.state::<Native>().confirm_presence(presence.fresh(), presence.reason())).map_err(not_signed)?;
+                }
+                key.sign(message, presence)
+            }
+        }
+    }
+}
 
 struct Connected {
     link: Arc<HostLink>,
@@ -60,7 +237,10 @@ struct Connected {
 pub struct Phone {
     dir: PathBuf,
     keys: PhoneKeysV1,
-    companion: SoftwareCompanionKey,
+    secrets: Secrets,
+    /// Made when the app starts, or when it is next needed if it could not
+    /// be then (an iPhone with no passcode).
+    companion: std::sync::Mutex<Option<Arc<Companion>>>,
     dialer: OnceCell<Dialer>,
     hosts: std::sync::Mutex<Vec<PairedHostV1>>,
     links: Mutex<HashMap<String, Connected>>,
@@ -89,48 +269,42 @@ fn problem(code: &str, message: impl Into<String>) -> Problem {
 
 type Answer<T = Value> = Result<T, Problem>;
 
-fn read_or_make<T>(path: &PathBuf, read: impl Fn(&[u8]) -> Option<T>, make: impl Fn() -> Option<(T, Vec<u8>)>) -> Option<T> {
-    if let Ok(bytes) = std::fs::read(path) {
-        return read(&bytes);
-    }
-    let (value, bytes) = make()?;
-    std::fs::write(path, bytes).ok()?;
-    Some(value)
-}
-
 impl Phone {
     pub fn load(app: &AppHandle) -> Result<Self, String> {
         let dir = app.path().app_data_dir().map_err(|error| error.to_string())?;
         std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-        let keys = read_or_make(
-            &dir.join("phone-keys.json"),
-            |bytes| PhoneKeysV1::from_stored(std::str::from_utf8(bytes).ok()?).ok(),
-            || {
-                let keys = PhoneKeysV1::generate().ok()?;
-                let stored = keys.to_stored().into_bytes();
-                Some((keys, stored))
-            },
-        )
-        .ok_or("This phone's keys could not be read or made.")?;
-        let companion = read_or_make(
-            &dir.join("companion-key.pkcs8"),
-            |bytes| SoftwareCompanionKey::from_pkcs8(bytes).ok(),
-            || {
-                let key = SoftwareCompanionKey::generate().ok()?;
-                let bytes = key.pkcs8().to_vec();
-                Some((key, bytes))
-            },
-        )
-        .ok_or("The Companion key could not be read or made.")?;
+        let secrets = Secrets { app: app.clone(), dir: dir.clone() };
+        #[cfg(target_os = "ios")]
+        {
+            secrets.adopt(PHONE_KEYS, &dir.join("phone-keys.json"));
+            secrets.adopt(COMPANION_KEY, &dir.join("companion-key.pkcs8"));
+            secrets.adopt(PUSH, &dir.join("push.json"));
+            if let Ok(folder) = app.state::<Native>().shared_folder() {
+                secrets.adopt(NOTICE_KEYS, &folder.join("notice-keys.json"));
+            }
+        }
+        let keys = secrets
+            .read_or_make(
+                PHONE_KEYS,
+                |bytes| PhoneKeysV1::from_stored(std::str::from_utf8(bytes).ok()?).ok(),
+                || {
+                    let keys = PhoneKeysV1::generate().ok()?;
+                    let stored = keys.to_stored().into_bytes();
+                    Some((keys, stored))
+                },
+            )
+            .map_err(|problem| format!("This phone's keys could not be read or made: {problem}"))?;
+        let companion = Companion::load(app, &secrets).ok().map(Arc::new);
         let hosts = std::fs::read(dir.join("hosts.json"))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
-        let push = std::fs::read(dir.join("push.json")).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        let push = secrets.read(PUSH).ok().flatten().and_then(|bytes| serde_json::from_slice(&bytes).ok());
         Ok(Self {
             dir,
             keys,
-            companion,
+            secrets,
+            companion: std::sync::Mutex::new(companion),
             dialer: OnceCell::new(),
             hosts: std::sync::Mutex::new(hosts),
             links: Mutex::new(HashMap::new()),
@@ -154,25 +328,35 @@ impl Phone {
         }
     }
 
+    /// The Companion key, made now if it could not be before.
+    fn companion(&self) -> Answer<Arc<Companion>> {
+        let mut held = self.companion.lock().expect("not poisoned");
+        if let Some(companion) = held.as_ref() {
+            return Ok(companion.clone());
+        }
+        let made = Arc::new(Companion::load(&self.secrets.app, &self.secrets).map_err(|message| problem("phone_presence", message))?);
+        *held = Some(made.clone());
+        Ok(made)
+    }
+
     fn save_push(&self, push: Option<&PushV1>) -> Answer<()> {
-        let path = self.dir.join("push.json");
         let written = match push {
-            Some(push) => std::fs::write(&path, serde_json::to_vec(push).expect("serializes")),
-            None => std::fs::remove_file(&path).or_else(|error| if error.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(error) }),
+            Some(push) => self.secrets.write(PUSH, &serde_json::to_vec(push).expect("serializes")),
+            None => self.secrets.delete(PUSH),
         };
-        written.map_err(|error| problem("phone_storage", error.to_string()))
+        written.map_err(|message| problem("phone_storage", message))
     }
 
     /// The notification keys the extension reads, by HostRef.
-    fn notice_keys(app: &AppHandle) -> Answer<(PathBuf, HashMap<String, String>)> {
-        let folder = app.state::<Native>().shared_folder().map_err(|message| problem("phone_push", message))?;
-        let path = folder.join(NOTICE_KEYS);
-        let keys = std::fs::read(&path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
-        Ok((path, keys))
+    fn notice_keys(&self) -> Answer<HashMap<String, String>> {
+        let stored = self.secrets.read(NOTICE_KEYS).map_err(|message| problem("phone_storage", message))?;
+        Ok(stored.and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default())
     }
 
-    fn save_notice_keys(path: &PathBuf, keys: &HashMap<String, String>) -> Answer<()> {
-        std::fs::write(path, serde_json::to_vec(keys).expect("serializes")).map_err(|error| problem("phone_storage", error.to_string()))
+    fn save_notice_keys(&self, keys: &HashMap<String, String>) -> Answer<()> {
+        self.secrets
+            .write(NOTICE_KEYS, &serde_json::to_vec(keys).expect("serializes"))
+            .map_err(|message| problem("phone_storage", message))
     }
 
     /// An unlocked Host's link and app session.
@@ -189,7 +373,8 @@ impl Phone {
     /// One command to an unlocked Host.
     async fn call(&self, app: &AppHandle, host_ref: &str, command: CompanionCommandV1, state_version: Option<&str>) -> Answer {
         let (link, session) = self.unlocked(app, host_ref).await?;
-        let confirm: Option<&dyn CompanionKey> = session.needs_confirmation(&command).then_some(&self.companion);
+        let companion = self.companion()?;
+        let confirm: Option<&dyn CompanionKey> = session.needs_confirmation(&command).then_some(&*companion);
         Ok(link.request(&session, command, state_version, confirm).await?)
     }
 
@@ -200,9 +385,9 @@ impl Phone {
         if push.told.iter().any(|told| told == host_ref) {
             return Ok(());
         }
-        let (path, mut keys) = Self::notice_keys(app)?;
+        let mut keys = self.notice_keys()?;
         let key = keys.entry(host_ref.to_owned()).or_insert_with(new_notification_key).clone();
-        Self::save_notice_keys(&path, &keys)?;
+        self.save_notice_keys(&keys)?;
         let target = PushTargetV1 { relay_url: push.relay_url.clone(), send_capability: push.send_capability.clone(), notification_key: key };
         self.call(app, host_ref, CompanionCommandV1::SetPush { push: Some(target) }, None).await?;
         let mut current = self.push.lock().expect("not poisoned");
@@ -290,6 +475,7 @@ pub struct HostSummary {
 
 #[tauri::command]
 pub async fn phone_status(phone: State<'_, Phone>) -> Answer {
+    let companion = phone.companion();
     let links = phone.links.lock().await;
     let hosts: Vec<HostSummary> = phone
         .hosts
@@ -308,8 +494,10 @@ pub async fn phone_status(phone: State<'_, Phone>) -> Answer {
         .collect();
     Ok(json!({
         "hostRef": phone.keys.host_ref(),
-        "fingerprint": phone.companion.fingerprint()?,
-        "softwareKey": true,
+        "fingerprint": companion.as_ref().ok().map(|companion| companion.fingerprint()).transpose()?,
+        "softwareKey": companion.as_ref().is_ok_and(|companion| companion.is_software()),
+        // Why there is no Companion key yet, for the user (no passcode).
+        "keyProblem": companion.as_ref().err().map(|problem| problem.message.clone()),
         "hosts": hosts,
         "push": phone.push.lock().expect("not poisoned").as_ref().map(|push| json!({ "relayUrl": push.relay_url, "told": push.told })),
     }))
@@ -321,12 +509,16 @@ pub async fn phone_status(phone: State<'_, Phone>) -> Answer {
 #[tauri::command]
 pub async fn pair_host(app: AppHandle, phone: State<'_, Phone>, ticket: String, code: String, label: String) -> Answer {
     let ticket = parse_ticket(ticket.trim(), &[maris_phone::dial::CARRIER])?;
+    // The user first: the code is good for one pairing, so a declined Face ID
+    // after it would need a new one.
+    let companion = phone.companion()?;
+    companion.ask(Presence::Enroll)?;
     let dialer = phone.dialer().await?;
     let stream = dialer.open(&ticket.card).await?;
     let label = if label.trim().is_empty() { phone.device_name().to_owned() } else { label.trim().to_owned() };
     let code: String = code.chars().filter(|character| !character.is_whitespace()).collect();
     let (link, paired) = HostLink::pair(stream, &ticket, &code, &phone.keys, &dialer.carrier_key(), &label).await?;
-    let enrollment = link.enroll(&phone.keys, &phone.companion, &label).await?;
+    let enrollment = link.enroll(&phone.keys, &*companion, &label).await?;
     {
         let mut hosts = phone.hosts.lock().expect("not poisoned");
         hosts.retain(|host| host.host_ref != paired.host_ref);
@@ -350,7 +542,7 @@ pub async fn pair_host(app: AppHandle, phone: State<'_, Phone>, ticket: String, 
     Ok(json!({
         "hostRef": paired.host_ref,
         "name": paired.device_name,
-        "fingerprint": phone.companion.fingerprint()?,
+        "fingerprint": companion.fingerprint()?,
         "enrollment": enrollment,
     }))
 }
@@ -360,7 +552,8 @@ pub async fn pair_host(app: AppHandle, phone: State<'_, Phone>, ticket: String, 
 pub async fn unlock_host(app: AppHandle, phone: State<'_, Phone>, host_ref: String) -> Answer {
     let mut links = phone.links.lock().await;
     let connected = phone.connected(&app, &mut links, &host_ref).await?;
-    let session = connected.link.open_session(&phone.keys, &phone.companion, SESSION_SECONDS).await?;
+    let companion = phone.companion()?;
+    let session = connected.link.open_session(&phone.keys, &*companion, SESSION_SECONDS).await?;
     let opened = json!(session.opened());
     connected.session = Some(Arc::new(session));
     drop(links);
@@ -373,10 +566,12 @@ pub async fn unlock_host(app: AppHandle, phone: State<'_, Phone>, host_ref: Stri
 /// Ends every app session: the phone locked, or the app stayed in the
 /// background.
 #[tauri::command]
-pub async fn lock_hosts(phone: State<'_, Phone>) -> Answer<()> {
+pub async fn lock_hosts(app: AppHandle, phone: State<'_, Phone>) -> Answer<()> {
     for connected in phone.links.lock().await.values_mut() {
         connected.session = None;
     }
+    // The next unlock asks for the user again.
+    let _ = tauri::async_runtime::spawn_blocking(move || app.state::<Native>().end_presence()).await;
     Ok(())
 }
 
@@ -460,9 +655,7 @@ pub async fn turn_off_push(app: AppHandle, phone: State<'_, Phone>) -> Answer<()
     for host_ref in told {
         let _ = phone.call(&app, &host_ref, CompanionCommandV1::SetPush { push: None }, None).await;
     }
-    if let Ok((path, _)) = Phone::notice_keys(&app) {
-        let _ = std::fs::remove_file(path);
-    }
+    let _ = phone.secrets.delete(NOTICE_KEYS);
     Ok(())
 }
 
@@ -548,7 +741,8 @@ pub async fn send_file(app: AppHandle, phone: State<'_, Phone>, request: tauri::
         blake3: String::new(),
         copy_to_clipboard: file.copy,
     };
-    let confirm: Option<&dyn CompanionKey> = session.needs_confirmation(&command).then_some(&phone.companion);
+    let companion = phone.companion()?;
+    let confirm: Option<&dyn CompanionKey> = session.needs_confirmation(&command).then_some(&*companion);
     Ok(link.share_file(&session, confirm, &file.name, &file.mime_type, bytes, file.copy).await?)
 }
 

@@ -126,13 +126,44 @@ impl TranscriptSigner for DeviceKey {
     }
 }
 
+/// Why the Companion key signs. On a phone each is a user-presence prompt
+/// (Face ID, Touch ID or the passcode), asked as §7.2 says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Presence {
+    /// Asking a Host to make this phone its Companion. The app asks before
+    /// it pairs (a pairing code is good once), as the app session's
+    /// presence, which the enrollment's signature then uses.
+    Enroll,
+    /// Opening the app session: asked once, and that presence opens the
+    /// session with each Host until the app locks.
+    Session,
+    /// Confirming one action the Host's policy names: asked each time.
+    StepUp,
+}
+
+impl Presence {
+    /// Whether the user is asked again even within an open app session.
+    pub fn fresh(self) -> bool {
+        self == Self::StepUp
+    }
+
+    /// What the system prompt says.
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::Enroll => "Make this phone a Companion of your computer",
+            Self::Session => "Unlock your computers in Maris",
+            Self::StepUp => "Confirm this action",
+        }
+    }
+}
+
 /// The key that proves the user is there: P-256, ECDSA with SHA-256, DER
-/// signatures. On a phone, `sign` asks for Face ID or a fingerprint and
-/// fails if the user declines.
+/// signatures. On a phone, `sign` asks for Face ID or the passcode as
+/// `presence` says, and fails if the user declines.
 pub trait CompanionKey: Send + Sync {
     /// X9.63 uncompressed (65 bytes).
     fn public_key(&self) -> Vec<u8>;
-    fn sign(&self, message: &[u8]) -> Result<Vec<u8>>;
+    fn sign(&self, message: &[u8], presence: Presence) -> Result<Vec<u8>>;
 
     /// What the Host shows when it asks its user to grant this phone, so
     /// they can compare it with the phone's screen.
@@ -175,7 +206,7 @@ impl CompanionKey for SoftwareCompanionKey {
         self.pair.public_key().as_ref().to_vec()
     }
 
-    fn sign(&self, message: &[u8]) -> Result<Vec<u8>> {
+    fn sign(&self, message: &[u8], _presence: Presence) -> Result<Vec<u8>> {
         self.pair
             .sign(&SystemRandom::new(), message)
             .map(|signature| signature.as_ref().to_vec())

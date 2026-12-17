@@ -101,10 +101,16 @@ export function App() {
   // Leaving the app open in the background ends every app session.
   useEffect(() => {
     let timer: number | undefined;
+    let hiddenAt: number | null = null;
     const changed = () => {
       window.clearTimeout(timer);
       if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now();
         timer = window.setTimeout(() => void lockHosts().then(refresh), BACKGROUND_LOCK_MS);
+      } else if (hiddenAt !== null) {
+        // iOS suspends an app in the background, so the timer may not have run.
+        if (Date.now() - hiddenAt >= BACKGROUND_LOCK_MS) void lockHosts().then(refresh);
+        hiddenAt = null;
       }
     };
     document.addEventListener("visibilitychange", changed);
@@ -132,7 +138,7 @@ export function App() {
       ) : null}
       {screen.name === "pair" && status ? (
         <PairScreen
-          fingerprint={status.fingerprint}
+          fingerprint={status.fingerprint ?? ""}
           onBack={() => {
             refresh();
             setScreen({ name: "hosts" });
@@ -217,8 +223,9 @@ function HostsScreen({
         </ul>
       ) : null}
       <footer className="foot">
-        <span>This phone's key {status.fingerprint}</span>
-        {status.softwareKey ? <span className="warn">Simulator key: nothing asks for Face ID.</span> : null}
+        {status.fingerprint ? <span>This phone's key {status.fingerprint}</span> : null}
+        {status.keyProblem ? <span className="warn">{status.keyProblem}</span> : null}
+        {status.softwareKey ? <span className="warn">Simulator key: not in the Secure Enclave.</span> : null}
       </footer>
     </section>
   );

@@ -74,5 +74,7 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Maris asks for Face ID to unlock your computers and to confirm the actions they ask you to.</string>
 </dict>
 </plist>

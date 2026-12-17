@@ -8,6 +8,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Maris reads the pairing code your computer shows.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Maris asks for Face ID to unlock your computers and to confirm the actions they ask you to.</string>
 	<!-- maris://host/<HostRef>/item/<collapse id> opens an item of a Host:
 	     the link a notification carries (maris-companion push::item_link). -->
 	<key>CFBundleURLTypes</key>

@@ -14,8 +14,10 @@ export type HostSummary = { hostRef: string; name: string; connected: boolean; u
 export type PhoneStatus = {
   hostRef: string;
   /** The Companion key's fingerprint, which a computer shows when its user grants this phone. */
-  fingerprint: string;
-  /** A software key stands in for Face ID (simulator). */
+  fingerprint: string | null;
+  /** Why this phone has no Companion key yet (no passcode), for the user. */
+  keyProblem: string | null;
+  /** A software key stands in for the Secure Enclave key (simulator). */
   softwareKey: boolean;
   hosts: HostSummary[];
   /** Notifications through a relay, once turned on; `told` are the computers given this phone's target. */

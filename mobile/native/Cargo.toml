@@ -2,11 +2,12 @@
 name = "tauri-plugin-maris-native"
 version = "0.1.0"
 edition = "2021"
-description = "The Companion app's native pieces on iOS: scanning a pairing code, push registration and notification permission. Called from the app's Rust, never from the page."
+description = "The Companion app's native pieces on iOS: the Keychain, the Secure Enclave Companion key, scanning a pairing code, push registration and notification permission. Called from the app's Rust, never from the page."
 publish = false
 links = "tauri-plugin-maris-native"
 
 [dependencies]
+base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }

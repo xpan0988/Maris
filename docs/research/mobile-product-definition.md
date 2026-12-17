@@ -343,14 +343,14 @@ D12 leaves the remaining decisions to judgement. Taken on 2026-12-14:
 
 ## 11. Implementation status
 
-As of 2026-12-16:
+As of 2026-12-17:
 
 **Feasibility**
 - **Signature interoperability (S2, part).** A P-256 key created in the Secure Enclave with CryptoKit on an Apple-silicon Mac signed a message, and `ring` (already Maris's crypto library) verified the DER signature against the key's X9.63 form. The recorded vector is a test in the protocol crate (`a_secure_enclave_signature_verifies`). The macOS sandbox Claude Code runs commands in hides the Secure Enclave, so this ran outside it.
 - **The shared protocol runs on iOS.** With Xcode 27.2 (iOS SDK 27.2), `maris-companion` and `maris-link` build for `aarch64-apple-ios` and `aarch64-apple-ios-sim`, and their test binaries pass inside the iOS 27.2 simulator (iPhone 18 Pro), run with `xcrun simctl spawn`: 11 and 9 tests.
 - **S1, iroh from an iOS build: passes in the simulator.** `tools/companion-ios-probe` builds iroh 1.3 (the desktop's version and features) for the simulator and dials a Mac listener, each run with a fresh endpoint (a cold start). Starting from the relay only (the listener's id and relay URL, as a ticket gives them), 20 dials connected in 1.1–2.5 s and echoed within 1.5–3.0 s; 16 moved to a direct path (RTT 0.3–3.5 ms) and 4 stayed relayed (RTT 0.6–1.2 s, through the US-west relay). With direct addresses known, 20 dials echoed in 12–122 ms, all direct. The simulator shares the Mac's network stack, so these are near-loopback figures: a phone on Wi-Fi and on cellular is still to be measured.
 - **The shell: Tauri 2 on iOS works.** `mobile/` is the Companion's own Tauri app (its own UI entry, not the desktop's screens). `tauri ios init` and `tauri ios build --target aarch64-sim` produce `Maris.app`, which installs and starts in the simulator, renders its React UI and calls the shared Rust core (it signs a request with a fresh app-session key and checks the default step-up policy). This settles the §7.6 shell choice in favour of Tauri, pending S2 and S3.
-- **Still needs hardware or the Apple Developer Program, and blocks nothing above:** the Secure Enclave and Face ID on iOS (the rest of S2: the simulator has no Secure Enclave), real APNs delivery (S3), TestFlight (S4), and Wi-Fi and cellular measurements.
+- **Still needs hardware or the Apple Developer Program, and blocks nothing above:** the Secure Enclave key on a phone (the rest of S2: the code is written, but the simulator makes no Secure Enclave key), real APNs delivery (S3), TestFlight (S4), and Wi-Fi and cellular measurements.
 
 **Built**
 - **`src-tauri/crates/maris-companion`**, the transport-agnostic protocol both sides share: the Companion key (P-256, X9.63, DER signatures); enrollment proof; the session certificate, its per-link proof, and the Host's 12-hour bound; signed requests with attempt id and state version; step-up over the exact action with a Host nonce; the closed allow-list (`CompanionCommandV1`) with its classes, sharing included; the step-up policy (default Direct only). Pure verification with no state and no transport.
@@ -430,7 +430,7 @@ As of 2026-12-16:
   - **The app** (`mobile/`, Tauri 2):
     - Screens: Computers; Pair (ticket and code, showing the fingerprint to compare); for each computer, Unlock, Needs you (an approval opens its exact content, with Approve once and Deny), and Share (send text, open what the desk sent).
     - Behaviour: app sessions end after 5 minutes in the background. The Host's events refresh the screens.
-    - Storage and keys: keys and paired Hosts are kept in the app's data folder. A software Companion key stands in for Face ID, and the app shows a "Simulator key" note.
+    - Storage and keys: at first, keys and paired Hosts were kept in the app's data folder, and a software Companion key stood in for Face ID. The keys have since moved to the Keychain and the Companion key to the Secure Enclave (below).
     - Fixes needed to run on iOS 27:
       - **Scene life cycle.** UIKit stops an app built with the iOS 27 SDK that does not adopt the UIScene life cycle. `Info.ios.plist` declares tao's scene delegate, with multiple scenes allowed, because tao attaches its window to a scene only then.
       - **Linking.** iroh needs SystemConfiguration and libresolv linked.
@@ -439,7 +439,6 @@ As of 2026-12-16:
       - on the in-memory carrier, covering pair, not granted, enroll, grant, unlock, read, confirm (unconfirmed, confirmed, a stranger's key), share text and a file, be told and fetch text and a file, reconnect, and another phone's keys refused;
       - on the production iroh carrier between two endpoints on this machine: pair, enroll, unlock, and come back.
     - The app itself in the simulator, against a Host (`a_host_for_the_simulator`, an ignored test that serves one over iroh on loopback). The user's steps were driven in the UI: pair with the ticket and code, then Unlock. The Host showed the fingerprint the phone showed, and the harness granted it as the desk's user would. "Hello from the desk" was fetched, the phone's text reached the Host, and the pairing survived a restart.
-  - **Not done:** the Keychain and the Secure Enclave key, which need a device.
 - **The app, finished on the simulator** (`mobile/`, `mobile/native`, `mobile/src-tauri/gen/apple/MarisNotices`).
   - **Native pieces.** A small Tauri plugin of the app's own (`tauri-plugin-maris-native`, Swift on iOS). Only the app's Rust calls it; the page only listens for a tapped notification.
   - **Scanning.** Pair scans the desk's QR code with the camera. Where there is no camera (the simulator), it reads the code from a photo the user picks. The ticket can still be pasted.
@@ -478,6 +477,27 @@ As of 2026-12-16:
     - A Claude Code run was labelled "Claude Code session"; like a Codex run, it is now labelled by its folder ("Claude Code in PasteySessionTest").
     - Session lists took 20–30 s in the harness: its Codex fixture answered only fixed request ids, so each history read (`thread/list`, `thread/turns/list`, `thread/items/list`, `config/read`) waited out its timeout. The fixture answers them by method now and the list comes back in under a second. A real Codex answers these, so the product was not slowed.
   - **Fetching a file from the desk** keeps it in the app's Documents folder, which Files shows under On My iPhone › Maris, with a picture of it when it is a small image.
+- **The Keychain and the Companion key** (`mobile/native`, `mobile/src-tauri/src/phone.rs`, `maris-phone` `keys.rs`).
+  - **Secrets in the Keychain.** The phone's keys, the relay's send capability and each Host's notification key are Keychain items on this device only, never in a backup or iCloud, readable once the phone was first unlocked after a restart. The notification keys are in the App Group's access group; the notification extension reads them there, and falls back to the old file. Files an earlier build kept move into the Keychain when the app starts, and are deleted once the Keychain holds them. The paired Hosts (names, pinned keys, addresses) stay in the app's data folder.
+  - **The Companion key in the Secure Enclave.** P-256, made on first use, usable only after Face ID, Touch ID or the passcode (`userPresence`), and only while a passcode is set (`WhenPasscodeSetThisDeviceOnly`). The signature is DER over SHA-256, the format the protocol crate already verifies (S2's vector).
+  - **When the phone asks** (`Presence` in the phone core):
+    - Opening the app session: asked once. The same presence (one `LAContext`) opens the session with every computer until the app locks, so unlocking a second computer does not ask again.
+    - Pairing: asked before the pairing starts, because a pairing code is good once and a Face ID declined after the code exchange would need a new code. The enrollment's signature uses that presence, so pairing and the first unlock need one Face ID.
+    - A step-up: asked each time, even within an open session.
+    - The app session ends (lock, or 5 minutes in the background) and with it the presence.
+    - A declined prompt is its own error (`phone_presence`), shown as "Cancelled.", and the action can be tried again. A key that fails is a `phone_key` error.
+  - **Where there is no Secure Enclave** (the simulator), a software key in the Keychain stands in. The phone still asks for Face ID or the passcode before it signs, when it can, and shows "Simulator key: not in the Secure Enclave". The iOS 27 simulator says it has a Secure Enclave but makes no key in it, so the simulator build always uses the software key.
+  - **No passcode.** An iPhone without a passcode cannot hold the key. The app still opens and says "Set a passcode on this iPhone: Maris keeps its key behind it", and makes the key the next time it is needed.
+  - **Driven in the simulator** (simulated Face ID):
+    - An install from before moved its files into the Keychain and kept its key (8975-6eec-5ecc-bdb1-aa03), its notifications and its computers.
+    - Pair asked first; a cancelled prompt said "Cancelled." and left the code unused. Matching it paired, and Unlock then opened without asking again.
+    - Accept, a step-up, asked again within the open session. A face that did not match, then Cancel, left the request waiting with "Cancelled."; a matching one accepted it and Codex ran to Done.
+    - After a relaunch, Unlock asked once and reconnected with the phone's keys from the Keychain.
+    - After more than 5 minutes in the background, the app had locked on its return, and Unlock asked again.
+  - **Fixed on the way:**
+    - The app ended its sessions after 5 minutes in the background with a timer, but iOS suspends an app in the background, so the timer could never run. On its return the app now checks how long it was away.
+    - The first build with the Keychain stopped at launch: the simulator reported a Secure Enclave and then made no key in it. That is what showed that a phone with no passcode would stop the same way, now handled as above.
+  - **On a device, still to check:** the Secure Enclave key itself, the shared presence with it (a signature with an `LAContext` already evaluated), and the extension reading the notification keys from the Keychain.
 - **The desk: Settings → Devices & trust → Companions** (`src-tauri/src/companion/local.rs`, `CompanionsSettings.tsx`). The local commands (`list_companions`, `open_companion_pairing`, `close_companion_pairing`, `grant_companion`, `revoke_companion`, `set_companion_step_up_policy`, `forget_companion_phone`) are the only way a grant is made, changed or ended. **Pair a phone…** shows the ticket as a QR code (SVG drawn on the Host with the `qrcode` crate, SVG only) beside the 8-digit code, which is typed on the phone and never in the QR code. A paired phone is listed as Connected; once it asks, a Review opens the consent dialog. It says what the phone can and cannot do and shows its Companion key fingerprint to compare. It also offers the Face ID choices (Direct on by default) and an optional lapse after 7, 30 or 90 days unused. Add stays disabled until the fingerprint is confirmed and consent ticked. Each phone then shows Signed in, when added and last used, and what asks for Face ID, with **Face ID…**, **Revoke…** (stays paired) and **Forget…** (must pair again). The section asks every 2 seconds while open. **On in the product** (`COMPANIONS = true`) since the phone app runs. It was off until then, as adding Bridge devices was, since nothing could pair. Tests: the desk flow end to end on the in-memory carrier (show the code, the phone pairs and asks, a wrong fingerprint or no consent adds nothing, add, signed in, Face ID, Revoke, Forget), the QR code at the longest ticket a phone accepts, no code shown without internet connectivity, and the consent dialog's disabled Add. Checked in a browser against a real Host with the test phone through the UI bridge (`companions_over_a_browser_bridge`).
 - **`mobile/`**, the Companion app (Tauri 2, iOS project generated under `mobile/src-tauri/gen/apple`): `npm run tauri -- ios build --target aarch64-sim --debug` from `mobile/`. The build succeeds; its last step, exporting the archive, needs signing and fails, and can leave a stale copy in the archive. Install the app Xcode built, `Build/Products/debug-iphonesimulator/Maris.app` in the project's DerivedData folder.
   - **The Xcode project.** It comes from `gen/apple/project.yml`, which also declares the extension and both targets' entitlements (push, the App Group). `xcodegen generate` rewrites the app's `Info.plist` without its scene manifest, so restore that file after running it.
@@ -489,7 +509,7 @@ As of 2026-12-16:
 
 **Next, in order**
 1. With an iPhone and the Apple Developer Program:
-   - the Keychain and the Secure Enclave key behind Face ID (S2);
+   - the Secure Enclave key behind Face ID on a phone (S2; the code is written and checked in the simulator with a software key);
    - APNs delivery through the relay, with the extension opening a real notice (S3);
    - TestFlight;
    - the probe on Wi-Fi and cellular.

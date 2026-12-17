@@ -24,7 +24,7 @@ use maris_companion::{
 };
 
 use crate::{
-    keys::{CompanionKey, PhoneKeysV1},
+    keys::{CompanionKey, PhoneKeysV1, Presence},
     link::HostLink,
     PhoneErrorV1, Result,
 };
@@ -96,7 +96,7 @@ impl HostLink {
             companion_key: STANDARD.encode(companion.public_key()),
             notification_key: maris_companion::push::new_notification_key(),
             label: label.to_owned(),
-            signature: STANDARD.encode(companion.sign(&message)?),
+            signature: STANDARD.encode(companion.sign(&message, Presence::Enroll)?),
         };
         self.call(CallV1::Enroll(enrollment)).await
     }
@@ -121,7 +121,7 @@ impl HostLink {
             session_key: STANDARD.encode(session_key),
             issued_at,
             not_after,
-            signature: STANDARD.encode(companion.sign(&certificate_message(&device_key, &session_key, issued_at, not_after))?),
+            signature: STANDARD.encode(companion.sign(&certificate_message(&device_key, &session_key, issued_at, not_after), Presence::Session)?),
         };
         let nonce = self.nonce().await?;
         let proof = key.prove(certificate, self.host_ref(), self.session_pair(), &nonce);
@@ -161,7 +161,7 @@ impl HostLink {
                     &nonce,
                     signed_at,
                 );
-                Some(StepUpV1 { host_nonce: nonce, signed_at, signature: STANDARD.encode(companion.sign(&message)?) })
+                Some(StepUpV1 { host_nonce: nonce, signed_at, signature: STANDARD.encode(companion.sign(&message, Presence::StepUp)?) })
             }
         };
         let attempt_id = crate::random_id("attempt");
