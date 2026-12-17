@@ -686,6 +686,8 @@ async fn the_phone_sees_and_stops_a_run_another_device_asked_for() {
     assert_eq!(hosted.len(), 1, "{sessions}");
     assert_eq!(hosted[0]["taskId"], queued.task_id.as_str());
     assert_eq!(hosted[0]["hostRef"], pair.mac.host_ref().as_str());
+    let name = hosted[0]["deviceName"].as_str().unwrap();
+    assert!(!["another device", "Bridge device"].contains(&name), "named as the desk names it: {sessions}");
     assert_eq!(hosted[0]["state"], "running");
     assert!(sessions["runs"].as_array().unwrap().is_empty(), "not a run started here");
     assert!(sessions["remoteRuns"].as_array().unwrap().is_empty());

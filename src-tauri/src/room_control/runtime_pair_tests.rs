@@ -383,6 +383,12 @@ while IFS= read -r line; do
     *'"id":9,'*) echo '{{"id":9,"result":{{"data":[{{"id":"{THREAD}","cwd":"{cwd}"}}],"nextCursor":null}}}}' ;;
     *'"method":"model/list"'*) id=$(printf '%s' "$line" | sed -n 's/^{{"id":\([0-9]*\).*/\1/p')
       echo "{{\"id\":$id,\"result\":{{\"data\":[{{\"id\":\"gpt-6-luna\",\"displayName\":\"GPT-6-Luna\",\"description\":\"Fast\",\"hidden\":false,\"isDefault\":false,\"defaultReasoningEffort\":\"low\",\"supportedReasoningEfforts\":[{{\"reasoningEffort\":\"low\",\"description\":\"Fast\"}}]}}],\"nextCursor\":null}}}}" ;;
+    *'"method":"thread/list"'*) id=$(printf '%s' "$line" | sed -n 's/^{{"id":\([0-9]*\).*/\1/p')
+      echo "{{\"id\":$id,\"result\":{{\"data\":[{{\"id\":\"{THREAD}\",\"cwd\":\"{cwd}\"}}],\"nextCursor\":null}}}}" ;;
+    *'"method":"thread/turns/list"'*|*'"method":"thread/items/list"'*) id=$(printf '%s' "$line" | sed -n 's/^{{"id":\([0-9]*\).*/\1/p')
+      echo "{{\"id\":$id,\"result\":{{\"data\":[],\"nextCursor\":null}}}}" ;;
+    *'"method":"config/read"'*) id=$(printf '%s' "$line" | sed -n 's/^{{"id":\([0-9]*\).*/\1/p')
+      echo "{{\"id\":$id,\"result\":{{\"config\":{{}}}}}}" ;;
     *'"id":"approval-1"'*) printf '%s\n' "$line" >> '{answers}'
       echo '{{"method":"item/completed","params":{{"threadId":"{THREAD}","turnId":"turn-new","item":{{"type":"agentMessage","id":"m1","text":"done","phase":"final_answer"}}}}}}'
       echo '{{"method":"turn/completed","params":{{"threadId":"{THREAD}","turn":{{"id":"turn-new","items":[],"status":"completed","error":null}}}}}}' ;;

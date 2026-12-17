@@ -488,7 +488,12 @@ impl NativeCapabilityAdapterV1 for ClaudeCodeNativeAdapterV1 {
                 CLAUDE_CODE_CAPABILITY_ID,
                 &format!("session\n{}", parsed.session_id),
             )),
-            label: "Claude Code session".into(),
+            // Named by its folder, as a Codex run is.
+            label: workspace
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("workspace")
+                .into(),
             // The folder the turn may change, held against every Pastey
             // task and movement on this Host.
             host_workspace: Some(workspace),

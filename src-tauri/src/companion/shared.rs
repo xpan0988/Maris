@@ -89,20 +89,10 @@ fn query(
     }
 }
 
-/// The name this Host knows that device by, in that Bridge.
+/// The name this Host knows that device by, in that Bridge: the name the
+/// desk shows for it.
 pub(crate) fn device_label(state: &AppState, bridge_id: &str, host_ref: &str) -> String {
-    let named = || -> AppResult<Option<String>> {
-        let master_key = crate::config::master_key(&state.config.read())?;
-        let room = crate::storage::get_room_by_id(&state.paths, bridge_id)?;
-        let info = crate::storage::room_to_info_with_bridge_peers(&state.paths, room, &master_key)?;
-        Ok(info
-            .paired_devices
-            .into_iter()
-            .find(|device| device.host_ref == host_ref)
-            .map(|device| device.label)
-            .or(info.peer_device_name))
-    };
-    named().ok().flatten().unwrap_or_else(|| "another device".into())
+    crate::commands::paired_device_label(state, bridge_id, Some(host_ref))
 }
 
 /// What that device shares with this Host, and its sessions there, each

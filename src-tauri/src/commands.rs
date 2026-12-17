@@ -1851,7 +1851,7 @@ pub fn revoke_trusted_device(
 }
 
 /// The name this Host shows for the device `room_id` is paired with.
-fn paired_device_label(state: &AppState, room_id: &str, peer: Option<&str>) -> String {
+pub(crate) fn paired_device_label(state: &AppState, room_id: &str, peer: Option<&str>) -> String {
     let pinned = storage::bridge_peer_pin(&state.paths, room_id, peer)
         .ok()
         .flatten();

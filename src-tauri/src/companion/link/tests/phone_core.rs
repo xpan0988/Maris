@@ -261,7 +261,7 @@ async fn a_working_host_for_the_simulator() {
     let out = std::path::PathBuf::from(std::env::var("MARIS_SIM_HOST").expect("MARIS_SIM_HOST"));
     let minutes: u64 = std::env::var("MARIS_SIM_MINUTES").ok().and_then(|value| value.parse().ok()).unwrap_or(20);
     std::fs::create_dir_all(&out).unwrap();
-    for name in ["request", "ask", "stop", "requested.txt", "granted.txt"] {
+    for name in ["request", "ask", "send", "stop", "requested.txt", "granted.txt"] {
         let _ = std::fs::remove_file(out.join(name));
     }
     let pair = RuntimePairV1::new().await;
@@ -333,6 +333,20 @@ async fn a_working_host_for_the_simulator() {
             pair.windows_review_appears(&queued.task_id).await;
             println!("the Mac asks: {}", queued.task_id);
             std::fs::write(out.join("requested.txt"), &queued.task_id).unwrap();
+        }
+        // `send`: the desk holds something for the phone, as Send to phone
+        // does: the file the control names, or a line of text when empty.
+        if out.join("send").exists() {
+            let named = std::fs::read_to_string(out.join("send")).unwrap_or_default();
+            let _ = std::fs::remove_file(out.join("send"));
+            let phones = storage::list_companion_devices(&host.paths).unwrap_or_default();
+            if let Some(phone) = phones.first() {
+                let held = match named.trim() {
+                    "" => items::hold_text(&host, &phone.phone_host_ref, "From the desk: hello."),
+                    path => items::hold_file(&host, &phone.phone_host_ref, std::path::Path::new(path)),
+                };
+                println!("the desk holds for the phone: {:?}", held.map(|_| named.trim().to_owned()).map_err(|error| error.message()));
+            }
         }
         if out.join("ask").exists() {
             let _ = std::fs::remove_file(out.join("ask"));
