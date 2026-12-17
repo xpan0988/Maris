@@ -27,6 +27,7 @@ use crate::{
 
 pub(crate) const PRODUCT_SCHEMA_VERSION: &str = "pastey-native-v2-product-v1";
 pub(crate) const PRODUCT_STATUS_EVENT: &str = "pastey://native-v2-plan-status";
+pub(crate) const WORKER_UNAVAILABLE: &str = "managed_platform_unavailable";
 pub(crate) const READINESS_REQUEST_KIND: &str = "bridge_plan.v2.readiness_request";
 pub(crate) const READINESS_KIND: &str = "bridge_plan.v2.readiness_result";
 pub(crate) const PREPARED_KIND: &str = "bridge_plan.v2.attempt_prepared";
@@ -707,7 +708,7 @@ impl HostRuntime {
         }) {
             return Ok(LocalReadinessV1 {
                 ready: false,
-                code: Some("managed_platform_unavailable"),
+                code: Some(WORKER_UNAVAILABLE),
             });
         }
         for root in &revision.roots {

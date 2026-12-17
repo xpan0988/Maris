@@ -59,6 +59,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --bin pastey -- bridge_auth join
 
 ## Automated, local, and physical evidence
 
+- `legacy_execute_is_refused_on_the_request_channel_before_any_attempt` uses two current Host runtimes over encrypted loopback. It checks a v2 Execute review, the refusals of readiness and direct start, the recorded readiness reason and the absence of an attempt. Interoperation with a packaged Pastey 2.0 peer remains unverified.
+
 - Rust and TypeScript tests cover Bridge file plans, immutable correlation, whole-Plan readiness, replay, exact Transfer receipt, cancellation/revocation races, restart, and Burn.
 - A local dual-instance run covers desktop wiring, current-session Room Control, ordinary Transfer, and protocol interaction on one machine. It does not prove independent physical Hosts, LAN failure behavior, or native Windows.
 - Source-level Native Agent reliability and deterministic two-Host state validation are complete. The test-only pair harness uses two independent durable Host states; it does not exercise physical machines.

@@ -526,7 +526,7 @@ V1 remains the compatibility product path. It uses a Search-first `selected_file
 
 V2 names participants by durable HostRef and binds each attempt to an approved revision, a participant and a fresh session. Search and Transfer require an exact object revision. Transfer changes its location only after a matching receipt. Workspace movement and Return reuse object bindings and file-set transfer independently of Plan approval.
 
-Pastey 2.0 Transform and Execute steps remain in the wire schema and revision hash. For work assigned to this Host, readiness returns `managed_platform_unavailable` and direct attempt admission denies `UnsupportedOperation`. The Host never dispatches those steps. Remote steps remain subject to the owning peer's admission.
+Pastey 2.0 Transform and Execute steps remain in the wire schema and revision hash. When assigned one of these steps, this Host records `managed_platform_unavailable` at readiness or denies direct admission with `UnsupportedOperation`. Both requests receive an immediate Room Control refusal (`review_payload_invalid`). The internal readiness reason stays local because the Plan transport filters the `code` field. No local attempt starts. Remote steps remain subject to the owning peer's admission.
 
 ## Capability observation
 

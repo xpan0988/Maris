@@ -3332,6 +3332,18 @@ pub async fn receive_room_control_event_handler(
                         )
                         .await
                         {
+                            // Pastey 2.0 filters "code" in Plan events. A receipt
+                            // followed by a separate negative vote could leave the
+                            // requester waiting forever. Refuse the request itself.
+                            Ok(result) if result.code.as_deref() == Some(
+                                crate::native_v2_orchestration::WORKER_UNAVAILABLE,
+                            ) => {
+                                return control_error(
+                                    StatusCode::BAD_REQUEST,
+                                    "review_payload_invalid",
+                                    "This Host does not support managed Transform or Execute.",
+                                );
+                            }
                             Ok(result) => {
                                 match serde_json::to_value(result).map_err(AppError::from) {
                                     Ok(value) => {

@@ -18,8 +18,8 @@ use crate::{
     error::{AppError, AppResult},
     host_admission::{HostAdmissionDecision, HostAdmissionRequestV2, HostAdmissionService},
     host_identity::{
-        HostExecutionFreshness, HostRef, HostSessionBinding,
-        PlanParticipant, PlanParticipantRef, PlanParticipants,
+        HostExecutionFreshness, HostRef, HostSessionBinding, PlanParticipant, PlanParticipantRef,
+        PlanParticipants,
     },
     storage::AppPaths,
 };
@@ -1708,6 +1708,85 @@ mod tests {
         assert_eq!(metadata.replay_id, "v2:review:review-message");
         assert_ne!(metadata.replay_id, "bridge-plan-review:review-nonce");
         std::fs::remove_dir_all(paths.app_data_dir).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn legacy_execute_is_refused_on_the_request_channel_before_any_attempt() {
+        use crate::{
+            native_v2_orchestration::{control_event_for_session, READINESS_REQUEST_KIND},
+            room_control::{
+                room_control_session_context,
+                runtime_pair_tests::{RuntimePairV1, ROOM},
+                send_room_control_event,
+            },
+        };
+
+        let pair = RuntimePairV1::new().await;
+        let mut revision = transfer_revision();
+        revision.revision_hash.clear();
+        let plan = &revision.plan_id;
+        revision.bridge_id = ROOM.into();
+        revision.participants =
+            PlanParticipants::new(plan, [pair.mac.host_ref(), pair.windows.host_ref()]).unwrap();
+        revision.requester = participant(&revision, &pair.mac.host_ref());
+        let target = participant(&revision, &pair.windows.host_ref());
+        revision.roots[0].host = target.clone();
+        revision.steps = vec![PlanStepV2::Execute {
+            step_id: "execute".into(),
+            depends_on: vec![],
+            host: target.clone(),
+            target: revision.roots[0].object.clone(),
+            execution_intent: "Run the approved target.".into(),
+        }];
+        let revision = seal_revision(revision).unwrap();
+        let mut review = review_for(&revision, target);
+        review.approval.expires_at = storage::now_ts() + 600;
+        let mut start = start_for(&review);
+        start.expires_at = review.approval.expires_at - 100;
+        let context = room_control_session_context(&pair.mac.runtime, ROOM).unwrap();
+        let send = |kind, payload| {
+            let event = control_event_for_session(kind, payload, &context).unwrap();
+            let route = crate::room_control::selected_peer_route(ROOM, &context.peer_route_ref);
+            send_room_control_event(pair.mac.runtime.clone(), ROOM, event, Some(route))
+        };
+        send(
+            "bridge_plan.v2.review_request",
+            serde_json::to_value(&review).unwrap(),
+        )
+        .await
+        .unwrap();
+
+        // Readiness and direct start share the same correlation, but only
+        // attempt_start carries the original request nonce.
+        let mut readiness = serde_json::to_value(&start).unwrap();
+        readiness.as_object_mut().unwrap().remove("requestNonce");
+        readiness["messageId"] = "readiness-message".into();
+        for (kind, payload) in [
+            (READINESS_REQUEST_KIND, readiness),
+            (
+                "bridge_plan.v2.attempt_start",
+                serde_json::to_value(&start).unwrap(),
+            ),
+        ] {
+            let error = send(kind, payload).await.unwrap_err();
+            assert!(
+                error.message().contains("review_payload_invalid"),
+                "{kind}: {error:?}"
+            );
+            let store = BridgePlanV2Store::new(&pair.windows.runtime.paths);
+            assert_eq!(store.attempt_state(&start.attempt_id).unwrap(), None);
+        }
+        // A generic validation error before the Host evaluated readiness
+        // would also be a refusal, but would not prove the worker gate ran.
+        let code: String = connection(&pair.windows.runtime.paths)
+            .unwrap()
+            .query_row(
+                "SELECT readiness_code FROM native_v2_receiver_reviews WHERE attempt_id = ?1",
+                [&start.attempt_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(code, "managed_platform_unavailable");
     }
 
     #[test]
