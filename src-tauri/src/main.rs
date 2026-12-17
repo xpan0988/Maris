@@ -18,29 +18,19 @@ mod device_profile;
 mod device_trust;
 mod diagnostics;
 mod discovery;
-mod effect_authority;
 mod error;
-mod execution_backend;
-mod execution_world;
 mod file_candidates;
 mod full_access;
 mod host_admission;
 mod host_identity;
-mod host_process;
 mod host_runtime;
 mod link_benchmark;
 mod logging;
-mod managed_execution;
 mod managed_objects;
-mod managed_resources;
-mod managed_runtime_config;
-mod managed_worker_coordinator;
-mod managed_workspace;
 mod models;
 mod native_agent;
 mod native_v2_orchestration;
 mod natural_v2;
-mod network_broker;
 mod object_refs;
 mod peer_capabilities;
 mod places;
@@ -59,13 +49,6 @@ mod ui_bridge;
 mod transfer;
 mod transfer_orchestration;
 mod transfer_tuning;
-#[cfg(windows)]
-mod windows_codex_backend;
-#[cfg(any(windows, test))]
-mod windows_verifier_diagnostics;
-mod worker_harness;
-mod worker_provider;
-mod worker_provider_config;
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -83,12 +66,12 @@ use crate::{
         approve_remote_native_codex_workspace_movement, authorize_search_folder,
         bind_bridge_plan_to_session, burn_room, cancel_native_agent_task,
         cancel_native_v2_plan_attempt, cancel_remote_native_agent_task, cancel_transfer,
-        check_for_updates, check_managed_worker_provider_health, close_developer_terminal,
+        check_for_updates, close_developer_terminal,
         close_hosted_developer_terminal, complete_nearby_join, compose_native_v2_plan,
         compose_natural_v2_candidate, confirm_capability_acquisition, continue_native_session,
         continue_remote_native_session, copy_last_error, copy_text_to_clipboard,
         create_composed_file_bridge_plan,
-        create_managed_worker_provider, create_room, delete_managed_worker_provider,
+        create_room,
         delete_temp_file, deny_developer_terminal, deny_native_invocation_review,
         discard_native_agent_conflict_result, discover_native_sessions,
         discover_remote_native_sessions, enter_developer_mode, forget_known_device,
@@ -96,13 +79,13 @@ use crate::{
         get_bridge_peer_address, get_config, get_developer_terminal_workspace,
         get_device_capabilities, get_device_identity, get_device_profile,
         get_file_transfer_metadata, get_internet_connectivity, get_last_benchmark_results,
-        get_managed_worker_provider_settings, get_native_agent_recovery_projection,
+        get_native_agent_recovery_projection,
         get_native_agent_task_session, get_native_agent_task_status,
         get_native_agent_workspace_movement_status, get_native_v2_plan_status, get_room,
         get_room_control_diagnostics, grant_full_access,
         inspect_native_session, inspect_remote_native_session, join_room, join_room_at,
         list_authorized_search_folders, list_bridge_plan_workspace, list_bridge_workspace_shares,
-        list_full_access, list_known_devices, list_managed_runtime_options,
+        list_full_access, list_known_devices,
         list_companions, open_companion_pairing, close_companion_pairing, grant_companion,
         revoke_companion, set_companion_step_up_policy, forget_companion_phone, list_companion_items, send_text_to_companion, send_file_to_companion, remove_companion_item, turn_off_companion_push, list_places, remember_place,
         list_native_agent_capabilities, list_native_invocation_reviews, list_nearby_devices,
@@ -119,16 +102,15 @@ use crate::{
         retry_native_agent_workspace_result_return, reveal_in_folder,
         reveal_native_agent_conflict_result, revoke_authorized_search_folder,
         revoke_full_access, revoke_trusted_device,
-        rotate_device_identity, run_bridge_device_diagnostics, run_bridge_device_self_check,
+        rotate_device_identity, run_bridge_device_diagnostics,
         run_loopback_benchmark, select_bridge_plan_search_candidate,
-        select_managed_execute_runtime, select_managed_worker_provider,
         send_developer_terminal_input, send_file_to_room, send_text_to_room,
         set_bridge_peer_address, set_internet_connectivity, share_bridge_workspace,
         start_bridge_plan_attempt, start_native_claude_code_task, start_native_codex_task, list_conversation_sources, attach_conversation_source, detach_conversation_source, continue_session_with, get_session_lineage, get_conversation_lineage,
         start_native_v2_plan_attempt, start_remote_native_capability_task,
         start_remote_native_claude_code_task, start_remote_native_codex_task, add_known_device_to_bridge, open_internet_pairing, close_internet_pairing, join_room_across_internet,
         stop_bridge_native_agent_task, stop_sharing_workspace, trust_peer_device, update_config,
-        update_managed_worker_provider, update_transfer_window, update_workspace_share,
+        update_transfer_window, update_workspace_share,
         withdraw_bridge_plan_revision,
     },
     error::{AppError, AppResult},
@@ -175,10 +157,6 @@ impl RuntimeTaskSpawner for TauriRuntimeTaskSpawner {
 }
 
 fn main() {
-    #[cfg(windows)]
-    if windows_codex_backend::run_helper_if_requested() {
-        return;
-    }
     // A Claude Code run's lifeline: Pastey's own executable, started again.
     #[cfg(unix)]
     if native_agent::run_claude_code_lifeline_if_requested() {
@@ -419,20 +397,11 @@ fn main() {
             delete_temp_file,
             burn_room,
             get_config,
-            list_managed_runtime_options,
-            select_managed_execute_runtime,
-            get_managed_worker_provider_settings,
-            create_managed_worker_provider,
-            update_managed_worker_provider,
-            delete_managed_worker_provider,
-            select_managed_worker_provider,
-            check_managed_worker_provider_health,
             get_device_profile,
             get_device_capabilities,
             confirm_capability_acquisition,
             get_bridge_node_list_projection,
             run_bridge_device_diagnostics,
-            run_bridge_device_self_check,
             run_loopback_benchmark,
             get_last_benchmark_results,
             update_config,

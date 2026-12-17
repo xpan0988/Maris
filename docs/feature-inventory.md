@@ -1,8 +1,8 @@
 # Maris feature inventory
 
-Taken from the code at `02a000c` (version 2.0.0) on 9 December 2026, then updated the same day for the continuity redesign (Collaboration retired; Runs and Sources added; Sources from the shell, lineage and Continue with… on another device) and the removal of unreachable code, and on 13 December 2026 for the desktop closure (pairing across the internet, Send this folder with Sources, exact remote sessions, Sources bound to one conversation, the remaining multi-peer work). The visual Feature Map in `feature-map.html` is generated from the same data.
+Taken from the code at `02a000c` (version 2.0.0) on 9 December 2026, then updated the same day for the continuity redesign (Collaboration retired; Runs and Sources added; Sources from the shell, lineage and Continue with… on another device) and the removal of unreachable code, and on 13 December 2026 for the desktop closure (pairing across the internet, Send this folder with Sources, exact remote sessions, Sources bound to one conversation, the remaining multi-peer work). Updated 18 December for native-only execution. The visual Feature Map in `feature-map.html` is generated from the same data.
 
-**141 features in 14 areas: 124 implemented, 9 gated, 1 experimental, 7 incomplete.** The product on main is the native-Agent path (Codex and Claude Code across two paired devices) plus Share, Inbox and Sources (a conversation reading earlier sessions you attach). What is gated or incomplete sits mostly in two places: the multi-peer Bridge (built, admission off) and the generic managed Plan path (backend complete, no way to draft a Plan from the UI).
+**131 features in 14 areas: 117 implemented, 8 gated, 1 experimental, 5 incomplete.** The product on main is the native-Agent path (Codex and Claude Code across two paired devices) plus Share, Inbox and Sources (a conversation reading earlier sessions you attach). Multi-peer Bridge admission and the phone Companion remain off in the product.
 
 ## Status definitions
 
@@ -76,7 +76,6 @@ Organised as the product is: device-wide places from the sidebar, what lives ins
       - Network for Codex, by folder
       - Notification program
       - Local OS notification · *Incomplete*
-      - Plan runtime and provider
     - Advanced
       - Developer tools switch
       - Transfer grouping · *Gated*
@@ -152,7 +151,6 @@ Organised as the product is: device-wide places from the sidebar, what lives ins
       - Performance: Test connection
       - Agents
       - Trust & permissions
-      - Advanced: Managed E2E self-check
   - **Developer Mode** · A Bridge → ⋯ → Developer Mode
     - Terminal
       - Enter Developer Mode
@@ -199,20 +197,11 @@ Organised as the product is: device-wide places from the sidebar, what lives ins
       - Source tools
       - Run notifications and defaults
       - Generic remote capability start · *Incomplete*
-  - **Generic managed path** · Layer 5, managed path
+  - **File plans** · Layer 5, Bridge Plan
     - Plans
       - Native-v2 Plan lifecycle
       - Plan v1 Search → Transfer
-      - Drafting a Plan in the UI · *Incomplete*
       - Natural-v2 proposals · *Incomplete*
-    - Execution
-      - Worker Harness and context contract
-      - Search, Transform, Transfer, Execute
-      - Semantic Transform over file sets
-      - Resource effects
-      - Contained process execution · *Gated*
-      - OpenAI-compatible provider
-      - Worker network access · *Incomplete*
 
 ## Inventory
 
@@ -283,7 +272,6 @@ Where: Sidebar → Settings.
 | Agents | Network for Codex, by folder | Implemented | Allow a folder… lets sandboxed Codex runs you start there reach the network from the next turn; Withdraw. | `ExecutionProfiles.tsx, runs.rs` |
 | Agents | Notification program | Implemented | Runs a program you choose with one JSON argument when a run you started finishes, fails, ends unknown, leaves commands running or waits for an approval, while Maris is in the background; details only if allowed; Send a test. | `runs/notify.rs` |
 | Agents | Local OS notification | Incomplete | macOS (osascript) and Linux (notify-send) only; nothing on Windows yet. | `runs/notify.rs` |
-| Agents | Plan runtime and provider | Implemented | Managed runtime (Python or Node.js at a fixed location); OpenAI-compatible provider: Add, Edit, Remove, Check connection, Use for Plans. | `SettingsScreens.tsx` |
 | Advanced | Developer tools switch | Implemented | Lets transfer and congestion overrides take effect. Default on in debug builds; PASTEY_DEV_TOOLS forces it on. | `dev_tools.rs` |
 | Advanced | Transfer grouping | Gated | Dynamic (default) or Fixed grouping of small files; Fixed is the Developer tools fallback. | `transferScheduler.ts` |
 | Advanced | Transfer window | Gated | Automatic or a fixed window; takes effect only with Developer tools. | `transfer_tuning.rs` |
@@ -371,7 +359,6 @@ Where: Bridge details → a device.
 | Tabs | Performance: Test connection | Implemented | About one second of Maris's encrypted pipeline in memory plus a capability query; no history kept. | `DeviceDetails.tsx, diagnostics.rs` |
 | Tabs | Agents | Implemented | Capabilities the device reports, including Codex. | `DeviceDetails.tsx` |
 | Tabs | Trust & permissions | Implemented | Both directions; Trust… and Revoke trust. | `DeviceDetails.tsx` |
-| Tabs | Advanced: Managed E2E self-check | Implemented | Search → Transfer → remote Execute through the ordinary Plan path; PASS, BLOCKED or FAIL with a report in the logs folder. | `DeviceDetails.tsx, commands.rs` |
 
 #### Developer Mode
 
@@ -443,34 +430,26 @@ Where: Layer 5, native path.
 | Lifecycle | Run notifications and defaults | Implemented | The default profile, Codex network by folder and notifications apply to every turn this device's user starts (finished, failed, unknown, leftover commands, approval waits). | `runs.rs` |
 | Lifecycle | Generic remote capability start | Incomplete | start_remote_native_capability_task is registered with no UI caller; the app uses the Codex and Claude Code entry points. | `commands.rs` |
 
-#### Generic managed path
+#### File plans
 
-Where: Layer 5, managed path.
+Where: Layer 5, Bridge Plan.
 
 | Group | Feature | Status | What it does | Source |
 |---|---|---|---|---|
 | Plans | Native-v2 Plan lifecycle | Implemented | Deterministic Composer, immutable revision and hash, Review, approval, whole-Plan readiness, attempt-bound admission, commit, cancel. | `native_v2_orchestration.rs` |
 | Plans | Plan v1 Search → Transfer | Implemented | The path behind Get a file. | `bridge_plan.rs` |
-| Plans | Drafting a Plan in the UI | Incomplete | No screen composes a managed Plan; only the Device Check self-test does. Draft discovery, reviewed topology and result projection are pending. | `layer-5-agent.md` |
 | Plans | Natural-v2 proposals | Incomplete | A provider's proposal becomes an unapproved Draft. Backend command, TypeScript library and tests exist; no UI calls them. | `natural_v2.rs, naturalV2Plan.ts` |
-| Execution | Worker Harness and context contract | Implemented | Bounded Worker with model-visible context that carries no paths, grants or topology. | `worker_harness.rs` |
-| Execution | Search, Transform, Transfer, Execute | Implemented | Core-validated steps; only Transfer changes an object's location. | `managed_execution.rs` |
-| Execution | Semantic Transform over file sets | Implemented | GST-1 to 3: same-Host lifecycle, cross-Host file-set Transfer, Execute over a read-only mount. | `managed_resources.rs` |
-| Execution | Resource effects | Implemented | On macOS, Linux and Windows. | `effect_authority.rs` |
-| Execution | Contained process execution | Gated | macOS after the sandbox-exec probe passes; Windows through the Codex-derived backend after Host setup; unavailable on Linux. | `execution_world.rs` |
-| Execution | OpenAI-compatible provider | Implemented | Streaming adapter, generation-bound state, health check. | `worker_provider.rs` |
-| Execution | Worker network access | Incomplete | The Host network broker exists, but Workers get no network tool or task egress. | `network_broker.rs` |
 
 ## Cross-check against the implementation
 
-Method: every one of the 146 commands registered in `src-tauri/src/main.rs` was matched against frontend calls; every wrapper in `src/lib/tauri.ts` and `src/lib/runs.ts` against the screens; every component against its importers; gates were found from compile-time constants, `PASTEY_*` environment variables, config defaults and platform checks; documentation claims were checked against the code. Statuses above follow the code where the two disagree.
+Method: each command registered in `src-tauri/src/main.rs` was matched against frontend calls; every wrapper in `src/lib/tauri.ts` and `src/lib/runs.ts` against the screens; every component against its importers; gates were found from compile-time constants, `PASTEY_*` environment variables, config defaults and platform checks; documentation claims were checked against the code. Statuses above follow the code where the two disagree.
 
 ### Built but not wired to the UI
 
 | What | Items |
 |---|---|
-| Commands with no frontend caller (2 of 146) | compose_native_v2_plan (the managed Plan API; the Device Check self-test composes Plans internally), start_remote_native_capability_task (the capability-neutral entry point; the app uses the Codex and Claude Code ones) |
-| Frontend wrappers no screen uses (2 of 144) | composeNaturalV2Candidate (Natural-v2 proposals, deferred), confirmCapabilityAcquisition (a foundation that installs nothing) |
+| Commands with no frontend caller (2) | compose_native_v2_plan (Plan composition), start_remote_native_capability_task (the capability-neutral entry point; the app uses the Codex and Claude Code ones) |
+| Frontend wrappers no screen uses (2) | composeNaturalV2Candidate (Natural-v2 proposals, deferred), confirmCapabilityAcquisition (a foundation that installs nothing) |
 | Modules reached only from tests | lib/ai (Natural-v2 proposals, deferred until a provider or PM screen exists) |
 | Stored setting never read | auto_burn_after_download: no longer in the app's settings; config.json keeps it as false because Pastey 2.0 requires it |
 | Empty folders | legacy/microduck-gate-b, native/microduck (only a .claude folder; untracked, local only) |
@@ -485,15 +464,13 @@ Method: every one of the 146 commands registered in `src-tauri/src/main.rs` was 
 
 Named in the docs as not implemented or out of scope. None of these exist in the code.
 
-- Mobile apps, push wake-up and offline delivery queues
+- Push wake-up and offline delivery queues
 - Headless Host or background service; no start-at-sign-in setting
 - Observing or steering a turn the Codex app is running
 - Claude Code --bg continuation on Windows
 - Generic capability acquisition or installation
-- Worker network tools and automatic task egress
 - Per-capability or per-folder limits on Full Access
 - Provider marketplace, routing or fallback
-- Linux managed process world
 - Agent collaboration (members, Journal, messages, auto grants, plans): built, never shipped, removed 2026-12-09
 - Workspace handoff and artifact exchange between devices (Remote Office proposals, not pursued)
 - Notifications on a paired device
@@ -508,6 +485,5 @@ Named in the docs as not implemented or out of scope. None of these exist in the
 | `tools/desktop-ui-probe` | Probes the desktop UI. |
 | `tools/claude-code-adapter-probe, codex-session-probe, codex-stop-probe, native-session-handoff` | Live probes of the native Agent adapters. |
 | `tools/net-probe` | Raw path measurements for the internet carrier. |
-| `src-tauri/src/bin/pastey-managed-execute-probe.rs` | Standalone managed-execution probe binary. |
 | `src-tauri tests, native_agent_pair_harness.rs, room_control/*_tests.rs` | Deterministic two- and three-Host harnesses. |
-| `scripts/*` | Release versioning, build-size and version checks, Windows bundle and acceptance, transfer and natural-plan test runners. |
+| `scripts/*` | Release versioning, build-size and version checks, Windows bundle, transfer and natural-plan test runners. |

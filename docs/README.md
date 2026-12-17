@@ -36,11 +36,10 @@ The authoritative status of each feature is the [feature inventory](feature-inve
 
 | Document | What it covers |
 |---|---|
-| [Architecture](architecture.md) | The governance plane, layers, invariants, the Generic Managed subsystem, platform availability |
-| [Layer 5: Agent execution](layers/layer-5-agent.md) | Native agents, adapters, admission, sessions, Sources, movement; the managed path |
+| [Architecture](architecture.md) | The governance plane, layers, invariants, platform availability |
+| [Layer 5: Agent execution](layers/layer-5-agent.md) | Native agents, adapters, admission, sessions, Sources, movement, file plans |
 | [Layer 4: Bridge](layers/layer-4-bridge.md), [connectivity](layers/layer-4-connectivity.md) | Pairing, identity, sessions, LAN, overlay and internet carriers |
 | [Layer 3](layers/layer-3-orchestration.md), [Layer 2](layers/layer-2-device-intelligence.md), [Layer 1](layers/layer-1-transfer.md) | Orchestration and capacity, device observation, encrypted transfer |
-| [Windows managed execution](platform/windows-managed-execution.md) | The Codex-derived Windows sandbox used by managed execution |
 | [Reference](reference.md) | Protocols, schemas, bounds, tables and source maps |
 | [UX and information architecture](ux-information-architecture.md) | How the desktop app is organised |
 

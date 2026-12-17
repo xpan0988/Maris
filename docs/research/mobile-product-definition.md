@@ -1,3 +1,5 @@
+> The managed execution design has been superseded by [native Agents and file plans](../layers/layer-5-agent.md#plan-v1-and-v2).
+
 # Maris on a phone: product definition (2026-12-14, revised)
 
 Status: **approved (2026-12-14); implementation started.** What exists so far is in [§11](#11-implementation-status). Source baseline `1150323`. The direction and its refinements are in [§0](#0-decisions-recorded). This document supersedes the mobile design written inside experiment E01 (`artifacts/experiments/2026-11-25-mobile-support/`, branch `exp/mobile-claude`, never merged), which [§4](#4-roles-considered) reviews.

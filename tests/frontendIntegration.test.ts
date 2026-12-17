@@ -257,20 +257,10 @@ test("Device checks use the exact HostRef and run only when the user asks", () =
   const device = readFileSync("src/features/workspace/DeviceDetails.tsx", "utf8");
   const bindings = readFileSync("src/lib/tauri.ts", "utf8");
   const performance = device.slice(device.indexOf("function PerformanceSection"), device.indexOf("function AgentsSection"));
-  const advanced = device.slice(device.indexOf("function AdvancedSection"), device.indexOf("function DiagnosticGroup"));
-  // The read-only connection test and the heavier managed self-check are
-  // separate, explicit actions against this exact device.
+  const advanced = device.slice(device.indexOf("function ControlChannelSection"), device.indexOf("function DiagnosticGroup"));
   assert.match(performance, /runBridgeDeviceDiagnostics\(room\.id, hostRef\)/);
   assert.match(performance, /if \(inFlight\.current\) return;/);
   assert.match(performance, /disabled=\{running \|\| !connected\}/);
-  assert.match(advanced, /runBridgeDeviceSelfCheck\(room\.id, hostRef\)/);
-  assert.match(advanced, /if \(inFlight\.current\) return;/);
-  assert.match(advanced, /disabled=\{loading \|\| !connected\}/);
-  assert.match(advanced, /Checking…/);
-  assert.match(advanced, /Run again/);
-  assert.match(device, /Not configured/);
-  assert.match(advanced, /Managed readiness/);
-  assert.match(advanced, /Managed E2E self-check/);
   // No effect starts a check: each runs from its own button.
   for (const body of [performance, advanced]) {
     const effects = body.match(/useEffect\(\(\) => \{[\s\S]*?\}, \[[^\]]*\]\);/g) ?? [];
@@ -278,7 +268,6 @@ test("Device checks use the exact HostRef and run only when the user asks", () =
   }
   assert.doesNotMatch(device, /bridge_peers|transport key|session_pair_ref|SQLite|reconnect:/);
   assert.match(bindings, /invoke\("run_bridge_device_diagnostics", \{ bridgeId, hostRef \}\)/);
-  assert.match(bindings, /invoke\("run_bridge_device_self_check", \{ bridgeId, hostRef \}\)/);
 });
 
 test("capability acquisition confirmation binding remains display-only", () => {

@@ -7,25 +7,17 @@ import { isApplePlatform, readEnterKeyMode, saveEnterKeyMode, type EnterKeyMode 
 import {
   authorizeSearchFolder,
   checkForUpdates,
-  checkManagedWorkerProviderHealth,
   copyLastError,
-  createManagedWorkerProvider,
-  deleteManagedWorkerProvider,
-  getManagedWorkerProviderSettings,
   listAuthorizedSearchFolders,
-  listManagedRuntimeOptions,
   listNativeAgentCapabilities,
   readNativeAgentDefaults,
   listRooms,
   openLogsFolder,
   revealInFolder,
   revokeAuthorizedSearchFolder,
-  selectManagedExecuteRuntime,
-  selectManagedWorkerProvider,
   updateConfig,
-  updateManagedWorkerProvider,
 } from "../../lib/tauri";
-import type { AuthorizedSearchFolder, ManagedRuntimeOption, ManagedWorkerProviderSettings, ManagedWorkerProviderSettingsSnapshot, NativeAgentCapability, NativeAgentConfig } from "../../lib/tauri";
+import type { AuthorizedSearchFolder, NativeAgentCapability, NativeAgentConfig } from "../../lib/tauri";
 import { agentConfigLine, presentAgentConfig } from "../../lib/nativeAgentConfig";
 import type { AppConfig, RoomInfo } from "../../lib/types";
 import { CompanionsSettings } from "./CompanionsSettings";
@@ -249,122 +241,7 @@ function AgentSettings() {
     <ExecutionDefaultSettings />
     <CodexNetworkFolders />
     <NotificationSettingsSection />
-    <ProviderSettings />
   </>;
-}
-
-/** Host-local provider and runtime configuration for managed Plans. A
- * selection is a prerequisite only; it grants no Agent or step authority. */
-function ProviderSettings() {
-  const [runtimes, setRuntimes] = useState<ManagedRuntimeOption[] | null>(null);
-  const [pendingRuntime, setPendingRuntime] = useState<ManagedRuntimeOption["runtimeId"] | null>(null);
-  const [runtimeError, setRuntimeError] = useState<string | null>(null);
-  const [providerSettings, setProviderSettings] = useState<ManagedWorkerProviderSettingsSnapshot | null>(null);
-  const [pendingProviderAction, setPendingProviderAction] = useState<string | null>(null);
-  const [providerError, setProviderError] = useState<string | null>(null);
-  const [editingProvider, setEditingProvider] = useState<ManagedWorkerProviderSettings | "new" | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    void listManagedRuntimeOptions()
-      .then((options) => { if (!cancelled) setRuntimes(options); })
-      .catch((error) => { if (!cancelled) setRuntimeError(error instanceof Error ? error.message : String(error)); });
-    void getManagedWorkerProviderSettings()
-      .then((settings) => { if (!cancelled) setProviderSettings(settings); })
-      .catch((error) => { if (!cancelled) setProviderError(error instanceof Error ? error.message : String(error)); });
-    return () => { cancelled = true; };
-  }, []);
-
-  async function selectRuntime(runtimeId: ManagedRuntimeOption["runtimeId"]) {
-    if (pendingRuntime) return;
-    setPendingRuntime(runtimeId);
-    setRuntimeError(null);
-    try {
-      setRuntimes(await selectManagedExecuteRuntime(runtimeId));
-    } catch (error) {
-      setRuntimeError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setPendingRuntime(null);
-    }
-  }
-
-  async function runProviderAction(action: string, operation: () => Promise<ManagedWorkerProviderSettingsSnapshot>): Promise<boolean> {
-    if (pendingProviderAction) return false;
-    setPendingProviderAction(action);
-    setProviderError(null);
-    try {
-      setProviderSettings(await operation());
-      return true;
-    } catch (error) {
-      setProviderError(error instanceof Error ? error.message : String(error));
-      return false;
-    } finally {
-      setPendingProviderAction(null);
-    }
-  }
-
-  return <section className="section" aria-label="Plan provider">
-    <div className="section-head"><h2>Plans</h2><p>The model provider and runtime this device uses for reviewed Plans. Selecting one is only a prerequisite: it grants no Agent or step authority.</p></div>
-    <span className="subhead">Runtime</span>
-    <div className="card"><div className="list">
-      {runtimes ? runtimes.map((runtime) => <ListRow key={runtime.runtimeId} title={runtime.runtimeId === "python" ? "Python" : "Node.js"} meta="Found at a fixed location on this device; never from PATH." side={runtime.selected ? <Badge tone={runtime.selectionReady ? "ok" : "warn"}>{runtime.selectionReady ? "Selected" : "Re-select required"}</Badge> : <button type="button" className="btn btn-sm" disabled={!runtime.available || pendingRuntime !== null} onClick={() => void selectRuntime(runtime.runtimeId)}>{runtime.available ? "Select" : "Unavailable"}</button>} />) : <p className="list-empty">Checking…</p>}
-    </div></div>
-    {runtimeError ? <p className="error-text" role="alert">{runtimeError}</p> : null}
-    <span className="subhead">Provider</span>
-    <div className="card">
-      <div className="list">
-        {providerSettings ? providerSettings.providers.length === 0 ? <p className="list-empty">No provider configured.</p> : providerSettings.providers.map((provider) => <div key={provider.configRef.configDigest}>
-          <ListRow title={`${provider.providerKind === "openai_compatible" ? "OpenAI-compatible" : provider.providerKind} · ${provider.model}`} meta={`${provider.baseUrl} · health ${provider.health} · ${provider.timeoutMillis} ms · ${provider.maxOutputTokens} tokens${provider.lastHealthCheckAt ? ` · checked ${new Date(provider.lastHealthCheckAt * 1000).toLocaleString()}` : ""}`} side={provider.selected ? <Badge tone="ok">Selected</Badge> : null} />
-          <div className="row-wrap" style={{ padding: "0 16px 12px" }}>
-            <button type="button" className="btn btn-sm" disabled={pendingProviderAction !== null} onClick={() => void runProviderAction(`health:${provider.configRef.configDigest}`, () => checkManagedWorkerProviderHealth(provider.configRef))}>Check connection</button>
-            <button type="button" className="btn btn-sm" disabled={provider.selected || pendingProviderAction !== null} onClick={() => void runProviderAction(`select:${provider.configRef.configDigest}`, () => selectManagedWorkerProvider({ configRef: provider.configRef, model: provider.model }))}>Use for Plans</button>
-            <button type="button" className="btn btn-sm" disabled={pendingProviderAction !== null} onClick={() => setEditingProvider(provider)}>Edit</button>
-            <button type="button" className="btn btn-danger btn-sm" disabled={pendingProviderAction !== null} onClick={() => void runProviderAction(`delete:${provider.configRef.configDigest}`, () => deleteManagedWorkerProvider(provider.configRef))}>Remove</button>
-          </div>
-        </div>) : <p className="list-empty">Checking…</p>}
-      </div>
-      {editingProvider ? <ProviderForm provider={editingProvider} pending={pendingProviderAction !== null} onCancel={() => setEditingProvider(null)} onSubmit={(operation) => void runProviderAction("save", operation).then((saved) => { if (saved) setEditingProvider(null); })} />
-        : <footer className="card-footer"><span className="spacer xsmall subtle">{providerSettings ? `Plan selection: ${providerSettings.managedSelection === "selected" ? "selected" : providerSettings.managedSelection === "stale" ? "re-select required" : "not configured"}.` : ""}</span><button type="button" className="btn btn-sm" disabled={pendingProviderAction !== null || !providerSettings} onClick={() => setEditingProvider("new")}><Icon name="plus" small />Add provider…</button></footer>}
-    </div>
-    {providerError ? <p className="error-text" role="alert">{providerError}</p> : null}
-  </section>;
-}
-
-function ProviderForm({ provider, pending, onCancel, onSubmit }: { provider: ManagedWorkerProviderSettings | "new"; pending: boolean; onCancel: () => void; onSubmit: (operation: () => Promise<ManagedWorkerProviderSettingsSnapshot>) => void }) {
-  const editing = provider !== "new";
-  const [providerId, setProviderId] = useState(editing ? provider.configRef.providerId : "primary");
-  const [baseUrl, setBaseUrl] = useState(editing ? provider.baseUrl : "https://api.openai.com/v1");
-  const [model, setModel] = useState(editing ? provider.model : "");
-  const [apiKey, setApiKey] = useState("");
-  const [timeoutMillis, setTimeoutMillis] = useState(String(editing ? provider.timeoutMillis : 30_000));
-  const [maxOutputTokens, setMaxOutputTokens] = useState(String(editing ? provider.maxOutputTokens : 1_024));
-
-  function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const timeout = Number(timeoutMillis);
-    const maxTokens = Number(maxOutputTokens);
-    if (editing) {
-      const expectedRef = provider.configRef;
-      onSubmit(() => updateManagedWorkerProvider({ expectedRef, baseUrl, model, replacementApiKey: apiKey || null, timeoutMillis: timeout, maxOutputTokens: maxTokens }));
-    } else {
-      onSubmit(() => createManagedWorkerProvider({ providerId, baseUrl, model, apiKey, timeoutMillis: timeout, maxOutputTokens: maxTokens }));
-    }
-    setApiKey("");
-  }
-
-  return <form className="add-form" onSubmit={submit}>
-    <strong>{editing ? "Edit provider" : "Add an OpenAI-compatible provider"}</strong>
-    <label className="field"><span className="field-label">Provider ID</span><input className="input" value={providerId} disabled={editing || pending} onChange={(event) => setProviderId(event.target.value)} /></label>
-    <label className="field"><span className="field-label">Endpoint</span><input className="input input-mono" type="url" value={baseUrl} disabled={pending} onChange={(event) => setBaseUrl(event.target.value)} /></label>
-    <label className="field"><span className="field-label">Model</span><input className="input" value={model} disabled={pending} onChange={(event) => setModel(event.target.value)} /></label>
-    <label className="field"><span className="field-label">{editing ? "Replacement API key (optional)" : "API key"}</span><input className="input" type="password" autoComplete="new-password" required={!editing} value={apiKey} disabled={pending} onChange={(event) => setApiKey(event.target.value)} /></label>
-    <div className="row-wrap">
-      <label className="field" style={{ flex: "1 1 140px" }}><span className="field-label">Timeout (ms)</span><input className="input" type="number" min="1000" max="300000" value={timeoutMillis} disabled={pending} onChange={(event) => setTimeoutMillis(event.target.value)} /></label>
-      <label className="field" style={{ flex: "1 1 140px" }}><span className="field-label">Max output tokens</span><input className="input" type="number" min="1" max="32768" value={maxOutputTokens} disabled={pending} onChange={(event) => setMaxOutputTokens(event.target.value)} /></label>
-    </div>
-    <p className="xsmall subtle">The key is sent only to this device's Maris when you save, and cannot be viewed again.</p>
-    <div className="row"><span className="spacer" /><button type="button" className="btn" disabled={pending} onClick={() => { setApiKey(""); onCancel(); }}>Cancel</button><button type="submit" className="btn btn-primary" disabled={pending}>Save</button></div>
-  </form>;
 }
 
 function AdvancedSettings({ config, onConfigChange }: { config: AppConfig; onConfigChange: (config: AppConfig) => void }) {

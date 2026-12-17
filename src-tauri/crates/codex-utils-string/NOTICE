@@ -1,6 +1,0 @@
-OpenAI Codex
-Copyright 2025 OpenAI
-
-This crate is derived from openai/codex (Apache-2.0); see
-../windows-codex-sandbox/UPSTREAM.md for the upstream commit and
-../windows-codex-sandbox/PATCHES.md for the changes made here.

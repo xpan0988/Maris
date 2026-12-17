@@ -12,13 +12,10 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 const version = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8")).version;
 const { bundles } = windowsReleasePolicy(version);
 
-run(path.join(repoRoot, "scripts", "prepare-windows-codex-sandbox.mjs"));
 run(path.join(repoRoot, "node_modules", "@tauri-apps", "cli", "tauri.js"), [
   "build",
   "--bundles",
   bundles.join(","),
-  "--config",
-  "src-tauri/tauri.windows-bundle.conf.json",
 ]);
 
 function run(script, args = []) {

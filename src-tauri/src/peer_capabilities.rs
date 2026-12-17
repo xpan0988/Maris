@@ -9,10 +9,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     capability_probe::{self, KnownCapabilityProbeResult},
-    diagnostics::DiagnosticState,
     error::{AppError, AppResult},
     host_runtime::HostRuntime,
-    worker_provider_config::WorkerProviderHealthStateV1,
 };
 
 pub(crate) const PEER_CAPABILITY_SCHEMA: &str = "pastey-peer-capabilities-v2";
@@ -21,20 +19,10 @@ const MAX_MEDIA_TYPES: usize = 16;
 const MAX_PAYLOAD_BYTES: usize = 4096;
 const MAX_SEMANTIC_CAPABILITY_ID_BYTES: usize = 128;
 
-pub(crate) const MANAGED_PROVIDER_CAPABILITY: &str = "pastey.managed.provider";
-pub(crate) const MANAGED_RUNTIME_CAPABILITY: &str = "pastey.managed.runtime";
-pub(crate) const EXECUTION_WORLD_CAPABILITY: &str = "pastey.managed.execution_world";
-pub(crate) const MANAGED_EXECUTION_CAPABILITY: &str = "pastey.managed.execution";
 const NATIVE_AGENT_EFFECT: &str = "native_agent_compatibility";
 const REASON_NATIVE_AGENT_INCOMPATIBLE: &str = "native_agent_incompatible";
 const REASON_NATIVE_AGENT_UNAVAILABLE: &str = "native_agent_unavailable";
 
-const REASON_NOT_CONFIGURED: &str = "not_configured";
-const REASON_UNKNOWN: &str = "unknown";
-const REASON_PLAN_BINDING_REQUIRED: &str = "plan_process_binding_required";
-const REASON_PROVIDER_UNAVAILABLE: &str = "provider_unavailable";
-const REASON_RUNTIME_UNAVAILABLE: &str = "runtime_unavailable";
-const REASON_EXECUTION_WORLD_UNAVAILABLE: &str = "execution_world_unavailable";
 const REASON_SYSTEM_PROBE_UNAVAILABLE: &str = "system_probe_unavailable";
 const REASON_SYSTEM_PROBE_UNSUPPORTED: &str = "system_probe_unsupported";
 
@@ -101,99 +89,12 @@ pub(crate) fn local_projection(
     }
 }
 
-/// Projects current Host-owned managed readiness through the existing bounded
-/// capability channel. These are observations only: an exact Plan still owns
-/// Host selection, approval, admission, process binding, and effect authority.
 pub(crate) fn local_diagnostic_projection(
     state: &HostRuntime,
     peer_session_id: String,
     observed_at: i64,
 ) -> PeerCapabilityProjection {
-    let provider = match state
-        .worker_provider_configs
-        .selected_managed_worker_metadata()
-    {
-        Ok(None) => capability(
-            MANAGED_PROVIDER_CAPABILITY,
-            false,
-            Some(REASON_NOT_CONFIGURED),
-        ),
-        Ok(Some(metadata)) => match metadata.health {
-            WorkerProviderHealthStateV1::Healthy => {
-                capability(MANAGED_PROVIDER_CAPABILITY, true, None)
-            }
-            WorkerProviderHealthStateV1::Unknown => {
-                capability(MANAGED_PROVIDER_CAPABILITY, false, Some(REASON_UNKNOWN))
-            }
-            WorkerProviderHealthStateV1::Unhealthy => capability(
-                MANAGED_PROVIDER_CAPABILITY,
-                false,
-                Some(REASON_PROVIDER_UNAVAILABLE),
-            ),
-        },
-        Err(_) => capability(
-            MANAGED_PROVIDER_CAPABILITY,
-            false,
-            Some(REASON_PROVIDER_UNAVAILABLE),
-        ),
-    };
-
-    let runtime = match state.managed_runtime_configs.selected_for_managed_execute() {
-        Ok(None) => capability(
-            MANAGED_RUNTIME_CAPABILITY,
-            false,
-            Some(REASON_NOT_CONFIGURED),
-        ),
-        Ok(Some(_)) => capability(MANAGED_RUNTIME_CAPABILITY, true, None),
-        Err(_) => capability(
-            MANAGED_RUNTIME_CAPABILITY,
-            false,
-            Some(REASON_RUNTIME_UNAVAILABLE),
-        ),
-    };
-    let execution_world_available = state.execution_worlds.platform_availability().available;
-    let execution_world = capability(
-        EXECUTION_WORLD_CAPABILITY,
-        execution_world_available,
-        (!execution_world_available).then_some(REASON_EXECUTION_WORLD_UNAVAILABLE),
-    );
-    let managed_execution = if provider.unavailable_reason.as_deref() == Some(REASON_NOT_CONFIGURED)
-        || runtime.unavailable_reason.as_deref() == Some(REASON_NOT_CONFIGURED)
-    {
-        capability(
-            MANAGED_EXECUTION_CAPABILITY,
-            false,
-            Some(REASON_NOT_CONFIGURED),
-        )
-    } else if provider.unavailable_reason.as_deref() == Some(REASON_PROVIDER_UNAVAILABLE)
-        || runtime.unavailable_reason.as_deref() == Some(REASON_RUNTIME_UNAVAILABLE)
-    {
-        capability(
-            MANAGED_EXECUTION_CAPABILITY,
-            false,
-            if provider.unavailable_reason.as_deref() == Some(REASON_PROVIDER_UNAVAILABLE) {
-                Some(REASON_PROVIDER_UNAVAILABLE)
-            } else {
-                Some(REASON_RUNTIME_UNAVAILABLE)
-            },
-        )
-    } else if !execution_world_available {
-        capability(
-            MANAGED_EXECUTION_CAPABILITY,
-            false,
-            Some(REASON_EXECUTION_WORLD_UNAVAILABLE),
-        )
-    } else {
-        capability(
-            MANAGED_EXECUTION_CAPABILITY,
-            false,
-            Some(REASON_PLAN_BINDING_REQUIRED),
-        )
-    };
-
-    let mut capabilities = vec![provider, runtime, execution_world, managed_execution];
-    let native_agents = state.native_agents.lock().capability_registry();
-    capabilities.extend(native_agents.native_capability_facts());
+    let capabilities = state.native_agents.lock().capability_registry().native_capability_facts();
     PeerCapabilityProjection {
         schema_version: PEER_CAPABILITY_SCHEMA.into(),
         peer_session_id,
@@ -202,8 +103,8 @@ pub(crate) fn local_diagnostic_projection(
     }
 }
 
-/// Adds exact requested system-probe observations to the existing managed
-/// readiness projection. The request has already been reduced to canonical
+/// Adds exact requested system-probe observations to the native capability
+/// projection. The request has already been reduced to canonical
 /// semantic IDs; the Host alone chooses the fixed probe implementation.
 pub(crate) fn local_diagnostic_projection_with_system_probes(
     state: &HostRuntime,
@@ -264,23 +165,6 @@ fn system_probe_fact(
     }
 }
 
-fn capability(
-    capability_id: &str,
-    available: bool,
-    unavailable_reason: Option<&str>,
-) -> HostCapabilityFact {
-    HostCapabilityFact {
-        capability_id: capability_id.into(),
-        available,
-        accepted_input_media_types: Vec::new(),
-        effect: "readiness_observation".into(),
-        supported_protocols: Vec::new(),
-        unavailable_reason: unavailable_reason.map(str::to_string),
-    }
-}
-
-/// The capability fact of one native capability: its availability and the
-/// exact Pastey protocols its Host supports for it.
 /// Reason codes a Host may give for an unusable native capability. Older
 /// peers that do not know a code treat it as plain unavailable.
 pub(crate) const NATIVE_AGENT_REASONS: [&str; 6] = [
@@ -344,27 +228,6 @@ fn capability_with_reason(
 }
 
 impl PeerCapabilityProjection {
-    /// Converts one known capability fact to renderer-safe diagnostics without
-    /// making callers interpret protocol reason codes.
-    pub(crate) fn diagnostic_state(&self, capability_id: &str) -> DiagnosticState {
-        let Some(fact) = self
-            .capabilities
-            .iter()
-            .find(|fact| fact.capability_id == capability_id)
-        else {
-            return DiagnosticState::Unknown;
-        };
-        if fact.available {
-            return DiagnosticState::Available;
-        }
-        match fact.unavailable_reason.as_deref() {
-            Some(REASON_NOT_CONFIGURED) => DiagnosticState::NotConfigured,
-            Some(REASON_UNKNOWN | REASON_PLAN_BINDING_REQUIRED) => DiagnosticState::Unknown,
-            Some(_) => DiagnosticState::Unavailable,
-            None => DiagnosticState::Unknown,
-        }
-    }
-
     /// Native capabilities this observation reports, by id.
     pub(crate) fn native_agent_capability_ids(&self) -> Vec<&str> {
         self.capabilities
@@ -779,52 +642,8 @@ mod tests {
     }
 
     #[test]
-    fn diagnostic_states_keep_not_configured_unavailable_and_unknown_distinct() {
+    fn known_system_probe_observations_distinguish_unavailable() {
         let mut projection = local_projection("peer".into(), 10);
-        projection.capabilities = vec![
-            capability(
-                MANAGED_PROVIDER_CAPABILITY,
-                false,
-                Some(REASON_NOT_CONFIGURED),
-            ),
-            capability(
-                MANAGED_RUNTIME_CAPABILITY,
-                false,
-                Some(REASON_PLAN_BINDING_REQUIRED),
-            ),
-            capability(
-                EXECUTION_WORLD_CAPABILITY,
-                false,
-                Some(REASON_EXECUTION_WORLD_UNAVAILABLE),
-            ),
-        ];
-
-        assert_eq!(
-            projection.diagnostic_state(MANAGED_PROVIDER_CAPABILITY),
-            DiagnosticState::NotConfigured
-        );
-        assert_eq!(
-            projection.diagnostic_state(MANAGED_RUNTIME_CAPABILITY),
-            DiagnosticState::Unknown
-        );
-        assert_eq!(
-            projection.diagnostic_state(EXECUTION_WORLD_CAPABILITY),
-            DiagnosticState::Unavailable
-        );
-        assert_eq!(
-            projection.diagnostic_state(MANAGED_EXECUTION_CAPABILITY),
-            DiagnosticState::Unknown
-        );
-    }
-
-    #[test]
-    fn known_system_probe_observations_preserve_readiness_and_distinguish_unavailable() {
-        let mut projection = local_projection("peer".into(), 10);
-        projection.capabilities.push(capability(
-            MANAGED_RUNTIME_CAPABILITY,
-            false,
-            Some(REASON_NOT_CONFIGURED),
-        ));
         append_system_probe_facts(
             &mut projection,
             &["runtime.python".into(), "runtime.node".into()],
@@ -836,7 +655,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(projection.capabilities.len(), 3);
+        assert_eq!(projection.capabilities.len(), 2);
         assert_eq!(
             projection
                 .capabilities
@@ -855,19 +674,6 @@ mod tests {
                 .unavailable_reason
                 .as_deref(),
             Some(REASON_SYSTEM_PROBE_UNAVAILABLE)
-        );
-        assert_eq!(
-            projection.diagnostic_state(MANAGED_RUNTIME_CAPABILITY),
-            DiagnosticState::NotConfigured
-        );
-    }
-
-    #[test]
-    fn absent_system_probe_observation_remains_unknown_not_unavailable() {
-        let projection = local_projection("peer".into(), 10);
-        assert_eq!(
-            projection.diagnostic_state("runtime.python"),
-            DiagnosticState::Unknown
         );
     }
 

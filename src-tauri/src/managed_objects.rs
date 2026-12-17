@@ -239,48 +239,6 @@ impl ManagedObjectBindingService {
         )
     }
 
-    /// Core-only Transform finalization. This is the sole additive N+1
-    /// registration seam; acquisition, Scratch, and Worker proposals cannot
-    /// call it through any serialized contract.
-    pub(crate) fn register_core_transform_revision(
-        &mut self,
-        input: HostArtifactAcquisition,
-        logical_object_id: String,
-        revision: u64,
-        expected_content_digest: String,
-        now: i64,
-    ) -> AppResult<ManagedObjectAcquisition> {
-        if input.kind != ManagedObjectAcquisitionKind::GeneratedArtifact || revision < 2 {
-            return Err(AppError::InvalidInput(
-                "Core Transform lineage input is invalid.".into(),
-            ));
-        }
-        validate_managed_object_id(&logical_object_id)?;
-        if !self
-            .revisions
-            .contains_key(&(logical_object_id.clone(), revision - 1))
-        {
-            return Err(AppError::InvalidInput(
-                "Core Transform lineage has no exact prior revision on this Host.".into(),
-            ));
-        }
-        if self
-            .revisions
-            .contains_key(&(logical_object_id.clone(), revision))
-        {
-            return Err(AppError::InvalidInput(
-                "Core Transform lineage revision is already registered.".into(),
-            ));
-        }
-        self.acquire(
-            input,
-            logical_object_id,
-            revision,
-            Some(expected_content_digest),
-            now,
-        )
-    }
-
     /// v1 compatibility facade. The generic identity is scoped to the exact
     /// immutable Plan revision; callers may continue projecting it as
     /// `selected_file` revision 1 without changing the v1 hash or wire.

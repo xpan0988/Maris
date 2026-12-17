@@ -2,7 +2,7 @@
 
 ## Role in Maris
 
-Layer 5 turns task decisions into execution on selected Host capabilities and handles completion, continuation, and consequences. It is where Maris's continuity and governance meet the native agents. Its implemented paths are native Host capabilities behind one capability-neutral lifecycle (Codex and Claude Code are the current adapters; Codex shipped in Pastey 2.0.0, Claude Code is on main), Runs, Places and Sources over them ([Runs, Places and Sources](#current-capability-matrix)), and a separate Generic Managed Worker path. For managed Plans it owns semantic composition, optional proposal interpretation, immutable object-flow revisions, one complete requester approval, Host admission, exact attempt/step authority, managed execution, authoritative completion, and dependency continuation. It does not own transport routes, raw Host resources, or Developer Terminal authority.
+Layer 5 turns task decisions into execution on selected Host capabilities and handles completion, continuation, and consequences. It is where Maris's continuity and governance meet the native agents. Its implemented paths are native Host capabilities behind one capability-neutral lifecycle (Codex and Claude Code are the current adapters; Codex shipped in Pastey 2.0.0, Claude Code is on main), Runs, Places and Sources over them ([Runs, Places and Sources](#current-capability-matrix)). It does not own transport routes, raw Host resources, or Developer Terminal authority.
 
 ## Agent / Host / capability model
 
@@ -10,8 +10,7 @@ A Host is a device and execution locality represented by Maris. A capability is 
 
 ## Native mature Agents
 
-A mature Agent or other mature runtime is a Host capability, not a
-Maris-managed Worker. The native capability owns HOW; Maris owns WHERE,
+A native Agent is a Host capability. The native capability owns HOW; Maris owns WHERE,
 authority, executor admission, task ownership, cross-Host movement,
 consequences, completion, cancellation, and recovery. The capability's native
 provider/auth, model selection, input interpretation, workspace behavior,
@@ -26,9 +25,7 @@ The default local path is intentionally direct:
 Maris → selected Host → native Agent session → original workspace → native result
 ```
 
-Maris neither scans the workspace merely to observe edits nor creates a
-ManagedObject, Scratch lease, provider broker, managed Worker run, or effect
-translation. A Host-private native session is keyed by Host + Agent + canonical
+Maris leaves workspace edits to the agent. A Host-private native session is keyed by Host + Agent + canonical
 workspace. Related tasks resume that session; an unrelated workspace receives a
 different session. The native session identifier is never a Plan semantic.
 
@@ -250,7 +247,7 @@ A remote invocation normally waits for the executing Host's Review. For a Host n
   - `native_agent.invoke` is admitted at once (principal `FullAccess` in `admission.rs`) instead of being held for Review. It is the same start as an accepted Review, as the same peer, with the same ownership, replay, exclusivity, conversation and requester-decision rules. A start the capability refuses (a folder another task holds, a thread another client has open) is a definite non-start, `native_agent_start_rejected`, which the requester is told.
   - A workspace sent by Workspace Movement is admitted when it lands, if the device proven in the session that prepared the movement holds Full Access then.
   - Every folder shared with that device allows Sessions with excerpts and Agent requests, whatever its switches say; the switches apply again if Full Access ends. The device may also add folders here by path (`OpenFolder`, below), which then count as shared folders for reading, running and continuing; this Host's user sees them under Bridge details → Full Access and can remove them. They pass the same folder rule as a share (no root, home folder, application data, hidden folder or link), are capped at 32, and are forgotten with the grant. That rule decides only which folders are offered for reading sessions: it limits neither a Codex run, which may name any folder by path, nor the terminal.
-  - A Developer Terminal request opens without Accept ([architecture](../architecture.md#managed-workspace-and-developer-mode)).
+  - A Developer Terminal request opens without Accept ([architecture](../architecture.md#developer-mode)).
 - **Rights.** Everything it starts (Codex, the terminal) runs as a child of Maris, with exactly the Maris process's rights: normally the signed-in user's, so anything that user can reach, the controlling device can reach. Full Access never raises them: a UAC or administrator prompt, or a macOS privacy prompt for something Maris was not allowed, appears on the controlled Host. It never lowers them either: if Maris runs elevated (Windows "Run as administrator", or root), so does everything it starts, and whatever macOS privacy permissions Maris holds (Full Disk Access, for example) the terminal holds too. The Host reports this (`process_rights`: `standard`, `administrator` or `unknown`) and the consent dialog warns before granting when it is not `standard`. Codex keeps its own sandbox and approval settings from that Host's Codex configuration: Maris passes only the folder. (The one exception is a turn this Host's user starts on it, below: an execution profile that user authorised, never anything a peer sends.)
 - **Not covered.** It never answers a native capability's own approval requests; they go to the requesting device's user, as below, or wait until stopped. It never runs a capability local to its Host: Core refuses a Bridge invocation of any capability without peer protocols. Claude Code runs and continues only in folders shared with (or opened by) that device, as a share reference. It does not touch the managed Plan path's Review and Host admission. The Host must be on, awake, signed in and running Maris ([readiness](../reference.md#unattended-windows-readiness)).
 - **Revocation.** Revoking it (or revoking the device) is stored first, so every new request is refused at once. Then every terminal the device has open on that Bridge closes (`host_closed`), and every Native Agent task the grant admitted and that has not ended is asked to stop through Stop's own cancellation (`stop_full_access_tasks`). Maris's authority over that turn and its result ends at once; the native interrupt is requested, and the folder is released only when the turn really ends. The task records `native_agent_full_access_revoked`, or `native_agent_cancel_delivery_uncertain` when the interrupt could not be delivered, and the requesting device shows "Stop requested", never "Stopped", for both. A task this Host's user accepted is left alone. An outcome already unknown keeps Stop's rules, and nothing runs again. The set of tasks the grant admitted is process-local: after a restart no native turn survives to stop. Forgetting the device, re-pairing and Burn already end every task of the Bridge. A terminal admitted at the moment of a revocation is checked once more after its shell starts, and is closed with `open_denied` (`full_access_revoked`) if the grant has gone.
@@ -279,7 +276,7 @@ Control: exact selected Host, capability, opaque capability input (for Codex,
 its workspace and task), task identity, and bounded lifecycle/status are
 correlated end-to-end. Replay is rejected
 before invocation and cancellation wins over a late status. This direct remote
-case creates no ManagedObject, Scratch, Worker, GST scan, or Transfer.
+case requires no Transfer.
 
 Every task has one immutable owner: Local, or the Bridge it was created on,
 recorded durably as the envelope's Bridge correlation. No invocation, replay,
@@ -521,111 +518,15 @@ Remote Claude Code uses exactly this path: the same shares, the same Review or F
 
 Observing or taking over a turn that is already running is research only; see [native-session-handoff](../../tools/native-session-handoff/README.md).
 
-## Managed execution path
-
-The Generic Managed Worker is a separate, currently implemented path for exact managed Plan steps. Its semantic workspace and `ManagedObject` revision flow apply to this path; they are not the definition of every Agent capability. The following roles and contracts describe managed execution unless stated otherwise.
-
-## Responsibility and locality
-
-| Role | Canonical responsibility |
-| --- | --- |
-| PM | WHAT / WHERE / ORDER. It may propose semantic structure, but has no effect tools and no direct approval or start authority. |
-| Worker | HOW for one already-authorized and claimed step. It cannot choose Host, topology, Transfer, approval, grants, lineage, or successor dispatch. |
-| Core | Identity, topology, authority, admission, effect enforcement, evidence, result, lineage, and authoritative completion. |
-
-PM and Worker may propose or request. Only Core authorizes and finalizes authoritative state; DONE and authoritative completion belong to Core, not PM.
-
-Local execution is a transport/dispatch optimization, not an authority exception. Core resolves the authored participant's `HostRef`; the local path then uses direct in-process coordinator actions instead of sending Room Control messages to itself. It still performs exact Review, readiness, attempt-bound Host admission, prepared/commit, one-step claim, effect enforcement, evidence, result acceptance, step commit, continuation, and cancellation. Locality never bypasses Core authority.
-
-Local admission is bound to the active Bridge, exact requester participant and `HostRef`, one opaque `LocalRuntimeRef`, and expiry. `LocalRuntimeRef` identifies only the current HostRuntime generation: it has no peer, route, Bridge-session, or `session_pair_ref` fields. Restart creates a different value and invalidates the old local authority even though the durable `HostRef` is unchanged. Remote admission continues to require the existing exact `HostSessionBinding`.
-
-## Current managed semantic model
-
-Search / Transform / Transfer / Execute are the current managed primitives, not universal verbs for future Host capabilities. A task may execute where its needed capability and resources already reside. In a managed Plan, explicit Transfer is needed when an authored step requires its exact object revision on another Host.
-
-| Primitive | Contract |
-| --- | --- |
-| Search | Find exactly one bounded object on an explicit Host and bind the declared logical revision. |
-| Transform | Apply reviewed modification intent to exact revision N at its current Host and propose same-object N+1. |
-| Transfer | Move the exact current revision from one authored Host to another without changing its logical revision. |
-| Execute | Run the exact current revision on its authored Host and produce a result digest, never lineage. |
-
-**Transfer is the only current managed primitive that changes ManagedObject location.** A Transform cannot select a new Host or produce an unrelated logical object. An Execute cannot create a revision. Every movement, dependency, mutation intent, execution intent, and Host is part of the sealed Plan.
-
-Transform is generic across representations. A Python→Java conversion may be used as an acceptance example, but it is not a Python/Java subsystem, alternate execution path, or additional primitive.
-
 ## Plan v1 and v2
 
 V1 remains the compatibility product path. It uses a Search-first `selected_file` flow, executes Search and Transfer, and rejects Transform/Execute as unsupported. V1 schemas, hashes, protocol, approval, and continuation are not reinterpreted by v2.
 
 **Find file** (the Share composer's + → Get a file from <device>…) is the product entry to that v1 flow: the requester composes `Search @ selected device → Transfer to requesting device (final delivery, Inbox)` with a filename hint, an optional extension, and `authorized_folders`; reviews and approves that exact revision; the selected device searches only those places and returns bounded candidates (name, size, modification time, redacted location); and only the one candidate the requester chooses is revalidated and sent through the existing encrypted Transfer to the requester's Inbox. It never starts workspace movement, Return, or apply. Another device searches only `authorized_folders`: the folders the searched Host's own user shared, each with exactly one Bridge, under Settings → Permissions → Shared search folders (system folder picker, local command only; at most 16; roots, the home folder or its ancestors, OS application-data and cache locations, Maris's data, hidden folders, and links are refused). A Search reaches only the folders shared with the Bridge it arrives on; another Bridge, even between the same devices, reaches none. The burned-Bridge tombstone ends a share at once and finalization deletes it; a folder shared before Bridge scoping is never searched until shared again. No path ever crosses the Bridge, and nothing a peer or an Agent sends can share a folder; a filename an Agent mentions is at most a search hint. Search re-canonicalizes each shared folder and skips one that was moved, deleted, or replaced through a link. A candidate is bound to its Bridge, requester, receiver, attempt, scope, and the exact file object found (volume/file id, size, times); selection fails if it expired (10 minutes), its folder stopped being shared, or the file was replaced or changed. Matches are ranked newest first: one Search visits at most 20,000 entries (depth 8, 10 seconds) and returns the 20 most recently modified matches it saw. The searched Host refuses its built-in places (`downloads`, `desktop`, `documents`, `pastey_shared`) for any Search a peer requested, whatever an approved revision names, and a candidate from a built-in place is never handed to a peer; only a Search this Host's own user requested on itself (its own v2 Plan, such as the Bridge Device Check) may use them. There is no default remote access, and a Host with no shared folder answers `no_searchable_scopes`. The manual composer, Find file and the deterministic natural-v1 proposal offer only `authorized_folders`; a built-in place that a provider-written proposal names is refused by the searched Host like any other. The chosen file is then opened once, without following links and only inside its scope, and sent only if it is still exactly the selected file object; Transfer reads that descriptor, never the path again, and fails before finishing if the file changed while it was read.
 
-Native v2 uses durable `HostRef`-backed participants, generic `PlanRootV2` managed roots, explicit dependencies, explicit Hosts, and `ManagedObjectRevisionV2`. Roots can represent an already acquired Inbox item, drag/drop selection, local selection, Search result, or generated artifact. Acquisition is not a fifth primitive: the Host privately validates a physical artifact and binds it to an exact logical object/revision.
+V2 names participants by durable HostRef and binds each attempt to an approved revision, a participant and a fresh session. Search and Transfer require an exact object revision. Transfer changes its location only after a matching receipt. Workspace movement and Return reuse object bindings and file-set transfer independently of Plan approval.
 
-Core validation tracks the one current location and revision of every logical object:
-
-- Search declares its output at its authored Host;
-- Transform must consume the exact current revision at that Host and declares N+1 there;
-- Transfer must consume and output the same revision while changing only the authored location;
-- Execute must consume the exact current revision at its Host;
-- each consumer depends on its exact producer;
-- missing, hidden, or inferred movement fails validation.
-
-The canonical B→C rule is therefore structural: a Transform result N+1 at B cannot be consumed at C until the authored B→C Transfer completes and C has the exact receipt.
-
-## Managed Plan Review, approval, readiness, and Host admission
-
-The deterministic native-v2 Composer accepts only explicit HostRefs, roots, and authored steps. It sorts participants, validates the dependency/object flow, and seals one immutable revision/hash. Natural-v2 may feed this Composer only after Core resolves its bounded aliases; neither path approves or starts the result.
-
-One requester approval binds the complete immutable revision. Attempt start then follows a fail-closed distributed barrier:
-
-1. The requester resolves locality from the exact authored `HostRef`. Its own participant captures the current `LocalRuntimeRef`; every remote participant asks the canonical Layer 4 resolver for exactly one transport-proven current session and consumes its `HostSessionBinding`. Layer 5 does not interpret Bridge peer rows, reconnect markers, endpoints, or transport keys.
-2. Each Host validates the complete immutable Plan and its exact participant/freshness correlation, then evaluates roots, transfer counterparts, provider generation/model, Host-selected runtime resolution, process binding, and verified platform world only where required by its own authored fragment.
-3. Any Host-local requirement reported unavailable fails the whole Plan before an earlier Search, Transfer, or managed step can execute; availability on another Host cannot satisfy it.
-4. Each bound Host validates the exact review correlation and creates Host admission in prepared state. Remote Hosts receive authenticated protocol messages and claim their replay identities; the requester invokes the shared semantic lifecycle through direct typed coordinator actions and creates no local protocol replay claim.
-5. Only after every Host is prepared does the requester send commit; receivers execute nothing before it.
-
-Search/Transfer-only Plans do not require a Worker provider. A resource-only Transform requires a provider but not a process world. A process-backed Transform and every current Execute require a Host-private exact revision/step process binding and a verified execution world.
-
-Review, readiness, prepared, commit, result, failure, step-commit, and cancellation transitions carry the exact Plan, revision/hash, approval, attempt, participant, Host freshness, TTL, and correlation appropriate to the transition. For remote Hosts, the full directional `binding_ref` remains Host-private authority and cross-side readiness/prepared/result/failure messages use the symmetric, non-authoritative `session_pair_ref`, derived from the exact Bridge and both Host/session endpoints independent of direction. Local transitions instead carry the exact local-runtime freshness internally and never fabricate a remote binding or session pair. Replays and substitutions fail closed.
-
-## Step and effect authority
-
-After commit, the Host coordinator atomically reserves one authored, dependency-eligible local Transform or Execute. Its durable dispatch row and Core managed-step claim are one-use. Duplicate dispatch, changed Host/session/provider binding, terminal attempt state, or a late result cannot create a second run or unlock a dependency.
-
-Core derives `StepWorkDescriptorV1`, `AuthorityContextV1`, one `ManagedRunRefV1`, and an `EffectEnvelopeV1` for that exact claim. Tool visibility is not authority. Every request is lowered to an `EffectRequestV1` and revalidated against the active run, envelope, sequence, budgets, handles, session, and backend availability.
-
-### Resource
-
-`ManagedRunWorkspaceV1` is the Host-private workspace/lifetime aggregation for one exact active run. It is derived from the existing authority context, EffectEnvelope resource attachments, effect bounds, budgets, optional execution-world binding, and current lifecycle state. It mints no grant or permission. The ABI distinguishes managed input, workspace/overlay, output, and scratch roles. The current live claim projects its exact immutable input, a Transform OutputSlot where applicable, and a run-local Scratch resource for a process-backed step so both macOS and Windows have a writable ephemeral working-directory role. Workspace/overlay remains an available Host-private resource role but is not yet added to the current Harness claim.
-
-`WorkerWorkspaceProjectionV1` is the bounded model-visible view. It exposes only logical aliases, resource roles, the operation vocabulary that is present in both the resource grant and current envelope bounds, and whether relative selectors are meaningful. It contains no Host path, Host/session identity, raw resource handle, safe physical identity, EffectEnvelope internals, credential, Bridge topology, or resource from another run or Host.
-
-Every Worker resource request resolves `alias + relative selector → current run projection → Host-private resource attachment → existing Resource Effect enforcement → backend`. Resolution rejects a stale or substituted projection, alias/role mismatch, absolute or escaping selector, revoked run, changed Host/session, and cross-run handle before effect dispatch. The EffectRequest still requires the exact current envelope, run sequence, budgets, resource grant, Host/session authority, and backend enforcement; the projection never authorizes an effect.
-
-Managed input revision N remains immutable. Mutations stay in existing private overlay/output mechanisms, Scratch cannot become lineage, and output sealing alone creates no lineage. Only Core may accept a sealed Transform result. Cancellation, disconnect/session invalidation, Burn, shutdown, restart, run termination, and authoritative completion revoke the underlying attachments, so a prior projection cannot be reused. A step on another Host receives a new Host-local workspace projection; no workspace state is inherited or transferred.
-
-`ExecutionWorld mount lease != exclusive Host resource lease`. Every resource mounted into an ExecutionWorld remains world-leased, so duplicate or reused world leasing is rejected. Only writable/private-overlay mounts are resource-exclusive while the world owns them. An immutable read-only `ManagedRevision` may therefore have a read-only ExecutionWorld projection while an authorized Host/Worker Read coexists. Writable Scratch, OutputSlot, and other writable overlays remain exclusive against conflicting Host resource effects while leased. This is platform-independent Maris resource semantics: it preserves exact identity, envelope/grant ownership, selector validation, budgets, immutable ManagedRevision behavior, writable-overlay isolation, and fail-closed enforcement.
-
-### Process
-
-The current model-visible process catalog exposes one `process_spawn` request only when Core has prebound an exact executable identity and execution-world specification to the exact revision/step. The model cannot choose an executable, raw shell, Host path, ambient environment, cwd, network policy, or terminal. Pure lowering produces the existing `ProcessEffect::Spawn`; signal/termination remains Host lifecycle authority and is not a general model tool.
-
-For current Execute steps, the Host configuration service accepts only the logical `python` or `node` runtime identity, discovers it from a bounded platform-specific set of absolute locations, and pins the resulting safe executable identity in Host-local SQLite. It stores the physical path only in that Host-private configuration. When an immutable revision reaches readiness, the target Host revalidates the pinned identity and calls the existing `bind_v2_managed_process_step()` for each Execute authored to itself. The process-world spec carries that private identity so both readiness and claim reject replacement in place. A missing selection, missing/replaced binary, unsupported identity, or wrong-Host step leaves readiness unavailable. Capability probes, the requester, PM, Worker, and provider cannot populate this binding; there is no PATH fallback, automatic installation, alternate executable substitution, new execution engine, or new authority domain. Resource-only Transform remains process-free unless a separate exact binding already exists.
-
-The separate bounded Host capability probe is diagnostic-only. Its fixed-probe request vocabulary is global, while `RUNTIME_PROBES` is the receiving Host's platform-local implementation map. A recognized request with no local probe is a `system_probe_unsupported` observation; a failed local fixed probe is `system_probe_unavailable`. Neither outcome proves absence or supplies, discovers for execution, pins, or binds an executable identity. Managed execution continues exclusively through `ManagedRuntimeConfigServiceV1` selection, exact identity validation, existing readiness/admission, `ExecutionWorld`, and Core completion.
-
-`ExecutionWorldServiceV1` owns the generic execution semantics: it validates exact authority and resource leases, uses mutable overlays, applies Maris wall/output/write budgets and available platform observations, records evidence, owns cancellation, and waits for an observed terminal state before run revocation. It delegates only platform world preparation, process launch, standard-I/O transport, termination requests, and platform observations through `PlatformExecutionBackendV1`. The backend receives already-authorized mounts and launch data, mints or widens no authority, and has no unsandboxed fallback; unavailable preparation or launch fails closed.
-
-Every available backend must attest to `AuthorizedResourceProjection`, `AuthorityNeutralEnvironment`, `ExplicitProcessIo`, `PlatformSandboxedProcess`, `CancellableProcessSession`, and `NoRawNetwork`. Authority-neutral means no authority-bearing state is introduced, not that every operational environment value is absent. Cancellable means Core can request termination through the backend and observe a terminal state; stronger descendant-destruction or resource-accounting claims require separate platform evidence.
-
-Windows uses `WindowsCodexBackendV1` to implement this platform seam over a Codex-derived sandbox. It receives the exact executable, invocation, working directory, environment, and resource roots already authorized by Core. Availability requires Host-owned setup and native conformance; setup or launch failure has no unrestricted fallback. See [Windows managed execution](../platform/windows-managed-execution.md) for the platform semantics and truthful limitations. macOS is available only when its local confinement probe succeeds; Linux remains unavailable.
-
-### Network
-
-`NetworkBrokerServiceV1` is an independent Host-owned TCP/DNS authority domain outside the execution world. It requires its own scopes, budgets, revalidation, closure, and evidence. The Worker catalog does not expose it. Provider HTTPS is control-plane transport, not a `NetworkGrant`, task effect, or reusable egress channel.
-
-Developer Terminal uses a separate grant/type/store/lifecycle and can never satisfy an EffectEnvelope or process binding.
+Pastey 2.0 Transform and Execute steps remain in the wire schema and revision hash. For work assigned to this Host, readiness returns `managed_platform_unavailable` and direct attempt admission denies `UnsupportedOperation`. The Host never dispatches those steps. Remote steps remain subject to the owning peer's admission.
 
 ## Capability observation and acquisition confirmation
 
@@ -638,91 +539,6 @@ Generic capability acquisition/install behavior — not implemented
 Acquisition intents use the generic bounded semantic-ID syntax rather than the fixed-probe vocabulary. For example, `runtime.java`, `tool.cmake`, `sdk.android`, and `model.whisper` are valid acquisition intents, while `runtime.java` is rejected by the fixed Host probe path until that vocabulary and a fixed implementation support it. The renderer-safe request carries the exact durable `HostRef`, semantic ID, and bounded display facts only. Confirmation returns only `Confirmed` or `Cancelled` and creates no installer behavior, probe, process binding, execution authority, Plan/topology mutation, Host selection, or Developer Mode change.
 
 Native Agent integration does not provide a generic installer or capability-acquisition authority. Any future Host-side acquisition action must flow back through the existing probe → capability projection → NodeList/Settings refresh path. Confirmation itself performs none of those stages.
-
-## Worker Harness
-
-The Worker owns HOW for one already claimed step. It never owns WHAT, WHERE, ORDER, Host/topology selection, approval, admission, grants, Transfer, lineage, successor dispatch, raw filesystem/process/network access, or Developer Terminal.
-
-```text
-StepWorkDescriptor + bounded resource/semantic projection
-  → TurnAssembler + WorkerSessionLog
-  → ProviderAdapter normalized streaming turn
-  → validated WorkerToolCall
-  → WorkerToolCatalog pure lowering
-  → existing Phase 5 effect enforcement/backend
-  → authoritative EffectEvidence + bounded structured observation
-  → next model turn
-  → StepResultProposal
-  → Core-only finalizer
-```
-
-`TurnAssembler` builds stable Worker instructions, the semantic step operation and intent, the bounded `WorkerWorkspaceProjectionV1`, schemas derived from that projection, ordered observations, and the operation-specific completion template accepted by `WorkerProviderResponseV1`. `WorkerProviderRequestV1` is the model-visible Worker Context Contract, and the OpenAI-compatible adapter transmits its step, workspace, bounded history, completion template, and tool schemas. The provider receives only a read-only cooperative cancellation token, not the run's Bridge/session correlation. `WorkerToolCatalogV1` resolves the existing inspect/read/create/replace/process calls only through the Host-private workspace aggregation before lowering them to the existing effect boundary. It never discovers an ambient repository or injects full topology, paths, handles, grants, credentials, or terminal data. `WorkerSessionLog` is process-local model-visible history, not an authority record.
-
-The provider-neutral adapter accepts only the exact configured response model (until a Host-owned alias qualification exists), and records that bounded returned identity only as diagnostics. It assembles indexed tool calls with a stable id and `function` type; repeated id/type fields may be omitted but may not contradict, while fragmented names and arguments append deterministically. `parallel_tool_calls` is explicitly disabled and any multiple, missing-identity, partial, malformed, interrupted, stale, or cancelled stream produces no effect. Provider error bodies are bounded and sanitized; rate limits use a capped `Retry-After` or capped exponential backoff on the same immutable provider/model binding only.
-
-Observations are bounded/redacted feedback. Resource observations carry operation/status, safe metadata, bounded content or digest, and truncation. Process observations carry exit status, stdout/stderr excerpts and digests, truncation, duration, and bounded facts such as network denial. They never replace `EffectEvidenceV1`, which remains the authoritative ordered Core record.
-
-Provider sampling and context overflow have separate bounded retry policies. Retried provider sampling waits in cancellation-observable slices and never selects another provider or model; context overflow may take only the existing one-compaction path. Compaction keeps tool-call/result pairs together and changes only model-visible context. A failed deterministic tool strategy may be observed and corrected while the same run remains active. Cancellation, malformed output, terminal provider failure, ambiguous/interrupted effect state, or an indeterminate effect is not retried as a fresh effect.
-
-### Worker Context Contract
-
-The minimal Worker Context Contract is implemented at the existing `WorkerProviderRequestV1` seam rather than as a new subsystem. For one claimed Transform or Execute, the model receives only the semantic operation and intent, bounded workspace aliases/roles/operations/relative-selector facts, the corresponding semantic tool schemas, bounded history, and the exact operation-specific final-response template. Numeric input revision, approval lifecycle wording, physical bindings, raw filesystem paths, whole-Plan topology, sessions/routes, credentials, Host-selection data, and authority handles remain outside the provider payload. Internal revision correlation remains unchanged in Core/Host authority and finalization.
-
-GST-1 extends the Host-private managed revision binding without changing `ManagedObjectRevisionV2`: an authoritative same-Host revision may be either one regular file or one bounded regular-file-set rooted at a private directory. A file set is a canonical ordered set of normalized relative selectors with per-file digest/byte facts and a Host-derived aggregate digest; symlinks/reparse points, special files, empty directories, executable modes, arbitrary metadata, and ambient filesystem state are not represented. Worker inspect/read remains alias- and selector-based, and `final { output_selector: "." }` seals the complete tracked OutputSlot file set before Core registers N+1.
-
-GST-2 completes exact authored regular-file-set Transfer without adding a Plan or Layer-5 primitive. The sender revalidates the complete bound tree and frames its canonical selectors, per-file logical digest/bytes, aggregate digest, and bytes into one bounded Host-private package that uses the existing encrypted single-file Room transfer. The receiver validates and materializes that package into a fresh private tree, canonical-rescans it, and only then binds the same logical object/revision as the Transfer receipt. Package bytes and path are transport-private and never become a managed object; the existing canonical regular-file-set digest, not a package digest, remains authoritative. Scalar Transfer still sends the original regular file directly.
-
-GST-3 completes RegularFileSet Execute without a new primitive or execution subsystem. The existing `ManagedRevision` ExecutionWorld mount resolves the exact acquisition and canonically rescans a file set before lease and after release; it mounts the Host-private tree root read-only, while the existing semantic `input` alias with selector `"."` resolves the contained process cwd to that root. The existing exact Host-private executable binding, one `process_spawn`, raw-network denial, bounded evidence, and Core finalizer remain unchanged. Execute yields only its result digest: it accepts neither a changed tree nor an N+1/successor lineage. The representation and physical path remain outside Worker context and provider payloads. Native mature Agents are not GST/Worker participants: they use their selected original workspace directly unless an explicit cross-Host Transfer requires a Maris task workspace.
-
-## Provider and runtime configuration boundaries
-
-Provider configuration is Host-owned. Non-secret endpoint/model/timeout/token-limit metadata and a generation/config digest live in SQLite. The credential is stored in a separate authenticated-encrypted row using the existing Host master key and is materialized only into an immutable process-local binding.
-
-One managed attempt stores an exact provider id, generation, config digest, and model. Updating configuration creates a new generation and cannot silently alter an active run. Stale references fail closed. Deletion revokes live bindings and interrupts bound attempts; active OpenAI-compatible I/O observes cancellation/revocation and drops its request promptly. There is no automatic fallback or authority widening. Provider health is a bounded reachability/authentication/configured-model/response-shape observation only, not authority.
-
-Credentials never enter prompts, Worker history, observations, effect requests/evidence, status events, or normal DTOs. The model cannot select endpoint/model/configuration, and switching provider cannot change the `StepWorkDescriptor` or effect envelope. Environment-variable configuration exists only in an ignored development smoke path.
-
-The Task Provider screen is a local Host configuration client, not a provider or Worker authority surface. It can create, edit, delete, explicitly select, and run the bounded no-effect health probe for the existing OpenAI-compatible configuration. Its snapshot contains only provider id/generation/config digest, endpoint, model, timeout/token bounds, health/timestamps, and selected/stale state; it never returns a credential, encrypted row, resolved binding, revocation token, Worker handle, or provider response. Saving a new key sends it directly to the local Host command and clears the password input; editing without one preserves the encrypted key. The runtime section still exposes only known logical identities and availability/selection/readiness; selection asks the local Host service to discover and pin the executable privately. Once a selected runtime exists, production readiness creates the exact Execute process binding rather than requiring a test/acceptance caller to inject it.
-
-## Natural-v2 and PM
-
-The Natural-v1 proposal library was removed on 9 December 2026: nothing in the app called it, and its plans are refused as Natural-v2 candidates. Natural-v2 keeps its useful constraints—bounded structured output, strict validation, risk scanning, derived review text, and provider output as proposal-only—without inheriting Search-first, `selected_file`, two-device, or implicit two-party assumptions.
-
-`CandidateSemanticPlanV2` names only Core-provided aliases for Hosts, roots, routes, steps, and object flow. It supports generic roots, Search outputs, explicit dependencies, Transform, explicit Transfer, and Execute. A constrained local interpreter and an explicitly selected proposal provider receive the same bounded facts and produce the same schema.
-
-Core then:
-
-- rejects fabricated, stale, ambiguous, or unselected aliases;
-- revalidates the requester and every Host against the current Bridge;
-- revalidates exact local managed roots;
-- derives Search object identity and Transform N+1;
-- checks producer dependencies and exact location flow;
-- rejects implicit Host switching or model-invented movement;
-- calls the native-v2 Composer only to create an unapproved Draft.
-
-The review DTO exposes bounded topology, movements, and affected Hosts for presentation. Capability facts remain observations and cannot authorize execution or movement.
-
-## Native-v2 orchestration and completion
-
-The requester stores the Draft, approval, attempt, per-Host readiness/admission, and per-step status. The barrier is transport-neutral: remote participants use Room Control and the requester participant uses direct local actions against the same receiver state machine. After readiness/prepared commit, each Host runs only the next locally authored dependency-eligible step:
-
-- Search uses the existing bounded candidate/safe-file path and binds the exact declared output;
-- Transform/Execute invoke one Worker run and finish only through the Core result path;
-- Transfer uses the existing Layer 5 → Layer 3 → Layer 4 → Layer 1 encrypted transfer path.
-
-A Host returns a bounded correlated result only after local authoritative completion. The requester verifies the exact participant/Host/session/revision/dependencies and commits it once. Remote participants receive the commit through Room Control; the requester participant receives the same transition directly. Only then can a participant consider that predecessor complete. When the requester is the Transfer destination, the exact attempt/step/revision/hash/object revision/content digest/destination receipt is validated inside the authoritative requester transaction before the shared step commit becomes visible; remote destinations enforce the same receipt gate when accepting the commit.
-
-Bridge Device Check remains a fixed Generic Managed E2E self-check: explicit user intent creates one ordinary `Search @ requester → authored Transfer → Execute @ exact remote Host` revision and approval, then uses the same readiness, admission, Worker, EffectEnvelope, ExecutionWorld, and Core finalization. It is not the Native mature-Agent path or its roadmap gate. Missing selected provider, runtime, or ExecutionWorld facts are a preflight `BLOCKED`; its renderer-safe report mechanics are owned by [Layer 2](layer-2-device-intelligence.md).
-
-Transform finalization seals either one OutputSlot file generation or, for `output_selector: "."`, the complete tracked regular-file-set, then registers N+1 at the same Host. Execute records only its result digest. Provider/model/Worker output is always non-authoritative.
-
-## Lifecycle and recovery
-
-User cancellation marks requester and receiver attempt/dispatch state terminal, cancels an active Worker/provider request, terminates process worlds and transfers, revokes Core run authority, and rejects late completion. Requester-local cancellation follows the direct local action path. Disconnect/session replacement, provider revocation, Burn, shutdown, and restart use the same fail-closed principle. Restart restores no process-local run, local session binding, grant, world, provider binding, or Worker session.
-
-Successful Core completion cannot be converted back into cancellation during the small completion critical section, but a terminal global interruption rejects a later product result/continuation. Failed or cancelled steps never unlock dependencies. Duplicate and late remote completion is rejected by immutable/unique commit state.
-
-Distributed delivery failure remains unable to prove remote native-process termination across a partition. The existing card reopens one unresolved durable fact at a time and loads the next after resolution. Remote uncertainty offers Reconcile and Stop; `native_agent_outcome_unknown` is observed again after reconciliation so the card can see the updated durable fact. Recovery controls use the durable task/movement projection and the card loads that correlation before rendering Reconcile or Stop. A durable result Return offers Retry result Return without rerunning the Agent or resending its workspace. After requesting a source apply retry, the mounted card polls the same movement projection for up to 20 seconds, stopping early when it observes the next durable resolution. `conflict_recovery_required` offers Reveal result and Discard result. Consequence-side interrupted recovery offers Abandon recovery, which cancels only the movement authority and does not rewrite a Completed Agent task. A lost final outbound Transfer acknowledgement, or a sender-local item-status write failure after receiver `/finish` success, is treated as execution-ambiguous and retains source ownership. If workspace preparation was accepted but outbound Transfer still provably never finalized, the source records ordinary interruption and makes a best-effort authenticated cancellation of the receiver's queued preparation; cleanup delivery failure does not fabricate execution ambiguity. Transient route/session loss invalidates Bridge transport authority without interrupting a live Host-local native observer. A completed task with a durable exact snapshot remains retryable across restart; when a crash precedes snapshot capture, restart seals the result from the retained app-owned task workspace and makes only that Return retryable. Burn performs destructive Bridge-scoped cleanup. An unprovable apply journal leaves its canonical and hidden sibling trees untouched while the burned Bridge's envelope is removed; that ambiguity cannot make burned-room startup finalization permanently fatal. Native observer persistence updates an existing envelope only and cannot recreate one deleted by Burn. A received workspace is durably bound to its movement before the Agent starts; a later movement projection write failure cannot cause landing cleanup to delete a running Agent workspace.
 
 ## Current capability matrix
 
@@ -738,16 +554,9 @@ Distributed delivery failure remains unable to prove remote native-process termi
 | Deterministic native-v2 Draft/Review/approval/readiness/status/cancel backend and 2.0 lifecycle UI for an opened revision | Renderer-safe Draft discovery/origination, PM context, reviewed topology, and result projection |
 | Proposal-only local/provider Natural-v2 to an unapproved Draft | PM/provider selection and settings presentation |
 | Whole-Plan remote and local-Host readiness, prepare, attempt-bound admission, commit, and exact continuation | Headless Host execution |
-| Remote or local-Host Search and authored encrypted Transfer with exact receipt | Automatic topology repair for Generic Managed Plans |
-| Same-Host Resource Worker Transform; Host-selected runtime settings/resolution and exact Execute binding; local provider configuration/selection/health UI; contained Process on verified macOS; native Windows Managed Execute acceptance through the Codex-backed production path | Linux process world |
-| Execute through Core with no lineage when an exact process binding exists | Raw shell/terminal/process authority |
-| Durable generation-bound provider state, streaming adapter, and safe local configuration/health product surface | Provider marketplace, routing, fallback, or additional provider backends |
-| Bridge Device Check fixed Generic Managed E2E self-check through the ordinary native-v2 lifecycle | Its external-provider/API and packaged Mac ↔ Windows evidence remain Generic Managed subsystem limits |
-| Phase 5 Host network broker | Worker network tools or automatic task egress |
+| Remote or local-Host Search and authored encrypted Transfer with exact receipt | Automatic topology repair for file plans |
 | Cancellation/revocation/restart/Burn fail closed in state and Core authority; Bridge Burn purges only Bridge-bound Native Agent outer state and retained app-owned results | Guaranteed cross-partition native-process termination |
-| Bounded non-secret product/Worker status events and authoritative lifecycle presentation, including Native Agent reconciliation/Stop/Return repair | Result content projection or Native Agent history/task browsing, apart from the sessions a user attached to a conversation as Sources, read by its Agent |
-
-Subagents, Headless Host, Worker network, Developer Terminal conversion, task-specific patch/document engines, and task/command allowlists are absent from the Generic Managed Worker subsystem. Physical acceptance covers Workspace Movement, Return and Apply, and locked-screen Full Access. See [development](../development.md#automated-local-and-physical-evidence) for the evidence boundaries and the deterministic harness.
+| Bounded non-secret task status events and authoritative lifecycle presentation, including Native Agent reconciliation/Stop/Return repair | Result content projection or Native Agent history/task browsing, apart from the sessions a user attached to a conversation as Sources, read by its Agent |
 
 **Runs, Places and Sources** ([redesign](../research/continuity-redesign.md), 2026-12-09) replaced Agent collaboration, which never shipped and was removed. A *Place* is a folder where an Agent runs: on this device, or one another device shares. A *Run* is a turn this device's user starts there, in one of Maris's conversations (one Agent per folder). A *Source* is an earlier Claude Code or Codex session the user attached to a conversation so its Agent may read it. The receiving Agent decides what to read and how much. Maris provides authorised, read-only access and continuity; it writes no summary, briefing or digest, delivers no message, schedules nothing and coordinates nothing ([reference](../reference.md#runs-and-sources-facts)).
 

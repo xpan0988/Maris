@@ -1,6 +1,6 @@
 # Development, validation, and release
 
-This document describes how the current cross-device Agent execution substrate is built and validated. Architecture belongs in [architecture](architecture.md), native and managed contracts in [Layer 5](layers/layer-5-agent.md), Windows managed-backend semantics in [Windows managed execution](platform/windows-managed-execution.md), and concrete identifiers/configuration in [reference](reference.md).
+This document describes how the current cross-device Agent execution substrate is built and validated. Architecture belongs in [architecture](architecture.md), native Agent and file contracts in [Layer 5](layers/layer-5-agent.md), and concrete identifiers/configuration in [reference](reference.md).
 
 ## Setup and builds
 
@@ -9,7 +9,7 @@ npm install
 npm run tauri:dev
 ```
 
-Use `npm run tauri:dev-fast` only for local transfer-throughput work. Build the frontend with `npm run build`, a desktop package with `npm run tauri:build`, and a checked package with `npm run build:checked`. Linux release hosts use `npm run build:checked:linux`. Windows release hosts use `npm run build:checked:windows`; it checks the version, builds and stages the pinned Codex command-runner and setup sidecars through `tauri:build:windows`, applies their `externalBin` bundle configuration, builds the installers, and audits the bundle. Windows SemVer prereleases build NSIS; stable versions build NSIS and MSI.
+Use `npm run tauri:dev-fast` only for local transfer-throughput work. Build the frontend with `npm run build`, a desktop package with `npm run tauri:build`, and a checked package with `npm run build:checked`. Linux release hosts use `npm run build:checked:linux`. Windows release hosts use `npm run build:checked:windows`; it checks the version, builds the installers, and audits the bundle. Windows SemVer prereleases build NSIS; stable versions build NSIS and MSI.
 
 ## Validation stack
 
@@ -31,62 +31,6 @@ git diff --check
 ```
 
 Some Rust tests bind local TCP ports and open a PTY; a sandboxed shell must allow both or those tests fail with `Operation not permitted`. The Windows cross-check requires the GNU target and MinGW toolchain. It proves compilation, not native Windows confinement, safe-open behavior, machine setup, packaging, or physical E2E.
-
-Native Windows acceptance is five stop-on-failure scripts run from the repository root. Each run writes a self-contained log and safe sandbox diagnostics under the gitignored `artifacts/windows-acceptance/` directory and ends with a stable `PASTEY_ACCEPTANCE_STAGE_<N>_(PASS|FAIL|BLOCKED)` token. Exit codes are `0` for PASS, `1` when the intended stage ran and failed, and `2` when required product or Host state is absent.
-
-The stages accept the product installed as Maris (`Maris_<version>_x64-setup.exe`, Windows app name `Maris`, executable `pastey.exe` under `%LOCALAPPDATA%\Maris`). A Pastey installation left beside it is reported as `LEGACY_PASTEY_INSTALLED`, and a stage is BLOCKED while that Pastey is running, because both use the same data folder.
-
-1. In a normal, non-elevated PowerShell, build, package, and install the current production bundle:
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\scripts\windows-acceptance\stage-1-build-install.ps1
-   ```
-
-2. In an Administrator PowerShell opened under the same Windows user, run Host-owned sandbox setup:
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\scripts\windows-acceptance\stage-2-elevated-setup.ps1
-   ```
-
-3. Return to a normal PowerShell and run the packaged verifier:
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\scripts\windows-acceptance\stage-3-packaged-verifier.ps1
-   ```
-
-4. Run the exact ignored native Windows conformance test:
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\scripts\windows-acceptance\stage-4-native-conformance.ps1
-   ```
-
-5. Build the opt-in probe and run the exact production-path Managed Execute acceptance test:
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\scripts\windows-acceptance\stage-5-managed-execute.ps1
-   ```
-
-Stage 1 intentionally uses `npm ci` and the `npm run tauri:build:windows` production package/install path, so packaging failures are Stage 1 FAIL results rather than hidden workarounds. Stage 2 is the explicit elevated, Host-owned Codex sandbox setup; it never reads, copies, or prints `.sandbox-secrets/sandbox_users.json`. Stage 3 runs the installed packaged verifier. Stage 4 runs native conformance through the production backend. Stage 5 builds the opt-in Managed Execute probe and runs the exact ignored production-path Managed Execute test.
-
-A failed or unavailable verifier keeps managed Process execution unavailable. Windows semantics and limitations are in [Windows managed execution](platform/windows-managed-execution.md); source provenance and the upstream update procedure are in [`UPSTREAM.md`](../src-tauri/crates/windows-codex-sandbox/UPSTREAM.md). GNU cross-compilation is never a substitute for these native stages.
-
-### Windows v1 managed-execution acceptance baseline
-
-The native Windows v1 acceptance baseline has been physically demonstrated:
-
-```text
-Stage 1 PASS
-Stage 2 PASS
-Stage 3 PASS
-Stage 4 PASS
-Stage 5 PASS
-```
-
-Stage 5 proves the production Managed Execute path with an exact ManagedRevision Host read; a read-only world projection that coexists with that authorized Host read; exact executable identity; Windows Codex sandbox availability; authorized working-directory/resource projection; stdin delivery; bounded stdout/stderr capture; process exit observation; NoRawNetwork; Allowed process/resource evidence; Execute finalization with no lineage; and no unrestricted or unsandboxed fallback. This is the Windows v1 managed-execution acceptance baseline, not physical multi-Host proof.
-
-If native acceptance reports stale or missing sandbox credentials, or Win32 logon error `1326`, rerun Stage 2 elevated setup and then resume from the failing native stage. Never inspect `sandbox_users.json` to diagnose or recover that state.
-
-Windows v1 Stage 1–5 acceptance is complete. Future Windows work should be triggered by a product regression, an authority or fail-closed violation, an upstream Codex update, or a required product capability rather than speculative sandbox refactoring.
 
 ## Transfer and Layer 4 validation
 
@@ -116,11 +60,11 @@ cargo test --manifest-path src-tauri/Cargo.toml --bin pastey -- bridge_auth join
 
 ## Automated, local, and physical evidence
 
-- Rust and TypeScript tests cover deterministic composition, alias resolution, immutable correlation, whole-Plan readiness, replay, Worker/provider streaming, effect enforcement, Core results, exact Transfer receipt, cancellation/revocation races, restart, and Burn.
-- A local dual-instance run covers desktop wiring, current-session Room Control, ordinary Transfer, and protocol interaction on one machine. It does not prove independent physical Hosts, LAN failure behavior, native Windows, or a verified managed process world on another platform.
+- Rust and TypeScript tests cover deterministic composition, alias resolution, immutable correlation, whole-Plan readiness, replay, exact Transfer receipt, cancellation/revocation races, restart, and Burn.
+- A local dual-instance run covers desktop wiring, current-session Room Control, ordinary Transfer, and protocol interaction on one machine. It does not prove independent physical Hosts, LAN failure behavior, or native Windows.
 - Source-level Native Agent reliability and deterministic two-Host state validation are complete. The test-only pair harness uses two independent durable Host states; it does not exercise physical machines.
 - **2.0.0 release evidence.** The release owner reported packaged Mac ↔ Windows runs covering a Bridge across separate networks (home Wi-Fi and phone hotspot), remote Windows Codex from the Mac, Host identity and the secure session, unattended Full Access, connection and Agent recovery, and Developer Mode recovery. The per-step records are not in the repository. A separate Mac → Windows run found and inspected a Codex Desktop thread, refused to continue it while held, and continued it in place once the Codex clients were closed.
-- **Subsequent physical acceptance.** The maintainer confirmed end-to-end Native Workspace Movement, result Return and Apply, and Full Access while Windows is locked. There is no per-case record here to establish specific builds, directions, timings or failure-matrix results for those runs. Relay-only operation, sleep/wake and the full Generic Managed multi-Host path are outside these recorded results.
+- **Subsequent physical acceptance.** The maintainer confirmed end-to-end Native Workspace Movement, result Return and Apply, and Full Access while Windows is locked. There is no per-case record here to establish specific builds, directions, timings or failure-matrix results for those runs. Relay-only operation and sleep/wake are outside these recorded results.
 - **Local Claude Code Conversation.** On macOS, signed-in Claude Code 2.1.317 passed new and follow-up turns, Stop, and cleanup after Maris was killed, through the production start method and the built lifeline. The tests did not drive the packaged UI or IPC. A separate headless probe exercised interruption and cleanup with a real tool call. On Windows 11 with 2.1.319, signed-in adapter runs covered a new conversation and its follow-up, Stop with a real tool process, and process cleanup after Maris was killed. A debug app run also exercised the local flow and untrusted-workspace refusal through the real WebView and IPC; the folder picker and interactive trust prompt were not driven there. A paired Mac's view of a Windows Host with Claude Code enabled was not run in that record; local-only advertisement and admission are covered by the automated checks and Core's no-peer-protocol rule.
 - **Remote Claude Code (Mac → Windows).** Automated: the two-Host Room Control pair test (`windows_claude_code_runs_and_continues_for_the_mac_only_after_accept`, real room router on loopback, fixture Claude Code on the "Windows" Host) covers a new conversation and an existing-session continuation in a shared folder, each only after Accept and run once, Deny, a held session refused with nothing sent, and an unshared reference refused before Review; unit tests cover Full Access admission, share switches, marker, held/rival/concurrent-writer cases and option validation. Live on macOS with signed-in Claude Code 2.1.318 through the production lifecycle and lifeline: an existing session Maris did not create was continued in place with `--model haiku --effort low` (same session file, earlier context recalled, discovery then read `claude-haiku-5-5` / `low` where it read `claude-opus-5-5` / `medium` before), and a session held idle by another headless run was refused naming the holder with nothing written. The model and effort choice in an ordinary conversation (first turn and follow-ups) is covered by fixture tests and the two-Host test; its live check (`installed_claude_code_conversation_applies_a_chosen_model_and_effort_in_one_session`) has not passed yet: the installed CLI was signed out when it ran. Not yet run: any of this on Windows, signed in, and the packaged Mac ↔ Windows flow (see [Remote Claude Code physical acceptance](#remote-claude-code-physical-acceptance)).
 - **Native model picker and Codex model control.** Automated: catalog parsing, bounds, path redaction and option checks (`model_catalog::tests`); a Codex conversation with a chosen model and effort in one thread, a follow-up without a choice, an unlisted model and an unsupported effort refused before `turn/start`, and an effort judged against the reopened thread's model after a restart (`a_codex_conversation_runs_a_chosen_model_and_effort_in_its_own_thread`, scripted app-server); the same for continuing an existing thread (`a_chosen_model_and_effort_reach_the_same_thread_only_when_codex_lists_them`); the v1/v2 inputs carrying a choice only when made, and every applying capability advertising `pastey-native-session-options-v1`; the remote `models` answer, refused without Agent requests, with no path or Claude Code account data in it (`a_hosts_models_go_only_to_a_device_that_may_run_agents_there`); and the frontend picker wiring and effort filtering (`tests/frontendIntegration.test.ts`). Live on macOS with Codex 0.163.0 (`installed_codex_lists_its_models_and_runs_a_chosen_one_in_one_thread`, production adapter, not the packaged UI): `model/list` read through Maris's reader; a conversation begun with `gpt-6-astra` / `low` recorded both in its thread; a follow-up without a choice kept them and its context; an unlisted model was refused with the thread unchanged; after a restart the same thread took `medium`. Live with Claude Code 2.1.318 (`installed_claude_code_lists_its_models_and_a_listed_one_runs`): the catalog was read with no session written. Its second half, running a listed entry as `--model`, could not run: the CLI reported itself signed out. Not yet run: the picker in the packaged app, any of this on Windows, and a remote Mac ↔ Windows model choice on real devices.
@@ -317,9 +261,9 @@ The command updates `src-tauri/Cargo.toml`, `package.json`, `package-lock.json`,
 
 Focused release-tool checks run with `node --test tests/releaseTooling.test.mjs`; they use temporary fixtures for prerelease version synchronization and do not change the checkout or create tags.
 
-Pushing the tag triggers GitHub Actions installer builds for macOS Apple Silicon, Windows, and Linux x86_64. A SemVer prerelease tag produces a GitHub Pre-release and is not marked latest; a stable tag produces a normal release, published as soon as the first job uploads. When `.github/release-notes/<tag>.md` exists in the tagged commit, it becomes the release body; otherwise the body is empty. Windows prereleases require the sidecar-aware NSIS installer and do not require MSI; stable Windows releases require both NSIS and MSI. Artifact normalization requires the tag, packaged version, source artifact, and output filename to agree on the full version, including any prerelease suffix. The builds are not code-signed or notarized.
+Pushing the tag triggers GitHub Actions installer builds for macOS Apple Silicon, Windows, and Linux x86_64. A SemVer prerelease tag produces a GitHub Pre-release and is not marked latest; a stable tag produces a normal release, published as soon as the first job uploads. When `.github/release-notes/<tag>.md` exists in the tagged commit, it becomes the release body; otherwise the body is empty. Windows prereleases require the NSIS installer and do not require MSI; stable Windows releases require both NSIS and MSI. Artifact normalization requires the tag, packaged version, source artifact, and output filename to agree on the full version, including any prerelease suffix. The builds are not code-signed or notarized.
 
-Release history of the pipeline: beta.1 uploaded only its macOS DMG; beta.2 uploaded the DMG and the Windows NSIS installer. The Linux job has failed in its Rust check or test step on every release run since 1.9.1, so no Linux package has been published since then. 2.0.0 is the first release to build the Windows MSI with the Codex sandbox sidecars. Before pushing that tag, push the release commit alone (`git push origin main`), run `npm run build:checked:windows` from it on Windows to see both installers build, and only then push the tag (`git push origin v2.0.0`).
+Release history of the pipeline: beta.1 uploaded only its macOS DMG; beta.2 uploaded the DMG and the Windows NSIS installer. The Linux job has failed in its Rust check or test step on every release run since 1.9.1, so no Linux package has been published since then.
 
 Run the validation stack and packaged physical smoke appropriate to the release claim. Report the checks actually run for that release separately from earlier results.
 

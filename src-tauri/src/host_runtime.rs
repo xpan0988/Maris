@@ -12,23 +12,19 @@ use serde_json::Value;
 use crate::{
     bridge_plan, config,
     config::StoredConfig,
-    diagnostics, discovery, effect_authority,
+    diagnostics, discovery,
     error::AppResult,
-    execution_world, file_candidates,
+    file_candidates,
     host_admission::HostAdmissionService,
     host_identity::{
         HostExecutionFreshness, HostRef, HostSessionBinding, LocalExecutionFreshness,
         LocalRuntimeRef,
     },
     logging,
-    managed_execution::ManagedProcessWorldSpecV1,
-    managed_objects, managed_resources,
-    managed_runtime_config::ManagedRuntimeConfigServiceV1,
-    network_broker, peer_capabilities, room_control, storage,
+    managed_objects,
+    peer_capabilities, room_control, storage,
     storage::AppPaths,
     transfer, transfer_orchestration,
-    worker_harness::WorkerHarnessRunV1,
-    worker_provider_config::WorkerProviderConfigServiceV1,
 };
 
 /// A UI-independent notification emitted by Host/Core services.
@@ -143,21 +139,6 @@ pub struct HostRuntime {
         Mutex<crate::native_agent::sessions::remote::PendingSessionQueriesV1>,
     pub(crate) host_admission: HostAdmissionService,
     pub(crate) managed_objects: Mutex<managed_objects::ManagedObjectBindingService>,
-    /// Managed-effect contracts, control state, and evidence. No live
-    /// Plan dispatch is attached to this store.
-    pub(crate) effect_authority: Mutex<effect_authority::EffectAuthorityStateV1>,
-    /// Verified managed execution worlds. The service has no live Plan
-    /// attachment, and its platform adapters always deny raw network access.
-    pub(crate) execution_worlds: Arc<execution_world::ExecutionWorldServiceV1>,
-    /// Independent Host-owned network broker. It owns all managed
-    /// sockets and remains unreachable from live Plan dispatch.
-    pub(crate) network_broker: Arc<network_broker::NetworkBrokerServiceV1>,
-    /// Host-private managed handle resolver. It retains private paths
-    /// and copy-on-write overlays only in this process. Declaration after the
-    /// world controller preserves kill-before-root-removal drop ordering.
-    pub(crate) managed_resources: Mutex<managed_resources::ManagedResourceResolverV1>,
-    /// Native mature Agents are Host capabilities, outside managed Worker
-    /// execution and managed-object lifecycle.
     pub(crate) native_agents: Mutex<crate::native_agent::NativeAgentServiceV1>,
     /// This device's user's settings for the runs they start here, and what
     /// Maris tells them about those runs (`crate::runs`).
@@ -165,24 +146,6 @@ pub struct HostRuntime {
     /// Sessions attached to conversations here, and their tools' loopback
     /// endpoint (`crate::sources`). Never locks `native_agents` while held.
     pub(crate) sources: crate::sources::SourcesV1,
-    /// Process-local model cancellation state for the one-step Worker Harness.
-    /// It is not a Core grant or a durable authority record.
-    pub(crate) worker_harness_runs:
-        Mutex<HashMap<effect_authority::ManagedRunRefV1, WorkerHarnessRunV1>>,
-    /// Serializes terminal attempt cancellation/revocation against Core result
-    /// attachment so a late proposal cannot race a terminal lifecycle edge.
-    pub(crate) managed_completion_lock: Mutex<()>,
-    /// Host-private, process-local executable bindings for exact v2 steps.
-    /// Paths never enter Plan/provider/event state and restart clears them.
-    pub(crate) managed_worker_process_specs:
-        Mutex<HashMap<(String, String), ManagedProcessWorldSpecV1>>,
-    /// Durable Host-local allowlist/selection of logical managed runtime
-    /// identities. Exact executable paths and identities remain inside the
-    /// Host process and never enter Plan, protocol, or provider state.
-    pub(crate) managed_runtime_configs: ManagedRuntimeConfigServiceV1,
-    /// Durable Host control-plane configuration and process-local immutable
-    /// provider bindings. It is not Plan/effect/network authority.
-    pub(crate) worker_provider_configs: WorkerProviderConfigServiceV1,
     pub developer_terminal: crate::developer_terminal::DeveloperTerminalService,
     event_sink: Arc<dyn HostEventSink>,
     task_spawner: Arc<dyn RuntimeTaskSpawner>,
@@ -239,10 +202,6 @@ impl HostRuntime {
         task_spawner: Arc<dyn RuntimeTaskSpawner>,
     ) -> AppResult<Self> {
         let local_host_ref = HostRef::from_device_id(&config.device_id)?;
-        let managed_resource_root = paths.temp_dir.join("managed-execution-resources");
-        let worker_provider_configs =
-            WorkerProviderConfigServiceV1::new(paths.clone(), config::master_key(&config)?)?;
-        let managed_runtime_configs = ManagedRuntimeConfigServiceV1::new(paths.clone())?;
         Ok(Self {
             paths: paths.clone(),
             local_host_ref: local_host_ref.clone(),
@@ -292,22 +251,11 @@ impl HostRuntime {
             managed_objects: Mutex::new(managed_objects::ManagedObjectBindingService::new(
                 local_host_ref,
             )),
-            effect_authority: Mutex::new(effect_authority::EffectAuthorityStateV1::default()),
-            execution_worlds: Arc::new(execution_world::ExecutionWorldServiceV1::default()),
-            network_broker: Arc::new(network_broker::NetworkBrokerServiceV1::default()),
-            managed_resources: Mutex::new(managed_resources::ManagedResourceResolverV1::new(
-                managed_resource_root,
-            )),
             native_agents: Mutex::new(crate::native_agent::NativeAgentServiceV1::with_paths(
                 paths.clone(),
             )?),
             runs: crate::runs::RunsV1::with_paths(paths.clone())?,
             sources: crate::sources::SourcesV1::with_paths(paths.clone())?,
-            worker_harness_runs: Mutex::new(HashMap::new()),
-            managed_completion_lock: Mutex::new(()),
-            managed_worker_process_specs: Mutex::new(HashMap::new()),
-            managed_runtime_configs,
-            worker_provider_configs,
             developer_terminal: crate::developer_terminal::DeveloperTerminalService::default(),
             event_sink,
             task_spawner,
@@ -326,7 +274,6 @@ impl HostRuntime {
     }
 
     pub fn purge_room(&self, room_id: &str) {
-        let _completion_guard = self.managed_completion_lock.lock();
         // A cleared Room Control route invalidates the current session, but it
         // is not a Bridge Burn. Keep Native Agent's durable recovery envelope
         // and retained result material so a fresh session can reconcile it.
@@ -342,11 +289,10 @@ impl HostRuntime {
     /// The session of one peer of a Bridge ended, or its authority did,
     /// while the Bridge keeps other peers (Stage L3/L4): that peer's Native
     /// Agent session and its terminals end; the other peers' do not. The
-    /// managed path (Bridge Plan, Worker, effect authority) is Bridge-wide and
+    /// managed path (Bridge Plan and object bindings) is Bridge-wide and
     /// refused on a Bridge with several peers, so ending it here ends nothing
     /// another peer holds.
     pub fn purge_room_peer(&self, room_id: &str, peer_host_ref: &str) {
-        let _completion_guard = self.managed_completion_lock.lock();
         let _ = self
             .native_agents
             .lock()
@@ -363,24 +309,6 @@ impl HostRuntime {
             "bridge_revoked",
             crate::storage::now_ts(),
         );
-        crate::managed_worker_coordinator::interrupt_worker_attempts_for_bridge(
-            &self.paths,
-            room_id,
-            "bridge_revoked",
-        );
-        self.managed_worker_process_specs.lock().clear();
-        let mut worker_runs = self.worker_harness_runs.lock();
-        for record in worker_runs.values() {
-            if record.bridge_id() == room_id {
-                record.cancel();
-            }
-        }
-        worker_runs.retain(|_, record| record.bridge_id() != room_id);
-        drop(worker_runs);
-        self.execution_worlds.terminate_bridge(room_id);
-        self.network_broker.terminate_bridge(room_id);
-        self.effect_authority.lock().revoke_bridge(room_id);
-        self.managed_resources.lock().purge_bridge(room_id);
         self.managed_objects.lock().purge_bridge(room_id);
     }
 
@@ -388,91 +316,19 @@ impl HostRuntime {
         self.terminal_transfer_reasons.lock().clear();
     }
 
-    /// Phase 5 lifecycle coordinator seam used by the live v2 Worker path.
-    /// Termination is intentionally ordered before authority
-    /// revocation so an in-flight tree or brokered socket cannot survive
-    /// cancellation.
-    pub(crate) fn cancel_managed_run(
-        &self,
-        run_ref: &effect_authority::ManagedRunRefV1,
-    ) -> AppResult<()> {
-        self.cancel_worker_run(run_ref);
-        self.execution_worlds.terminate_run(run_ref);
-        self.network_broker.terminate_run(run_ref);
-        self.managed_resources.lock().purge_run(run_ref);
-        crate::managed_execution::interrupt_claim_for_run(&self.paths, run_ref);
-        self.effect_authority
-            .lock()
-            .cancel_run_or_confirm_terminal(run_ref)
-    }
-
-    #[allow(dead_code)] // Transport/session monitors and later UI adapters call this Host seam.
-    pub(crate) fn revoke_managed_session(&self, session_binding_ref: &str) {
-        let _completion_guard = self.managed_completion_lock.lock();
-        crate::native_v2_orchestration::interrupt_attempts_for_session(
-            &self.paths,
-            session_binding_ref,
-            "session_revoked",
-            crate::storage::now_ts(),
-        );
-        crate::managed_worker_coordinator::interrupt_worker_attempts_for_session(
-            &self.paths,
-            session_binding_ref,
-            "session_revoked",
-        );
-        self.managed_worker_process_specs.lock().clear();
-        self.cancel_worker_runs_for_session(session_binding_ref);
-        let mut run_refs = self
-            .execution_worlds
-            .run_refs_for_session(session_binding_ref);
-        let network_run_refs = self
-            .network_broker
-            .run_refs_for_session(session_binding_ref);
-        run_refs.extend(
-            self.effect_authority
-                .lock()
-                .run_refs_for_session(session_binding_ref),
-        );
-        self.execution_worlds.terminate_session(session_binding_ref);
-        self.network_broker.terminate_session(session_binding_ref);
-        let mut resources = self.managed_resources.lock();
-        for run_ref in run_refs {
-            resources.purge_run(&run_ref);
-        }
-        for run_ref in network_run_refs {
-            resources.purge_run(&run_ref);
-        }
-        drop(resources);
-        self.effect_authority
-            .lock()
-            .revoke_session(session_binding_ref);
-        crate::managed_execution::interrupt_claims_for_session(&self.paths, session_binding_ref);
-    }
-
     pub fn shutdown_all(&self) {
-        let _completion_guard = self.managed_completion_lock.lock();
         crate::native_v2_orchestration::interrupt_all_attempts(
             &self.paths,
             "host_shutdown",
             crate::storage::now_ts(),
         );
-        crate::managed_worker_coordinator::interrupt_all_worker_attempts(
-            &self.paths,
-            "host_shutdown",
-        );
-        self.managed_worker_process_specs.lock().clear();
-        self.cancel_all_worker_runs();
         let _ = self
             .bridge_plan_candidate_store
             .lock()
             .object_store
             .purge_all();
-        self.execution_worlds.terminate_all();
         self.native_agents.lock().shutdown();
-        self.network_broker.terminate_all();
         self.managed_objects.lock().purge_all();
-        self.effect_authority.lock().revoke_all();
-        self.managed_resources.lock().purge_all();
         self.developer_terminal.shutdown_all();
         if let Some(handle) = self.bridge_lifecycle_handle.lock().take() {
             let _ = handle.shutdown.send(());
@@ -493,43 +349,6 @@ impl HostRuntime {
         }
     }
 
-    pub(crate) fn register_worker_run(
-        &self,
-        run_ref: effect_authority::ManagedRunRefV1,
-        bridge_id: String,
-        session_binding_ref: String,
-    ) -> WorkerHarnessRunV1 {
-        let record = WorkerHarnessRunV1::new(bridge_id, session_binding_ref);
-        self.worker_harness_runs
-            .lock()
-            .insert(run_ref, record.clone());
-        record
-    }
-
-    pub(crate) fn unregister_worker_run(&self, run_ref: &effect_authority::ManagedRunRefV1) {
-        self.worker_harness_runs.lock().remove(run_ref);
-    }
-
-    fn cancel_worker_run(&self, run_ref: &effect_authority::ManagedRunRefV1) {
-        if let Some(record) = self.worker_harness_runs.lock().get(run_ref) {
-            record.cancel();
-        }
-    }
-
-    #[allow(dead_code)] // Used with the managed-session revocation seam above.
-    fn cancel_worker_runs_for_session(&self, session_binding_ref: &str) {
-        for record in self.worker_harness_runs.lock().values() {
-            if record.session_binding_ref() == session_binding_ref {
-                record.cancel();
-            }
-        }
-    }
-
-    fn cancel_all_worker_runs(&self) {
-        for record in self.worker_harness_runs.lock().values() {
-            record.cancel();
-        }
-    }
 }
 
 pub struct ActiveRoomServer {
@@ -1056,34 +875,6 @@ mod tests {
             runtime.local_host_ref,
             HostRef::from_device_id("test-device").unwrap()
         );
-    }
-
-    #[test]
-    fn burn_purges_worker_run_registry_after_cancellation() {
-        let root = std::env::temp_dir().join(format!(
-            "pastey-host-runtime-burn-worker-run-{}",
-            uuid::Uuid::new_v4()
-        ));
-        let paths = AppPaths::new(root.clone(), root.join("logs"));
-        paths.ensure_directories().unwrap();
-        storage::init_database(&paths).unwrap();
-        let runtime = HostRuntime::new(
-            paths.clone(),
-            test_config(),
-            Arc::new(RecordingEventSink::default()),
-            Arc::new(RecordingTaskSpawner::default()),
-        )
-        .unwrap();
-        let run_ref =
-            crate::effect_authority::ManagedRunRefV1::from_stored("burn-run".into()).unwrap();
-        let run =
-            runtime.register_worker_run(run_ref.clone(), "bridge".into(), "session-binding".into());
-
-        runtime.purge_room("bridge");
-
-        assert!(run.is_cancelled());
-        assert!(runtime.worker_harness_runs.lock().is_empty());
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

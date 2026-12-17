@@ -12,7 +12,6 @@ import {
   listRemoteNativeAgentCapabilities,
   listSeenPeerDevices,
   runBridgeDeviceDiagnostics,
-  runBridgeDeviceSelfCheck,
   trustPeerDevice,
   revokeTrustedDevice,
   type BridgeInternetStatus,
@@ -90,7 +89,7 @@ export function DeviceDetails({ room, hostRef, onClose, onOpenSettings }: {
     {section === "performance" ? <PerformanceSection room={room} hostRef={hostRef} name={name} connected={connected} linkBenchmark={link?.benchmark ?? null} /> : null}
     {section === "agents" ? <AgentsSection room={room} hostRef={hostRef} name={name} connected={connected} capabilities={node?.capabilities ?? []} /> : null}
     {section === "trust" ? <TrustSection room={room} name={name} seen={seen} myFingerprint={myFingerprint} onChanged={refreshTrust} onOpenSettings={onOpenSettings} /> : null}
-    {section === "advanced" ? <AdvancedSection room={room} hostRef={hostRef} name={name} connected={connected} /> : null}
+    {section === "advanced" ? <ControlChannelSection room={room} name={name} /> : null}
   </Dialog>;
 }
 
@@ -228,35 +227,6 @@ function TrustSection({ room, name, seen, myFingerprint, onChanged, onOpenSettin
   </div>;
 }
 
-/** The heavier, explicit managed self-check. */
-function AdvancedSection({ room, hostRef, name, connected }: { room: RoomInfo; hostRef: string; name: string; connected: boolean }) {
-  const [check, setCheck] = useState<{ result?: BridgeDeviceDiagnostics; unavailable?: boolean } | null>(null);
-  const inFlight = useRef(false);
-  async function runCheck() {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setCheck({});
-    try { setCheck({ result: await runBridgeDeviceSelfCheck(room.id, hostRef) }); }
-    catch { setCheck({ unavailable: true }); }
-    finally { inFlight.current = false; }
-  }
-  const loading = check !== null && !check.result && !check.unavailable;
-  return <div className="stack-lg">
-    <div className="row-wrap"><button type="button" className="btn" disabled={loading || !connected} onClick={() => void runCheck()}>{loading ? "Checking…" : check ? "Run again" : "Run managed self-check"}</button><span className="xsmall subtle spacer">Tests the connection, then runs a small managed Plan end to end on {name}. Use it to diagnose Plans.</span></div>
-    {check?.unavailable ? <Notice tone="warn">Diagnostics for {name} are temporarily unavailable.</Notice> : null}
-    <ControlChannelSection room={room} name={name} />
-    {check?.result ? <>
-      <DiagnosticGroup title="Managed readiness" facts={[
-        ["Provider", check.result.managedReadiness.provider],
-        ["Runtime", check.result.managedReadiness.runtime],
-        ["Execution world", check.result.managedReadiness.executionWorld],
-        ["Managed execution", check.result.managedReadiness.managedExecution],
-      ]} />
-      {check.result.managedE2e ? <div className="stack"><span className="subhead">Managed E2E self-check</span><dl className="facts"><dt>Result</dt><dd><Badge tone={check.result.managedE2e.outcome === "PASS" ? "ok" : check.result.managedE2e.outcome === "BLOCKED" ? "neutral" : "bad"}>{check.result.managedE2e.outcome}</Badge></dd>{check.result.managedE2e.coreTerminalState ? <><dt>Core terminal state</dt><dd>{check.result.managedE2e.coreTerminalState}</dd></> : null}{check.result.managedE2e.failureCode ? <><dt>Reason</dt><dd>{check.result.managedE2e.failureCode}</dd></> : null}</dl></div> : null}
-    </> : null}
-  </div>;
-}
-
 /** This Bridge's Room Control as this device sees it: what it accepted
  * and refused by kind, any backpressure now, what it could not deliver,
  * and the requests waiting for Accept here. Counts only; read on request. */
@@ -296,10 +266,9 @@ function DiagnosticGroup({ title, facts }: { title: string; facts: Array<[string
 }
 
 function diagnosticTone(state: DiagnosticState): Tone {
-  return state === "healthy" || state === "available" ? "ok" : state === "unavailable" ? "bad" : "neutral";
+  return state === "healthy" ? "ok" : state === "unavailable" ? "bad" : "neutral";
 }
 
-export function diagnosticStateLabel(state: DiagnosticState): string {
-  if (state === "not_configured") return "Not configured";
+function diagnosticStateLabel(state: DiagnosticState): string {
   return state.charAt(0).toUpperCase() + state.slice(1);
 }

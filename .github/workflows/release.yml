@@ -78,7 +78,7 @@ jobs:
         if: runner.os == 'macOS'
         run: npm run build:checked
 
-      - name: Build Windows installers with Codex sidecars and audit bundle contents
+      - name: Build Windows installers and audit bundle contents
         if: runner.os == 'Windows'
         run: npm run build:checked:windows
 

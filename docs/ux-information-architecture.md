@@ -86,7 +86,7 @@ Sidebar (device-wide)          Bridge (one pairing)                      Bridge 
                                                                            Burn this Bridge…
 
 Device Details (one device of a Bridge): Overview · Connection · Performance (Test connection) ·
-  Agents · Trust & permissions (both directions) · Advanced (managed self-check)
+  Agents · Trust & permissions (both directions) · Advanced (control channel)
 ```
 
 **Sources** live in the conversation they serve, not in the sidebar: a conversation on this device lists, above its composer, the earlier sessions its Agent may read, with Attach a session… and Detach. A conversation in a folder another device shares has the same strip; the permission stays on this device. A session's own view offers **Continue with…**, which opens a new conversation with that session attached, with the Agent and place the user picks: a folder on this device, or a folder a connected device shares for Agent requests (or under Full Access). It can stop this device's own running turn in the session first. The new conversation shows "Continues S1"; the original shows "Continued with … in …". A session on another device can be attached only where that device's share has **Agents may read sessions** on; the share dialog in Bridge details → Workspaces holds that switch. (The device-wide Collaborations route, built for Agent collaboration, was removed with it on 2026-12-09.)
@@ -105,7 +105,7 @@ Device-wide, in Settings:
 | This device | Identity and Replace key; device profile (Refresh); runtimes (Quick or Full check); local speed test (Maris pipeline or raw memory, 1, 5 or 15 s) |
 | Devices & trust | Trusted devices and the devices connected now (Trust… with a fingerprint check); paired devices (Forget) |
 | Permissions | What other devices may do here, across Bridges: Full Access (every device with it, Revoke; given in its Bridge), Shared workspaces (every share with Stop sharing; created and changed in its Bridge), Shared search folders |
-| Agents | Codex availability on this device (Check again); how approvals work; the Plan runtime and provider |
+| Agents | Codex availability on this device (Check again); how approvals work |
 | Advanced | Developer tools, transfer grouping, transfer window (takes effect with Developer tools), logs and last error |
 | About | Version, application data, updates |
 
@@ -117,7 +117,7 @@ Removed because the Host never reads it: "Burn defaults" (`auto_burn_after_downl
 |---|---|
 | This device's own facts and checks (identity, profile, runtimes, local speed test) | Settings → This device |
 | One Bridge's connection and actions (pairing, address, devices, shared workspaces both ways, what else it may do here, Burn) | Bridge details |
-| One device of a Bridge (session, measured link performance, what it runs, trust both ways, self-check) | Device Details |
+| One device of a Bridge (session, measured link performance, what it runs, trust both ways, control channel) | Device Details |
 | Long-lived trust and grants across Bridges | Settings → Devices & trust, Settings → Permissions |
 
 Measurements are shown only after they are taken, with what they exercised and when. "Test connection" measures Maris's pipeline over the Bridge in memory for about a second; the local speed test never touches the network. Maris keeps no history of real transfer throughput, so it shows none.

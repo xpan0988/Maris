@@ -118,17 +118,11 @@ pub struct DeviceCapabilities {
     pub updated_at: i64,
 }
 
-/// Renderer-safe state for one on-demand Host diagnostic fact. These states
-/// deliberately preserve the distinction between missing configuration,
-/// observed unavailability, and a fact that the current native seams cannot
-/// determine without a concrete Plan.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum DiagnosticState {
     Healthy,
-    Available,
     Unavailable,
-    NotConfigured,
     Unknown,
 }
 
@@ -141,15 +135,6 @@ pub struct BridgeConnectionDiagnostics {
     pub data_path: DiagnosticState,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct ManagedHostReadiness {
-    pub provider: DiagnosticState,
-    pub runtime: DiagnosticState,
-    pub execution_world: DiagnosticState,
-    pub managed_execution: DiagnosticState,
-}
-
 /// Thin, ephemeral composition of existing native diagnostics for one exact
 /// remote Host. It contains observations only and carries no route, key,
 /// session binding, approval, admission, or effect authority.
@@ -157,48 +142,8 @@ pub struct ManagedHostReadiness {
 #[serde(rename_all = "camelCase")]
 pub struct BridgeDeviceDiagnostics {
     pub connection: BridgeConnectionDiagnostics,
-    pub managed_readiness: ManagedHostReadiness,
     pub link_benchmark: Option<LinkBenchmarkResult>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub managed_e2e: Option<ManagedE2ESelfCheckReport>,
     pub checked_at: i64,
-}
-
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum ManagedE2ESelfCheckOutcome {
-    Pass,
-    Blocked,
-    Fail,
-}
-
-/// One explicit user-requested managed diagnostic. This is a bounded report of
-/// ordinary native-v2/Core facts, never an authority or a replayable command.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct ManagedE2ESelfCheckReport {
-    pub schema_version: String,
-    pub outcome: ManagedE2ESelfCheckOutcome,
-    pub checked_at: i64,
-    pub build_version: String,
-    pub build_commit: String,
-    pub bridge_id: String,
-    pub requester_host_ref: String,
-    pub remote_host_ref: String,
-    pub connection: BridgeConnectionDiagnostics,
-    pub managed_readiness: ManagedHostReadiness,
-    pub revision_id: Option<String>,
-    pub attempt_id: Option<String>,
-    pub search_committed: bool,
-    pub transfer_committed: bool,
-    pub transfer_content_digest: Option<String>,
-    pub transfer_destination_host_ref: Option<String>,
-    pub execute_committed: bool,
-    pub execute_result_digest: Option<String>,
-    pub execute_successor_lineage_count: u32,
-    pub core_terminal_state: Option<String>,
-    pub duration_millis: u64,
-    pub failure_code: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -323,7 +268,7 @@ mod tests {
     }
 
     #[test]
-    fn bridge_device_diagnostics_preserve_distinct_readiness_states() {
+    fn bridge_device_diagnostics_serialize_only_connection_facts() {
         let result = BridgeDeviceDiagnostics {
             connection: BridgeConnectionDiagnostics {
                 identity: DiagnosticState::Healthy,
@@ -331,20 +276,11 @@ mod tests {
                 control_channel: DiagnosticState::Healthy,
                 data_path: DiagnosticState::Unavailable,
             },
-            managed_readiness: ManagedHostReadiness {
-                provider: DiagnosticState::NotConfigured,
-                runtime: DiagnosticState::Unknown,
-                execution_world: DiagnosticState::Available,
-                managed_execution: DiagnosticState::NotConfigured,
-            },
             link_benchmark: None,
-            managed_e2e: None,
             checked_at: 1,
         };
 
         let json = serde_json::to_string(&result).unwrap();
-        assert!(json.contains("\"provider\":\"not_configured\""));
-        assert!(json.contains("\"runtime\":\"unknown\""));
         assert!(json.contains("\"dataPath\":\"unavailable\""));
         assert!(!json.contains("peerSession"));
         assert!(!json.contains("transport"));

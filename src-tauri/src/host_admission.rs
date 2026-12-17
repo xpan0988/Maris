@@ -1,11 +1,9 @@
-//! Host-local admission for exact approved managed work.
+//! Host-local admission for approved Bridge Plan file operations.
 //!
 //! Admission is deliberately downstream of requester approval and current
 //! session resolution, but upstream of any attempt/step grant or effect. It
 //! does not make Layer 4 identity, liveness, capability facts, or object
 //! presence authoritative.
-
-use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
@@ -110,59 +108,17 @@ pub struct HostAdmissionService {
     local_host_ref: HostRef,
 }
 
-/// Core-owned availability snapshot for native v2 managed semantics. This is
-/// deliberately not serializable and cannot be supplied by Layer 4, a Worker,
-/// the renderer, capability observations, or the Plan itself.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct ManagedPrimitiveAvailabilityV1 {
-    transform_hosts: BTreeSet<HostRef>,
-    execute_hosts: BTreeSet<HostRef>,
-}
-
-impl ManagedPrimitiveAvailabilityV1 {
-    pub(crate) fn unavailable() -> Self {
-        Self::default()
-    }
-
-    pub(crate) fn verified_attachment(host_ref: HostRef, transform: bool, execute: bool) -> Self {
-        Self {
-            transform_hosts: transform.then_some(host_ref.clone()).into_iter().collect(),
-            execute_hosts: execute.then_some(host_ref).into_iter().collect(),
-        }
-    }
-
-    pub(crate) fn supports(&self, revision: &PlanRevisionV2, step: &PlanStepV2) -> bool {
-        let host_ref = match step {
-            PlanStepV2::Transform { host, .. } | PlanStepV2::Execute { host, .. } => {
-                let Some(participant) = participant_for_ref(revision, host) else {
-                    return false;
-                };
-                &participant.host_ref
-            }
-            PlanStepV2::Search { .. } | PlanStepV2::Transfer { .. } => return true,
-        };
-        match step.operation() {
-            StepOperation::Search | StepOperation::Transfer => true,
-            StepOperation::Transform => self.transform_hosts.contains(host_ref),
-            StepOperation::Execute => self.execute_hosts.contains(host_ref),
-        }
-    }
-}
-
 impl HostAdmissionService {
     pub fn new(local_host_ref: HostRef) -> Self {
         Self { local_host_ref }
     }
 
-    /// Step 8 Core attachment. The availability value is process-local and
-    /// must be derived from verified Host enforcement, never protocol input.
-    pub(crate) fn evaluate_v2_with_availability(
+    pub(crate) fn evaluate_v2(
         &self,
         revision: &PlanRevisionV2,
         approval: &PlanApprovalV2,
         request: &HostAdmissionRequestV2,
         current_freshness: impl Into<HostExecutionFreshness>,
-        availability: ManagedPrimitiveAvailabilityV1,
         now: i64,
     ) -> AppResult<HostAdmissionDecision> {
         let current_freshness = current_freshness.into();
@@ -253,8 +209,6 @@ impl HostAdmissionService {
             ));
         }
 
-        // The sealed revision above is the whole-Plan semantic authority. This
-        // process-local snapshot proves availability only for work admitted here.
         let local_steps = revision
             .steps
             .iter()
@@ -268,7 +222,7 @@ impl HostAdmissionService {
         }
         if local_steps
             .iter()
-            .any(|step| !availability.supports(revision, step))
+            .any(|step| matches!(step, PlanStepV2::Execute { .. } | PlanStepV2::Transform { .. }))
         {
             return Ok(deny(
                 HostAdmissionDenialCode::UnsupportedOperation,
@@ -560,71 +514,14 @@ mod tests {
     }
 
     #[test]
-    fn heterogeneous_v2_hosts_admit_only_their_exact_managed_fragments() {
-        let fixture = v2_admission_fixture(false);
-        let transform_decision = HostAdmissionService::new(fixture.transform_host.clone())
-            .evaluate_v2_with_availability(
-                &fixture.revision,
-                &fixture.approval,
-                &fixture.transform_request,
-                &fixture.transform_binding,
-                ManagedPrimitiveAvailabilityV1::verified_attachment(
-                    fixture.transform_host.clone(),
-                    true,
-                    false,
-                ),
-                fixture.now,
-            )
-            .unwrap();
-        let transform_admission = transform_decision.admitted().unwrap();
-        assert_eq!(
-            transform_admission
-                .work
-                .iter()
-                .map(|item| item.operation.clone())
-                .collect::<Vec<_>>(),
-            vec![StepOperation::Transform, StepOperation::Transfer]
-        );
-
-        let execute_decision = HostAdmissionService::new(fixture.execute_host.clone())
-            .evaluate_v2_with_availability(
-                &fixture.revision,
-                &fixture.approval,
-                &fixture.execute_request,
-                &fixture.execute_binding,
-                ManagedPrimitiveAvailabilityV1::verified_attachment(
-                    fixture.execute_host.clone(),
-                    false,
-                    true,
-                ),
-                fixture.now,
-            )
-            .unwrap();
-        let execute_admission = execute_decision.admitted().unwrap();
-        assert_eq!(
-            execute_admission
-                .work
-                .iter()
-                .map(|item| item.operation.clone())
-                .collect::<Vec<_>>(),
-            vec![StepOperation::Transfer, StepOperation::Execute]
-        );
-    }
-
-    #[test]
-    fn v2_transform_host_rejects_missing_local_transform_availability() {
+    fn v2_transform_host_rejects_retired_transform() {
         let fixture = v2_admission_fixture(false);
         let decision = HostAdmissionService::new(fixture.transform_host.clone())
-            .evaluate_v2_with_availability(
+            .evaluate_v2(
                 &fixture.revision,
                 &fixture.approval,
                 &fixture.transform_request,
                 &fixture.transform_binding,
-                ManagedPrimitiveAvailabilityV1::verified_attachment(
-                    fixture.transform_host,
-                    false,
-                    true,
-                ),
                 fixture.now,
             )
             .unwrap();
@@ -635,42 +532,14 @@ mod tests {
     }
 
     #[test]
-    fn v2_execute_host_rejects_missing_local_execute_availability() {
+    fn v2_execute_host_rejects_retired_execute() {
         let fixture = v2_admission_fixture(false);
         let decision = HostAdmissionService::new(fixture.execute_host.clone())
-            .evaluate_v2_with_availability(
+            .evaluate_v2(
                 &fixture.revision,
                 &fixture.approval,
                 &fixture.execute_request,
                 &fixture.execute_binding,
-                ManagedPrimitiveAvailabilityV1::verified_attachment(
-                    fixture.execute_host,
-                    true,
-                    false,
-                ),
-                fixture.now,
-            )
-            .unwrap();
-        assert_eq!(
-            denial_code(decision),
-            HostAdmissionDenialCode::UnsupportedOperation
-        );
-    }
-
-    #[test]
-    fn another_hosts_v2_availability_cannot_satisfy_local_work() {
-        let fixture = v2_admission_fixture(false);
-        let decision = HostAdmissionService::new(fixture.transform_host.clone())
-            .evaluate_v2_with_availability(
-                &fixture.revision,
-                &fixture.approval,
-                &fixture.transform_request,
-                &fixture.transform_binding,
-                ManagedPrimitiveAvailabilityV1::verified_attachment(
-                    fixture.execute_host,
-                    true,
-                    true,
-                ),
                 fixture.now,
             )
             .unwrap();
@@ -686,16 +555,11 @@ mod tests {
         let mut substituted = fixture.transform_request.clone();
         substituted.participant_ref = fixture.execute_participant;
         let decision = HostAdmissionService::new(fixture.transform_host.clone())
-            .evaluate_v2_with_availability(
+            .evaluate_v2(
                 &fixture.revision,
                 &fixture.approval,
                 &substituted,
                 &fixture.transform_binding,
-                ManagedPrimitiveAvailabilityV1::verified_attachment(
-                    fixture.transform_host,
-                    true,
-                    true,
-                ),
                 fixture.now,
             )
             .unwrap();
@@ -706,12 +570,11 @@ mod tests {
     fn v2_search_transfer_fragment_needs_no_managed_primitive_availability() {
         let fixture = v2_admission_fixture(true);
         let decision = HostAdmissionService::new(fixture.transform_host)
-            .evaluate_v2_with_availability(
+            .evaluate_v2(
                 &fixture.revision,
                 &fixture.approval,
                 &fixture.transform_request,
                 &fixture.transform_binding,
-                ManagedPrimitiveAvailabilityV1::unavailable(),
                 fixture.now,
             )
             .unwrap();
@@ -729,35 +592,25 @@ mod tests {
 
     #[test]
     fn v2_admission_reference_is_attempt_bound() {
-        let fixture = v2_admission_fixture(false);
+        let fixture = v2_admission_fixture(true);
         let service = HostAdmissionService::new(fixture.transform_host.clone());
         let first = service
-            .evaluate_v2_with_availability(
+            .evaluate_v2(
                 &fixture.revision,
                 &fixture.approval,
                 &fixture.transform_request,
                 &fixture.transform_binding,
-                ManagedPrimitiveAvailabilityV1::verified_attachment(
-                    fixture.transform_host.clone(),
-                    true,
-                    true,
-                ),
                 fixture.now,
             )
             .unwrap();
         let mut substituted = fixture.transform_request.clone();
         substituted.attempt_id = "attempt-transform-substituted".into();
         let second = service
-            .evaluate_v2_with_availability(
+            .evaluate_v2(
                 &fixture.revision,
                 &fixture.approval,
                 &substituted,
                 &fixture.transform_binding,
-                ManagedPrimitiveAvailabilityV1::verified_attachment(
-                    fixture.transform_host,
-                    true,
-                    true,
-                ),
                 fixture.now,
             )
             .unwrap();

@@ -991,6 +991,12 @@ impl HostRuntime {
         if participant.host_ref != self.local_host_ref {
             return invalid("Native v2 readiness target does not match this Host.");
         }
+        // Pastey 2.0 can still request worker steps. Report a negative vote
+        // before resolving roots or routes, even for mixed plans.
+        if revision.steps.iter().any(|step| step.binds_participant(target)
+            && matches!(step, PlanStepV2::Transform { .. } | PlanStepV2::Execute { .. })) {
+            return Ok(LocalReadinessV1 { ready: false, code: Some("managed_platform_unavailable") });
+        }
         for root in &revision.roots {
             if &root.host == target
                 && self
@@ -1043,55 +1049,6 @@ impl HostRuntime {
                     }
                 }
                 _ => {}
-            }
-        }
-        let managed_here = revision.steps.iter().any(|step| {
-            matches!(
-                step,
-                PlanStepV2::Transform { .. } | PlanStepV2::Execute { .. }
-            ) && step_runs_on_host(revision, step, &self.local_host_ref)
-        });
-        if managed_here {
-            let runtime_ready = self
-                .resolve_and_bind_v2_managed_process_steps(revision)
-                .unwrap_or(false);
-            if revision.steps.iter().any(|step| {
-                matches!(step, PlanStepV2::Execute { .. })
-                    && step_runs_on_host(revision, step, &self.local_host_ref)
-            }) && !runtime_ready
-            {
-                return Ok(LocalReadinessV1 {
-                    ready: false,
-                    code: Some("managed_runtime_unavailable"),
-                });
-            }
-            let native_required = self.local_plan_requires_native_provider(revision);
-            let selection = if native_required {
-                match self.worker_provider_configs.selected_for_managed_workers() {
-                    Ok(selection) => Some(selection),
-                    Err(_) => {
-                        return Ok(LocalReadinessV1 {
-                            ready: false,
-                            code: Some("provider_unavailable"),
-                        })
-                    }
-                }
-            } else {
-                None
-            };
-            let availability =
-                self.managed_worker_plan_availability(revision, selection.as_ref())?;
-            if revision.steps.iter().any(|step| {
-                matches!(
-                    step,
-                    PlanStepV2::Transform { .. } | PlanStepV2::Execute { .. }
-                ) && step_runs_on_host(revision, step, &self.local_host_ref)
-                    && !availability.supports(revision, step)
-            }) {
-                return Ok(LocalReadinessV1 {
-                    ready: false,
-                    code: Some("managed_platform_unavailable"),
-                });
             }
         }
         Ok(LocalReadinessV1 {
@@ -1395,29 +1352,6 @@ pub(crate) fn accept_receiver_cancel(
     Ok(transfer_id)
 }
 
-/// Mirrors a terminal managed-Worker outcome into the coordinated receiver
-/// attempt. This does not complete a product step or notify the requester; it
-/// only prevents a locally failed/revoked receiver from remaining runnable if
-/// the failure notification cannot cross the current session.
-pub(crate) fn terminate_receiver_managed_attempt(
-    paths: &AppPaths,
-    attempt_id: &str,
-    terminal_state: &str,
-    code: &str,
-    now: i64,
-) -> AppResult<()> {
-    if !matches!(terminal_state, "failed" | "interrupted" | "cancelled") {
-        return invalid("Native v2 managed receiver terminal state is invalid.");
-    }
-    text(code, "managed receiver failure code")?;
-    connection(paths)?.execute(
-        "UPDATE native_v2_receiver_attempts SET state = ?2, failure_code = ?3,
-         updated_at = ?4 WHERE attempt_id = ?1 AND state IN ('prepared','running')",
-        params![attempt_id, terminal_state, code, now],
-    )?;
-    Ok(())
-}
-
 pub(crate) fn receiver_attempt_binding(
     paths: &AppPaths,
     attempt_id: &str,
@@ -1709,13 +1643,8 @@ async fn drive_receiver_attempt(
             return;
         }
         match step {
-            PlanStepV2::Transform { .. } | PlanStepV2::Execute { .. } => {
-                runtime.drive_live_v2_attempt(attempt_id, captured);
-            }
+            PlanStepV2::Transform { .. } | PlanStepV2::Execute { .. } => return,
             PlanStepV2::Search { .. } | PlanStepV2::Transfer { .. } => {
-                // External authored primitives attach below. Keeping the
-                // dispatch here centralized prevents the Worker from owning
-                // continuation even while those adapters are running.
                 let _ = execute_external_step(runtime, attempt_id, captured, step.clone()).await;
             }
         }
@@ -2365,94 +2294,6 @@ pub(crate) fn accept_requester_step_failure(
         }
     }
     terminate_requester_attempt(runtime, &failure.attempt_id, "failed", &failure.code, now)
-}
-
-pub(crate) fn managed_step_result(
-    runtime: &HostRuntime,
-    attempt_id: &str,
-    step: &PlanStepV2,
-    now: i64,
-) -> AppResult<HostStepResultV1> {
-    let (revision, approval) = load_receiver_attempt(&runtime.paths, attempt_id)?;
-    if !step_runs_on_host(&revision, step, &runtime.local_host_ref) {
-        return invalid("Managed native v2 result was produced at the wrong Host.");
-    }
-    let participant = revision
-        .participants
-        .as_slice()
-        .iter()
-        .find(|participant| participant.host_ref == runtime.local_host_ref)
-        .ok_or_else(|| AppError::InvalidInput("Managed result participant is unavailable.".into()))?
-        .participant_ref
-        .clone();
-    let conn = connection(&runtime.paths)?;
-    match step {
-        PlanStepV2::Transform { output, .. } => {
-            let row = conn
-                .query_row(
-                    "SELECT r.logical_object_id, r.output_revision, r.content_digest
-                     FROM bridge_plan_v2_transform_results r
-                     JOIN bridge_plan_v2_managed_step_claims c
-                       ON c.attempt_id = r.attempt_id AND c.step_id = r.step_id
-                     WHERE r.attempt_id = ?1 AND r.step_id = ?2 AND c.state = 'completed'",
-                    params![attempt_id, step.id()],
-                    |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, u64>(1)?,
-                            row.get::<_, String>(2)?,
-                        ))
-                    },
-                )
-                .optional()?
-                .ok_or_else(|| {
-                    AppError::InvalidInput("Core Transform result is unavailable.".into())
-                })?;
-            if row.0 != output.logical_object_id || row.1 != output.revision {
-                return invalid("Core Transform result does not match the authored output.");
-            }
-            build_host_step_result(
-                &revision,
-                &approval,
-                attempt_id,
-                step,
-                participant,
-                runtime.local_host_ref.clone(),
-                Some(output.clone()),
-                Some(row.2),
-                None,
-                now,
-            )
-        }
-        PlanStepV2::Execute { .. } => {
-            let digest = conn
-                .query_row(
-                    "SELECT r.result_digest FROM bridge_plan_v2_execute_results r
-                     JOIN bridge_plan_v2_managed_step_claims c
-                       ON c.attempt_id = r.attempt_id AND c.step_id = r.step_id
-                     WHERE r.attempt_id = ?1 AND r.step_id = ?2 AND c.state = 'completed'",
-                    params![attempt_id, step.id()],
-                    |row| row.get::<_, String>(0),
-                )
-                .optional()?
-                .ok_or_else(|| {
-                    AppError::InvalidInput("Core Execute result is unavailable.".into())
-                })?;
-            build_host_step_result(
-                &revision,
-                &approval,
-                attempt_id,
-                step,
-                participant,
-                runtime.local_host_ref.clone(),
-                None,
-                None,
-                Some(digest),
-                now,
-            )
-        }
-        _ => invalid("Only managed steps have Core managed results."),
-    }
 }
 
 fn reserve_external_dispatch(
@@ -3985,12 +3826,9 @@ async fn dispatch_native_v2_actions(
                     &freshness.bridge_id,
                 )?;
                 freshness.validate_current(&current, now)?;
-                let decision = runtime.accept_local_live_v2_managed_attempt_deferred(
-                    start.clone(),
-                    freshness.clone(),
-                    current,
-                    now,
-                )?;
+                let decision = crate::bridge_plan_v2::BridgePlanV2Store::new(&runtime.paths)
+                    .accept_attempt_start_with_freshness(&start, &HostExecutionFreshness::Local(freshness.clone()),
+                    &HostExecutionFreshness::Local(current), &runtime.host_admission, now)?;
                 let crate::bridge_plan_v2::AttemptStartDecisionV2::Accepted(accepted) = decision
                 else {
                     return invalid("Local Host admission denied.");
@@ -4041,7 +3879,6 @@ async fn dispatch_native_v2_actions(
                     }
                     Err(error) => return Err(error),
                 };
-                let _ = runtime.cancel_live_v2_managed_attempt(&cancel.attempt_id, now);
                 if let Some(transfer_id) = transfer_id {
                     let _ = crate::transfer::cancel_transfer(
                         runtime.clone(),
@@ -4983,16 +4820,9 @@ mod tests {
         host_runtime::{
             ActiveRoomServer, HostEvent, HostEventSink, RuntimeTask, RuntimeTaskSpawner,
         },
-        managed_objects::{HostArtifactAcquisition, ManagedObjectAcquisitionKind},
         models::{BridgePeerJoinMethod, BridgePeerLiveness, LocalRole, StoredBridgePeerEndpoint},
         storage,
-        worker_harness::{
-            WorkerProviderCancellationV1, WorkerProviderErrorV1, WorkerProviderResponseV1,
-            WorkerProviderTurnV1, WorkerProviderV1, WorkerResourceAliasV1, WorkerToolCallV1,
-        },
-        worker_provider_config::{WorkerProviderConfigWriteV1, WorkerProviderSelectionV1},
     };
-    use base64::Engine as _;
 
     const NOW: i64 = 10_000;
 
@@ -5566,194 +5396,6 @@ mod tests {
         assert!(materialize_native_v2_remote_event(&runtime, &intent).is_err());
     }
 
-    struct RequesterLocalTransformFixture {
-        paths: AppPaths,
-        runtime: Arc<HostRuntime>,
-        revision: PlanRevisionV2,
-        binding: HostExecutionFreshness,
-        attempt_id: String,
-    }
-
-    struct RequesterLocalTransformProvider {
-        responses: VecDeque<WorkerProviderResponseV1>,
-    }
-
-    impl RequesterLocalTransformProvider {
-        fn exact_revision_two() -> Self {
-            Self {
-                responses: VecDeque::from([
-                    WorkerProviderResponseV1::ToolCall {
-                        call: WorkerToolCallV1::Read {
-                            resource: WorkerResourceAliasV1::Input,
-                            relative_selector: ".".into(),
-                        },
-                    },
-                    WorkerProviderResponseV1::ToolCall {
-                        call: WorkerToolCallV1::Create {
-                            relative_selector: "result.txt".into(),
-                            content_base64: base64::engine::general_purpose::STANDARD
-                                .encode(b"revision two"),
-                        },
-                    },
-                    WorkerProviderResponseV1::Final {
-                        output_selector: "result.txt".into(),
-                        display_name: "result.txt".into(),
-                        media_type: "text/plain".into(),
-                    },
-                ]),
-            }
-        }
-    }
-
-    impl WorkerProviderV1 for RequesterLocalTransformProvider {
-        fn next_turn(
-            &mut self,
-            _request: crate::worker_harness::WorkerProviderRequestV1,
-            _cancellation: &WorkerProviderCancellationV1,
-        ) -> Result<WorkerProviderTurnV1, WorkerProviderErrorV1> {
-            Ok(WorkerProviderTurnV1::scripted(
-                self.responses
-                    .pop_front()
-                    .expect("requester-local Transform provider response"),
-            ))
-        }
-    }
-
-    async fn requester_local_transform_fixture(
-        label: &str,
-        include_successor: bool,
-    ) -> RequesterLocalTransformFixture {
-        let paths = paths(label);
-        let now = storage::now_ts();
-        connection(&paths)
-            .unwrap()
-            .execute(
-                "UPDATE rooms SET expires_at = ?2 WHERE id = ?1",
-                params!["bridge-native-v2", now + 3_600],
-            )
-            .unwrap();
-        let runtime = requester_runtime(paths.clone(), "requester-local-transform");
-        let requester = runtime.local_host_ref.clone();
-        let artifact_root = paths.app_data_dir.join("transform-input");
-        std::fs::create_dir_all(&artifact_root).unwrap();
-        let artifact = artifact_root.join("input.txt");
-        std::fs::write(&artifact, b"revision one").unwrap();
-        let acquisition = runtime
-            .managed_objects
-            .lock()
-            .acquire_new(
-                HostArtifactAcquisition {
-                    kind: ManagedObjectAcquisitionKind::LocalSelection,
-                    source_ref: "requester-local-transform-input".into(),
-                    bridge_id: Some("bridge-native-v2".into()),
-                    path: artifact,
-                    scope_root: artifact_root,
-                    display_name: "input.txt".into(),
-                    media_type: "text/plain".into(),
-                    expires_at: now + 3_000,
-                    app_owned_temporary: false,
-                },
-                now,
-            )
-            .unwrap();
-        let input = NativeV2ObjectRevisionDtoV1 {
-            logical_object_id: acquisition.object.logical_object_id,
-            revision: acquisition.object.revision,
-        };
-        let output = NativeV2ObjectRevisionDtoV1 {
-            logical_object_id: input.logical_object_id.clone(),
-            revision: input.revision + 1,
-        };
-        let mut steps = vec![NativeV2StepDraftV1::Transform {
-            step_id: "transform-requester".into(),
-            depends_on: Vec::new(),
-            host_ref: requester.as_str().into(),
-            input: input.clone(),
-            output: output.clone(),
-            modification_intent: "Produce the exact approved next revision.".into(),
-        }];
-        if include_successor {
-            steps.push(NativeV2StepDraftV1::Transform {
-                step_id: "transform-successor".into(),
-                depends_on: vec!["transform-requester".into()],
-                host_ref: requester.as_str().into(),
-                input: output.clone(),
-                output: NativeV2ObjectRevisionDtoV1 {
-                    logical_object_id: output.logical_object_id.clone(),
-                    revision: output.revision + 1,
-                },
-                modification_intent: "Produce the second approved revision.".into(),
-            });
-        }
-        let revision = compose_revision(NativeV2ComposeRequestV1 {
-            plan_id: "requester-local-transform-plan".into(),
-            revision_id: "requester-local-transform-revision".into(),
-            revision_number: 1,
-            bridge_id: "bridge-native-v2".into(),
-            requester_host_ref: requester.as_str().into(),
-            participant_host_refs: vec![requester.as_str().into()],
-            roots: vec![NativeV2RootDraftV1 {
-                root_id: "transform-input".into(),
-                object: input,
-                host_ref: requester.as_str().into(),
-            }],
-            original_user_goal: "Transform the requester-local artifact.".into(),
-            expected_outcome: "Core finalizes the exact next revision.".into(),
-            steps,
-        })
-        .unwrap();
-        let metadata = runtime
-            .worker_provider_configs
-            .create(WorkerProviderConfigWriteV1 {
-                provider_id: "requester-local-test-provider".into(),
-                base_url: "https://provider.example.test/v1".into(),
-                model: "model-a".into(),
-                api_key: "test-secret".into(),
-                timeout_millis: 10_000,
-                max_output_tokens: 512,
-            })
-            .unwrap();
-        runtime
-            .worker_provider_configs
-            .select_for_managed_workers(&WorkerProviderSelectionV1 {
-                config_ref: metadata.config_ref,
-                model: metadata.model,
-            })
-            .unwrap();
-        let store = NativeV2ProductStore::new(&paths);
-        store.create_draft(&revision, &requester, now).unwrap();
-        store
-            .approve(
-                &revision.revision_id,
-                "approval-requester-local-transform",
-                now + 600,
-                now,
-            )
-            .unwrap();
-        let attempt_id = "attempt-requester-local-transform".to_string();
-        let started = runtime
-            .start_native_v2_product_attempt(
-                "approval-requester-local-transform",
-                &attempt_id,
-                now + 600,
-                now,
-            )
-            .await
-            .unwrap();
-        assert_eq!(started.state, NativeV2ProductStateV1::Running);
-        let binding = receiver_attempt_binding(&paths, &attempt_id)
-            .unwrap()
-            .unwrap();
-        assert!(matches!(&binding, HostExecutionFreshness::Local(_)));
-        RequesterLocalTransformFixture {
-            paths,
-            runtime,
-            revision,
-            binding,
-            attempt_id,
-        }
-    }
-
     fn seed_running_product(paths: &AppPaths, revision: &PlanRevisionV2) {
         let store = NativeV2ProductStore::new(paths);
         let requester = crate::bridge_plan_v2::requester_host(revision).unwrap();
@@ -5878,6 +5520,20 @@ mod tests {
         tx.commit().unwrap();
         assert_eq!(state("transfer-b-c"), "eligible");
         assert_eq!(state("execute-c"), "pending");
+    }
+
+    #[tokio::test]
+    async fn pastey_2_worker_steps_receive_an_explicit_negative_readiness_vote() {
+        let revision = compose_revision(compose([&host("a"), &host("b"), &host("c")])).unwrap();
+        for device in ["b", "c"] {
+            let paths = paths("legacy-worker-readiness");
+            let runtime = requester_runtime(paths.clone(), device);
+            let target = PlanParticipantRef::for_host(&revision.plan_id, &runtime.local_host_ref).unwrap();
+            let vote = runtime.native_v2_local_readiness(&revision, &target, NOW).await.unwrap();
+            assert!(!vote.ready);
+            assert_eq!(vote.code, Some("managed_platform_unavailable"));
+            let _ = std::fs::remove_dir_all(paths.app_data_dir);
+        }
     }
 
     #[test]
@@ -6095,73 +5751,6 @@ mod tests {
     }
 
     #[test]
-    fn managed_failure_or_revocation_makes_the_coordinated_receiver_terminal() {
-        let paths = paths("native-v2-managed-receiver-terminal");
-        let local = host("b");
-        let requester = host("a");
-        let binding = crate::host_identity::HostSessionBinding::new(
-            "bridge-native-v2",
-            local,
-            requester,
-            "session-b",
-            "session-a",
-            "peer-a",
-            NOW + 1_000,
-        )
-        .unwrap();
-        connection(&paths)
-            .unwrap()
-            .execute(
-                "INSERT INTO native_v2_receiver_attempts
-                 (attempt_id, revision_id, revision_hash, approval_id,
-                  requester_participant_ref, target_participant_ref,
-                  session_binding_ref, session_binding_json, state, failure_code,
-                  expires_at, created_at, updated_at)
-                 VALUES ('attempt-revoked', 'revision-native-v2', 'hash-native-v2',
-                         'approval-native-v2', 'participant-a', 'participant-b', ?1, ?2,
-                         'running', NULL, ?3, ?4, ?4)",
-                params![
-                    binding.binding_ref,
-                    serde_json::to_string(&binding).unwrap(),
-                    NOW + 1_000,
-                    NOW
-                ],
-            )
-            .unwrap();
-
-        terminate_receiver_managed_attempt(
-            &paths,
-            "attempt-revoked",
-            "interrupted",
-            "provider_revoked",
-            NOW + 1,
-        )
-        .unwrap();
-        let row: (String, String) = connection(&paths)
-            .unwrap()
-            .query_row(
-                "SELECT state, failure_code FROM native_v2_receiver_attempts
-                 WHERE attempt_id = 'attempt-revoked'",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(row, ("interrupted".into(), "provider_revoked".into()));
-        assert_eq!(
-            receiver_attempt_binding(&paths, "attempt-revoked").unwrap(),
-            Some(binding.into())
-        );
-        assert!(terminate_receiver_managed_attempt(
-            &paths,
-            "attempt-revoked",
-            "completed",
-            "provider_revoked",
-            NOW + 2,
-        )
-        .is_err());
-    }
-
-    #[test]
     fn search_transfer_only_plan_has_no_provider_or_implicit_managed_step() {
         let a = host("a");
         let b = host("b");
@@ -6373,171 +5962,6 @@ mod tests {
         assert_eq!(receiver_state, "completed");
         assert_eq!(protocol_replay_claims, 0);
         let _ = std::fs::remove_dir_all(paths.app_data_dir);
-    }
-
-    #[tokio::test]
-    async fn requester_local_live_transform_finalizes_exact_n_plus_one_and_commits() {
-        let fixture =
-            requester_local_transform_fixture("native-v2-requester-local-live-transform", false)
-                .await;
-        let mut provider = RequesterLocalTransformProvider::exact_revision_two();
-        let operation = fixture
-            .runtime
-            .dispatch_next_v2_managed_with_provider(
-                &fixture.attempt_id,
-                fixture.binding.clone(),
-                &mut provider,
-                storage::now_ts(),
-            )
-            .unwrap();
-        assert_eq!(operation, StepOperation::Transform);
-        assert!(provider.responses.is_empty());
-
-        let result = managed_step_result(
-            &fixture.runtime,
-            &fixture.attempt_id,
-            &fixture.revision.steps[0],
-            storage::now_ts(),
-        )
-        .unwrap();
-        let output = result.object.as_ref().expect("Transform output");
-        let PlanStepV2::Transform {
-            input,
-            output: authored_output,
-            ..
-        } = &fixture.revision.steps[0]
-        else {
-            panic!("expected Transform");
-        };
-        assert_eq!(output, authored_output);
-        assert_eq!(output.logical_object_id, input.logical_object_id);
-        assert_eq!(output.revision, input.revision + 1);
-
-        submit_coordinated_step_result(fixture.runtime.clone(), fixture.binding.clone(), result)
-            .await
-            .unwrap();
-        let status = NativeV2ProductStore::new(&fixture.paths)
-            .status_for_revision(&fixture.revision.revision_id)
-            .unwrap();
-        assert_eq!(status.state, NativeV2ProductStateV1::Completed);
-        assert_eq!(status.completed_steps, 1);
-        let conn = connection(&fixture.paths).unwrap();
-        let transform_results: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM bridge_plan_v2_transform_results
-                 WHERE attempt_id = ?1 AND step_id = 'transform-requester'
-                   AND logical_object_id = ?2 AND output_revision = ?3",
-                params![
-                    fixture.attempt_id,
-                    authored_output.logical_object_id,
-                    authored_output.revision
-                ],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let commits: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM native_v2_step_commits
-                 WHERE attempt_id = ?1 AND step_id = 'transform-requester'",
-                [&fixture.attempt_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(transform_results, 1);
-        assert_eq!(commits, 1);
-        drop(conn);
-        let _ = std::fs::remove_dir_all(fixture.paths.app_data_dir);
-    }
-
-    #[tokio::test]
-    async fn requester_local_restarted_session_cannot_finalize_or_unlock_successor() {
-        let fixture =
-            requester_local_transform_fixture("native-v2-requester-local-stale-transform", true)
-                .await;
-        let restarted = requester_runtime(fixture.paths.clone(), "requester-local-transform");
-        let current =
-            crate::host_runtime::current_host_execution_freshness(&restarted, &fixture.binding)
-                .unwrap();
-        assert_ne!(current.authority_ref(), fixture.binding.authority_ref());
-        let mut provider = RequesterLocalTransformProvider::exact_revision_two();
-        let error = restarted
-            .dispatch_next_v2_managed_with_provider(
-                &fixture.attempt_id,
-                fixture.binding.clone(),
-                &mut provider,
-                storage::now_ts(),
-            )
-            .unwrap_err();
-        assert!(error.to_string().contains("runtime"));
-        assert_eq!(provider.responses.len(), 3);
-
-        let conn = connection(&fixture.paths).unwrap();
-        let transform_results: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM bridge_plan_v2_transform_results
-                 WHERE attempt_id = ?1",
-                [&fixture.attempt_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let commits: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM native_v2_step_commits WHERE attempt_id = ?1",
-                [&fixture.attempt_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let successor_state: String = conn
-            .query_row(
-                "SELECT state FROM native_v2_product_steps
-                 WHERE attempt_id = ?1 AND step_id = 'transform-successor'",
-                [&fixture.attempt_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(transform_results, 0);
-        assert_eq!(commits, 0);
-        assert_eq!(successor_state, "pending");
-        drop(conn);
-        let _ = std::fs::remove_dir_all(fixture.paths.app_data_dir);
-    }
-
-    #[tokio::test]
-    async fn cancellation_prevents_late_local_transform_success() {
-        let fixture =
-            requester_local_transform_fixture("native-v2-local-cancelled-transform", false).await;
-        let cancelled = fixture
-            .runtime
-            .cancel_native_v2_product_attempt(&fixture.attempt_id, storage::now_ts())
-            .await
-            .unwrap();
-        assert_eq!(cancelled.state, NativeV2ProductStateV1::Cancelled);
-
-        let mut provider = RequesterLocalTransformProvider::exact_revision_two();
-        assert!(fixture
-            .runtime
-            .dispatch_next_v2_managed_with_provider(
-                &fixture.attempt_id,
-                fixture.binding,
-                &mut provider,
-                storage::now_ts(),
-            )
-            .is_err());
-        assert_eq!(provider.responses.len(), 3);
-
-        let conn = connection(&fixture.paths).unwrap();
-        for table in ["bridge_plan_v2_transform_results", "native_v2_step_commits"] {
-            let count: i64 = conn
-                .query_row(
-                    &format!("SELECT COUNT(*) FROM {table} WHERE attempt_id = ?1"),
-                    [&fixture.attempt_id],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            assert_eq!(count, 0, "{table} must remain empty after cancellation");
-        }
-        drop(conn);
-        let _ = std::fs::remove_dir_all(fixture.paths.app_data_dir);
     }
 
     #[test]

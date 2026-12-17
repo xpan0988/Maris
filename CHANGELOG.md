@@ -6,9 +6,13 @@ The current development changes belong in `Unreleased`. Each release archives th
 
 ## Unreleased
 
+### Removed
+
+- Settings no longer offers a worker provider or managed Execute runtime. Device Details keeps connection checks and drops the managed Plan self-check. Codex and Claude Code use their own execution environments.
+
 ### Renamed: Pastey is now Maris
 
-- **The product is called Maris.** Pastey's name came from its first feature, pasting across devices, and no longer fits. Maris comes from the Maris Piper potato, and is also Latin for "of the sea". Apart from refusing to start beside Pastey (below), only the name changes; behavior does not. The app, the installers (`maris_<version>_*`), the window, tray, screens, messages and documentation say Maris, and so does the text Agents read in managed steps and in the note naming a conversation's Sources. Internally the codename stays `pastey`: see [architecture](docs/architecture.md#product-name-and-internal-codename).
+- **The product is called Maris.** Pastey's name came from its first feature, pasting across devices, and no longer fits. Maris comes from the Maris Piper potato, and is also Latin for "of the sea". Apart from refusing to start beside Pastey (below), only the name changes; behavior does not. The app, the installers (`maris_<version>_*`), the window, tray, screens, messages and documentation say Maris, and so does the text Agents read in the note naming a conversation's Sources. Internally the codename stays `pastey`: see [architecture](docs/architecture.md#product-name-and-internal-codename).
 - **Your data, pairings and permissions carry over.** The bundle identifier (`dev.localfirst.pastey`) is unchanged, so Maris opens Pastey's data folder with its Bridges, paired devices, Full Access grants and settings as they were. Logs stay in `pastey/logs` (`~/Library/Application Support/pastey/logs` on macOS, `%LOCALAPPDATA%\pastey\logs` on Windows), the executable is still `pastey` (`pastey.exe`), and environment variables (`PASTEY_*`) and helper arguments (`--pastey-*`) keep their names. Agents keep replying with the same `pastey-message`, `pastey-summary`, `pastey-wait` and `pastey-plan` blocks.
 - **The rename does not affect compatibility with Pastey 2.0 devices.** It changes nothing on the wire: protocol names, key-derivation labels and schema names keep their `pastey` prefix. Pairing with a device still on Pastey 2.0 works or not exactly as it would without the rename; the other changes below say where both devices need this version.
 - **Codex threads.** Maris now introduces itself to Codex as `Maris`, so new threads record that originator. Threads Pastey started (originator `Pastey`) are still recognized as this app's own.

@@ -3293,21 +3293,8 @@ pub async fn receive_room_control_event_handler(
                                 &start.correlation_id,
                                 &start.attempt_id,
                             )?;
-                        let decision = if coordinated {
-                            ctx.state.accept_live_v2_managed_attempt_deferred(
-                                start.clone(),
-                                captured_binding.clone(),
-                                current_binding,
-                                now,
-                            )?
-                        } else {
-                            ctx.state.accept_live_v2_managed_attempt(
-                                start.clone(),
-                                captured_binding.clone(),
-                                current_binding,
-                                now,
-                            )?
-                        };
+                        let decision = crate::bridge_plan_v2::BridgePlanV2Store::new(&ctx.state.paths)
+                            .accept_attempt_start(&start, &captured_binding, &current_binding, &ctx.state.host_admission, now)?;
                         match decision {
                             crate::bridge_plan_v2::AttemptStartDecisionV2::Accepted(accepted) => {
                                 if coordinated {
@@ -3452,9 +3439,6 @@ pub async fn receive_room_control_event_handler(
                                 ),
                                 now,
                             )?;
-                        let _ = ctx
-                            .state
-                            .cancel_live_v2_managed_attempt(&cancel.attempt_id, now);
                         Ok(())
                     },
                 ),

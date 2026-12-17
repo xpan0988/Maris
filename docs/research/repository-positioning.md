@@ -1,3 +1,5 @@
+> The managed execution design has been superseded by [native Agents and file plans](../layers/layer-5-agent.md#plan-v1-and-v2).
+
 # Maris GitHub 仓库更新方案：以 Agent Continuity 为核心（2026-12-15）
 
 > **Approved and implemented 2026-12-15.** 本方案已获批准，并已在仓库文档中实施（README、`docs/guides/`、`docs/concepts/`、`docs/security-model.md`、两个文档索引、architecture、第三方许可证合规）。同日确定的三层定位取代了本文 §2.1 的一句话定义和 §3.2 的 README 草稿：Product 为 Agent Continuity Infrastructure，Architecture 为 Vendor-independent Agent Governance Plane，Vision 为 Personal Distributed Intelligence Infrastructure。现行文案以 `README.md` 和 `docs/concepts/agent-continuity.md` 为准。Maris 的 LICENSE 仍未决定，第 7 节的选项依然有效；下一正式版本定为 Maris 2.1 — Agent Continuity。以下正文保持审阅时的原样，只有 §9.2 第 5 项按实施时的核对结果作了更正。

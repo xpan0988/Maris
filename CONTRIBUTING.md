@@ -57,4 +57,4 @@ Adding, removing or updating a dependency changes what Maris redistributes. Rege
 node scripts/generate-third-party-notices.mjs
 ```
 
-`node scripts/generate-third-party-notices.mjs --check` fails when the file is out of date. Code copied from another project keeps its license and copyright notices, as in `src-tauri/crates/` (see `src-tauri/crates/windows-codex-sandbox/UPSTREAM.md`).
+`node scripts/generate-third-party-notices.mjs --check` fails when the file is out of date. Code copied from another project keeps its license and copyright notices.

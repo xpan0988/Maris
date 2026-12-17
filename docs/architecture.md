@@ -10,7 +10,7 @@ Maris is described at three levels:
 
 This document describes the architecture. Maris is not a remote-execution tool, a multi-agent collaboration framework, or a client for one AI vendor; running an agent on another Host is one way work continues. See [Agent Continuity](concepts/agent-continuity.md) for the product, and [Design direction](#design-direction-general-capability-agents) for the vision's architectural form.
 
-Maris has a capability-neutral Native Agent path for Codex and Claude Code (on this Host, or for a paired Host in a folder it shares), Runs, Places and Sources over it, and a distinct Generic Managed Worker path. Bridge traffic can use the LAN, an overlay address or the optional internet carrier (direct P2P with relay fallback). Source code, validators and tests are authoritative. See [development](development.md#automated-local-and-physical-evidence) for physical acceptance and its limits.
+Maris has a capability-neutral Native Agent path for Codex and Claude Code (on this Host, or for a paired Host in a folder it shares), Runs, Places and Sources over it. Bridge traffic can use the LAN, an overlay address or the optional internet carrier (direct P2P with relay fallback). Source code, validators and tests are authoritative. See [development](development.md#automated-local-and-physical-evidence) for physical acceptance and its limits.
 
 ## The governance plane
 
@@ -38,8 +38,6 @@ The architecture is read top-down in three planes. Each rests on the one below; 
 - **Governance and state** decide where work runs and who may start it, keep one owner per task, and recover without rerunning anything ([invariants](#architecture-invariants)).
 - **Device infrastructure** connects a person's own devices and moves resources only when capability and resource placement differ ([system and dependency direction](#system-and-dependency-direction)).
 
-The separate Generic Managed Worker path (immutable Plans, Review, Search / Transform / Transfer / Execute) uses the same governance and device planes. It is built, has no UI entry for drafting a Plan, and is not the primary product path ([Current managed Plan path](#current-managed-plan-path)).
-
 ## Design principles
 
 These principles held from Pastey to Maris and each is enforced in code ([invariants](#architecture-invariants)):
@@ -62,7 +60,7 @@ The product was renamed from Pastey to Maris without changing behavior. Only nam
 
 ## Agent execution across Hosts
 
-An Agent or product flow can identify the capability a task needs, select its owning Host, and place execution there. If the necessary resources are already on that Host, the capability works locally. If capability and resource placement differ, Maris can authorize explicit movement, execute on the selected Host, then handle result continuation or consequences. Factual capability observations inform selection but never grant it. The currently implemented Native Agent and managed paths have different authority and execution contracts; neither path implies arbitrary future capabilities work today.
+An Agent or product flow can identify the capability a task needs, select its owning Host, and place execution there. If the necessary resources are already on that Host, the capability works locally. If capability and resource placement differ, Maris can authorize explicit movement, execute on the selected Host, then handle result continuation or consequences. Factual capability observations inform selection but never grant it.
 
 ## System and dependency direction
 
@@ -72,14 +70,14 @@ An Agent or product flow can identify the capability a task needs, select its ow
 | 2 — Host and capability observation | Factual device, link, liveness, bounded capability observations, and the read-only Bridge NodeList projection. |
 | 3 — Execution and transfer orchestration | Ordinary queues and shared Rust transfer-capacity admission; no Agent-level Host or capability reasoning. |
 | 4 — Cross-device session and control fabric | Current-session Bridge membership, routes, encrypted control delivery, replay, reconnect, departure, and Burn boundaries; beneath them, the paths a session runs on (LAN, overlay, internet carrier). |
-| 5 — Agent execution | Native Host capability invocation and the separate managed path with immutable object flow, Review/approval, Host admission, attempt/step authority, execution, and continuation. |
+| 5 — Agent execution | Native capability invocation, executor admission, session access, workspace movement, result handling and recovery. |
 
 Dependencies point downward. Layer 5 decides semantic eligibility before Layer 3 admits transfer capacity; Layer 4 supplies a current authenticated route; Layer 1 moves bytes when required. A lower layer never creates, approves, repairs, or advances a Plan. Layer 2 facts and Layer 4 delivery are observations, not authority. Transfer is supporting infrastructure for the difference between capability placement and resource placement.
 
 ## Native Host capabilities
 
 A mature runtime is a Host capability. Codex and Claude Code use the Native
-Agent lifecycle; the Generic Managed Worker uses a separate execution path.
+Agent lifecycle.
 The boundary is deliberately small:
 
 ```text
@@ -137,8 +135,7 @@ For an existing workspace already on the selected connected Host, the direct
 remote path is an authenticated Room Control invocation with exact Host,
 capability, opaque input (for Codex, its workspace and task), task
 correlation, executor Review, bounded status propagation, replay rejection,
-and cancellation. It reuses the Host's native session service and creates no
-ManagedObject, Scratch, Worker, GST scan, or Transfer:
+and cancellation. It reuses the Host's native session service without moving files:
 
 ```text
 authenticated current Bridge session
@@ -232,44 +229,9 @@ A current-session Room Control capability query may ask an exact remote Host for
 
 The low-friction Capability Acquisition confirmation foundation is also implemented, but generic capability acquisition/install behavior is not. An acquisition request binds one generic bounded semantic ID to an exact durable `HostRef` and renderer-safe display facts; valid intents include `runtime.java`, `tool.cmake`, `sdk.android`, and `model.whisper` even though they are outside the fixed-probe request vocabulary. The confirmation result is only `Confirmed` or `Cancelled`. It creates no installer behavior, probe, process binding, execution authority, Plan/topology mutation, Host selection, or Developer Mode change. Any future Host-side acquisition flow must reuse the existing Host probe → capability projection → NodeList/Settings refresh path; confirmation itself changes none of those facts.
 
-## Current managed Plan path
-
-Status: built; no UI entry for drafting a Plan; not the primary product path (feature inventory: Incomplete).
-
-The following sequence describes the **current managed Plan path**, not every native capability:
-
-```text
-user / product UI
-        |
-Natural-v2 proposal or deterministic v2 Composer
-        |
-Maris Core: validate → seal revision/hash → Review → approval
-        |
-requester whole-Plan readiness → local/remote prepare and admission → commit
-        |
-Host coordinator claims one exact eligible step
-        |
-Search | Worker Transform/Execute | authored Transfer
-        |
-Core evidence/result acceptance → requester step commit → next authored dependency
-```
-
-Renderer state, model/provider output, logs, routes, tool schemas, and capability projections never mint authority.
-
-```text
-NodeList = environment facts
-Plan     = decision
-Host     = exact local binding
-Core     = authority
-```
-
-Capability is not authority. Probe availability is not executable binding. Acquisition confirmation is neither installation nor execution authority. This chain is managed Host admission; native capabilities use the separate native executor admission described above.
-
-Execution locality does not change this chain. Core resolves each authored participant's `HostRef` once. Work for the current Host uses direct coordinator dispatch with a fresh local-runtime reference; work for another Host uses its current Bridge/session binding and Room Control. Both paths satisfy the same Layer 5 Review, readiness, attempt-bound admission, prepared/commit, result, continuation, and cancellation contract.
-
 ## HostRuntime and the multi-Host model
 
-`HostRuntime` is the UI-independent Host service owner. It owns Host identity, current session resolution, managed-object bindings, Plan stores, admission, effect authority, resource/process/network backends, Worker/provider services, native-v2 coordination, lifecycle revocation, and Developer Terminal state. Tauri is the desktop invoke/event/task adapter; extracting `HostRuntime` did not create a Headless Host. Layer 4 alone resolves a durable remote `HostRef` to exactly one live current Bridge session: it filters historical lifecycle rows, proves the exact transport key, validates current Room Control/server state, and returns an opaque session carrying the resulting `HostSessionBinding`. Orchestration and acceptance harnesses do not inspect Bridge persistence or probe routes themselves.
+`HostRuntime` is the UI-independent Host service owner. It owns Host identity, current session resolution, managed-object bindings, Plan stores, admission, native-v2 coordination, lifecycle revocation, and Developer Terminal state. Tauri is the desktop invoke/event/task adapter; extracting `HostRuntime` did not create a Headless Host. Layer 4 alone resolves a durable remote `HostRef` to exactly one live current Bridge session: it filters historical lifecycle rows, proves the exact transport key, validates current Room Control/server state, and returns an opaque session carrying the resulting `HostSessionBinding`. Orchestration and acceptance harnesses do not inspect Bridge persistence or probe routes themselves.
 
 `HostRef` is Maris's durable logical Host identity, and `PlanParticipantRef` names a role within one immutable Plan. Local execution freshness is a `LocalRuntimeRef` bound only to the current durable Host and process generation; it has no peer, route, session, or session-pair fields. `HostSessionBinding` is reserved for a remote Host's exact current Layer 4 Bridge/session route. These identities are not interchangeable:
 
@@ -281,57 +243,9 @@ Execution locality does not change this chain. Core resolves each authored parti
 
 For remote execution, the full directional binding and its `binding_ref` remain Host-private authority. Cross-side lifecycle messages correlate the two remote views through a symmetric `session_pair_ref` derived from the exact Bridge and sorted Host/session endpoints. That correlation excludes routes, is non-authoritative, and is accepted only after the receiving Host revalidates its own complete current binding. Local execution fabricates neither value.
 
-In a multi-Host Plan the requester coordinates global dependency state, while each Host executes only steps authored for itself. A receiver, requester-local executor, or Worker cannot select another Host, insert a Transfer, or continue the global Plan independently.
+## Developer Mode
 
-## Current managed semantic primitives
-
-Search, Transform, Transfer, and Execute are the current **managed** Plan vocabulary. They are not a universal capability vocabulary or a requirement on native Agents. A managed object stays at its exact current Host unless an authored Transfer completes; **Transfer is the only current managed primitive that changes ManagedObject location**.
-
-```text
-Search     = find an object at an explicit Host
-Transform  = modify the exact current revision at that same Host
-Transfer   = move the exact revision between explicit Hosts
-Execute    = run the exact current revision at an explicit Host
-```
-
-Transform consumes N and may create N+1 for the same logical object only after Core validates exact Host evidence and seals the result. Execute creates a result record but no managed lineage. Capability availability never repairs topology.
-
-Transform remains a general semantic operation over an exact object revision. Python→Java is permitted only as a cross-representation acceptance example, not as a product-specific subsystem or alternate primitive.
-
-The canonical cross-Host example is:
-
-```text
-A requests
-  → Transform N→N+1 @ B
-  → authored Transfer N+1 B→C
-  → Execute N+1 @ C
-```
-
-N+1 remains a managed object at B until the exact Transfer completes and C registers the matching receipt. No provider response, Worker tool call, result DTO, or capability fact can make it appear at C.
-
-## Authority chain
-
-Managed authority is deliberately split:
-
-1. A deterministic Composer or proposal-only Natural-v2 path produces an unapproved candidate.
-2. Core resolves aliases, validates topology and revision flow, seals the immutable revision/hash, and exposes Review data.
-3. One requester approval binds the complete revision.
-4. The requester checks every affected Host/root/route/provider/platform requirement before start authority is consumed.
-5. Each Host reviews the same revision and reports readiness; remote Hosts use authenticated Room Control while the requester uses the direct local coordinator path. The requester prepares every exact attempt-bound admission before commit.
-6. A Host coordinator atomically reserves one dependency-eligible authored step and resolves its immutable provider binding.
-7. Core creates one-use step/effect authority. The Worker may only request effects within that exact run.
-8. Host evidence is validated by Core. Only Core records Transform N+1 or Execute completion.
-9. The requester accepts the exact correlated step result and distributes a commit remotely or directly to itself. For a requester-destination Transfer, the exact receipt is checked before the authoritative shared commit is inserted. Only then may the next authored dependency run.
-
-Cancellation, expiry, provider revocation, session replacement, disconnect, Burn, shutdown, or restart makes the affected state terminal and rejects late success. Indeterminate or interrupted effects cannot support result finalization.
-
-## Managed Workspace and Developer Mode
-
-A managed Worker workspace is a Host-local, run-local ABI, not a distributed filesystem. Core derives one Host-private `ManagedRunWorkspaceV1` only from the exact active `EffectEnvelope`, current run/Host/session authority, and already attached managed resources and execution world. The model-visible Worker Context Contract contains only the semantic step operation and intent, the bounded workspace projection, model-visible tool schemas, bounded history, and an operation-specific final-response template derived from the existing Worker response type. The workspace projection contains logical aliases, resource roles, permitted operation vocabulary, and relative-selector facts; neither it nor the rest of the Worker context contains a Host path, resource handle, physical identity, grant, credential, topology, session/route correlation, or cross-Host reference. Alias resolution revalidates the current attachment and then enters the existing EffectRequest enforcement path, so model-visible context and tools cannot authorize or widen an effect.
-
-Cancellation, session invalidation, disconnect, Burn, shutdown, restart, and authoritative completion revoke the underlying run/resources and make an old workspace projection unusable. Moving an authored step to another Host creates a different local run and projection. Only the managed object revision may move, and only through authored Transfer; overlays, output slots, scratch state, and workspace aliases never move or become shared state.
-
-Developer Mode v0 is a separate human-controlled Host capability above Layer 4, parallel to Layer 5. It is not a fifth primitive, a special Execute, a managed-object workflow, or an Agent escape hatch.
+Developer Mode is a human-controlled Host capability above Layer 4.
 
 The product embeds Developer Mode as an alternate central workspace inside the selected Bridge; it is not a standalone route. This visual placement preserves the current Bridge/sidebar/device context but does not merge authority domains. The target Host can observe an authenticated pending admission before entering Developer Mode, while Accept or Deny still requires an explicit Host-local interaction and the existing receiver-side Developer Mode UI authority.
 
@@ -350,7 +264,7 @@ When the target Host's user gave the controlling device **Full Access** ([Layer 
 
 Terminal messages use the authenticated encrypted Room Control transport but a distinct `developer_terminal` protocol branch. They do not enter ordinary Bridge item history. Wrong, stale, replayed, out-of-order, oversized, or late frames fail closed. Current bounds and protocol names live in [reference](reference.md).
 
-Close/exit, disconnect, explicit departure, session replacement, Burn, shutdown, and restart revoke the process-local UI session, grant, binding, and PTY. Reconnect requires new admission: a human Accept, or the Host's Full Access for that device. Developer Terminal commands and resulting filesystem mutations create no Plan step, ObjectRef, logical revision, effect evidence, or managed lineage; later managed use must reacquire and revalidate the artifact. No PM, provider, Worker, capability fact, route, Plan approval, EffectEnvelope, or NetworkGrant can be converted into `DeveloperTerminalGrant`, or vice versa.
+Close/exit, disconnect, explicit departure, session replacement, Burn, shutdown, and restart revoke the process-local UI session, grant, binding, and PTY. Reconnect requires new admission: a human Accept, or the Host's Full Access for that device. A terminal grant cannot authorize a file plan or a native run.
 
 ## Platform availability
 
@@ -359,12 +273,7 @@ Close/exit, disconnect, explicit departure, session replacement, Burn, shutdown,
 | Search/Transfer safe identity and encrypted transfer | Implemented | Implemented where the desktop product is supported | Implemented; cross-compiled checks do not replace native proof |
 | Claude Code Conversation (local, or from a Bridge peer in a shared folder) | 2.1.317 or later, under a lifeline | Unix lifeline implemented; outside the supported release scope | 2.1.319 or later, in a Job Object |
 | Claude Code session continuation | `claude --bg --resume`; contained headless `-p --resume` when a model or effort is chosen | As macOS; outside the supported release scope | Contained headless `-p --resume` only (`--bg` not measured there); signed-in Windows run of this path not yet recorded |
-| Managed Resource effects | Implemented | Implemented | Implemented |
-| Managed contained Process execution | Available only after the local `sandbox-exec` confinement probe succeeds | Unavailable; fails closed | [Codex-derived managed execution](platform/windows-managed-execution.md), gated by Host-owned setup and native conformance. Windows v1 Managed Execute acceptance exists; failure is fail-closed with no unsandboxed fallback. |
-| Worker task Network effects | Not exposed | Not exposed | Not exposed |
 | Developer Terminal | Native PTY | Native PTY path | ConPTY/PowerShell |
-
-The Host-owned network broker exists as an independent Phase 5 authority domain, but the Worker has no network tool or automatic escalation. Provider HTTPS is Host control-plane infrastructure and cannot be reused as task egress.
 
 ## Current product boundary
 
@@ -372,14 +281,8 @@ The primary product path is Native mature Agents. Codex supports local execution
 
 The associated product presentation exposes native-Agent capability state, task lifecycle, remote invocation, requester movement review and approval, the executing Host's Agent-request Accept/Deny banner, Full Access (given and revoked only on the controlled Host, after a consent dialog), bounded movement status, and Bridge-scoped reopening of unresolved durable work with Reconcile, Stop, conflict, and result-Return repair actions. Receipt-ambiguous outbound movement retains source ownership and never triggers automatic workspace resend or Agent rerun.
 
-The Generic Managed Worker / Transform / Execute path remains implemented and distinct. It includes the Host/identity/object substrate, native Plan and protocol v2, Resource/Process/Network enforcement, Core result finalization, the bounded Worker Harness and model-visible Worker Context Contract, provider configuration, exact managed runtime binding, managed Host coordination, native-v2 orchestration, Natural-v2 lowering, and capability observation/confirmation. V1 remains isolated and unchanged: it executes Search/Transfer and rejects Transform/Execute. The Generic Managed path retains its own evidence limits: Bridge Device Check is a bounded Managed E2E self-check, and Windows Managed Execute acceptance does not establish an external-provider or physical multi-Host PASS.
-
-The General Semantic Transform foundation is complete for bounded regular-file representations: GST-1 implements same-Host lifecycle and Core-owned canonical file-set sealing; GST-2 preserves the same logical object and revision through exact authored cross-Host file-set Transfer; and GST-3 consumes an exact RegularFileSet through the existing read-only ExecutionWorld mount and exact process binding, yielding only the existing Execute result digest. The Host canonically revalidates the entire tree both before leasing and after releasing the world; Execute never registers N+1. The transport package remains Host-private and is not a managed object; scalar Transfer and scalar Execute remain unchanged.
-
 ## Native Agent reliability
 
 Transient session loss invalidates Bridge transport authority but preserves Host-local Codex sessions and live observers; a still-observed turn continues locally. An unproved native turn remains reconciliation-required and source-owning. A completed native turn remains `Completed` through result capture, Return, conflict-retention, apply, or abandonment failures; only its consequence state changes. An exact durable snapshot may retry Return without another Agent turn. The apply journal claims completion only for a proven original or exact-result workspace and leaves unexpected state untouched. Burn removes Bridge authority even when safe filesystem repair is unprovable; uncertain trees may remain as orphan residue without blocking startup. Physical acceptance covers Native Workspace Movement, Return and Apply, and Full Access while Windows is locked. The [validation evidence](development.md#automated-local-and-physical-evidence) lists the boundaries of those results.
 
-The Generic Managed Worker / Transform / Execute subsystem remains a separate maintained architecture. Its Worker Context Contract, provider configuration, Managed E2E self-check, and Windows Managed Execute backend are factual implementation material, not the primary mature-Agent roadmap.
-
-See [Layer 5](layers/layer-5-agent.md) for the managed and native-Agent contracts, [development](development.md) for runnable validation, and [reference](reference.md) for concrete identifiers and bounds.
+See [Layer 5](layers/layer-5-agent.md) for native Agent and file contracts, [development](development.md) for runnable validation, and [reference](reference.md) for concrete identifiers and bounds.
