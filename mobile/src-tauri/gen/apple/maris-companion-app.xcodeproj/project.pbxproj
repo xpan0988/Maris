@@ -395,6 +395,7 @@
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VALID_ARCHS = arm64;
+				DEVELOPMENT_TEAM = "8S9Y22L8AA";
 			};
 			name = release;
 		};
@@ -426,6 +427,7 @@
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VALID_ARCHS = arm64;
+				DEVELOPMENT_TEAM = "8S9Y22L8AA";
 			};
 			name = debug;
 		};
@@ -500,6 +502,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.localfirst.maris.companion.notices;
+				DEVELOPMENT_TEAM = 8S9Y22L8AA;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -520,6 +523,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.localfirst.maris.companion.notices;
+				DEVELOPMENT_TEAM = 8S9Y22L8AA;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};

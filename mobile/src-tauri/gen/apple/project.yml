@@ -118,5 +118,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.localfirst.maris.companion.notices
+        # The app's team (tauri.conf.json bundle.iOS.developmentTeam): Tauri
+        # sets it on the app's target only.
+        DEVELOPMENT_TEAM: 8S9Y22L8AA
         ARCHS: [arm64]
         EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64

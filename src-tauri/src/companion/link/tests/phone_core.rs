@@ -252,6 +252,9 @@ async fn a_host_for_the_simulator() {
 ///
 /// It sends pushes too: run `tools/push-relay` with `--log-only` on
 /// 127.0.0.1 and turn notifications on in the app with that address.
+///
+/// For a real phone add MARIS_SIM_REACH=network: the Host then runs the
+/// desktop's carrier, reached through iroh's public relays or on the LAN.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore]
@@ -287,10 +290,37 @@ async fn a_working_host_for_the_simulator() {
     // Pushes, as the app sends them, to the relay the phone turns on.
     crate::companion::push::start(&host);
 
-    let iroh = IrohCarrier::start_local(connectivity::inbound_sink(&host)).await.unwrap();
-    let card = CarrierCardV1 { direct_addrs: iroh.bound_addrs(), relay_url: None, ..iroh.local_card() };
-    let serving = iroh.clone();
-    connectivity::use_carrier(&host, move |_| serving as Arc<dyn Carrier>);
+    // MARIS_SIM_REACH=network: the carrier the desktop runs (iroh's public
+    // relays and this machine's own addresses), so a real phone on any
+    // network reaches it. Otherwise it is reached on loopback only.
+    let (serving, card): (Arc<dyn Carrier>, CarrierCardV1) = if std::env::var("MARIS_SIM_REACH").as_deref() == Ok("network") {
+        let master_key = crate::config::master_key(&host.config.read()).unwrap();
+        let settings = crate::config::InternetConfig { enabled: true, relay_url: None };
+        let carrier = IrohCarrier::start(
+            &host.paths,
+            &master_key,
+            &settings,
+            crate::config::CarrierCongestionControl::default(),
+            connectivity::inbound_sink(&host),
+        )
+        .await
+        .unwrap();
+        // The ticket names the home relay once the endpoint has one.
+        for _ in 0..100 {
+            if carrier.local_card().relay_url.is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+        let card = carrier.local_card();
+        println!("reachable at relay {:?} and {:?}", card.relay_url, card.direct_addrs);
+        (carrier, card)
+    } else {
+        let iroh = IrohCarrier::start_local(connectivity::inbound_sink(&host)).await.unwrap();
+        let card = CarrierCardV1 { direct_addrs: iroh.bound_addrs(), relay_url: None, ..iroh.local_card() };
+        (iroh as Arc<dyn Carrier>, card)
+    };
+    connectivity::use_carrier(&host, move |_| serving);
     let pairing = open_companion_pairing(&host).unwrap();
     let mut ticket = parse_ticket(&pairing.ticket, &["iroh"]).unwrap();
     ticket.card = card;
