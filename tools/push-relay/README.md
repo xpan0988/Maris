@@ -31,6 +31,15 @@ With the publisher's APNs key (Apple Developer Program):
 cargo run --release -- serve --listen 0.0.0.0:8787 --secret-file relay.secret --apns-key AuthKey_KEYID.p8 --apns-key-id KEYID --apns-team-id TEAMID --apns-topic BUNDLE_ID
 ```
 
+On Google Cloud Run, which gives it a fixed `https://…run.app` address and restarts it on failure (needs `gcloud`, signed in, and a project with billing linked; the relay fits in the free tier):
+
+```bash
+MARIS_GCP_PROJECT=my-project deploy/cloud-run.sh setup AuthKey_KEYID.p8   # once
+MARIS_GCP_PROJECT=my-project deploy/cloud-run.sh deploy
+```
+
+`setup` makes the relay's secret once and keeps it in Secret Manager with the APNs key; `deploy` builds the image with Cloud Build and mounts both as files.
+
 - **TLS.** Put the relay behind TLS. A Host sends only to an `https://` relay, or to `http://` on its own machine.
 - **New secret.** A new secret makes every capability unknown; phones then register again.
 - **Platforms.** Only APNs is supported so far. FCM and UnifiedPush come with the Android app.

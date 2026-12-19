@@ -224,13 +224,17 @@ function HostsScreen({
   );
 }
 
+/** The relay Maris runs (D3); another can be named instead. */
+const MARIS_RELAY = "https://maris-push-relay-582672403005.us-central1.run.app";
+
 /**
  * Notifications through a push relay (§7.5). The relay forwards what a
  * computer sealed for this phone and cannot read it; without one the app
  * still reads everything whenever it opens.
  */
 function NotificationsScreen({ status, onChanged, onBack }: { status: PhoneStatus; onChanged: () => void; onBack: () => void }) {
-  const [relay, setRelay] = useState(status.push?.relayUrl ?? "");
+  const [relay, setRelay] = useState(status.push?.relayUrl ?? MARIS_RELAY);
+  const [other, setOther] = useState(status.push ? status.push.relayUrl !== MARIS_RELAY : false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
@@ -278,24 +282,36 @@ function NotificationsScreen({ status, onChanged, onBack }: { status: PhoneStatu
         }}
       >
         <p className="hint">
-          A computer tells this phone when something needs it through a relay. The relay passes on what the computer sealed for this phone; it
-          cannot read it. Without a relay, Maris reads everything when you open it.
+          A computer tells this phone when something needs it through Maris's relay. The relay passes on what the computer sealed for this phone;
+          it cannot read it. With notifications off, Maris reads everything when you open it.
         </p>
-        <label>
-          Relay
-          <input value={relay} onChange={(event) => setRelay(event.target.value)} placeholder="https://relay.example" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-        </label>
+        {other ? (
+          <label>
+            Relay
+            <input value={relay} onChange={(event) => setRelay(event.target.value)} placeholder="https://relay.example" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+          </label>
+        ) : null}
         {problem ? <p className="problem" role="alert">{problem.message}</p> : null}
         {notes.map((note) => (
           <p key={note} className="hint">{note}</p>
         ))}
         <button type="submit" className="primary" disabled={busy || !relay.trim()}>
-          {busy ? "Turning on…" : status.push ? "Use this relay" : "Turn on"}
+          {busy ? "Turning on…" : status.push ? (status.push.relayUrl === relay.trim() ? "Tell the computers again" : "Use this relay") : "Turn on"}
+        </button>
+        <button
+          type="button"
+          className="link"
+          onClick={() => {
+            setOther(!other);
+            setRelay(other ? MARIS_RELAY : status.push?.relayUrl === MARIS_RELAY ? "" : (status.push?.relayUrl ?? ""));
+          }}
+        >
+          {other ? "Use Maris's relay" : "Use another relay"}
         </button>
         {status.push ? (
           <>
             <p className="hint">
-              On through {status.push.relayUrl}.
+              On through {status.push.relayUrl === MARIS_RELAY ? "Maris's relay" : status.push.relayUrl}.
               {waiting.length ? ` ${waiting.map((host) => host.name).join(", ")} will be told when you next unlock ${waiting.length === 1 ? "it" : "them"}.` : ""}
             </p>
             <button type="button" className="quiet" disabled={busy} onClick={turnOff}>Turn off</button>
