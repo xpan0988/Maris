@@ -109,3 +109,6 @@ select { font: inherit; font-size: 16px; color: var(--text); background: var(--s
 .segments { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .segment { background: var(--surface); border: none; padding: 10px; color: var(--text); }
 .segment.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+
+.apart { margin-top: 12px; }
+.field { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }

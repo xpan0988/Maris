@@ -3,16 +3,17 @@ import {
   acceptRequest,
   agentName,
   attention,
-  continueSession,
   decide,
   denyRequest,
   fetchShared,
   findItem,
   forgetHost,
+  giveUpGrant,
+  here,
+  listMovements,
   listPlaces,
   listSessions,
   listShared,
-  newConversation,
   onHostEvent,
   onLink,
   onPhoneChanged,
@@ -20,8 +21,8 @@ import {
   phoneStatus,
   problemOf,
   scanCode,
+  carriesCode,
   sendFile,
-  sessionHistory,
   shareText,
   stopTask,
   takeLink,
@@ -31,7 +32,6 @@ import {
   turnOnPush,
   unlockHost,
   type Attention,
-  type Agent,
   type OpenLink,
   type AttentionItem,
   type DecisionReview,
@@ -39,15 +39,26 @@ import {
   type Paired,
   type PhoneStatus,
   type Place,
+  type PlaceChoice,
+  type PlaceRef,
   type Fetched,
   type Problem,
-  type Session,
   type SessionEntry,
-  type SessionHistory,
   type SharedItem,
   type Task,
 } from "./core";
 import "./styles.css";
+import { ago, statusName } from "./words";
+import {
+  ComputerScreen,
+  HandoffScreen,
+  MovementsScreen,
+  NewConversationScreen,
+  SessionScreen,
+  SharedScreen,
+  type Draft,
+  type SessionLike,
+} from "./work";
 
 type Screen = { name: "hosts" } | { name: "pair" } | { name: "notifications" } | { name: "host"; hostRef: string };
 
@@ -301,11 +312,13 @@ function PairScreen({ fingerprint, onBack, onPaired }: { fingerprint: string; on
   const [label, setLabel] = useState("iPhone");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
+  // A pasted ticket without the code needs it typed; a scan carries it.
+  const needsCode = ticket.trim() !== "" && !carriesCode(ticket);
 
-  const submit = () => {
+  const pair = (text: string, typed: string) => {
     setBusy(true);
     setProblem(null);
-    pairHost(ticket, code, label)
+    pairHost(text, typed, label)
       .then(onPaired)
       .catch((reason) => setProblem(problemOf(reason)))
       .finally(() => setBusy(false));
@@ -322,9 +335,13 @@ function PairScreen({ fingerprint, onBack, onPaired }: { fingerprint: string; on
         className="form"
         onSubmit={(event) => {
           event.preventDefault();
-          submit();
+          pair(ticket, code);
         }}
       >
+        <label>
+          This phone's name there
+          <input value={label} onChange={(event) => setLabel(event.target.value)} maxLength={64} />
+        </label>
         <button
           type="button"
           className="primary"
@@ -332,29 +349,31 @@ function PairScreen({ fingerprint, onBack, onPaired }: { fingerprint: string; on
           onClick={() => {
             setProblem(null);
             scanCode()
-              .then((text) => setTicket(text))
+              .then((text) => (carriesCode(text) ? pair(text, "") : setTicket(text)))
               .catch((reason) => {
                 const found = problemOf(reason);
                 if (found.message !== "Cancelled.") setProblem(found);
               });
           }}
         >
-          Scan the code
+          {busy ? "Pairing…" : "Scan the code"}
         </button>
+        <p className="hint">On the computer: Settings, Devices &amp; trust, Companions, Pair a phone. Scanning its code pairs this phone.</p>
         <label>
           Or paste the ticket
-          <textarea value={ticket} onChange={(event) => setTicket(event.target.value)} rows={3} placeholder="maris-pair:…" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+          <textarea value={ticket} onChange={(event) => {
+              setTicket(event.target.value);
+              setProblem(null);
+            }} rows={3} placeholder="maris-pair:…" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
         </label>
-        <label>
-          Code shown on the computer
-          <input value={code} onChange={(event) => setCode(event.target.value)} inputMode="text" autoCapitalize="characters" autoCorrect="off" />
-        </label>
-        <label>
-          This phone's name there
-          <input value={label} onChange={(event) => setLabel(event.target.value)} maxLength={64} />
-        </label>
+        {needsCode ? (
+          <label>
+            Code shown on the computer
+            <input value={code} onChange={(event) => setCode(event.target.value)} inputMode="numeric" autoCorrect="off" />
+          </label>
+        ) : null}
         {problem ? <p className="problem" role="alert">{problem.message}</p> : null}
-        <button type="submit" className="primary" disabled={busy || !ticket.trim() || !code.trim()}>{busy ? "Pairing…" : "Pair"}</button>
+        {ticket.trim() ? <button type="submit" className="primary" disabled={busy || (needsCode && !code.trim())}>{busy ? "Pairing…" : "Pair"}</button> : null}
         <p className="hint">
           The computer then asks its user to make this phone its Companion. They should see this key: <strong>{fingerprint}</strong>
         </p>
@@ -368,9 +387,13 @@ type View =
   | { name: "approval"; item: AttentionItem; back?: () => void }
   | { name: "request"; item: AttentionItem }
   | { name: "conversations" }
-  | { name: "session"; placeId: string; session: Session }
-  | { name: "new" }
-  | { name: "task"; taskId: string; back?: View };
+  | { name: "session"; place: PlaceRef; session: SessionLike; back: View }
+  | { name: "new"; start?: PlaceChoice; draft?: Draft; back: View }
+  | { name: "task"; taskId: string; back?: View }
+  | { name: "computer" }
+  | { name: "shared"; bridgeId: string; deviceHostRef: string; label: string }
+  | { name: "movements" }
+  | { name: "handoff" };
 
 function HostScreen({
   host,
@@ -394,6 +417,9 @@ function HostScreen({
   const [shared, setShared] = useState<SharedItem[]>([]);
   const [view, setView] = useState<View>({ name: "home" });
   const [changes, setChanges] = useState(0);
+  const [unresolved, setUnresolved] = useState(0);
+  const [leaving, setLeaving] = useState(false);
+  const [unreached, setUnreached] = useState(false);
   const hostRef = host.hostRef;
   // Opening something by hand drops a message about what was there before.
   const go = (next: View) => {
@@ -409,6 +435,7 @@ function HostScreen({
     if (!host.unlocked) return;
     attention(hostRef).then(setNeeds).catch((reason) => setProblem(problemOf(reason)));
     listShared(hostRef).then((list) => setShared(list.items)).catch((reason) => setProblem(problemOf(reason)));
+    listMovements(hostRef).then((list) => setUnresolved(list.movements.length)).catch(() => setUnresolved(0));
   }, [host.unlocked, hostRef]);
 
   useEffect(read, [read]);
@@ -446,6 +473,7 @@ function HostScreen({
   const unlock = () => {
     setBusy(true);
     setProblem(null);
+    setLeaving(false);
     unlockHost(hostRef)
       .then((unlocked) => {
         if (unlocked.pushProblem) setProblem({ code: "phone_push", message: `Notifications from ${host.name} are not on yet: ${unlocked.pushProblem}` });
@@ -477,12 +505,13 @@ function HostScreen({
           <button type="button" className="primary" disabled={busy || host.resuming} onClick={unlock}>
             {host.resuming ? "Reconnecting…" : busy ? "Unlocking…" : "Unlock"}
           </button>
+          {leaving ? <p className="hint">This phone forgets {host.name}. Unlock first to also stop being its Companion; otherwise it lists this phone until it is removed there.</p> : null}
           <button
             type="button"
             className="quiet"
-            onClick={() => void forgetHost(hostRef).then(onBack)}
+            onClick={() => (leaving ? void forgetHost(hostRef).then(onBack) : setLeaving(true))}
           >
-            Forget this computer
+            {leaving ? "Forget it here" : "Forget this computer"}
           </button>
         </div>
       ) : view.name === "approval" ? (
@@ -494,21 +523,29 @@ function HostScreen({
           hostRef={hostRef}
           changes={changes}
           onBack={home}
-          onOpen={(entry) => go({ name: "session", placeId: entry.placeId!, session: entry.session })}
-          onNew={() => go({ name: "new" })}
+          onOpen={(entry) => go({ name: "session", place: here(entry.placeId!), session: entry.session, back: view })}
+          onNew={() => go({ name: "new", back: view })}
           onTask={(taskId) => go({ name: "task", taskId, back: view })}
         />
       ) : view.name === "session" ? (
         <SessionScreen
           hostRef={hostRef}
-          placeId={view.placeId}
+          place={view.place}
           session={view.session}
           changes={changes}
-          onBack={() => go({ name: "conversations" })}
+          backLabel="Back"
+          onBack={() => go(view.back)}
           onTask={(taskId) => go({ name: "task", taskId, back: view })}
+          onDraft={(draft) => go({ name: "new", draft, back: view })}
         />
       ) : view.name === "new" ? (
-        <NewConversationScreen hostRef={hostRef} onBack={() => go({ name: "conversations" })} onTask={(taskId) => go({ name: "task", taskId })} />
+        <NewConversationScreen
+          hostRef={hostRef}
+          start={view.start}
+          draft={view.draft}
+          onBack={() => go(view.back)}
+          onTask={(taskId) => go({ name: "task", taskId, back: { name: "conversations" } })}
+        />
       ) : view.name === "task" ? (
         <TaskScreen
           hostRef={hostRef}
@@ -517,6 +554,32 @@ function HostScreen({
           onBack={() => (view.back ? go(view.back) : go({ name: "conversations" }))}
           onApproval={(item) => go({ name: "approval", item, back: () => go(view) })}
         />
+      ) : view.name === "computer" ? (
+        <ComputerScreen
+          hostRef={hostRef}
+          onBack={home}
+          onShared={(bridgeId, deviceHostRef, label) => go({ name: "shared", bridgeId, deviceHostRef, label })}
+        />
+      ) : view.name === "shared" ? (
+        <SharedScreen
+          hostRef={hostRef}
+          bridgeId={view.bridgeId}
+          deviceHostRef={view.deviceHostRef}
+          label={view.label}
+          onBack={() => go({ name: "computer" })}
+          onSession={(place, session) => go({ name: "session", place, session, back: view })}
+          onStart={(start) => go({ name: "new", start, back: view })}
+        />
+      ) : view.name === "movements" ? (
+        <MovementsScreen
+          hostRef={hostRef}
+          changes={changes}
+          onBack={home}
+          onHandoff={() => go({ name: "handoff" })}
+          onTask={(taskId) => go({ name: "task", taskId, back: view })}
+        />
+      ) : view.name === "handoff" ? (
+        <HandoffScreen hostRef={hostRef} onBack={() => go({ name: "movements" })} onTask={(taskId) => go({ name: "task", taskId, back: { name: "movements" } })} />
       ) : (
         <>
           <NeedsYou
@@ -531,8 +594,48 @@ function HostScreen({
                 <span className="meta">Open</span>
               </button>
             </li>
+            <li>
+              <button type="button" className="row" onClick={() => go({ name: "movements" })}>
+                <span className="title">Handoffs and recovery</span>
+                <span className="meta">{unresolved ? `${unresolved} to resolve` : "Open"}</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" className="row" onClick={() => go({ name: "computer" })}>
+                <span className="title">This computer and its devices</span>
+                <span className="meta">Open</span>
+              </button>
+            </li>
           </ul>
           <Share hostRef={hostRef} items={shared} onShared={read} />
+          <div className="foot">
+            {leaving ? <p>This phone stops being {host.name}'s Companion and forgets it. To use it again, pair it there again.</p> : null}
+            <button
+              type="button"
+              className="quiet"
+              onClick={() => {
+                if (!leaving) return setLeaving(true);
+                giveUpGrant(hostRef)
+                  .then(() => forgetHost(hostRef))
+                  .then(onBack)
+                  .catch((reason) => {
+                    setLeaving(false);
+                    setUnreached(true);
+                    setProblem(problemOf(reason));
+                  });
+              }}
+            >
+              {leaving ? "Stop and forget it" : "Forget this computer"}
+            </button>
+            {unreached ? (
+              <>
+                <p>The computer could not be told. Forgetting it here only leaves this phone listed there until it is removed on the computer.</p>
+                <button type="button" className="quiet" onClick={() => void forgetHost(hostRef).then(onBack)}>
+                  Forget it here only
+                </button>
+              </>
+            ) : null}
+          </div>
         </>
       )}
     </section>
@@ -742,26 +845,6 @@ function Share({ hostRef, items, onShared }: { hostRef: string; items: SharedIte
   );
 }
 
-function ago(ms?: number): string {
-  if (!ms) return "";
-  const minutes = Math.round((Date.now() - ms) / 60000);
-  if (minutes < 1) return "now";
-  if (minutes < 60) return `${minutes} min`;
-  const hours = Math.round(minutes / 60);
-  return hours < 24 ? `${hours} h` : `${Math.round(hours / 24)} d`;
-}
-
-const statusName: Record<string, string> = {
-  running: "Running",
-  idle: "Idle",
-  completed: "Done",
-  interrupted: "Interrupted",
-  failed: "Failed",
-  unknown: "",
-  queued: "Queued",
-  cancelled: "Stopped",
-};
-
 /** Another device asks to run an Agent here. Accepting is Direct: the computer may ask for Face ID. */
 function RequestScreen({ hostRef, item, onDone, onTask }: { hostRef: string; item: AttentionItem; onDone: () => void; onTask: (taskId: string) => void }) {
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -882,140 +965,6 @@ function ConversationsScreen({
         </ul>
       )}
       {unavailable.map((line) => <p key={line} className="hint">{line}</p>)}
-    </>
-  );
-}
-
-/** One session as the desk shows it, and its next turn. */
-function SessionScreen({ hostRef, placeId, session, changes, onBack, onTask }: { hostRef: string; placeId: string; session: Session; changes: number; onBack: () => void; onTask: (taskId: string) => void }) {
-  const [history, setHistory] = useState<SessionHistory | null>(null);
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<Problem | null>(null);
-
-  useEffect(() => {
-    sessionHistory(hostRef, placeId, session).then(setHistory).catch((reason) => setProblem(problemOf(reason)));
-  }, [hostRef, placeId, session, changes]);
-
-  const send = () => {
-    if (!history) return;
-    setBusy(true);
-    setProblem(null);
-    continueSession(hostRef, history, text)
-      .then((started) => {
-        setText("");
-        onTask(started.status.taskId);
-      })
-      .catch((reason) => {
-        const found = problemOf(reason);
-        setProblem(found);
-        // It moved on: show where it ends now before the next try.
-        if (found.code === "companion_state_moved") sessionHistory(hostRef, placeId, session).then(setHistory).catch(() => undefined);
-      })
-      .finally(() => setBusy(false));
-  };
-
-  const current = history?.snapshot.session ?? session;
-  return (
-    <>
-      <div className="bar">
-        <button type="button" className="link" onClick={onBack}>Sessions</button>
-        <span className="meta">{[agentName(current.provider), statusName[current.status]].filter(Boolean).join(" · ")}</span>
-        <span />
-      </div>
-      <h2>{current.title || "Untitled session"}</h2>
-      {!history ? <p className="hint">Reading…</p> : (
-        <div className="thread">
-          {!history.snapshot.historyComplete ? <p className="hint">Only the latest of it.</p> : null}
-          {history.snapshot.recent.map((entry, index) => (
-            <div key={index} className={entry.role === "user" ? "bubble mine" : "bubble"}>
-              <p>{entry.text}</p>
-              {entry.role !== "user" ? <span className="meta">{agentName(current.provider)} says</span> : null}
-            </div>
-          ))}
-        </div>
-      )}
-      {problem ? <p className="problem" role="alert">{problem.message}</p> : null}
-      <form
-        className="form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          send();
-        }}
-      >
-        <textarea value={text} onChange={(event) => setText(event.target.value)} rows={3} placeholder="The next turn" />
-        <button type="submit" className="primary" disabled={busy || !history || !text.trim() || current.status === "running"}>
-          {current.status === "running" ? "It is running" : busy ? "Sending…" : "Send"}
-        </button>
-      </form>
-    </>
-  );
-}
-
-const AGENTS: Agent[] = ["codex", "claude_code"];
-
-/** The first turn of a new conversation, in one of this computer's folders. */
-function NewConversationScreen({ hostRef, onBack, onTask }: { hostRef: string; onBack: () => void; onTask: (taskId: string) => void }) {
-  const [places, setPlaces] = useState<Place[] | null>(null);
-  const [placeId, setPlaceId] = useState("");
-  const [agent, setAgent] = useState<Agent>("codex");
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<Problem | null>(null);
-
-  useEffect(() => {
-    listPlaces(hostRef)
-      .then((answer) => {
-        setPlaces(answer.places);
-        if (answer.places[0]) setPlaceId(answer.places[0].placeId);
-      })
-      .catch((reason) => setProblem(problemOf(reason)));
-  }, [hostRef]);
-
-  const place = places?.find((item) => item.placeId === placeId);
-  const start = () => {
-    if (!place) return;
-    setBusy(true);
-    setProblem(null);
-    newConversation(hostRef, place, agent, text)
-      .then((started) => onTask(started.status.taskId))
-      .catch((reason) => setProblem(problemOf(reason)))
-      .finally(() => setBusy(false));
-  };
-
-  return (
-    <>
-      <div className="bar">
-        <button type="button" className="link" onClick={onBack}>Sessions</button>
-        <span />
-        <span />
-      </div>
-      <h2>New conversation</h2>
-      {places && places.length === 0 ? <p className="hint">Choose a folder on the computer first: the phone works only in folders the desk has opened.</p> : null}
-      <form
-        className="form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          start();
-        }}
-      >
-        <label>
-          Folder
-          <select value={placeId} onChange={(event) => setPlaceId(event.target.value)}>
-            {places?.map((item) => <option key={item.placeId} value={item.placeId}>{item.name}</option>)}
-          </select>
-        </label>
-        <div className="segments" role="radiogroup">
-          {AGENTS.map((item) => (
-            <button key={item} type="button" role="radio" aria-checked={agent === item} className={agent === item ? "segment on" : "segment"} onClick={() => setAgent(item)}>
-              {agentName(item)}
-            </button>
-          ))}
-        </div>
-        <textarea value={text} onChange={(event) => setText(event.target.value)} rows={4} placeholder="What should it do?" />
-        {problem ? <p className="problem" role="alert">{problem.message}</p> : null}
-        <button type="submit" className="primary" disabled={busy || !place || !text.trim()}>{busy ? "Starting…" : "Start"}</button>
-      </form>
     </>
   );
 }

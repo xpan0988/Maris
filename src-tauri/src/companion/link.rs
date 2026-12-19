@@ -328,6 +328,9 @@ async fn reconnect(
 /// Answers the phone's calls in order and, while its app session is open,
 /// tells it when the attention list moves. Calls are read on their own task,
 /// so an event never interrupts a half-read call.
+/// How many of one phone's calls the Host answers at once.
+const CALLS_AT_ONCE: usize = 4;
+
 async fn serve_calls(
     state: &Arc<AppState>,
     mut reader: Reader,
@@ -348,25 +351,36 @@ async fn serve_calls(
     let mut tick = tokio::time::interval(ATTENTION_TICK);
     let mut told: Option<String> = None;
     let mut told_shared: Option<String> = None;
+    // Calls are answered side by side, a few at a time, each reply naming
+    // its call: a slow read (the Agents' model catalogs start the Agents)
+    // does not hold up the quick ones behind it.
+    let mut answering: tokio::task::JoinSet<(u64, OutcomeV1)> = tokio::task::JoinSet::new();
     let result = loop {
         tokio::select! {
-            next = calls.recv() => match next {
+            Some(done) = answering.join_next(), if !answering.is_empty() => {
+                let Ok((id, outcome)) = done else { continue };
+                if let Err(error) = write_to(writer, &HostFrameV1::Reply { id, outcome }).await {
+                    break Err(error);
+                }
+            }
+            next = calls.recv(), if answering.len() < CALLS_AT_ONCE => match next {
                 Some(Ok(Some(call))) => {
                     // Some reads open the Agents' session files: off the
-                    // link's task, one call at a time as before.
+                    // link's task.
                     let (runtime, pair) = (state.clone(), session_pair.to_owned());
-                    let answered = tokio::task::spawn_blocking(move || answer(&runtime, &pair, call.call)).await;
-                    let outcome = match answered {
-                        Ok(Ok(value)) => OutcomeV1::Ok { value },
-                        Ok(Err(refusal)) => OutcomeV1::Refused { code: refusal.code.to_owned(), message: refusal.message },
-                        Err(_) => OutcomeV1::Refused {
-                            code: "companion_command_refused".to_owned(),
-                            message: "This computer could not answer. Try again.".to_owned(),
-                        },
-                    };
-                    if let Err(error) = write_to(writer, &HostFrameV1::Reply { id: call.id, outcome }).await {
-                        break Err(error);
-                    }
+                    let id = call.id;
+                    answering.spawn(async move {
+                        let answered = tokio::task::spawn_blocking(move || answer(&runtime, &pair, call.call)).await;
+                        let outcome = match answered {
+                            Ok(Ok(value)) => OutcomeV1::Ok { value },
+                            Ok(Err(refusal)) => OutcomeV1::Refused { code: refusal.code.to_owned(), message: refusal.message },
+                            Err(_) => OutcomeV1::Refused {
+                                code: "companion_command_refused".to_owned(),
+                                message: "This computer could not answer. Try again.".to_owned(),
+                            },
+                        };
+                        (id, outcome)
+                    });
                 }
                 Some(Ok(None)) | None => break Ok(()),
                 Some(Err(error)) => break Err(error),
@@ -388,6 +402,7 @@ async fn serve_calls(
         }
     };
     reading.abort();
+    answering.abort_all();
     result
 }
 

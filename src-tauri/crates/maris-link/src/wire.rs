@@ -172,6 +172,29 @@ pub fn encode_ticket(ticket: &PairTicketV1) -> Result<String, LinkError> {
     ))
 }
 
+/// Between a ticket and the pairing code in what a phone scans.
+const SCAN_CODE_MARK: char = '#';
+
+/// What a Host's QR code carries for a phone: the ticket, then the pairing
+/// code, so a scan pairs without typing. The code admits the pairing, so
+/// the QR code is shown only beside it, on the screen that already shows
+/// the code; the ticket alone, copied as text, still needs the code typed.
+pub fn encode_scan(ticket_text: &str, code: &str) -> String {
+    format!("{ticket_text}{SCAN_CODE_MARK}{code}")
+}
+
+/// Splits what a phone scanned or pasted into the ticket and the pairing
+/// code it carries, if any (`#` is outside the ticket's alphabet).
+pub fn split_scan(text: &str) -> (&str, Option<&str>) {
+    match text.trim().split_once(SCAN_CODE_MARK) {
+        Some((ticket, code)) => {
+            let code = code.trim();
+            (ticket.trim(), (!code.is_empty()).then_some(code))
+        }
+        None => (text.trim(), None),
+    }
+}
+
 /// Reads a ticket as the other device shows it.
 pub fn parse_pair_ticket(text: &str, known_carriers: &[&str]) -> Result<PairTicketV1, LinkError> {
     let encoded = text

@@ -24,8 +24,8 @@ pub(crate) fn companions_available() -> bool {
     COMPANIONS || cfg!(test)
 }
 
-/// The pairing window as the desk shows it: the code to type on the phone
-/// and the QR code of the ticket to scan.
+/// The pairing window as the desk shows it: the QR code a phone scans to
+/// pair (the ticket and the code), and the code for a ticket pasted as text.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ShownPairingV1 {
@@ -33,7 +33,7 @@ pub(crate) struct ShownPairingV1 {
     pub(crate) expires_at: i64,
     /// The ticket as text, for a phone that cannot scan.
     pub(crate) ticket: String,
-    /// The ticket as an SVG QR code.
+    /// The ticket and the code as an SVG QR code.
     pub(crate) qr_svg: String,
 }
 
@@ -72,7 +72,9 @@ fn refused(refusal: CompanionRefusalV1) -> AppError {
 }
 
 fn shown(pairing: CompanionPairingV1) -> AppResult<ShownPairingV1> {
-    let code = QrCode::with_error_correction_level(pairing.ticket.as_bytes(), EcLevel::M)
+    // The ticket and the code: a scan pairs without typing.
+    let scan = maris_link::wire::encode_scan(&pairing.ticket, &pairing.code);
+    let code = QrCode::with_error_correction_level(scan.as_bytes(), EcLevel::M)
         .map_err(|_| AppError::InvalidInput("This computer's ticket does not fit in a QR code.".into()))?;
     let qr_svg = code
         .render::<svg::Color<'_>>()

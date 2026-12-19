@@ -38,7 +38,7 @@ use maris_companion::{
 };
 use maris_phone::{
     dial::{Dialer, RelaysV1},
-    link::parse_ticket,
+    link::parse_scan,
     AppSessionV1, CompanionKey, HostLink, PairedHostV1, PhoneErrorV1, PhoneKeysV1, Presence, SoftwareCompanionKey,
 };
 use serde::{Deserialize, Serialize};
@@ -585,12 +585,17 @@ pub async fn phone_status(phone: State<'_, Phone>) -> Answer {
     }))
 }
 
-/// Pairs with the computer whose ticket the user scanned or pasted, with
-/// the code it shows, then asks to become its Companion. The computer's
-/// user grants it there, comparing the fingerprint this returns.
+/// Pairs with the computer whose QR code the user scanned (it carries the
+/// code) or whose ticket they pasted (with `code` typed from its screen),
+/// then asks to become its Companion. The computer's user grants it there,
+/// comparing the fingerprint this returns.
 #[tauri::command]
 pub async fn pair_host(app: AppHandle, phone: State<'_, Phone>, ticket: String, code: String, label: String) -> Answer {
-    let ticket = parse_ticket(ticket.trim(), &[maris_phone::dial::CARRIER])?;
+    let (ticket, scanned) = parse_scan(&ticket, &[maris_phone::dial::CARRIER])?;
+    let code = scanned.unwrap_or(code);
+    if code.trim().is_empty() {
+        return Err(problem("phone_pair_code", "Type the code shown on the computer."));
+    }
     // The user first: the code is good for one pairing, so a declined Face ID
     // after it would need a new one.
     let companion = phone.companion()?;
@@ -666,7 +671,7 @@ pub async fn forget_host(phone: State<'_, Phone>, host_ref: String) -> Answer<()
     phone.save_hosts(&hosts)
 }
 
-/// Reads the QR code a computer shows: its pairing ticket.
+/// Reads the QR code a computer shows: its pairing ticket and code.
 #[tauri::command]
 pub async fn scan_code(app: AppHandle) -> Answer<String> {
     tauri::async_runtime::spawn_blocking(move || {

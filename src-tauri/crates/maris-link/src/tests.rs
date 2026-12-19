@@ -213,6 +213,19 @@ fn a_ticket_survives_being_copied_and_refuses_what_is_not_one() {
 }
 
 #[test]
+fn a_scan_carries_the_code_after_the_ticket_and_a_pasted_ticket_carries_none() {
+    let ticket = PairTicketV1 { schema_version: TICKET_SCHEMA.into(), ticket: "abcDEF123".into(), card: card() };
+    let text = encode_ticket(&ticket).unwrap();
+    let scanned = encode_scan(&text, "24681357");
+    assert_eq!(split_scan(&format!(" {scanned}\n")), (text.as_str(), Some("24681357")));
+    let (scanned_ticket, _) = split_scan(&scanned);
+    assert_eq!(parse_pair_ticket(scanned_ticket, &["iroh"]).unwrap(), ticket);
+    assert_eq!(split_scan(&format!("{text}\n")), (text.as_str(), None));
+    assert_eq!(split_scan(&format!("{text}#  ")), (text.as_str(), None), "an empty code is no code");
+    assert!(parse_pair_ticket(&scanned, &["iroh"]).is_err(), "the scan as a whole is not a ticket");
+}
+
+#[test]
 fn cards_are_checked_before_anything_dials_them() {
     assert_eq!(validate_card(&card(), &["iroh"]), Ok(()));
     let mut plain_relay = card();

@@ -139,12 +139,10 @@ function PairingCard({ pairing, pending, onClose }: { pairing: CompanionPairing;
     <div className="companion-qr" role="img" aria-label="QR code to scan with Maris on your phone" dangerouslySetInnerHTML={{ __html: pairing.qrSvg }} />
     <div className="companion-pairing-steps">
       <strong>Pair your phone</strong>
-      <ol className="small consent-list">
-        <li>Open Maris on the phone and scan this code.</li>
-        <li>Type this pairing code on the phone:</li>
-      </ol>
+      <p className="small">Open Maris on the phone and scan this code. It pairs the phone; you add it as a Companion next.</p>
+      <p className="xsmall subtle">Works for one phone, for {minutesLeft(pairing.expiresAt)}. Show it only to the phone you mean: the code pairs whoever scans it first.</p>
+      <p className="xsmall subtle">Pasting the ticket instead? Type this code on the phone too:</p>
       <p className="companion-code mono" aria-label={`Pairing code ${pairing.code.split("").join(" ")}`}>{pairing.code.slice(0, 4)} {pairing.code.slice(4)}</p>
-      <p className="xsmall subtle">Works for one phone, for {minutesLeft(pairing.expiresAt)}. Pairing lets the phone connect; you add it as a Companion next.</p>
       <div className="row">
         <button type="button" className="btn btn-sm" onClick={() => { void navigator.clipboard.writeText(pairing.ticket).then(() => setCopied(true)); }}><Icon name="copy" small />{copied ? "Copied" : "Copy ticket"}</button>
         <button type="button" className="btn btn-ghost btn-sm" disabled={pending} onClick={onClose}>Stop showing</button>

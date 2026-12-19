@@ -94,9 +94,7 @@ pub(crate) fn capture_regular_file_set_identity(
 ) -> AppResult<RegularFileSetIdentity> {
     let (files, total) = scan_regular_file_set(root, maximum_bytes)?;
     if files.is_empty() {
-        return Err(AppError::InvalidInput(
-            "Managed regular-file-set must contain a regular file.".into(),
-        ));
+        return Err(AppError::InvalidInput("The folder has no files.".into()));
     }
     let digest = regular_file_set_digest(&files)?;
     Ok(RegularFileSetIdentity {

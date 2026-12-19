@@ -7,7 +7,7 @@ use maris_companion::link::LinkEventV1;
 use maris_companion::{CompanionCommandV1, StepUpPolicyV1};
 use maris_phone::{
     dial::{Dialer, RelaysV1},
-    link::{parse_ticket, LinkStreamV1},
+    link::{parse_scan, parse_ticket, LinkStreamV1},
     session::FetchedContentV1,
     CompanionKey, HostLink, PhoneKeysV1, SoftwareCompanionKey,
 };
@@ -56,10 +56,13 @@ async fn the_phone_core_pairs_enrolls_and_works_with_a_real_host() {
     let companion = SoftwareCompanionKey::generate().unwrap();
     let carrier = setup.network.carrier(CORE_KEY, Arc::new(NoInbound));
 
+    // From what the desk's QR code carries: the ticket and the code.
     let pairing = open_companion_pairing(host).unwrap();
-    let ticket = parse_ticket(&pairing.ticket, &[memory_carrier::CARRIER]).unwrap();
+    let scanned = maris_link::wire::encode_scan(&pairing.ticket, &pairing.code);
+    let (ticket, code) = parse_scan(&scanned, &[memory_carrier::CARRIER]).unwrap();
+    assert_eq!(code.as_deref(), Some(pairing.code.as_str()));
     let stream = memory_stream(&carrier, &ticket.card).await;
-    let (link, paired) = HostLink::pair(stream, &ticket, &pairing.code, &keys, CORE_KEY, "Core iPhone").await.unwrap();
+    let (link, paired) = HostLink::pair(stream, &ticket, &code.unwrap(), &keys, CORE_KEY, "Core iPhone").await.unwrap();
     assert_eq!(paired.host_ref, host.local_host_ref.as_str());
     assert_eq!(paired.card, ticket.card);
     let phone = storage::list_companion_devices(&host.paths).unwrap()[0].phone_host_ref.clone();
@@ -173,7 +176,8 @@ async fn the_phone_core_reaches_a_host_over_iroh() {
 
 /// Not a test: a Host for the app in the iOS simulator to pair with, on
 /// this machine's loopback. It writes the ticket and code to
-/// `$MARIS_SIM_HOST/pairing.txt`, grants the first phone that enrolls (as
+/// `$MARIS_SIM_HOST/pairing.txt` and what a QR code carries to `scan.txt`,
+/// grants the first phone that enrolls (as
 /// the desk's user would, after comparing the fingerprint it prints),
 /// holds a text for it, and prints what the phone sends, for as long as
 /// `MARIS_SIM_MINUTES` (default 10).
@@ -196,6 +200,7 @@ async fn a_host_for_the_simulator() {
     ticket.card = card;
     let text = maris_link::wire::encode_ticket(&ticket).unwrap();
     std::fs::write(out.join("pairing.txt"), format!("{text}\n{}\n", pairing.code)).unwrap();
+    std::fs::write(out.join("scan.txt"), maris_link::wire::encode_scan(&text, &pairing.code)).unwrap();
     println!("ticket: {text}\ncode: {}", pairing.code);
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(minutes * 60);
@@ -243,7 +248,8 @@ async fn a_host_for_the_simulator() {
 /// Place, an existing Claude Code session there (continued as on macOS),
 /// a second Place, a fixture Codex and the Mac able to ask it for a run. It
 /// grants the first phone that enrolls.
-/// Files in `MARIS_SIM_HOST`: it writes `pairing.txt` and `granted.txt`;
+/// Files in `MARIS_SIM_HOST`: it writes `pairing.txt`, `scan.txt` (what the
+/// desk's QR code carries) and `granted.txt`;
 /// creating `request` makes the Mac ask (then `requested.txt`); creating
 /// `ask` makes Codex's next turn wait for an approval; `stop` ends it. It
 /// prints the Agents' runs as they start.
@@ -281,6 +287,17 @@ async fn a_working_host_for_the_simulator() {
         native.ask_claude_at_for_test(&claude.cli());
     }
     pair.windows_shares(&codex, true, true).await;
+    // A file in the shared folder, so it can be handed off.
+    std::fs::write(codex.workspace.join("README.md"), "# PasteySessionTest\n").unwrap();
+    // Each device pinned as the other's Bridge peer, as pairing leaves them:
+    // the phone then lists the Mac, for what it shares and for handoffs.
+    let key = |runtime: &crate::host_runtime::HostRuntime| {
+        let master_key = crate::config::master_key(&runtime.config.read()).unwrap();
+        crate::device_identity::load_or_create(&runtime.paths, &master_key).unwrap().public_key()
+    };
+    let room = crate::room_control::runtime_pair_tests::ROOM;
+    crate::storage::pin_bridge_peer(&host.paths, room, pair.mac.host_ref().as_str(), &key(&pair.mac.runtime)).unwrap();
+    crate::storage::pin_bridge_peer(&pair.mac.runtime.paths, room, pair.windows.host_ref().as_str(), &key(&host)).unwrap();
     // A second Place, so the phone can start a run while the Mac's holds
     // the shared folder.
     let second = codex.workspace.parent().unwrap().join("Scratch");
@@ -326,6 +343,7 @@ async fn a_working_host_for_the_simulator() {
     ticket.card = card;
     let text = maris_link::wire::encode_ticket(&ticket).unwrap();
     std::fs::write(out.join("pairing.txt"), format!("{text}\n{}\n", pairing.code)).unwrap();
+    std::fs::write(out.join("scan.txt"), maris_link::wire::encode_scan(&text, &pairing.code)).unwrap();
     println!("ticket: {text}\ncode: {}", pairing.code);
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(minutes * 60);

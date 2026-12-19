@@ -61,6 +61,18 @@ fn query(
     provider: Option<&str>,
     session_id: Option<&str>,
 ) -> AppResult<RemoteSessionResponseV1> {
+    answered(ask(state, bridge_id, host_ref, operation, provider, session_id)?)
+}
+
+/// That device's answer as it gave it.
+fn ask(
+    state: &Arc<AppState>,
+    bridge_id: &str,
+    host_ref: &str,
+    operation: RemoteSessionOperationV1,
+    provider: Option<&str>,
+    session_id: Option<&str>,
+) -> AppResult<RemoteSessionResponseV1> {
     let query = RemoteSessionQueryV1 {
         schema_version: String::new(),
         request_id: String::new(),
@@ -77,7 +89,11 @@ fn query(
         arguments: None,
         task_id: None,
     };
-    let response = wait(crate::commands::remote_native_session_query_for(state.clone(), bridge_id, host_ref, query))?;
+    wait(crate::commands::remote_native_session_query_for(state.clone(), bridge_id, host_ref, query))
+}
+
+/// A plain answer, or a refusal in that device's terms.
+fn answered(response: RemoteSessionResponseV1) -> AppResult<RemoteSessionResponseV1> {
     let refused = |message: &str| Err(AppError::InvalidInput(message.into()));
     match response.outcome {
         RemoteSessionOutcomeV1::Ok => Ok(response),
@@ -98,7 +114,13 @@ pub(crate) fn device_label(state: &AppState, bridge_id: &str, host_ref: &str) ->
 /// What that device shares with this Host, and its sessions there, each
 /// with the version a turn or a continuation names.
 pub(crate) fn shared_with(state: &Arc<AppState>, bridge_id: &str, host_ref: &str) -> AppResult<Value> {
-    let response = query(state, bridge_id, host_ref, RemoteSessionOperationV1::Discover, None, None)?;
+    let response = ask(state, bridge_id, host_ref, RemoteSessionOperationV1::Discover, None, None)?;
+    // A device that grants this Host nothing shares nothing with it: an
+    // empty list, not a refusal.
+    let response = match response.outcome {
+        RemoteSessionOutcomeV1::NotAuthorized => RemoteSessionResponseV1 { scopes: Vec::new(), discovery: None, full_access: false, ..response },
+        _ => answered(response)?,
+    };
     let scopes: Vec<Value> = response
         .scopes
         .iter()

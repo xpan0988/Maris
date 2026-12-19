@@ -78,10 +78,18 @@ impl PairedHostV1 {
     }
 }
 
-/// Reads a pairing ticket (the QR code's text). `carriers`: the carriers
-/// this build can dial.
+/// Reads a pairing ticket pasted as text. `carriers`: the carriers this
+/// build can dial.
 pub fn parse_ticket(text: &str, carriers: &[&str]) -> Result<PairTicketV1> {
     maris_link::wire::parse_pair_ticket(text, carriers).map_err(|error| PhoneErrorV1::Malformed(error.to_string()))
+}
+
+/// Reads what was scanned or pasted: the ticket, and the pairing code when
+/// it came with it (a Host's QR code carries both, a pasted ticket only
+/// itself).
+pub fn parse_scan(text: &str, carriers: &[&str]) -> Result<(PairTicketV1, Option<String>)> {
+    let (ticket, code) = maris_link::wire::split_scan(text);
+    Ok((parse_ticket(ticket, carriers)?, code.map(str::to_owned)))
 }
 
 async fn read_frame<T: DeserializeOwned>(reader: &mut Reader, wait: Option<Duration>) -> Result<T> {
