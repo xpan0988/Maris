@@ -12,10 +12,10 @@ import {
   listPlaces,
   listSessions,
   listShared,
-  lockHosts,
   newConversation,
   onHostEvent,
   onLink,
+  onPhoneChanged,
   pairHost,
   phoneStatus,
   problemOf,
@@ -48,9 +48,6 @@ import {
   type Task,
 } from "./core";
 import "./styles.css";
-
-/** The app session ends after this long in the background (§7.7). */
-const BACKGROUND_LOCK_MS = 5 * 60 * 1000;
 
 type Screen = { name: "hosts" } | { name: "pair" } | { name: "notifications" } | { name: "host"; hostRef: string };
 
@@ -98,26 +95,11 @@ export function App() {
     };
   }, []);
 
-  // Leaving the app open in the background ends every app session.
+  // The phone closes its links in the background and opens them again when
+  // the app comes back (or ends the app session after five minutes away).
   useEffect(() => {
-    let timer: number | undefined;
-    let hiddenAt: number | null = null;
-    const changed = () => {
-      window.clearTimeout(timer);
-      if (document.visibilityState === "hidden") {
-        hiddenAt = Date.now();
-        timer = window.setTimeout(() => void lockHosts().then(refresh), BACKGROUND_LOCK_MS);
-      } else if (hiddenAt !== null) {
-        // iOS suspends an app in the background, so the timer may not have run.
-        if (Date.now() - hiddenAt >= BACKGROUND_LOCK_MS) void lockHosts().then(refresh);
-        hiddenAt = null;
-      }
-    };
-    document.addEventListener("visibilitychange", changed);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", changed);
-    };
+    const stop = onPhoneChanged(refresh);
+    return () => void stop.then((unlisten) => unlisten());
   }, [refresh]);
 
   const host = screen.name === "host" ? status?.hosts.find((item) => item.hostRef === screen.hostRef) : undefined;
@@ -206,7 +188,7 @@ function HostsScreen({
             <li key={host.hostRef}>
               <button type="button" className="row" onClick={() => onOpen(host.hostRef)}>
                 <span className="title">{host.name}</span>
-                <span className="meta">{host.unlocked ? "Unlocked" : host.connected ? "Connected" : "Not connected"}</span>
+                <span className="meta">{host.unlocked ? "Unlocked" : host.resuming ? "Reconnecting…" : host.connected ? "Connected" : "Not connected"}</span>
               </button>
             </li>
           ))}
@@ -492,7 +474,9 @@ function HostScreen({
       {!host.unlocked ? (
         <div className="empty">
           {opening ? <p className="hint">Unlock to see what needs you.</p> : null}
-          <button type="button" className="primary" disabled={busy} onClick={unlock}>{busy ? "Unlocking…" : "Unlock"}</button>
+          <button type="button" className="primary" disabled={busy || host.resuming} onClick={unlock}>
+            {host.resuming ? "Reconnecting…" : busy ? "Unlocking…" : "Unlock"}
+          </button>
           <button
             type="button"
             className="quiet"

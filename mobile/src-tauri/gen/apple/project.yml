@@ -30,7 +30,11 @@ targets:
     sources:
       - path: Sources
       - path: Assets.xcassets
+      # Holds the Rust library while it builds; it is linked (below), and
+      # never copied into the app as a resource.
       - path: Externals
+        excludes:
+          - "**/*.a"
       - path: maris-companion-app_iOS
       - path: assets
         buildPhase: resources

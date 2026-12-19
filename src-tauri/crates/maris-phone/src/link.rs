@@ -270,7 +270,7 @@ impl HostLink {
     }
 
     /// Ends the link: the Host closes the app session on it.
-    pub async fn close(self) {
+    pub async fn close(&self) {
         let _ = self.writer.lock().await.shutdown().await;
     }
 }

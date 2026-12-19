@@ -13,7 +13,10 @@
 //!   simulator), a software key in the Keychain stands in, and the phone
 //!   still asks for Face ID before it signs when it can.
 //! - **Links.** One per Host, dialed when the user unlocks it, with the
-//!   Host's events sent on to the screens as `host-event`.
+//!   Host's events sent on to the screens as `host-event`. In the
+//!   background every link closes, so each Host sees the phone away at once
+//!   and notifies it; back within five minutes, the Hosts that were unlocked
+//!   open again without asking, and later the next unlock asks.
 //! - **Push.** Turned on with a relay (§7.5): the relay's send capability
 //!   for this phone's token, and one notification key per Host, which the
 //!   notification extension reads from the folder they share. Each Host is
@@ -21,7 +24,12 @@
 //! - **Links into the app.** A tapped notification, or a `maris://` link,
 //!   becomes the Host and item to open.
 
-use std::{collections::HashMap, path::PathBuf, sync::Arc};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
 
 use maris_companion::{
     link::LinkEventV1,
@@ -38,9 +46,20 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::{Mutex, OnceCell};
 
-/// How long an app session lasts at most; the screens end it sooner, when
-/// the phone locks or the app stays in the background.
+/// How long an app session lasts at most; it ends sooner when the app stays
+/// in the background (`AWAY_LOCK`).
 const SESSION_SECONDS: i64 = 60 * 60;
+
+/// Away from the app this long (in the background, or the phone locked),
+/// the app sessions end and the next unlock asks for the user again.
+const AWAY_LOCK: Duration = Duration::from_secs(5 * 60);
+
+/// Since when the app is in the background, and the Hosts that were
+/// unlocked then.
+struct Away {
+    since: SystemTime,
+    unlocked: Vec<String>,
+}
 
 /// Push, once turned on: where the relay is, its send capability for this
 /// phone, and the Hosts told so far.
@@ -247,6 +266,9 @@ pub struct Phone {
     push: std::sync::Mutex<Option<PushV1>>,
     /// A `maris://` link the system opened the app with, until taken.
     opened: std::sync::Mutex<Option<String>>,
+    away: std::sync::Mutex<Option<Away>>,
+    /// Hosts opening again after the app came back, until they have.
+    resuming: std::sync::Mutex<Vec<String>>,
 }
 
 /// An error the screens show as it is.
@@ -310,6 +332,8 @@ impl Phone {
             links: Mutex::new(HashMap::new()),
             push: std::sync::Mutex::new(push),
             opened: std::sync::Mutex::new(None),
+            away: std::sync::Mutex::new(None),
+            resuming: std::sync::Mutex::new(Vec::new()),
         })
     }
 
@@ -357,6 +381,60 @@ impl Phone {
         self.secrets
             .write(NOTICE_KEYS, &serde_json::to_vec(keys).expect("serializes"))
             .map_err(|message| problem("phone_storage", message))
+    }
+
+    /// Opens the app session with a Host, dialing it if its link ended, and
+    /// tells it about push if it was not told yet.
+    async fn open(&self, app: &AppHandle, host_ref: &str) -> Answer {
+        let mut links = self.links.lock().await;
+        let connected = self.connected(app, &mut links, host_ref).await?;
+        let companion = self.companion()?;
+        let session = connected.link.open_session(&self.keys, &*companion, SESSION_SECONDS).await?;
+        let opened = json!(session.opened());
+        connected.session = Some(Arc::new(session));
+        drop(links);
+        // Not being able to tell it is no reason to refuse the unlock.
+        let told = self.tell_host(app, host_ref).await.err().map(|problem| problem.message);
+        Ok(json!({ "session": opened, "pushProblem": told }))
+    }
+
+    /// The app went to the background: every link closes, so each Host sees
+    /// the phone away now rather than when the link times out, and sends
+    /// what needs it as notifications.
+    pub async fn went_away(&self) {
+        let mut links = self.links.lock().await;
+        let unlocked: Vec<String> = links
+            .iter()
+            .filter(|(_, connected)| connected.session.is_some() && !connected.link.is_closed())
+            .map(|(host_ref, _)| host_ref.clone())
+            .collect();
+        for (_, connected) in links.drain() {
+            connected.link.close().await;
+        }
+        drop(links);
+        let mut away = self.away.lock().expect("not poisoned");
+        if away.is_none() {
+            *away = Some(Away { since: SystemTime::now(), unlocked });
+        }
+    }
+
+    /// Back in front. Away less than `AWAY_LOCK`, the Hosts that were
+    /// unlocked open again on the app session's presence, without asking.
+    /// Longer (or the clock moved back), the app session ends.
+    pub async fn came_back(&self, app: &AppHandle) {
+        let Some(away) = self.away.lock().expect("not poisoned").take() else { return };
+        if away.since.elapsed().map_or(true, |gone| gone >= AWAY_LOCK) {
+            end_presence(app).await;
+        } else {
+            *self.resuming.lock().expect("not poisoned") = away.unlocked.clone();
+            let _ = app.emit("phone-changed", ());
+            for host_ref in &away.unlocked {
+                // One that cannot is left locked, for the user to unlock.
+                let _ = self.open(app, host_ref).await;
+                self.resuming.lock().expect("not poisoned").retain(|resumed| resumed != host_ref);
+            }
+        }
+        let _ = app.emit("phone-changed", ());
     }
 
     /// An unlocked Host's link and app session.
@@ -471,12 +549,15 @@ pub struct HostSummary {
     name: String,
     connected: bool,
     unlocked: bool,
+    /// Opening again after the app came back.
+    resuming: bool,
 }
 
 #[tauri::command]
 pub async fn phone_status(phone: State<'_, Phone>) -> Answer {
     let companion = phone.companion();
     let links = phone.links.lock().await;
+    let resuming = phone.resuming.lock().expect("not poisoned").clone();
     let hosts: Vec<HostSummary> = phone
         .hosts
         .lock()
@@ -489,6 +570,7 @@ pub async fn phone_status(phone: State<'_, Phone>) -> Answer {
                 name: host.device_name.clone(),
                 connected: connected.is_some(),
                 unlocked: connected.is_some_and(|connected| connected.session.is_some()),
+                resuming: resuming.contains(&host.host_ref),
             }
         })
         .collect();
@@ -550,29 +632,13 @@ pub async fn pair_host(app: AppHandle, phone: State<'_, Phone>, ticket: String, 
 /// Opens the app session with a Host: on a phone, Face ID.
 #[tauri::command]
 pub async fn unlock_host(app: AppHandle, phone: State<'_, Phone>, host_ref: String) -> Answer {
-    let mut links = phone.links.lock().await;
-    let connected = phone.connected(&app, &mut links, &host_ref).await?;
-    let companion = phone.companion()?;
-    let session = connected.link.open_session(&phone.keys, &*companion, SESSION_SECONDS).await?;
-    let opened = json!(session.opened());
-    connected.session = Some(Arc::new(session));
-    drop(links);
-    // Push turned on since this Host was last unlocked: tell it now. Not
-    // being able to is no reason to refuse the unlock.
-    let told = phone.tell_host(&app, &host_ref).await.err().map(|problem| problem.message);
-    Ok(json!({ "session": opened, "pushProblem": told }))
+    phone.open(&app, &host_ref).await
 }
 
-/// Ends every app session: the phone locked, or the app stayed in the
-/// background.
-#[tauri::command]
-pub async fn lock_hosts(app: AppHandle, phone: State<'_, Phone>) -> Answer<()> {
-    for connected in phone.links.lock().await.values_mut() {
-        connected.session = None;
-    }
-    // The next unlock asks for the user again.
+/// Ends the app session's presence: the next unlock asks for the user again.
+async fn end_presence(app: &AppHandle) {
+    let app = app.clone();
     let _ = tauri::async_runtime::spawn_blocking(move || app.state::<Native>().end_presence()).await;
-    Ok(())
 }
 
 /// One command to a Host, as JSON (`CompanionCommandV1`). Where the Host's

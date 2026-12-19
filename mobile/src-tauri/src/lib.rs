@@ -14,13 +14,14 @@ pub fn run() {
         .setup(|app| {
             let phone = phone::Phone::load(app.handle())?;
             app.manage(phone);
+            #[cfg(target_os = "ios")]
+            follow_lifecycle(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             phone::phone_status,
             phone::pair_host,
             phone::unlock_host,
-            phone::lock_hosts,
             phone::host_call,
             phone::forget_host,
             phone::scan_code,
@@ -47,5 +48,31 @@ pub fn run() {
             }
         }
         let _ = (app, event);
+    });
+}
+
+/// The app's moves to the background and back, as iOS tells them, handed
+/// to the phone in order: its links close when the app leaves and open
+/// again when it comes back.
+#[cfg(target_os = "ios")]
+fn follow_lifecycle(app: tauri::AppHandle) {
+    use tauri_plugin_maris_native::{Lifecycle, Native};
+    let (moved, mut moves) = tokio::sync::mpsc::unbounded_channel();
+    let native = app.clone();
+    std::thread::spawn(move || {
+        while let Ok(phase) = native.state::<Native<tauri::Wry>>().next_lifecycle() {
+            if moved.send(phase).is_err() {
+                break;
+            }
+        }
+    });
+    tauri::async_runtime::spawn(async move {
+        while let Some(phase) = moves.recv().await {
+            let phone = app.state::<phone::Phone>();
+            match phase {
+                Lifecycle::Background => phone.went_away().await,
+                Lifecycle::Foreground => phone.came_back(&app).await,
+            }
+        }
     });
 }

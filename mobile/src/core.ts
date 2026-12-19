@@ -9,7 +9,8 @@ export function problemOf(reason: unknown): Problem {
   return { code: "phone_unknown", message: String(reason) };
 }
 
-export type HostSummary = { hostRef: string; name: string; connected: boolean; unlocked: boolean };
+/** `resuming`: opening again on its own after the app came back. */
+export type HostSummary = { hostRef: string; name: string; connected: boolean; unlocked: boolean; resuming: boolean };
 
 export type PhoneStatus = {
   hostRef: string;
@@ -83,7 +84,6 @@ export type DecisionReview = {
 export const phoneStatus = () => invoke<PhoneStatus>("phone_status");
 export const pairHost = (ticket: string, code: string, label: string) => invoke<Paired>("pair_host", { ticket, code, label });
 export const unlockHost = (hostRef: string) => invoke<Unlocked>("unlock_host", { hostRef });
-export const lockHosts = () => invoke<void>("lock_hosts");
 /** Reads the QR code a computer shows (its pairing ticket). */
 export const scanCode = () => invoke<string>("scan_code");
 export const forgetHost = (hostRef: string) => invoke<void>("forget_host", { hostRef });
@@ -94,6 +94,9 @@ export const turnOffPush = () => invoke<void>("turn_off_push");
 export const takeLink = () => invoke<OpenLink | null>("take_link");
 /** The item a link names, as the computer lists it now; null once it is gone. */
 /** Calls `handle` when a notification is tapped or a link opened while the app runs. */
+/** The phone changed by itself: the app left and came back. */
+export const onPhoneChanged = (handle: () => void) => listen("phone-changed", handle);
+
 export async function onLink(handle: () => void): Promise<() => void> {
   const opened = await listen("link-opened", handle);
   const tapped = await addPluginListener("maris-native", "tapped", handle).catch(() => null);

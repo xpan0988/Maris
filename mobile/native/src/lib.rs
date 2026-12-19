@@ -14,6 +14,8 @@
 //!   Enclave, behind Face ID, Touch ID or the passcode; presence is asked
 //!   once per app session (`end_presence` ends it) or fresh for a step-up.
 //!   `confirm_presence` asks the same where a software key stands in.
+//! - `next_lifecycle`: the app's next move to the background or back, as
+//!   iOS says it (not a sheet or the Face ID prompt over the app).
 //! - `launch::catch` / `launch::take`: the `maris://` link a cold start was
 //!   opened with, which tao does not pass on.
 
@@ -29,6 +31,13 @@ tauri::ios_plugin_binding!(init_plugin_maris_native);
 
 #[cfg(target_os = "ios")]
 pub mod launch;
+
+/// Where the app moved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lifecycle {
+    Background,
+    Foreground,
+}
 
 /// The native side, where there is one.
 pub struct Native<R: Runtime> {
@@ -117,6 +126,20 @@ impl<R: Runtime> Native<R> {
     /// the async runtime.
     pub fn scan_code(&self) -> Result<String, String> {
         self.run::<Scanned>("scanCode", serde_json::json!({})).map(|scanned| scanned.text)
+    }
+
+    /// Blocks until the app next moves to the background or back. Where
+    /// there is no native side, an error at once: nothing will tell.
+    pub fn next_lifecycle(&self) -> Result<Lifecycle, String> {
+        #[derive(Deserialize)]
+        struct Phase {
+            phase: String,
+        }
+        match self.run::<Phase>("nextLifecycle", serde_json::json!({}))?.phase.as_str() {
+            "background" => Ok(Lifecycle::Background),
+            "foreground" => Ok(Lifecycle::Foreground),
+            other => Err(format!("Unknown phase {other}.")),
+        }
     }
 
     /// The relay's send capability for this phone's push token, after the

@@ -7,12 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B1C2D3E4F5061728394A5B6C /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5C /* PrivacyInfo.xcprivacy */; };
 		3488506AE4B6DCA7581125EE /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C646AB46D24360ED75D11710 /* Metal.framework */; };
 		3E05C47FE412274B93639937 /* MarisNotices.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D3AF4C221E5F43AD98ED5EF2 /* MarisNotices.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		4C8C6749D69B6F304A767937 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1E403D0DC590BB94934E2DB1 /* SystemConfiguration.framework */; };
 		53A70D82C8379D365C50C412 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 70C78A6F7AAA557C2EF7C90D /* assets */; };
 		57E045CE0D3AF8BE5A9AE5EC /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 992CC8068E542D29646CBB08 /* MetalKit.framework */; };
-		6106D85A12C7D3A7E02AD824 /* libapp.a in Resources */ = {isa = PBXBuildFile; fileRef = AD9A14E86E49E4D25FAED3B8 /* libapp.a */; };
 		732FDD1B4D68CB9B3380E503 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F51BDD6D290FA21449E3FD78 /* Assets.xcassets */; };
 		73FD0F42FA0E3CD3B54AB791 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 120BF3236CF3BE543F4A28E4 /* NotificationService.swift */; };
 		86B3EF4F17A0DBEBEA50A6CF /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8E322D3BEBFE15FBDBF46486 /* WebKit.framework */; };
@@ -51,6 +51,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A1B2C3D4E5F60718293A4B5C /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0C810DE8DD1EA266BD2FB376 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		120BF3236CF3BE543F4A28E4 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
 		1E403D0DC590BB94934E2DB1 /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
@@ -200,6 +201,7 @@
 			children = (
 				0C810DE8DD1EA266BD2FB376 /* Info.plist */,
 				271E7D3FEAB05D4773C367E9 /* maris-companion-app_iOS.entitlements */,
+				A1B2C3D4E5F60718293A4B5C /* PrivacyInfo.xcprivacy */,
 			);
 			path = "maris-companion-app_iOS";
 			sourceTree = "<group>";
@@ -309,7 +311,7 @@
 				732FDD1B4D68CB9B3380E503 /* Assets.xcassets in Resources */,
 				D19FCD1B305AE7727B87ED2C /* LaunchScreen.storyboard in Resources */,
 				53A70D82C8379D365C50C412 /* assets in Resources */,
-				6106D85A12C7D3A7E02AD824 /* libapp.a in Resources */,
+				B1C2D3E4F5061728394A5B6C /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

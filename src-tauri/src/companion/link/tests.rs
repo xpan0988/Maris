@@ -686,8 +686,12 @@ async fn a_closed_phone_is_told_once_per_item_through_its_relay() {
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
-    // Closed: what waited already is not told; what comes next is, once.
-    assert!(push::due(host, storage::now_ts()).is_empty(), "what waited is not told");
+    // Closed: what waited while it was open is not told; what comes as it
+    // leaves, before the sender looks again, is; so is what comes next, once.
+    let leaving = items::hold_text(host, &phone, "As it leaves").unwrap();
+    let due = push::due(host, storage::now_ts());
+    assert_eq!(due.len(), 1, "what waited is not told");
+    assert_eq!(open_notice(&key, &due[0].send.sealed_notice).unwrap().item_id, format!("shared:{}", leaving.item.item_id));
     let held = items::hold_text(host, &phone, "For later").unwrap();
     let due = push::due(host, storage::now_ts());
     assert_eq!(due.len(), 1);
@@ -709,9 +713,9 @@ async fn a_closed_phone_is_told_once_per_item_through_its_relay() {
         items::hold_text(host, &phone, &format!("Burst {index}")).unwrap();
     }
     let now = storage::now_ts();
-    assert_eq!(push::due(host, now).len(), 5, "one of the six went a moment ago");
+    assert_eq!(push::due(host, now).len(), 4, "two of the six went a moment ago");
     assert!(push::due(host, now).is_empty());
-    assert_eq!(push::due(host, now + 61).len(), 3);
+    assert_eq!(push::due(host, now + 61).len(), 4);
 
     // The relay says the token is gone: the target ends.
     push::set(host, &grant_id, Some(&target(&relay_url, "gone"))).unwrap();

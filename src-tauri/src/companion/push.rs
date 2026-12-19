@@ -9,7 +9,8 @@
 //!   (`request`, `approval`, `finished`, `failed`, `unknown`) and each item
 //!   this Host newly holds for that phone (`shared`). Each once, with a
 //!   collapse id per item; never while the phone has an app session open
-//!   here (it hears the link's events then); at most
+//!   here (it hears the link's events then, so what waits then counts as
+//!   told, and an item that comes as the phone leaves is still told); at most
 //!   `NOTICES_PER_MINUTE` a minute per phone, the rest a minute later.
 //!   What waited when push was turned on, or when this Host started, is
 //!   not told again.
@@ -67,7 +68,7 @@ struct ItemV1 {
 pub(crate) struct OutgoingV1 {
     grant_id: String,
     relay_url: String,
-    send: RelaySendV1,
+    pub(crate) send: RelaySendV1,
 }
 
 /// `SetPush`: the phone turns this Host's notifications on, or off.
@@ -125,8 +126,9 @@ fn items(state: &AppState, phone_host_ref: &str, attention: &[ItemV1]) -> Vec<It
     items
 }
 
-/// What to send now, and what is recorded as told. Each phone's first look
-/// only records what waits.
+/// What to send now, and what is recorded as told. A look while the phone
+/// has an app session open, and each phone's first look, only record what
+/// waits.
 pub(crate) fn due(state: &AppState, now: i64) -> Vec<OutgoingV1> {
     let targets = storage::companion_push_targets(&state.paths).unwrap_or_default();
     if targets.is_empty() {
@@ -150,12 +152,10 @@ pub(crate) fn due(state: &AppState, now: i64) -> Vec<OutgoingV1> {
         let Some(grant) = grants.iter().find(|grant| grant.grant_id == target.grant_id && !grant.lapsed) else {
             continue;
         };
-        if state.companion.lock().phone_session_open(&grant.phone_host_ref, now) {
-            continue;
-        }
+        let open = state.companion.lock().phone_session_open(&grant.phone_host_ref, now);
         let current = items(state, &grant.phone_host_ref, &attention);
         let record = told.entry(target.grant_id.clone()).or_default();
-        if !record.seeded {
+        if open || !record.seeded {
             record.seeded = true;
             record.items = current.iter().map(|item| item.id.clone()).collect();
             continue;

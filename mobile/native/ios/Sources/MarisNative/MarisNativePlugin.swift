@@ -43,6 +43,54 @@ class MarisNativePlugin: Plugin {
   override func load(webview: WKWebView) {
     UNUserNotificationCenter.current().delegate = self
     MarisNativePlugin.installTokenHooks()
+    let center = NotificationCenter.default
+    center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+      // A few seconds for the app's Rust to close its links before iOS
+      // suspends the app.
+      let application = UIApplication.shared
+      var task = UIBackgroundTaskIdentifier.invalid
+      task = application.beginBackgroundTask(withName: "Close links") {
+        application.endBackgroundTask(task)
+        task = .invalid
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+        if task != .invalid { application.endBackgroundTask(task) }
+        task = .invalid
+      }
+      self?.changed("background")
+    }
+    center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+      self?.changed("foreground")
+    }
+  }
+
+  // MARK: Background and foreground
+
+  /// Changes the app's Rust has not taken yet, and its waiting ask.
+  private var lifecycle: [String] = []
+  private var lifecycleWaiter: Invoke?
+
+  private func changed(_ phase: String) {
+    if let waiter = lifecycleWaiter {
+      lifecycleWaiter = nil
+      waiter.resolve(["phase": phase])
+    } else {
+      lifecycle.append(phase)
+    }
+  }
+
+  /// The app's next move to the background or back ("background" or
+  /// "foreground"): answered when it happens. Not a page's tab hiding, a
+  /// sheet or the Face ID prompt.
+  @objc public func nextLifecycle(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      if self.lifecycle.isEmpty {
+        self.lifecycleWaiter?.reject("Asked again.")
+        self.lifecycleWaiter = invoke
+      } else {
+        invoke.resolve(["phase": self.lifecycle.removeFirst()])
+      }
+    }
   }
 
   // MARK: Push
