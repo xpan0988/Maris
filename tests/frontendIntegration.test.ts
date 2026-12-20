@@ -974,6 +974,11 @@ test("Codex requests are shown as untrusted text and answered only once, by the 
   // A task running on this device is never answered from here.
   const local = nativeDecisionPresentation(review, { ...remote, remote: false });
   assert.equal(local.canAccept || local.canDecline, false);
+  const bash = { ...review, reviewRef: "native-decision:claude:test" };
+  const localBash = nativeDecisionPresentation(bash, { ...remote, remote: false });
+  assert.equal(localBash.canAccept && localBash.canDecline, true);
+  assert.match(localBash.title, /Claude Code/);
+  assert.equal(nativeDecisionPresentation({ ...bash, state: "resolved" }, remote).canAccept, false);
   // Sending, sent, submitted and resolved never offer a second answer, and
   // nothing claims the operation ran.
   for (const view of [

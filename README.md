@@ -75,7 +75,7 @@ flowchart LR
 | The native agent owns | Maris owns |
 |---|---|
 | Its model, tools and reasoning | Where a run happens, and who may start it |
-| Its own sandbox, approvals and questions (Maris never answers them) | Which earlier sessions a run may read, and revoking that access |
+| Its own sandbox, approvals and questions (Maris can relay explicit one-time user decisions for supported requests) | Which earlier sessions a run may read, and revoking that access |
 | Its session record and its interpretation of its input | Task ownership, Stop, and reconciliation of uncertain outcomes |
 | What to read from a Source, and how much | Moving a workspace between devices and returning the result exactly |
 | | Device pairing, identity and the connections between your devices |

@@ -54,8 +54,12 @@ export function nativeDecisionPresentation(
   review: NativeDecisionReview,
   options: { now: number; remote: boolean; hostName: string; delivery?: NativeDecisionDelivery },
 ): NativeDecisionPresentation {
-  const title = nativeDecisionTitle(review);
+  const claude = review.reviewRef.startsWith("native-decision:claude:");
+  const title = claude ? "Claude Code asks to run a command" : nativeDecisionTitle(review);
   const closed = { canAccept: false, canDecline: false };
+  if (claude && review.state !== "pending") {
+    return { title, ...closed, stateLabel: review.submitted ? `Answer sent to the hook (${DECISION_LABEL[review.submitted]}).` : "Request closed.", note: "Check the turn for the result." };
+  }
   if (review.state === "resolved") {
     return {
       title, ...closed,
@@ -85,7 +89,7 @@ export function nativeDecisionPresentation(
     };
   }
   const note = review.canAccept ? null : nativeDecisionUnavailableCopy(review.unavailableReason);
-  if (!options.remote) {
+  if (!options.remote && !claude) {
     return {
       title, ...closed,
       stateLabel: "Waiting. Maris answers Codex's requests only on the device that started a task from another device.",
@@ -104,7 +108,8 @@ export function nativeDecisionPresentation(
 /** Whether the user who started this task has a native request to decide
  * right now, so the generic "cannot continue from here" note is not shown. */
 export function nativeDecisionsAwaitUser(status: NativeAgentTaskStatus | null, remote: boolean, now: number): boolean {
-  return remote && status?.state === "running" && (status.nativeDecisions ?? []).some((review) =>
+  return status?.state === "running" && (status.nativeDecisions ?? []).some((review) =>
+    (remote || review.reviewRef.startsWith("native-decision:claude:")) &&
     review.state === "pending" && !nativeDecisionExpired(review, now) && (review.canAccept || review.canDecline));
 }
 

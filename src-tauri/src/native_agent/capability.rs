@@ -230,6 +230,8 @@ pub(crate) trait NativeInvocationProgressV1: Send + Sync {
     /// The native capability is blocked until its own client answers a
     /// request (for example an approval) that Pastey does not answer.
     fn awaiting_native_decision(&self, waiting: bool);
+    #[cfg(target_os = "macos")]
+    fn claude_prompts(&self) -> bool { false }
     /// A native request its requesting user may decide was raised or
     /// changed. Never an answer: only the user's explicit decision is.
     fn native_decision_updated(&self, review: NativeDecisionReviewV1);

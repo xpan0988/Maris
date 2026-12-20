@@ -246,7 +246,7 @@ function AgentSettings() {
 }
 
 function Availability() {
-  type Options = { login: boolean; awake: boolean };
+  type Options = { login: boolean; awake: boolean; prompts: boolean };
   const [options, setOptions] = useState<Options | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -262,6 +262,7 @@ function Availability() {
     <div className="section-head"><h2>Host availability</h2></div>
     <div className="card">
       {options && <>
+        <label className="setting-row"><span>Review Claude Code Bash requests<small>For new Maris conversation turns on this Mac. Approve or deny a single command within two minutes from this computer or its unlocked Companion. Native policy applies if no answer reaches Claude.</small></span><input type="checkbox" disabled={busy} checked={options.prompts} onChange={e => load({ prompts: e.target.checked })} /></label>
         <label className="setting-row">Start Maris at login<input type="checkbox" disabled={busy} checked={options.login} onChange={e => load({ login: e.target.checked })} /></label>
         <label className="setting-row"><span>Prevent automatic idle sleep during Agent turns<small>Applies to the next turns Maris runs here. Closing the lid or putting this Mac to sleep can still interrupt access.</small></span><input type="checkbox" disabled={busy} checked={options.awake} onChange={e => load({ awake: e.target.checked })} /></label>
       </>}

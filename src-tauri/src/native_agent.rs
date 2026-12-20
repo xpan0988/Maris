@@ -1292,6 +1292,10 @@ type TaskActivitiesV1 = Arc<Mutex<HashMap<String, TaskActivityV1>>>;
 type LocalTaskSessionsV1 = Arc<Mutex<HashMap<String, NativeSessionRefV1>>>;
 
 impl NativeInvocationProgressV1 for ObservedTaskProgressV1 {
+    #[cfg(target_os = "macos")]
+    fn claude_prompts(&self) -> bool {
+        self.local_decisions && self.durable_paths.as_ref().is_some_and(|paths| paths.app_data_dir.join("claude-bash-prompts").is_file())
+    }
     fn activity(&self, activity: capability::activity::NativeActivityV1) {
         // Only a running task gathers activity, or one whose outcome is not
         // yet known while its observer still watches it (its exact end may

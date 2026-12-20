@@ -32,11 +32,16 @@ pub fn host_availability(
     state: tauri::State<'_, Arc<HostRuntime>>,
     login: Option<bool>,
     awake: Option<bool>,
+    prompts: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     #[cfg(target_os = "macos")]
     {
         let file = login_file()?;
         let marker = state.paths.app_data_dir.join("keep-awake");
+        let relay = state.paths.app_data_dir.join("claude-bash-prompts");
+        if let Some(enable) = prompts {
+            update(&relay, enable, b"enabled").map_err(|e| e.to_string())?;
+        }
         if let Some(enable) = login {
             let entry = login_entry(&std::env::current_exe().map_err(|e| e.to_string())?)?;
             if enable {
@@ -47,11 +52,11 @@ pub fn host_availability(
         if let Some(enable) = awake {
             update(&marker, enable, b"enabled").map_err(|e| e.to_string())?;
         }
-        Ok(serde_json::json!({"login":file.is_file(),"awake":marker.is_file()}))
+        Ok(serde_json::json!({"login":file.is_file(),"awake":marker.is_file(),"prompts":relay.is_file()}))
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (state, login, awake);
+        let _ = (state, login, awake, prompts);
         Ok(serde_json::Value::Null)
     }
 }

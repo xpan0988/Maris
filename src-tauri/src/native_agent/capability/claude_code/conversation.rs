@@ -1,9 +1,9 @@
 //! Claude Code: a conversation Pastey begins and continues in one folder of
 //! this Host, through Claude Code's headless interface (`claude -p`, with
 //! stream-json in and out), the user's own installation, sign-in, model,
-//! settings and tools. Pastey passes the prompt and the session, nothing
-//! else: no model, permission mode, settings, tool list or `--bare`. The
-//! exceptions are a local run this Host's user gave an execution profile
+//! settings and tools. Optional overrides include the user's model and effort,
+//! a macOS per-turn Bash PermissionRequest hook for local conversations,
+//! a local run this Host's user gave an execution profile
 //! (`--permission-mode`, and its rules and sandbox as per-run `--settings`)
 //! and Maris's read-only Source tools (`--mcp-config`, `--allowedTools`).
 //!
@@ -18,7 +18,7 @@
 //!   echoed this prompt; the last `result` is `success` without error for
 //!   this session after at least one turn; and the process then exited 0.
 //! - Without an approval host, `-p` denies whatever would prompt and goes
-//!   on; Pastey never answers a native approval.
+//!   on. An enabled hook relays only the user’s explicit one-time decision.
 //! - `-p` skips Claude Code's workspace-trust prompt and runs a folder's
 //!   project hooks, `env`, helpers, skill hooks and `.mcp.json` servers.
 //!   Pastey's own admission is never that trust: a folder with such
@@ -370,6 +370,8 @@ const KILL: u8 = b'k';
 /// What one task's run shares with `cancel`, `release` and `shutdown`.
 #[derive(Default)]
 struct ConversationControlV1 {
+    #[cfg(target_os = "macos")]
+    pending: Mutex<Option<crate::claude_prompt::Pending>>,
     stop: AtomicBool,
     process: Mutex<Option<ClaudeProcessV1>>,
     /// Tests: the observing process is gone, as after a crash.
@@ -906,6 +908,16 @@ impl NativeCapabilityAdapterV1 for ClaudeCodeConversationAdapterV1 {
         })
     }
 
+    #[cfg(target_os = "macos")]
+    fn respond_native_decision(&self, task_id: &str, id: &str, digest: &str, decision: crate::native_agent::NativeDecisionV1, now: i64) -> AppResult<()> {
+        let control = self.runs.lock().ok().and_then(|runs| runs.get(task_id).cloned());
+        if control.is_some_and(|c| !c.stop.load(Ordering::Acquire) &&
+            c.pending.lock().ok().is_some_and(|mut p| p.as_mut().is_some_and(|r| r.answer(id, digest, decision, now)))) {
+            return Ok(());
+        }
+        Err(AppError::InvalidInput("Claude Code no longer waits for this command.".into()))
+    }
+
     fn cancel(&self, task_id: &str) -> AppResult<()> {
         let control = self
             .runs
@@ -1207,7 +1219,7 @@ fn claude_activity(event: &Value, pending_edits: &mut HashMap<String, Vec<PathBu
         activity.push(NativeActivityV1::Compacted);
         return activity;
     }
-    // `-p` has no one to ask: whatever would prompt is denied, the Agent is
+    // With no answer, native policy applies. When denied, the Agent is
     // told so, and the result lists it (`permission_denials`: `tool_name`,
     // `tool_use_id`, `tool_input`).
     if kind == Some("result") {
@@ -1319,7 +1331,7 @@ impl ConversationRunV1 {
             .then(|| settings.to_string())
     }
 
-    fn launch(&self) -> std::io::Result<ClaudeProcessV1> {
+    fn launch(&self, hook: Option<Value>) -> std::io::Result<ClaudeProcessV1> {
         let session_flag = match self.continuity {
             NativeConversationContinuityV1::New => "--session-id",
             NativeConversationContinuityV1::Continued => "--resume",
@@ -1347,8 +1359,15 @@ impl ConversationRunV1 {
         if let Some(mode) = self.execution.as_ref().and_then(|execution| execution.permission_mode_arg()) {
             args.extend(["--permission-mode", mode]);
         }
-        // Only the run's explicit profile contributes per-run settings.
-        let settings = self.run_settings();
+        // Preserve profile permissions when adding the optional per-turn hook.
+        let settings = match hook {
+            Some(hooks) => {
+                let mut settings = self.execution.as_ref().map(|p| p.settings()).unwrap_or_else(|| json!({}));
+                settings["hooks"] = hooks;
+                Some(settings.to_string())
+            }
+            None => self.run_settings(),
+        };
         if let Some(settings) = settings.as_deref() {
             args.extend(["--settings", settings]);
         }
@@ -1491,11 +1510,31 @@ impl ConversationRunV1 {
         progress: &dyn NativeInvocationProgressV1,
         mut stdin: Option<ChildStdin>,
         events: mpsc::Receiver<Vec<u8>>,
+        #[cfg(target_os = "macos")] prompts: Option<&crate::claude_prompt::Listener>,
     ) -> (ObservedV1, Option<std::process::ExitStatus>) {
         let mut observed = ObservedV1::default();
         let mut stopping: Option<Instant> = None;
         let mut stream_open = true;
         loop {
+            #[cfg(target_os = "macos")]
+            if let Some(prompts) = prompts {
+                if let Ok(mut slot) = self.control.pending.lock() {
+                    if let Some(pending) = slot.as_ref() {
+                        if pending.review.expires_at <= crate::storage::now_ts() || pending.review.state != crate::native_agent::NativeDecisionStateV1::Pending {
+                            progress.native_decision_resolved(&pending.review.review_ref);
+                            progress.awaiting_native_decision(false);
+                            *slot = None;
+                        }
+                    }
+                    if slot.is_none() && !self.control.stop.load(Ordering::Acquire) {
+                        if let Some(pending) = prompts.receive(&self.session_id, &self.workspace) {
+                            progress.native_decision_updated(pending.review.clone());
+                            progress.awaiting_native_decision(true);
+                            *slot = Some(pending);
+                        }
+                    }
+                }
+            }
             #[cfg(test)]
             if self.control.abandoned.load(Ordering::Acquire) {
                 // As when Pastey's process dies: its pipes close.
@@ -1752,7 +1791,13 @@ impl ConversationRunV1 {
             }
         }
         let launched_ms = now_ms();
-        let mut process = match self.launch() {
+        #[cfg(target_os = "macos")]
+        let prompts = (self.existing.is_none() && progress.claude_prompts()).then(crate::claude_prompt::Listener::new).and_then(Result::ok);
+        #[cfg(target_os = "macos")]
+        let hook = prompts.as_ref().and_then(|p| p.settings(&std::env::current_exe().ok()?));
+        #[cfg(not(target_os = "macos"))]
+        let hook = None;
+        let mut process = match self.launch(hook) {
             Ok(process) => process,
             Err(error) => {
                 return outcome(
@@ -1811,7 +1856,9 @@ impl ConversationRunV1 {
                 stdin = None;
             }
         }
-        let (observed, status) = self.observe(progress, stdin, events);
+        let (observed, status) = self.observe(progress, stdin, events,
+            #[cfg(target_os = "macos")] prompts.as_ref(),
+        );
         // Windows: whatever `claude` left running in its job is ended, and
         // must be shown gone, before anything is concluded.
         #[cfg(windows)]

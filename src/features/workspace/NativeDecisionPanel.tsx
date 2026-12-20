@@ -47,7 +47,7 @@ export function NativeDecisionPanel({ status, roomId, remote, hostName }: {
     }
   }
 
-  return <section className="v2-task-open" aria-label="Codex requests">
+  return <section className="v2-task-open" aria-label="Agent requests">
     {reviews.map((review) => {
       const view = nativeDecisionPresentation(review, { now, remote, hostName, delivery: review.state === "pending" ? delivery[review.reviewRef] : undefined });
       const content = review.content;
@@ -57,7 +57,7 @@ export function NativeDecisionPanel({ status, roomId, remote, hostName }: {
         {content?.command !== undefined ? <pre className="v2-agent-response-text">{content.command}</pre> : null}
         {content?.cwd !== undefined ? <small>In folder: {content.cwd}</small> : null}
         {content?.networkHost !== undefined ? <small>Network access: {content.networkProtocol ?? "unknown"} to {content.networkHost}</small> : null}
-        {content?.reason !== undefined ? <small>Codex's stated reason (not verified): {content.reason}</small> : null}
+        {content?.reason !== undefined ? <small>Request details: {content.reason}</small> : null}
         {(content?.fileChanges ?? []).map((change, index) => <div key={index}>
           <small>{nativeFileChangeLabel(change)}</small>
           {change.diff ? <pre className="v2-agent-response-text">{change.diff}</pre> : null}
@@ -69,7 +69,7 @@ export function NativeDecisionPanel({ status, roomId, remote, hostName }: {
         </footer> : null}
       </section>;
     })}
-    <small>Approve once allows only the request shown. Stop Codex interrupts the turn; it does not undo what Codex already did.</small>
+    <small>Approve once allows only the request shown. Stop requests an interruption. Earlier changes remain.</small>
     {error ? <small className="v2-error" role="alert">{error}</small> : null}
   </section>;
 }

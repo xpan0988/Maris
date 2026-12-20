@@ -23,6 +23,8 @@ mod full_access;
 mod host_admission;
 mod host_identity;
 mod availability;
+#[cfg(target_os = "macos")]
+mod claude_prompt;
 mod host_runtime;
 mod link_benchmark;
 mod logging;
@@ -155,6 +157,8 @@ impl RuntimeTaskSpawner for TauriRuntimeTaskSpawner {
 }
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    if claude_prompt::helper() { return; }
     // A Claude Code run's lifeline: Pastey's own executable, started again.
     #[cfg(unix)]
     if native_agent::run_claude_code_lifeline_if_requested() {
