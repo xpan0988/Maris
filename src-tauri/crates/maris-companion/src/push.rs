@@ -115,6 +115,7 @@ impl PushNoticeV1 {
         let what = match self.kind.as_str() {
             "request" => format!("{agent} asks to run here"),
             "approval" => format!("{agent} waits for your approval"),
+            "waiting" => format!("{agent} is waiting in its own client"),
             "finished" => format!("{agent} finished"),
             "failed" => format!("{agent} failed"),
             "unknown" => format!("{agent} ended; Maris cannot tell how"),

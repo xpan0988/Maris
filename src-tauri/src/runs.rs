@@ -282,6 +282,10 @@ impl RunsV1 {
         });
     }
 
+    pub(crate) fn track_session(&self, id: &str, workspace: PathBuf, provider: ProviderV1) {
+        self.local.lock().insert(id.to_owned(), LocalRunV1 { provider, workspace, conversation: None });
+    }
+
     /// The local runs still going: task, folder name and Agent. For the
     /// Companion's attention list, which asks each one's status.
     pub(crate) fn local_runs(&self) -> Vec<(String, String, String)> {
@@ -408,12 +412,10 @@ pub(crate) fn start_local_turn(
     };
     let execution = runtime.runs.profile_for(provider, &workspace);
     let tools = prepared.as_ref().map(|prepared| &prepared.tools);
-    let started = {
-        let mut natives = runtime.native_agents.lock();
-        match provider {
-            ProviderV1::Codex => natives.start_codex_turn(&workspace, &task, new, options, execution.as_ref(), tools),
-            ProviderV1::ClaudeCode => natives.start_claude_code_turn(&workspace, &task, new, options, execution.as_ref(), tools),
-        }
+    let mut natives = runtime.native_agents.lock();
+    let started = match provider {
+        ProviderV1::Codex => natives.start_codex_turn(&workspace, &task, new, options, execution.as_ref(), tools),
+        ProviderV1::ClaudeCode => natives.start_claude_code_turn(&workspace, &task, new, options, execution.as_ref(), tools),
     };
     match (&started, &prepared) {
         (Ok(status), Some(prepared)) => runtime.sources.started(prepared, &status.task_id),
@@ -440,12 +442,14 @@ pub(crate) fn start_listener(runtime: &Arc<HostRuntime>) {
         };
         let Some(runtime) = weak.upgrade() else { break };
         if let Some(ended) = ended {
+            // A short turn may finish before its caller binds its Source token
+            // and registers the run. Both starts hold this lock until then.
+            let session = runtime.native_agents.lock().local_task_native_session(&ended.task_id);
             runtime.sources.task_ended(&ended.task_id);
             // The session a turn of a continuing conversation ran in is that
             // continuation's (lineage).
             let run = runtime.runs.local.lock().get(&ended.task_id).cloned();
             if let Some(run) = run {
-                let session = runtime.native_agents.lock().local_task_native_session(&ended.task_id);
                 if let (Some(session), Some(key)) = (session, run.conversation.as_deref()) {
                     runtime.sources.name_session(key, &session.session_id, None);
                 }
@@ -469,27 +473,30 @@ pub(crate) fn start_listener(runtime: &Arc<HostRuntime>) {
             .iter()
             .map(|(task_id, run)| (task_id.clone(), run.clone()))
             .collect();
-        let waiting: Vec<(String, LocalRunV1)> = {
+        let waiting: Vec<_> = {
             let natives = runtime.native_agents.lock();
             running
                 .into_iter()
-                .filter(|(task_id, run)| {
-                    natives
-                        .running_turn(&run.workspace)
-                        .is_some_and(|live| &live.task_id == task_id && live.awaiting_decision)
+                .filter_map(|(task_id, run)| {
+                    let status = natives.task_status(&task_id).ok()?;
+                    if status.state != crate::native_agent::NativeAgentTaskStateV1::Running ||
+                       status.code.as_deref() != Some(crate::native_agent::AWAITING_NATIVE_DECISION_CODE) { return None; }
+                    let pending = status.native_decisions.iter().any(|d| d.state == crate::native_agent::NativeDecisionStateV1::Pending);
+                    Some((task_id, run, if pending { "approval" } else { "waiting" }))
                 })
                 .collect()
         };
         let mut told = runtime.runs.told_waits.lock();
+        told.retain(|id| waiting.iter().any(|(task, _, _)| task == id));
         let items: Vec<notify::NeedsYouV1> = waiting
             .into_iter()
-            .filter(|(task_id, _)| told.insert(task_id.clone()))
-            .map(|(task_id, run)| notify::NeedsYouV1 {
+            .filter(|(task_id, _, _)| told.insert(task_id.clone()))
+            .map(|(task_id, run, kind)| notify::NeedsYouV1 {
                 place: folder_name(&run.workspace),
-                kind: "approval",
+                kind,
                 agent: Some(run.provider.name().to_owned()),
-                text: "It waits for an approval only you can give, in Maris or in the Agent.".into(),
-                link: Some(notify::item_link(runtime.local_host_ref.as_str(), &format!("approval:{task_id}"))),
+                text: if kind == "approval" { "Review the request in Maris." } else { "Check the prompt in the Agent’s own client." }.into(),
+                link: Some(notify::item_link(runtime.local_host_ref.as_str(), &format!("{kind}:{task_id}"))),
             })
             .collect();
         drop(told);

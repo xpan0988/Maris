@@ -459,7 +459,7 @@ pub(crate) fn continue_native_session_for(
         .map_err(|error| error.message())?;
     let workspace = std::path::PathBuf::from(&snapshot.session.workspace);
     let mut native_agents = state.native_agents.lock();
-    match provider {
+    let started = match provider {
         PROVIDER_CODEX => native_agents.start_codex_thread_task(
             &workspace,
             &request.session_id,
@@ -475,7 +475,10 @@ pub(crate) fn continue_native_session_for(
             &request.options,
         ),
     }
-    .map_err(|error| error.message())
+    .map_err(|error| error.message())?;
+    let agent = if provider == PROVIDER_CODEX { crate::runs::ProviderV1::Codex } else { crate::runs::ProviderV1::ClaudeCode };
+    state.runs.track_session(&started.task_id, workspace, agent);
+    Ok(started)
 }
 
 /// Finds the native sessions on one exact current Bridge Host, read only. The

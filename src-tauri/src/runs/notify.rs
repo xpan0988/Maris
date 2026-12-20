@@ -86,6 +86,7 @@ fn title(item: &NeedsYouV1) -> String {
     let agent = item.agent.as_deref().unwrap_or("An Agent");
     match item.kind {
         "approval" => format!("{agent} waits for your approval"),
+        "waiting" => format!("{agent} is waiting in its own client"),
         "finished" => format!("{agent} finished"),
         "failed" => format!("{agent} failed"),
         "unknown" => format!("{agent}: outcome unknown"),
