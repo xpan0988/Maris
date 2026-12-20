@@ -30,6 +30,7 @@ import {
   taskStatus,
   turnOffPush,
   turnOnPush,
+  reconnectHost,
   unlockHost,
   type Attention,
   type OpenLink,
@@ -83,6 +84,33 @@ export function App() {
   }, []);
 
   useEffect(refresh, [refresh]);
+  const [selected, setSelected] = useState<{ hostRef: string; taskId: string } | null>(null);
+  const [offline, setOffline] = useState<string[]>([]);
+  useEffect(() => {
+    const stop = onHostEvent(event => {
+      if (event.kind === "closed") refresh();
+    });
+    return () => void stop.then(remove => remove());
+  }, [refresh]);
+  const lost = JSON.stringify(status?.hosts.filter(h => !h.connected && !h.resuming).map(h => h.hostRef) ?? []);
+  useEffect(() => {
+    let active = true;
+    let timer: number;
+    const reconnect = async () => {
+      for (const ref of JSON.parse(lost) as string[]) {
+        if (!active || document.hidden) break;
+        try {
+          await reconnectHost(ref);
+          if (active) { setOffline(old => old.filter(id => id !== ref)); refresh(); }
+        } catch {
+          if (active) setOffline(old => old.includes(ref) ? old : [...old, ref]);
+        }
+      }
+      if (active) timer = window.setTimeout(reconnect, 30000);
+    };
+    if (lost !== "[]") void reconnect();
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [lost, refresh]);
 
   // A tapped notification or a maris:// link opens its computer, and the
   // item once that computer is unlocked.
@@ -122,7 +150,11 @@ export function App() {
         <HostsScreen
           status={status}
           onPair={() => setScreen({ name: "pair" })}
-          onOpen={(hostRef) => setScreen({ name: "host", hostRef })}
+          offline={offline}
+          onOpen={(hostRef, taskId) => {
+            setSelected(taskId ? { hostRef, taskId } : null);
+            setScreen({ name: "host", hostRef });
+          }}
           onNotifications={() => setScreen({ name: "notifications" })}
         />
       ) : null}
@@ -145,6 +177,7 @@ export function App() {
       {screen.name === "host" && host ? (
         <HostScreen
           key={host.hostRef}
+          initialTask={selected?.hostRef === host.hostRef ? selected.taskId : undefined}
           host={host}
           fingerprint={status?.fingerprint ?? ""}
           opening={opening?.hostRef === host.hostRef ? opening.collapseId : null}
@@ -173,12 +206,14 @@ export function App() {
 function HostsScreen({
   status,
   onPair,
+  offline,
   onOpen,
   onNotifications,
 }: {
   status: PhoneStatus;
   onPair: () => void;
-  onOpen: (hostRef: string) => void;
+  offline: string[];
+  onOpen: (hostRef: string, taskId?: string) => void;
   onNotifications: () => void;
 }) {
   return (
@@ -199,12 +234,13 @@ function HostsScreen({
             <li key={host.hostRef}>
               <button type="button" className="row" onClick={() => onOpen(host.hostRef)}>
                 <span className="title">{host.name}</span>
-                <span className="meta">{host.unlocked ? "Unlocked" : host.resuming ? "Reconnecting…" : host.connected ? "Connected" : "Not connected"}</span>
+                <span className="meta">{host.unlocked ? "Unlocked" : host.resuming ? "Reconnecting…" : host.connected ? "Connected · unlock to sync" : offline.includes(host.hostRef) ? "Unreachable · retrying" : "Reconnecting…"}</span>
               </button>
             </li>
           ))}
         </ul>
       )}
+      <Overview hosts={status.hosts} onOpen={onOpen} />
       {status.hosts.length > 0 ? (
         <ul className="list">
           <li>
@@ -412,6 +448,7 @@ type View =
   | { name: "handoff" };
 
 function HostScreen({
+  initialTask,
   host,
   fingerprint,
   opening,
@@ -419,6 +456,7 @@ function HostScreen({
   onChanged,
   onBack,
 }: {
+  initialTask?: string;
   host: HostSummary;
   fingerprint: string;
   /** The collapse id of an item a notification or link opens, once unlocked. */
@@ -431,7 +469,7 @@ function HostScreen({
   const [busy, setBusy] = useState(false);
   const [needs, setNeeds] = useState<Attention | null>(null);
   const [shared, setShared] = useState<SharedItem[]>([]);
-  const [view, setView] = useState<View>({ name: "home" });
+  const [view, setView] = useState<View>(initialTask ? { name: "task", taskId: initialTask } : { name: "home" });
   const [changes, setChanges] = useState(0);
   const [unresolved, setUnresolved] = useState(0);
   const [leaving, setLeaving] = useState(false);
@@ -801,17 +839,22 @@ function Share({ hostRef, items, onShared }: { hostRef: string; items: SharedIte
   };
 
   const open = (item: SharedItem) => {
+    setBusy(true);
+    setFetched(null);
+    setProblem(null);
     fetchShared(hostRef, item.itemId)
       .then((answer) => {
         setFetched(answer);
         onShared();
       })
-      .catch((reason) => setProblem(problemOf(reason)));
+      .catch((reason) => setProblem(problemOf(reason)))
+      .finally(() => setBusy(false));
   };
 
   return (
     <>
       <h2>Share</h2>
+      {busy && <p role="status">Transferring…</p>}
       <form
         className="form"
         onSubmit={(event) => {
@@ -844,7 +887,7 @@ function Share({ hostRef, items, onShared }: { hostRef: string; items: SharedIte
         <ul className="list">
           {waiting.map((item) => (
             <li key={item.itemId}>
-              <button type="button" className="row" onClick={() => open(item)}>
+              <button type="button" className="row" disabled={busy} onClick={() => open(item)}>
                 <span className="title">{item.kind === "text" ? "Text" : item.name ?? "A file"} from the computer</span>
                 <span className="meta">{item.fetchedAt ? "Opened" : "New"}</span>
               </button>
@@ -1084,4 +1127,74 @@ function TaskScreen({ hostRef, taskId, changes, onBack, onApproval }: { hostRef:
       {problem ? <p className="problem" role="alert">{problem.message}</p> : null}
     </>
   );
+}
+
+type WorkRow = { section: string; taskId: string; label: string; request?: AttentionItem };
+type Snapshot = { time: number; rows: WorkRow[] };
+// Only counts and time survive closing the overview. Never cache task content on disk.
+const lastSeen = new Map<string, { time: number; counts: string }>();
+const sections = ["Needs you", "Running now", "Queued", "Finished", "Failed", "Outcome unknown"];
+
+function Overview({ hosts, onOpen }: { hosts: HostSummary[]; onOpen: (host: string, task?: string) => void }) {
+  const [snapshots, setSnapshots] = useState<Record<string, Snapshot>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const refs = JSON.stringify(hosts.filter(h => h.unlocked).map(h => h.hostRef));
+  useEffect(() => {
+    let active = true;
+    const timers = new Set<number>();
+    const sync = async (ref: string) => {
+      if (!active) return;
+      try {
+        if (document.hidden) return;
+        const [needs, sessions] = await Promise.all([attention(ref), listSessions(ref)]);
+        if (!active) return;
+        const rows: WorkRow[] = needs.items.map(item => ({
+          section: ({ finished: "Finished", failed: "Failed", unknown: "Outcome unknown" } as Record<string, string>)[item.kind] ?? "Needs you",
+          taskId: item.taskId, label: describe(item), request: item.kind === "request" ? item : undefined,
+        }));
+        for (const run of [...sessions.runs, ...sessions.hostedRuns, ...sessions.remoteRuns]) {
+          if (rows.some(row => row.taskId === run.taskId)) continue;
+          const where = "agent" in run ? run.agent : agentName(run.agentId) + (sessions.remoteRuns.includes(run) ? " on " : " for ") + run.deviceName;
+          rows.push({ section: "state" in run && run.state === "queued" ? "Queued" : "Running now", taskId: run.taskId, label: where + " · " + run.place });
+        }
+        const time = Date.now();
+        lastSeen.set(ref, { time, counts: sections.flatMap(s => {
+          const count = rows.filter(row => row.section === s).length;
+          return count ? [s + " " + count] : [];
+        }).join(" · ") || "No active or unseen tasks" });
+        setSnapshots(old => ({ ...old, [ref]: { time, rows } }));
+        setErrors(old => ({ ...old, [ref]: "" }));
+      } catch (reason) {
+        if (active) setErrors(old => ({ ...old, [ref]: problemOf(reason).message }));
+      } finally {
+        if (active) {
+          const timer = window.setTimeout(() => { timers.delete(timer); void sync(ref); }, 15000);
+          timers.add(timer);
+        }
+      }
+    };
+    setSnapshots({});
+    for (const ref of JSON.parse(refs)) void sync(ref);
+    return () => { active = false; timers.forEach(t => window.clearTimeout(t)); };
+  }, [refs]);
+  const work = hosts.flatMap(host => host.unlocked && !errors[host.hostRef]
+    ? (snapshots[host.hostRef]?.rows ?? []).map(row => ({ host, row })) : []);
+  return <>
+    {hosts.map(host => {
+      const last = lastSeen.get(host.hostRef);
+      const current = host.unlocked && snapshots[host.hostRef] && !errors[host.hostRef];
+      return <p className="meta" key={host.hostRef}>{host.name} · {current ? "Synced" : "Last known"} {last ? new Date(last.time).toLocaleString() + " · " + last.counts : "unavailable"}
+        {host.unlocked && errors[host.hostRef] ? " · Sync failed. Retrying. " + errors[host.hostRef] : ""}</p>;
+    })}
+    {sections.map(section => {
+      const group = work.filter(w => w.row.section === section);
+      return group.length ? <section key={section}><h2>{section}</h2><ul className="list">
+        {group.map(({host, row}) => <li key={host.hostRef + ":" + row.taskId}>
+          <button className="row" type="button" onClick={() => onOpen(host.hostRef, row.request ? undefined : row.taskId)}>
+            <span className="title">{row.label}</span><span className="meta">{host.name}</span>
+          </button>
+        </li>)}
+      </ul></section> : null;
+    })}
+  </>;
 }

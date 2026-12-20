@@ -21,6 +21,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             phone::phone_status,
             phone::pair_host,
+            phone::reconnect_host,
             phone::unlock_host,
             phone::host_call,
             phone::forget_host,

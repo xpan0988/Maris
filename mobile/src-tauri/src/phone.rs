@@ -634,6 +634,14 @@ pub async fn pair_host(app: AppHandle, phone: State<'_, Phone>, ticket: String, 
     }))
 }
 
+/// Restore only the paired transport. Opening a session still needs presence.
+#[tauri::command]
+pub async fn reconnect_host(app: AppHandle, phone: State<'_, Phone>, host_ref: String) -> Answer<()> {
+    let mut links = phone.links.lock().await;
+    phone.connected(&app, &mut links, &host_ref).await?;
+    Ok(())
+}
+
 /// Opens the app session with a Host: on a phone, Face ID.
 #[tauri::command]
 pub async fn unlock_host(app: AppHandle, phone: State<'_, Phone>, host_ref: String) -> Answer {

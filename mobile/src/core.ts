@@ -86,6 +86,7 @@ export const phoneStatus = () => invoke<PhoneStatus>("phone_status");
 export const pairHost = (ticket: string, code: string, label: string) => invoke<Paired>("pair_host", { ticket, code, label });
 /** Whether scanned or pasted text carries the pairing code after its ticket. */
 export const carriesCode = (text: string) => (text.split("#")[1] ?? "").trim() !== "";
+export const reconnectHost = (hostRef: string) => invoke<void>("reconnect_host", { hostRef });
 export const unlockHost = (hostRef: string) => invoke<Unlocked>("unlock_host", { hostRef });
 /** Reads the QR code a computer shows (its pairing ticket and code). */
 export const scanCode = () => invoke<string>("scan_code");
