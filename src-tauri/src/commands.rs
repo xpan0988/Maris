@@ -2286,20 +2286,19 @@ pub(crate) async fn cancel_remote_native_agent_task_for(
             task_id: task_id.clone(),
             target_host_ref: target.as_str().into(),
         };
-        let event = crate::room_control::native_agent_event(
-            "native_agent.cancel",
-            serde_json::to_value(cancel).map_err(|error| error.to_string())?,
-            &context,
-        )
-        .map_err(|error| error.message())?;
-        crate::room_control::send_room_control_event(
+        crate::room_control::send_room_control_event_with_backpressure(
             state.clone(),
             &room_id,
-            event,
+            || crate::room_control::native_agent_event(
+                "native_agent.cancel",
+                serde_json::to_value(&cancel)?,
+                &context,
+            ),
             Some(crate::room_control::selected_peer_route(
                 &room_id,
                 &peer_session_id,
             )),
+            std::time::Duration::from_secs(4),
         )
         .await
         .map_err(|error| error.message())

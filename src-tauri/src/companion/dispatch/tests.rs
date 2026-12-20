@@ -534,6 +534,7 @@ async fn the_phone_works_in_a_folder_another_device_shares() {
     assert_eq!(code(call("w15", Some("task:other".into()), stop()).await), "companion_state_moved");
     let stopped = call("w16", Some(running["stateVersion"].as_str().unwrap().to_owned()), stop()).await.unwrap();
     assert_eq!(stopped["status"]["state"], "cancelled", "{stopped}");
+    assert_ne!(stopped["status"]["code"], "native_agent_cancel_delivery_uncertain", "{stopped}");
     for _ in 0..100 {
         if !pair.windows_reviews().contains(&task_id) {
             break;
