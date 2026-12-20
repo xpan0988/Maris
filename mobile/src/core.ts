@@ -369,10 +369,10 @@ export const canRetryReturn = (movement: Movement | null) =>
     (movement.state === "interrupted" && ["result_apply_interrupted", "conflict_result_retention_required", "conflict_result_retention_failed"].includes(movement.code ?? "")));
 export type MovementAnswer = { movement: Movement; stateVersion: string };
 /** Proposes sending a Place's folder to a device for Codex to run `task` there; nothing moves until approved. */
-export const proposeMovement = (hostRef: string, place: Place, bridgeId: string, targetHostRef: string, task: string) =>
+export const proposeMovement = (hostRef: string, place: Place, bridgeId: string, targetHostRef: string, task: string, conversationId: string | null) =>
   hostCall<MovementAnswer>(
     hostRef,
-    { command: "propose_movement", args: { place_id: place.placeId, bridge_id: bridgeId, target_host_ref: targetHostRef, task, conversation_id: null } },
+    { command: "propose_movement", args: { place_id: place.placeId, bridge_id: bridgeId, target_host_ref: targetHostRef, task, conversation_id: conversationId } },
     place.stateVersion
   );
 export const approveMovement = (hostRef: string, bridgeId: string, proposed: MovementAnswer) =>

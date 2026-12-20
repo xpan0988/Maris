@@ -325,6 +325,17 @@ async fn the_phone_starts_turns_and_continues_sessions_only_as_it_saw_them() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_phone_moves_a_place_only_as_it_saw_it() {
+    phone_movement(false).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_phone_moves_a_place_with_a_claude_source() {
+    phone_movement(true).await;
+}
+
+#[cfg(unix)]
+async fn phone_movement(with_source: bool) {
     use crate::room_control::runtime_pair_tests::ROOM;
     let pair = RuntimePairV1::new().await;
     let codex = install_windows_codex(&pair);
@@ -341,12 +352,24 @@ async fn the_phone_moves_a_place_only_as_it_saw_it() {
     let places = call("m0", None, CompanionCommandV1::ListPlaces).await.unwrap();
     let place_id = places["places"][0]["placeId"].as_str().unwrap().to_owned();
     let place_version = places["places"][0]["stateVersion"].as_str().unwrap().to_owned();
+    let _fixture = if with_source {
+        let claude = crate::native_agent::PairClaudeFixtureV1::install(&mut mac.native_agents.lock(), &folder);
+        claude.existing_session();
+        mac.native_agents.lock().read_claude_sessions_at_for_test(&claude.config());
+        mac.native_agents.lock().ask_claude_at_for_test(&claude.cli());
+        let conversation_id = "handoff-source".to_string();
+        let empty = call("empty", None, CompanionCommandV1::ConversationSources { conversation_id: conversation_id.clone() }).await.unwrap();
+        let source = session_ref(&place_id, "claude_code", crate::native_agent::PAIR_EXISTING_SESSION);
+        let attached = call("attach", Some(empty["stateVersion"].as_str().unwrap().into()), CompanionCommandV1::AttachSource { conversation_id, source }).await.unwrap();
+        assert_eq!(attached["sources"][0]["sessionId"], crate::native_agent::PAIR_EXISTING_SESSION);
+        Some(claude)
+    } else { None };
     let propose = || CompanionCommandV1::ProposeMovement {
         place_id: place_id.clone(),
         bridge_id: ROOM.into(),
         target_host_ref: pair.windows.host_ref().as_str().into(),
         task: "Fix the README".into(),
-        conversation_id: None,
+        conversation_id: with_source.then(|| "handoff-source".into()),
     };
     assert_eq!(propose().class(), CommandClassV1::Direct);
     assert_eq!(code(call("m1", Some("place:other".into()), propose()).await), "companion_state_moved");

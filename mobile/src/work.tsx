@@ -44,6 +44,7 @@ import {
   type Recovery,
   type Session,
   type SessionHistory,
+  type SessionEntry,
   type SharedWith,
   type Sources,
   type TurnOptions,
@@ -706,14 +707,30 @@ export function HandoffScreen({ hostRef, onBack, onTask }: { hostRef: string; on
     devicesAndPermissions(hostRef).then((answer) => setDevices(bridgeDevices(answer))).catch((reason) => setProblem(problemOf(reason)));
   }, [hostRef]);
 
+  const [sessions, setSessions] = useState<SessionEntry[]>([]);
+  const [sourceKey, setSourceKey] = useState("");
   const place = places?.[placeIndex];
+  const candidates = sessions.filter(entry => entry.placeId === place?.placeId);
+  const keyOf = (entry: SessionEntry) => JSON.stringify([entry.session.provider, entry.session.sessionId]);
+  const selected = candidates.find(entry => keyOf(entry) === sourceKey);
+  const sourceLabel = (entry: SessionEntry) => `${agentName(entry.session.provider)} · ${entry.session.title || "Untitled session"} · ${entry.session.sessionId.slice(-8)}`;
+  useEffect(() => {
+    listSessions(hostRef).then(result => setSessions(result.sessions)).catch(reason => setProblem(problemOf(reason)));
+  }, [hostRef]);
   const target = devices?.[deviceIndex];
   const propose = () => {
     if (!place || !target) return;
     setBusy(true);
     setProblem(null);
-    proposeMovement(hostRef, place, target.bridgeId, target.device.hostRef, text)
-      .then(setProposed)
+    const prepare = async () => {
+      const id = selected ? newConversationId() : null;
+      if (selected && id) {
+        const empty = await conversationSources(hostRef, id);
+        await attachSource(hostRef, id, empty.stateVersion, sessionRef(here(place.placeId), selected.session));
+      }
+      return proposeMovement(hostRef, place, target.bridgeId, target.device.hostRef, text, id);
+    };
+    prepare().then(setProposed)
       .catch((reason) => setProblem(problemOf(reason)))
       .finally(() => setBusy(false));
   };
@@ -739,6 +756,7 @@ export function HandoffScreen({ hostRef, onBack, onTask }: { hostRef: string; on
           {movement.state === "awaiting_approval" ? (
             <ol className="meta">
               <li>Send “{movement.sourceWorkspaceName}” to {target?.device.label}.</li>
+              {selected && <li>Allow Codex to read {sourceLabel(selected)} through this computer for this run.</li>}
               <li>Ask that device to run Codex. It runs only if that device accepts.</li>
               <li>Return and apply the result here if the folder is unchanged.</li>
             </ol>
@@ -772,13 +790,13 @@ export function HandoffScreen({ hostRef, onBack, onTask }: { hostRef: string; on
       >
         <label>
           Folder
-          <select value={placeIndex} onChange={(event) => setPlaceIndex(Number(event.target.value))}>
+          <select disabled={busy} value={placeIndex} onChange={(event) => { setSourceKey(""); setPlaceIndex(Number(event.target.value)); }}>
             {places?.map((item, index) => <option key={item.placeId} value={index}>{item.name}</option>)}
           </select>
         </label>
         <label>
           To
-          <select value={deviceIndex} onChange={(event) => setDeviceIndex(Number(event.target.value))}>
+          <select disabled={busy} value={deviceIndex} onChange={(event) => setDeviceIndex(Number(event.target.value))}>
             {devices?.map((item, index) => (
               <option key={`${item.bridgeId}:${item.device.hostRef}`} value={index}>
                 {item.device.label}{item.device.connected ? "" : " (not connected)"}
@@ -786,7 +804,13 @@ export function HandoffScreen({ hostRef, onBack, onTask }: { hostRef: string; on
             ))}
           </select>
         </label>
-        <textarea value={text} onChange={(event) => setText(event.target.value)} rows={4} placeholder="What should Codex do there?" />
+        {candidates.length > 0 && <label>Session Codex may read
+          <select disabled={busy} value={sourceKey} onChange={event => setSourceKey(event.target.value)}>
+            <option value="">No session access</option>
+            {candidates.map(entry => <option value={keyOf(entry)} key={keyOf(entry)}>{sourceLabel(entry)}</option>)}
+          </select>
+        </label>}
+        <textarea disabled={busy} value={text} onChange={(event) => setText(event.target.value)} rows={4} placeholder="What should Codex do there?" />
         <Trouble problem={problem} />
         <button type="submit" className="primary" disabled={busy || !place || !target || !text.trim()}>{busy ? "Preparing…" : "Review what is sent"}</button>
       </form>
