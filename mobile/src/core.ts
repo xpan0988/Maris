@@ -158,6 +158,8 @@ export type Session = {
   workspace: string;
   title?: string;
   lastActivityAtMs?: number;
+  live?: { state: string; detail?: string };
+  resume?: { verdict: string };
   status: "running" | "idle" | "completed" | "interrupted" | "failed" | "unknown";
 };
 
@@ -194,7 +196,7 @@ export type SessionHistory = {
 
 export type TaskState = "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted" | string;
 export type Task = {
-  status: { taskId: string; agentId: string; workspaceName: string; state: TaskState; result?: string; code?: string; nativeDecisions?: DecisionReview[] };
+  status: { taskId: string; agentId: string; workspaceName: string; state: TaskState; output?: { schemaVersion?: string; text?: unknown; truncated?: boolean }; result?: string; code?: string; nativeDecisions?: DecisionReview[] };
   stateVersion: string;
 };
 

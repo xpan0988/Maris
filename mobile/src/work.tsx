@@ -175,7 +175,19 @@ export function SessionScreen({
   const key = JSON.stringify(ref);
 
   useEffect(() => {
-    sessionHistory(hostRef, JSON.parse(key)).then(setHistory).catch((reason) => setProblem(problemOf(reason)));
+    let active = true;
+    let timer: number;
+    const read = async () => {
+      try {
+        const next = await sessionHistory(hostRef, JSON.parse(key));
+        if (active) setHistory(next);
+      } catch (reason) {
+        if (active) { setHistory(null); setProblem(problemOf(reason)); }
+      }
+      if (active) timer = window.setTimeout(read, 8000);
+    };
+    void read();
+    return () => { active = false; window.clearTimeout(timer); };
   }, [hostRef, key, changes]);
 
   const send = () => {
@@ -197,10 +209,14 @@ export function SessionScreen({
   };
 
   const current: SessionLike = history ? (history.snapshot.session as SessionLike) : session;
+  const observed = history?.snapshot.session;
+  const held = observed?.live?.state === "attached" && observed.resume?.verdict === "unsafe";
+  const waiting = observed?.live?.detail?.endsWith("status waiting");
   const readers = history?.conversations?.filter((conversation) => conversation.sources.length > 0) ?? [];
   return (
     <>
       <Bar back={backLabel} onBack={onBack} middle={[agentName(current.provider), statusName[current.status]].filter(Boolean).join(" · ")} />
+      {held || waiting ? <p className="hint">{waiting ? "Waiting for input. " : ""}Check {agentName(current.provider)} on its computer. Close the session there before continuing here. You can still use Continue with…</p> : null}
       <h2>{current.title || "Untitled session"}</h2>
       {!history ? <p className="hint">Reading…</p> : (
         <div className="thread">
@@ -224,7 +240,7 @@ export function SessionScreen({
       >
         <textarea value={text} onChange={(event) => setText(event.target.value)} rows={3} placeholder="The next turn" />
         <TurnChoices hostRef={hostRef} agent={current.provider} value={options} onChange={setOptions} />
-        <button type="submit" className="primary" disabled={busy || !history || !text.trim() || current.status === "running"}>
+        <button type="submit" className="primary" disabled={busy || held || !history || !text.trim() || current.status === "running"}>
           {current.status === "running" ? "It is running" : busy ? "Sending…" : "Send"}
         </button>
       </form>

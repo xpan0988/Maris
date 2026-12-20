@@ -92,13 +92,15 @@ pub(crate) fn attention(state: &AppState, now: i64) -> AttentionV1 {
             .into_iter()
             .filter_map(|(task_id, place, agent)| {
                 let status = native.task_status(&task_id).ok()?;
-                status
+                let pending = status
                     .native_decisions
                     .iter()
-                    .any(|decision| decision.state == NativeDecisionStateV1::Pending)
+                    .any(|decision| decision.state == NativeDecisionStateV1::Pending);
+                let kind = if pending { "approval" } else { "waiting" };
+                (status.state == NativeAgentTaskStateV1::Running && (pending || status.code.as_deref() == Some(crate::native_agent::AWAITING_NATIVE_DECISION_CODE)))
                     .then(|| AttentionItemV1 {
-                        id: format!("approval:{task_id}"),
-                        kind: "approval",
+                        id: format!("{kind}:{task_id}"),
+                        kind,
                         task_id,
                         agent,
                         place: Some(place),
@@ -115,11 +117,13 @@ pub(crate) fn attention(state: &AppState, now: i64) -> AttentionV1 {
         // A run this Host asked another device for, whose Agent there waits
         // for this Host's user.
         waiting.extend(native.remote_tasks().into_iter().filter_map(|(_, host_ref, status)| {
-            (status.state == NativeAgentTaskStateV1::Running
-                && status.native_decisions.iter().any(|decision| decision.state == NativeDecisionStateV1::Pending))
+            let pending = status.native_decisions.iter().any(|decision| decision.state == NativeDecisionStateV1::Pending);
+            let kind = if pending { "approval" } else { "waiting" };
+            (status.state == NativeAgentTaskStateV1::Running &&
+                (pending || status.code.as_deref() == Some(crate::native_agent::AWAITING_NATIVE_DECISION_CODE)))
             .then(|| AttentionItemV1 {
-                id: format!("approval:{}", status.task_id),
-                kind: "approval",
+                id: format!("{kind}:{}", status.task_id),
+                kind,
                 task_id: status.task_id.clone(),
                 agent: if status.agent_id.contains("claude") { "Claude Code" } else { "Codex" }.to_owned(),
                 place: Some(status.workspace_name.clone()),

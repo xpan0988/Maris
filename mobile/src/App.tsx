@@ -467,6 +467,7 @@ function HostScreen({
         if (!found) setView({ name: "home" });
         else if (found.kind === "attention" && found.item.kind === "request") setView({ name: "request", item: found.item });
         else if (found.kind === "attention" && found.item.kind === "approval") setView({ name: "approval", item: found.item });
+        else if (found.kind === "attention") setView({ name: "task", taskId: found.item.taskId });
         else setView({ name: "home" });
       })
       .catch((reason) => setProblem(problemOf(reason)));
@@ -600,7 +601,7 @@ function HostScreen({
         <>
           <NeedsYou
             needs={needs}
-            onOpen={(item) => go(item.kind === "request" ? { name: "request", item } : { name: "approval", item })}
+            onOpen={(item) => go(item.kind === "request" ? { name: "request", item } : item.kind === "approval" ? { name: "approval", item } : { name: "task", taskId: item.taskId })}
           />
           <h2>Conversations</h2>
           <ul className="list">
@@ -670,6 +671,7 @@ function describeLine(item: AttentionItem): string {
       return `${item.agent} waits for your approval${where}`;
     case "request":
       return `${item.fromDevice ?? "Another device"} asks to run ${item.agent}${where}`;
+    case "waiting": return `${item.agent} is waiting${where} · check its own client`;
     case "finished":
       return `${item.agent} finished${where}`;
     case "failed":
@@ -693,10 +695,10 @@ function NeedsYou({ needs, onOpen }: { needs: Attention | null; onOpen: (item: A
                   <span className="meta">Review</span>
                 </button>
               ) : (
-                <div className="row">
+                <button type="button" className="row" onClick={() => onOpen(item)}>
                   <span className="title">{describe(item)}</span>
                   {item.leftoverCommands ? <span className="meta">{item.leftoverCommands} command(s) may still run</span> : null}
-                </div>
+                </button>
               )}
             </li>
           ))}
@@ -988,11 +990,13 @@ function ConversationsScreen({
 /** One run the phone started or accepted: how it goes, and what it waits for. */
 /** Why a run ended, in words, for the codes a person meets; others show as they are. */
 const endedWhy: Record<string, string> = {
+  native_agent_cancel_delivery_uncertain: "Stop is unconfirmed. Check the workspace before sending another turn.",
+  native_agent_reconciliation_required: "Outcome unknown. Open Handoffs and recovery to reconcile without rerunning.",
   native_agent_cancelled: "It was stopped before it finished.",
   native_agent_failed: "The Agent ended with an error.",
   native_agent_interrupted: "It was interrupted before it finished.",
-  native_agent_interrupted_on_restart: "The computer restarted while it ran.",
-  native_agent_outcome_unknown: "The computer could not tell how it ended.",
+  native_agent_interrupted_on_restart: "Maris restarted during the turn.",
+  native_agent_outcome_unknown: "Outcome unknown. Check the session and files before starting another turn.",
   native_agent_start_failed: "The Agent could not start.",
   native_agent_full_access_revoked: "Full Access was turned off while it ran.",
 };
@@ -1001,7 +1005,9 @@ function TaskScreen({ hostRef, taskId, changes, onBack, onApproval }: { hostRef:
   const [current, setCurrent] = useState<Task | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
-  const going = !current || current.status.state === "queued" || current.status.state === "running";
+  const output = current?.status.output;
+  const stopping = current?.status.code === "native_agent_cancel_requested";
+  const going = stopping || !current || current.status.state === "queued" || current.status.state === "running";
 
   useEffect(() => {
     let stopped = false;
@@ -1052,6 +1058,13 @@ function TaskScreen({ hostRef, taskId, changes, onBack, onApproval }: { hostRef:
       {current ? (
         <div className="card">
           <p className="meta">{agentName(current.status.agentId)} in {current.status.workspaceName}</p>
+          {stopping ? <p role="status">Stopping… Waiting for confirmation.</p> : null}
+          {current.status.state === "completed" ? <>
+            <p className="meta">Turn ended · check the work before relying on it.</p>
+            {output?.schemaVersion === "pastey-native-text-output-v1" && typeof output.text === "string" && typeof output.truncated === "boolean"
+              ? <p className="result">{output.text}{output.truncated ? "… (partial reply)" : ""}</p>
+              : <p className="hint">No readable reply. Check the native session.</p>}
+          </> : null}
           {current.status.result ? <p className="result">{current.status.result}</p> : going && current.status.code !== "native_agent_awaiting_native_decision" ? <p className="hint">It runs on the computer; you can leave this screen.</p> : null}
           {current.status.code && !going && current.status.code !== "native_agent_completed" ? (
             <p className="hint">{endedWhy[current.status.code] ?? `(${current.status.code})`}</p>
@@ -1065,7 +1078,7 @@ function TaskScreen({ hostRef, taskId, changes, onBack, onApproval }: { hostRef:
           ) : current.status.state === "running" && current.status.code === "native_agent_awaiting_native_decision" ? (
             <p className="hint">The Agent reports that it is waiting, but the reason is not available here. Check the session in its own client on the computer.</p>
           ) : null}
-          {going ? <button type="button" className="quiet" disabled={busy} onClick={stop}>Stop</button> : null}
+          {going && !stopping ? <button type="button" className="quiet" disabled={busy} onClick={stop}>Stop</button> : null}
         </div>
       ) : null}
       {problem ? <p className="problem" role="alert">{problem.message}</p> : null}
