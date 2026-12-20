@@ -22,6 +22,7 @@ mod file_candidates;
 mod full_access;
 mod host_admission;
 mod host_identity;
+mod availability;
 mod host_runtime;
 mod link_benchmark;
 mod logging;
@@ -350,6 +351,7 @@ fn main() {
             list_execution_presets,
             get_execution_default,
             set_execution_default,
+            availability::host_availability,
             get_notification_settings,
             set_notification_settings,
             test_notification,

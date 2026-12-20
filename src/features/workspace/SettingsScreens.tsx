@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { CodexNetworkFolders, ExecutionDefaultSettings, NotificationSettingsSection } from "./ExecutionProfiles";
 import { useEffect, useRef, useState } from "react";
@@ -239,8 +240,34 @@ function AgentSettings() {
     </section>
     <ExecutionDefaultSettings />
     <CodexNetworkFolders />
+    <Availability />
     <NotificationSettingsSection />
   </>;
+}
+
+function Availability() {
+  type Options = { login: boolean; awake: boolean };
+  const [options, setOptions] = useState<Options | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const load = (change: Partial<Options>) => {
+    setBusy(true);
+    setError("");
+    void invoke<Options | null>("host_availability", change).then(setOptions)
+      .catch(reason => setError(String(reason))).finally(() => setBusy(false));
+  };
+  useEffect(() => { load({}); }, []);
+  if (!options && !error) return null;
+  return <section className="section">
+    <div className="section-head"><h2>Host availability</h2></div>
+    <div className="card">
+      {options && <>
+        <label className="setting-row">Start Maris at login<input type="checkbox" disabled={busy} checked={options.login} onChange={e => load({ login: e.target.checked })} /></label>
+        <label className="setting-row"><span>Prevent automatic idle sleep during Agent turns<small>Applies to the next turns Maris runs here. Closing the lid or putting this Mac to sleep can still interrupt access.</small></span><input type="checkbox" disabled={busy} checked={options.awake} onChange={e => load({ awake: e.target.checked })} /></label>
+      </>}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  </section>;
 }
 
 function AdvancedSettings({ config, onConfigChange }: { config: AppConfig; onConfigChange: (config: AppConfig) => void }) {

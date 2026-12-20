@@ -5940,7 +5940,11 @@ impl NativeAgentServiceV1 {
                 kind: outcome,
                 summary,
                 output,
-            } = run.run(&progress);
+            } = {
+                #[cfg(target_os = "macos")]
+                let _awake = durable_paths.as_ref().and_then(|paths| crate::availability::hold(&paths.app_data_dir));
+                run.run(&progress)
+            };
             let summary_reason = unknown_reason_of(summary.as_deref());
             let mut persisted_status = None;
             if let Ok(mut tasks) = tasks.lock() {
