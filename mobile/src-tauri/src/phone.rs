@@ -637,8 +637,25 @@ pub async fn pair_host(app: AppHandle, phone: State<'_, Phone>, ticket: String, 
 /// Restore only the paired transport. Opening a session still needs presence.
 #[tauri::command]
 pub async fn reconnect_host(app: AppHandle, phone: State<'_, Phone>, host_ref: String) -> Answer<()> {
+    let host = phone.host(&host_ref)?;
+    if phone.links.lock().await.get(&host_ref).is_some_and(|c| !c.link.is_closed()) {
+        return Ok(());
+    }
+    // An offline computer must not block commands to the other Hosts.
+    let dialer = phone.dialer().await?;
+    let stream = dialer.open(&host.card).await?;
+    let link = Arc::new(HostLink::reconnect(stream, &host, &phone.keys, &dialer.carrier_key(), phone.device_name()).await?);
     let mut links = phone.links.lock().await;
-    phone.connected(&app, &mut links, &host_ref).await?;
+    if phone.away.lock().expect("not poisoned").is_some()
+        || phone.host(&host_ref)?.device_key != host.device_key
+        || links.get(&host_ref).is_some_and(|c| !c.link.is_closed())
+    {
+        drop(links);
+        link.close().await;
+        return Ok(());
+    }
+    Phone::forward_events(&app, &host_ref, &link);
+    links.insert(host_ref, Connected { link, session: None });
     Ok(())
 }
 
@@ -673,7 +690,8 @@ pub async fn host_call(
 /// forgets the phone too.
 #[tauri::command]
 pub async fn forget_host(phone: State<'_, Phone>, host_ref: String) -> Answer<()> {
-    phone.links.lock().await.remove(&host_ref);
+    let mut links = phone.links.lock().await;
+    links.remove(&host_ref);
     let mut hosts = phone.hosts.lock().expect("not poisoned");
     hosts.retain(|host| host.host_ref != host_ref);
     phone.save_hosts(&hosts)

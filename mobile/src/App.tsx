@@ -97,15 +97,15 @@ export function App() {
     let active = true;
     let timer: number;
     const reconnect = async () => {
-      for (const ref of JSON.parse(lost) as string[]) {
-        if (!active || document.hidden) break;
+      await Promise.allSettled((JSON.parse(lost) as string[]).map(async ref => {
+        if (!active || document.hidden) return;
         try {
           await reconnectHost(ref);
           if (active) { setOffline(old => old.filter(id => id !== ref)); refresh(); }
         } catch {
           if (active) setOffline(old => old.includes(ref) ? old : [...old, ref]);
         }
-      }
+      }));
       if (active) timer = window.setTimeout(reconnect, 30000);
     };
     if (lost !== "[]") void reconnect();
@@ -120,6 +120,7 @@ export function App() {
       takeLink()
         .then((link) => {
           if (!link) return;
+          setSelected(null);
           setOpening(link);
           setScreen({ name: "host", hostRef: link.hostRef });
         })
@@ -152,6 +153,7 @@ export function App() {
           onPair={() => setScreen({ name: "pair" })}
           offline={offline}
           onOpen={(hostRef, taskId) => {
+            setOpening(null);
             setSelected(taskId ? { hostRef, taskId } : null);
             setScreen({ name: "host", hostRef });
           }}
@@ -556,6 +558,7 @@ function HostScreen({
       ) : null}
       {!host.unlocked ? (
         <div className="empty">
+          {!host.connected && <p className="hint">Trying to reach {host.name}… Check the network and that Maris is open there.</p>}
           {opening ? <p className="hint">Unlock to see what needs you.</p> : null}
           <button type="button" className="primary" disabled={busy || host.resuming} onClick={unlock}>
             {host.resuming ? "Reconnecting…" : busy ? "Unlocking…" : "Unlock"}
@@ -1158,7 +1161,8 @@ function Overview({ hosts, onOpen }: { hosts: HostSummary[]; onOpen: (host: stri
       if (!active) return;
       try {
         if (document.hidden) return;
-        const [needs, sessions] = await Promise.all([attention(ref), listSessions(ref)]);
+        const sessions = await listSessions(ref);
+        const needs = await attention(ref);
         if (!active) return;
         const rows: WorkRow[] = needs.items.map(item => ({
           section: ({ finished: "Finished", failed: "Failed", unknown: "Outcome unknown" } as Record<string, string>)[item.kind] ?? "Needs you",
