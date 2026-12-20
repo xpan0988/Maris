@@ -1748,6 +1748,10 @@ test("a task's progress and outcome say where it is, whether anything ran, and w
   const completed = { state: "completed" as const, code: null, result: null };
   assert.ok(taskStages(completed, remote).every((stage) => stage.state === "done"));
   assert.match(taskOutcome(completed, remote).detail ?? "", /The session on Windows now ends with this turn/);
+  assert.match(taskOutcome({ ...completed, result: "Claude Code denied 1 action that needed approval." }, { ...remote, agentName: "Claude Code" }).detail ?? "", /denied 1 action/);
+  const waiting = taskOutcome({ state: "running", code: "native_agent_awaiting_native_decision", result: null }, { ...remote, agentName: "Claude Code" });
+  assert.match(waiting.headline, /waiting/);
+  assert.match(waiting.next ?? "", /own client on Windows/);
   // Deny and expiry end at the Accept, and nothing ran.
   const denied = { state: "failed" as const, code: "native_agent_admission_denied", result: null };
   assert.deepEqual(taskStages(denied, remote).map((stage) => stage.state), ["done", "stopped", "todo", "todo"]);

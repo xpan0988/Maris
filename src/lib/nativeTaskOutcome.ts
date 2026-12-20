@@ -149,10 +149,10 @@ export function taskOutcome(status: Pick<NativeAgentTaskStatus, "state" | "code"
         : { tone: "pending", headline: remote ? `Sent to ${hostName}` : "Starting", detail: remote ? `${hostName} is checking the request.` : null, next: null, nothingRan: false };
     case "running":
       return status.code === AWAITING_NATIVE_DECISION
-        ? { tone: "pending", headline: `${agentName} is waiting for an approval`, detail: `${agentName}${there} asked before running a command or changing files. Answer it below; nothing continues until it is answered or the task is stopped.`, next: null, nothingRan: false }
+        ? { tone: "pending", headline: `${agentName} is waiting`, detail: `${agentName}${there} reports that it is waiting for a native decision. The reason may not be available here.`, next: `If no decision is offered here, check the session in ${agentName}'s own client${there}.`, nothingRan: false }
         : { tone: "live", headline: `${agentName} is working${there}`, detail: continuing ? `It runs in the session itself, as one more turn of it.` : null, next: null, nothingRan: false };
     case "completed":
-      return { tone: "complete", headline: "Completed", detail: continuing ? `The session${there} now ends with this turn. Its reply is below; it is ${agentName}'s own account, not verified.` : `Its reply is below; it is ${agentName}'s own account, not verified.`, next: null, nothingRan: false };
+      return { tone: "complete", headline: "Completed", detail: `${continuing ? `The session${there} now ends with this turn. ` : ""}${result ? `${result} ` : ""}Its reply is below; it is ${agentName}'s own account, not verified.`, next: null, nothingRan: false };
     case "cancelled":
       if (status.code === "native_agent_full_access_revoked") {
         return { tone: "danger", headline: "Stop requested: Full Access ended", detail: `${hostName}'s user revoked this device's Full Access while ${agentName} worked, so ${hostName} asked it to stop and no longer accepts its result. Whatever it did before it stopped stays there; Maris cannot confirm when it stopped.`, next: `Check the folder on ${hostName}. To run there again, someone on ${hostName} must accept, or give Full Access again.`, nothingRan: false };

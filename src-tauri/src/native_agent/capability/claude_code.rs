@@ -1032,6 +1032,10 @@ impl ClaudeSessionRunV1 {
                 }
                 Ok(Some(status)) if status == "idle" => {
                     unreadable = 0;
+                    if awaiting {
+                        progress.awaiting_native_decision(false);
+                        awaiting = false;
+                    }
                     if let Some((turn, reply)) =
                         turn.filter(|(turn, _)| *turn != LastTurnV1::InProgress)
                     {
@@ -1040,13 +1044,21 @@ impl ClaudeSessionRunV1 {
                         return self.turn_outcome(turn, reply);
                     }
                 }
-                Ok(Some(_)) => {
+                Ok(Some(status)) if status == "waiting" => {
                     // Waiting on something only Claude Code's own clients
                     // answer, such as an approval. Pastey never answers it.
                     unreadable = 0;
                     if !awaiting {
                         progress.awaiting_native_decision(true);
                         awaiting = true;
+                    }
+                }
+                Ok(Some(_)) => {
+                    // An unfamiliar registry status does not establish that
+                    // Claude is waiting for a user's decision.
+                    unreadable += 1;
+                    if unreadable >= MAX_UNREADABLE_POLLS {
+                        return outcome(NativeTurnOutcomeV1::Unknown, "Claude Code reported an unrecognized session status; the turn's outcome is unknown.");
                     }
                 }
                 Ok(None) => {

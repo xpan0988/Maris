@@ -1007,7 +1007,7 @@ function TaskScreen({ hostRef, taskId, changes, onBack, onApproval }: { hostRef:
     let stopped = false;
     const readNow = () =>
       readTask(hostRef, taskId)
-        .then((next) => !stopped && setCurrent(next))
+        .then((next) => { if (!stopped) { setCurrent(next); setProblem(null); } })
         .catch((reason) => !stopped && setProblem(problemOf(reason)));
     void readNow();
     // Events tell of approvals and endings; a slow read keeps the state honest in between.
@@ -1046,13 +1046,13 @@ function TaskScreen({ hostRef, taskId, changes, onBack, onApproval }: { hostRef:
     <>
       <div className="bar">
         <button type="button" className="link" onClick={onBack}>Back</button>
-        <span className="meta">{current ? statusName[current.status.state] ?? current.status.state : "Reading…"}</span>
+        <span className="meta">{current ? current.status.state === "running" && current.status.code === "native_agent_awaiting_native_decision" ? "Waiting" : statusName[current.status.state] ?? current.status.state : "Reading…"}</span>
         <span />
       </div>
       {current ? (
         <div className="card">
           <p className="meta">{agentName(current.status.agentId)} in {current.status.workspaceName}</p>
-          {current.status.result ? <p className="result">{current.status.result}</p> : going ? <p className="hint">It runs on the computer; you can leave this screen.</p> : null}
+          {current.status.result ? <p className="result">{current.status.result}</p> : going && current.status.code !== "native_agent_awaiting_native_decision" ? <p className="hint">It runs on the computer; you can leave this screen.</p> : null}
           {current.status.code && !going && current.status.code !== "native_agent_completed" ? (
             <p className="hint">{endedWhy[current.status.code] ?? `(${current.status.code})`}</p>
           ) : null}
@@ -1062,6 +1062,8 @@ function TaskScreen({ hostRef, taskId, changes, onBack, onApproval }: { hostRef:
             </button>
           ) : asks ? (
             <p className="hint">It waits for an approval from the device that asked for this run.</p>
+          ) : current.status.state === "running" && current.status.code === "native_agent_awaiting_native_decision" ? (
+            <p className="hint">The Agent reports that it is waiting, but the reason is not available here. Check the session in its own client on the computer.</p>
           ) : null}
           {going ? <button type="button" className="quiet" disabled={busy} onClick={stop}>Stop</button> : null}
         </div>

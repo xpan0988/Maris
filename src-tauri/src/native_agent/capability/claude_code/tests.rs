@@ -92,6 +92,7 @@ case "$1" in
         now=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
         printf '{"type":"user","cwd":"%s","timestamp":"%s","message":{"role":"user","content":"%s"}}\n' "$WS" "$now" "$prompt" >> "$T"
         status=busy; [ "$mode" = awaiting ] && status=waiting
+        [ "$mode" = unfamiliar ] && status=future_status
         if [ "$mode" = starting ]; then
           printf '[{"sessionId":"%s","kind":"background"}]' "$sid" > "$ROOT/registry.json"
         else
@@ -417,6 +418,20 @@ fn a_session_waiting_on_its_own_client_is_shown_waiting_and_can_be_stopped() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(fixture.invocations().contains(&stop));
+}
+
+#[test]
+fn an_unrecognized_session_status_is_not_an_approval() {
+    let fixture = FixtureV1::new("unfamiliar");
+    let (mut service, _) = fixture.service();
+    let started = service.start_claude_session_task(
+        &fixture.workspace, SESSION, PROMPT, None,
+        &crate::native_agent::NativeSessionOptionsV1::default(),
+    ).unwrap();
+    let terminal = wait_terminal(&service, &started.task_id);
+    assert_eq!(terminal.code.as_deref(), Some("native_agent_outcome_unknown"));
+    assert!(terminal.native_decisions.is_empty());
+    assert_eq!(fixture.launches(), 1);
 }
 
 /// A running continuation holds its canonical folder for every Pastey task
