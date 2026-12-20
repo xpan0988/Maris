@@ -536,6 +536,14 @@ fn claude_sessions_are_found_only_in_authorized_workspaces_with_live_state_from_
         (SessionStatusV1::Running, ResumeVerdictV1::Unsafe)
     );
 
+    let cli = fake_claude(&root, &format!(
+        r#"[{{"kind":"background","sessionId":"{BUSY}","status":"waiting","waitingFor":"input needed"}}]"#
+    ));
+    let (waiting, _) = ClaudeSessionSourceV1::at(&config, Some(&cli)).discover(&[workspace.clone()]);
+    let held = waiting.iter().find(|s| s.session_id == BUSY).unwrap();
+    assert_eq!(held.resume.verdict, ResumeVerdictV1::Unsafe);
+    assert_eq!(held.live.detail.as_deref(), Some("background session, status waiting (input needed)"));
+
     // Without Claude Code's live registry nothing is claimed live.
     let (sessions, observation) =
         ClaudeSessionSourceV1::at(&config, None).discover(&[workspace.clone()]);

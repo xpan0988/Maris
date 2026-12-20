@@ -41,8 +41,8 @@ export interface StatusPresentation {
 /** What a session's status means, from Rust's status and its basis only. */
 export function sessionStatusPresentation(session: Pick<SessionView, "status" | "statusBasis" | "live" | "provider">): StatusPresentation {
   const name = providerLabel(session.provider);
-  if (session.provider === "claude_code" && session.live.state === "attached" && session.live.detail?.endsWith("status waiting")) {
-    return { label: "Waiting", tone: "warning", explanation: "Check Claude Code for the prompt. Session access alone cannot answer it." };
+  if (session.provider === "claude_code" && session.live.state === "attached" && session.live.detail?.includes("status waiting")) {
+    return { label: "Waiting", tone: "warning", explanation: `${session.live.detail}. Check Claude Code for the prompt. Session access alone cannot answer it.` };
   }
   switch (session.status) {
     case "running":

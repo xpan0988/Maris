@@ -607,6 +607,7 @@ function HostScreen({
           taskId={view.taskId}
           changes={changes}
           onBack={() => (view.back ? go(view.back) : go({ name: "conversations" }))}
+          onSession={(entry) => go({ name: "session", place: here(entry.placeId!), session: entry.session, back: view })}
           onApproval={(item) => go({ name: "approval", item, back: () => go(view) })}
         />
       ) : view.name === "computer" ? (
@@ -1044,7 +1045,7 @@ const endedWhy: Record<string, string> = {
   native_agent_full_access_revoked: "Full Access was turned off while it ran.",
 };
 
-function TaskScreen({ hostRef, taskId, changes, onBack, onApproval }: { hostRef: string; taskId: string; changes: number; onBack: () => void; onApproval: (item: AttentionItem) => void }) {
+function TaskScreen({ hostRef, taskId, changes, onBack, onApproval, onSession }: { onSession: (entry: SessionEntry) => void; hostRef: string; taskId: string; changes: number; onBack: () => void; onApproval: (item: AttentionItem) => void }) {
   const [current, setCurrent] = useState<Task | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1054,18 +1055,19 @@ function TaskScreen({ hostRef, taskId, changes, onBack, onApproval }: { hostRef:
 
   useEffect(() => {
     let stopped = false;
+    if (busy) return;
     const readNow = () =>
       readTask(hostRef, taskId)
         .then((next) => { if (!stopped) { setCurrent(next); setProblem(null); } })
         .catch((reason) => !stopped && setProblem(problemOf(reason)));
     void readNow();
     // Events tell of approvals and endings; a slow read keeps the state honest in between.
-    const timer = going ? window.setInterval(readNow, 3000) : undefined;
+    const timer = going && !busy ? window.setInterval(readNow, 3000) : undefined;
     return () => {
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [hostRef, taskId, changes, going]);
+  }, [hostRef, taskId, changes, going, busy]);
 
   const waiting = current?.status.nativeDecisions?.filter((review) => review.state === "pending") ?? [];
   // Only the device that started a run decides its approvals: the Host's
@@ -1121,6 +1123,16 @@ function TaskScreen({ hostRef, taskId, changes, onBack, onApproval }: { hostRef:
           ) : current.status.state === "running" && current.status.code === "native_agent_awaiting_native_decision" ? (
             <p className="hint">The Agent reports that it is waiting, but the reason is not available here. Check the session in its own client on the computer.</p>
           ) : null}
+          {current.localSession && <button type="button" className="quiet" disabled={busy} onClick={async () => {
+            setBusy(true);
+            try {
+              const { sessions } = await listSessions(hostRef);
+              const entry = sessions.find(e => e.placeId && e.session.provider === current.localSession?.provider && e.session.sessionId === current.localSession.sessionId);
+              if (entry) onSession(entry);
+              else setProblem({ code: "unavailable", message: "Session not listed yet. Check the folder on the computer or try again." });
+            } catch (reason) { setProblem(problemOf(reason)); }
+            finally { setBusy(false); }
+          }}>{going ? "View session" : "Open session to continue"}</button>}
           {going && !stopping ? <button type="button" className="quiet" disabled={busy} onClick={stop}>Stop</button> : null}
         </div>
       ) : null}

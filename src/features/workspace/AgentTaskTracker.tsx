@@ -81,7 +81,7 @@ export function TaskTurn({ roomId, agent, peers, members, fullAccess = null }: {
       </div> : null}
       {status?.conversation === "new" && followUp ? <p className="small muted">{agentName} could not find this conversation and started a new one, without the earlier turns.</p> : null}
       {status ? <NativeDecisionPanel status={status} roomId={roomId} remote={!!agent.taskHostRef} hostName={hostName} /> : null}
-      {nativeAgentAwaitingNativeDecision(status) && !nativeDecisionsAwaitUser(status!, !!agent.taskHostRef, Date.now() / 1000) ? <Notice tone="warn">{agentName} on {hostName} is waiting for a native request that cannot be answered from here, so the task cannot continue; stop it to interrupt the turn. To run without approval prompts, change the approval policy in that device’s own Codex configuration.</Notice> : null}
+      {nativeAgentAwaitingNativeDecision(status) && !nativeDecisionsAwaitUser(status!, !!agent.taskHostRef, Date.now() / 1000) ? <Notice tone="warn">{agentName} on {hostName} is waiting. Check the prompt in its own client on that computer, or Stop to interrupt the turn.</Notice> : null}
       {agent.movement ? <div className="stack">
         <strong>{agent.movement.state === "awaiting_approval" ? "Review what is sent" : `Workspace movement · ${agent.movement.state.replace(/_/g, " ")}`}</strong>
         <p className="small muted">{agent.movement.reviewSummary}</p>

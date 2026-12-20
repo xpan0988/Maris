@@ -141,7 +141,11 @@ pub(crate) fn dispatch(state: &Arc<AppState>, request: AuthorizedRequestV1) -> R
         CompanionCommandV1::TaskStatus { task_id } => {
             let status = state.native_agents.lock().task_status(task_id).map_err(refused)?;
             state.runs.seen(task_id);
-            Ok(task_answer(status))
+            let mut answer = task_answer(status);
+            if let Some(session) = state.native_agents.lock().local_task_native_session(task_id) {
+                answer["localSession"] = json!({"provider": session.provider, "sessionId": session.session_id});
+            }
+            Ok(answer)
         }
         // respond_local_native_decision: a task this Host's user started here.
         CompanionCommandV1::DecideNative { task_id, review_ref, content_digest, decision } => {

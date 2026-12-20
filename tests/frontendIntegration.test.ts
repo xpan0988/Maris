@@ -569,13 +569,13 @@ test("Native approval waits stay running and are explained, not hidden", () => {
   };
   assert.equal(nativeAgentAwaitingNativeDecision(running), true);
   assert.equal(nativeAgentTaskNeedsObservation(running), true);
-  assert.equal(nativeAgentLifecycleLabel(running), "running · waiting for a native approval");
+  assert.equal(nativeAgentLifecycleLabel(running), "running · waiting for a native decision");
   assert.equal(nativeAgentAwaitingNativeDecision({ ...running, code: null }), false);
   // A cancelled task is never shown as waiting, whatever its last code was.
   assert.equal(nativeAgentAwaitingNativeDecision({ ...running, state: "cancelled" }), false);
   assert.equal(nativeAgentLifecycleLabel({ ...running, state: "failed", code: "native_agent_start_failed" }), "failed · did not start");
   const card = readFileSync("src/features/workspace/AgentTaskTracker.tsx", "utf8");
-  assert.match(card, /waiting for a native request that cannot be answered from here/);
+  assert.match(card, /Check the prompt in its own client/);
   assert.match(card, /agent\.canCancel \? <button[\s\S]*?>Stop \{agentName\}<\/button>/);
 });
 

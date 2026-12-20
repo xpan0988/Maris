@@ -211,12 +211,12 @@ export function SessionScreen({
   const current: SessionLike = history ? (history.snapshot.session as SessionLike) : session;
   const observed = history?.snapshot.session;
   const held = observed?.live?.state === "attached" && observed.resume?.verdict === "unsafe";
-  const waiting = observed?.live?.detail?.endsWith("status waiting");
+  const waiting = observed?.live?.detail?.includes("status waiting");
   const readers = history?.conversations?.filter((conversation) => conversation.sources.length > 0) ?? [];
   return (
     <>
       <Bar back={backLabel} onBack={onBack} middle={[agentName(current.provider), statusName[current.status]].filter(Boolean).join(" · ")} />
-      {held || waiting ? <p className="hint">{waiting ? "Waiting for input. " : ""}Check {agentName(current.provider)} on its computer. Close the session there before continuing here. You can still use Continue with…</p> : null}
+      {held || waiting ? <p className="hint">{waiting ? `${observed?.live?.detail}. ` : ""}Check {agentName(current.provider)} on its computer. Close the session there before continuing here. You can still use Continue with…</p> : null}
       <h2>{current.title || "Untitled session"}</h2>
       {!history ? <p className="hint">Reading…</p> : (
         <div className="thread">
@@ -244,9 +244,20 @@ export function SessionScreen({
           {current.status === "running" ? "It is running" : busy ? "Sending…" : "Send"}
         </button>
       </form>
-      {readers.length > 0 ? (
-        <p className="hint">Read by {readers.length} conversation{readers.length === 1 ? "" : "s"} on this computer as a Source.</p>
-      ) : null}
+      {readers.map(reader => <div className="card" key={reader.conversationId}>
+        <h2>Sources for this conversation</h2>
+        {reader.sources.map(source => <div className="row" key={source.id}>
+          <span>{source.id} · {source.title || source.provider} · {source.location.kind === "remote" ? source.location.deviceLabel : "This computer"}</span>
+          <button type="button" className="link" disabled={busy} onClick={async () => {
+            setBusy(true);
+            try {
+              await detachSource(hostRef, reader.conversationId, reader.stateVersion, source.id);
+              setHistory(await sessionHistory(hostRef, ref));
+            } catch (reason) { setProblem(problemOf(reason)); }
+            finally { setBusy(false); }
+          }}>Remove</button>
+        </div>)}
+      </div>)}
       {history ? (
         continuing ? (
           <ContinueWithForm

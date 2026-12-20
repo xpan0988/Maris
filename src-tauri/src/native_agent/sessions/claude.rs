@@ -48,7 +48,20 @@ pub(crate) struct ClaudeSessionSourceV1 {
 }
 
 /// One session in Claude Code's live registry.
+fn wait_reason(entry: &Value) -> Option<&'static str> {
+    if entry.get("status")?.as_str()? != "waiting" { return None; }
+    match entry.get("waitingFor")?.as_str()? {
+        "permission prompt" => Some("permission prompt"),
+        "input needed" => Some("input needed"),
+        "sandbox request" => Some("sandbox request"),
+        "worker request" => Some("worker request"),
+        "dialog open" => Some("dialog open"),
+        _ => None,
+    }
+}
+
 struct LiveEntryV1 {
+    reason: Option<&'static str>,
     status: String,
     kind: String,
 }
@@ -142,6 +155,7 @@ impl ClaudeSessionSourceV1 {
                 Some((
                     entry.get("sessionId")?.as_str()?.to_owned(),
                     LiveEntryV1 {
+                        reason: wait_reason(entry),
                         // Listed briefly without a status while starting.
                         status: entry
                             .get("status")
@@ -186,7 +200,10 @@ impl ClaudeSessionSourceV1 {
                     },
                     source: LIVE_SOURCE.into(),
                     observed_at_ms: *observed_at_ms,
-                    detail: Some(format!("{} session, status {}", entry.kind, entry.status)),
+                    detail: Some(match entry.reason {
+                        Some(reason) => format!("{} session, status waiting ({reason})", entry.kind),
+                        None => format!("{} session, status {}", entry.kind, entry.status),
+                    }),
                 },
                 None => LiveObservationV1 {
                     state: LiveStateV1::NotRunning,
@@ -363,7 +380,7 @@ pub(super) fn live_statements(session: &NativeSessionV1) -> Vec<EvidenceV1> {
             live.detail.as_deref().unwrap_or("busy")
         ),
         LiveStateV1::Attached => format!(
-            "A live process holds it, not executing ({}).",
+            "A live process holds it ({}).",
             live.detail.as_deref().unwrap_or("idle")
         ),
         LiveStateV1::NotRunning => "No live process holds it.".into(),
