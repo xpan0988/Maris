@@ -265,6 +265,25 @@ export function SessionScreen({
 }
 
 /** Continue with…: a new conversation, with another Agent or in another folder, that reads this session. */
+function RemoteFolders({ hostRef, onRead }: { hostRef: string; onRead: (shares: SharedWith[]) => void }) {
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const discover = async () => {
+    setBusy(true);
+    try {
+      const peers = bridgeDevices(await devicesAndPermissions(hostRef));
+      const results = await Promise.allSettled(peers.filter(p => p.device.connected)
+        .map(p => sharedWith(hostRef, p.bridgeId, p.device.hostRef)));
+      const shares = results.flatMap(r => r.status === "fulfilled" ? [r.value] : []);
+      onRead(shares);
+      setMessage(`${shares.length} of ${peers.length} devices replied. Shared destinations need Agent requests. Sources also need Sessions and Agents may read sessions.`);
+    } catch (reason) { setMessage(problemOf(reason).message); }
+    finally { setBusy(false); }
+  };
+  return <><button type="button" className="quiet" disabled={busy} onClick={discover}>{busy ? "Checking…" : "Find shared folders and sessions"}</button>
+    {message && <p className="hint">{message}</p>}</>;
+}
+
 function ContinueWithForm({
   hostRef,
   source,
@@ -294,7 +313,7 @@ function ContinueWithForm({
         setChoices(places);
       })
       .catch((reason) => setProblem(problemOf(reason)));
-  }, [hostRef, sessionPlace]);
+  }, [hostRef, JSON.stringify(sessionPlace)]);
 
   const start = () => {
     const place = choices?.[chosen];
@@ -319,6 +338,11 @@ function ContinueWithForm({
           {choices?.map((place, index) => <option key={index} value={index}>{place.label}</option>)}
         </select>
       </label>
+      <RemoteFolders hostRef={hostRef} onRead={shares => {
+        setChosen(0);
+        setChoices(previous => [...(previous ?? []).filter(p => p.ref.kind === "here"),
+          ...shares.flatMap(s => s.scopes.filter(e => e.scope.agentRequests).map(e => sharedPlace(s, e)))]);
+      }} />
       {choices && choices.length === 0 ? <p className="hint">This computer has no folder open at its desk yet.</p> : null}
       <Trouble problem={problem} />
       <div className="actions">
@@ -356,6 +380,8 @@ export function NewConversationScreen({
   const [conversationId, setConversationId] = useState<string | null>(draft?.conversationId ?? null);
   const [sources, setSources] = useState<Sources | null>(null);
   const [readable, setReadable] = useState<{ label: string; ref: ReturnType<typeof sessionRef> }[]>([]);
+  const [query, setQuery] = useState("");
+  const [remote, setRemote] = useState<typeof readable>([]);
   const [adding, setAdding] = useState("");
 
   useEffect(() => {
@@ -382,12 +408,12 @@ export function NewConversationScreen({
             }))
         )
       )
-      .catch(() => setReadable([]));
+      .catch(reason => setProblem(problemOf(reason)));
   }, [hostRef]);
 
   const place = choices?.[chosen];
   const attach = () => {
-    const picked = readable[Number(adding)];
+    const picked = [...readable, ...remote].find(item => JSON.stringify(item.ref) === adding);
     if (!picked) return;
     setBusy(true);
     setProblem(null);
@@ -438,7 +464,7 @@ export function NewConversationScreen({
             {choices?.map((item, index) => <option key={index} value={index}>{item.label}</option>)}
           </select>
         </label>
-        {place?.ref.kind === "shared" ? <p className="hint">That device runs it only once its user accepts the request there.</p> : null}
+        {place?.ref.kind === "shared" ? <p className="hint">The device checks access. Its user may need to accept unless Full Access applies.</p> : null}
         {draft ? <p className="hint">With {agentName(draft.agent)}.</p> : <AgentChoice agent={agent} onChange={setAgent} />}
         <textarea value={text} onChange={(event) => setText(event.target.value)} rows={4} placeholder="What should it do?" />
         <TurnChoices hostRef={hostRef} agent={agent} value={options} onChange={setOptions} />
@@ -466,11 +492,23 @@ export function NewConversationScreen({
       ) : (
         <p className="hint">None: it starts without reading other sessions.</p>
       )}
-      {readable.length > 0 ? (
+      <p className="hint">Read-only access for this conversation. The Agent chooses what to read. Removing a source stops future reads.</p>
+      <RemoteFolders hostRef={hostRef} onRead={shares => {
+        setAdding("");
+        setRemote(shares.flatMap(s => s.sessions.flatMap(({ session }) => {
+          const scope = s.scopes.find(e => e.scope.scopeRef === session.scopeRef);
+          return scope?.scope.agentReads && scope.scope.readSessions ? [{
+            label: `${session.title || "Untitled session"} · ${agentName(session.provider)} · ${scope.scope.label} on ${s.deviceName}`,
+            ref: sessionRef(sharedPlace(s, scope).ref, session),
+          }] : [];
+        })));
+      }} />
+      {readable.length + remote.length > 0 ? (
         <div className="form">
+          <input type="search" placeholder="Search sessions or Agents" value={query} onChange={event => { setAdding(""); setQuery(event.target.value); }} />
           <select value={adding} onChange={(event) => setAdding(event.target.value)} aria-label="A session it may read">
             <option value="">Choose a session…</option>
-            {readable.map((item, index) => <option key={index} value={index}>{item.label}</option>)}
+            {[...readable, ...remote].filter(item => item.label.toLowerCase().includes(query.trim().toLowerCase())).map(item => <option key={JSON.stringify(item.ref)} value={JSON.stringify(item.ref)}>{item.label}</option>)}
           </select>
           <button type="button" className="quiet" disabled={busy || adding === ""} onClick={attach}>Let it read this session</button>
         </div>
@@ -519,7 +557,7 @@ export function SharedScreen({
                 <span className="stack">
                   <span className="title">{entry.scope.label}</span>
                   <span className="meta">
-                    {[entry.scope.readSessions ? "sessions" : null, entry.scope.agentRequests ? "may ask to run Agents" : null].filter(Boolean).join(" · ") || "listed only"}
+                    {[entry.scope.readSessions ? "sessions" : null, entry.scope.agentRequests ? "may ask to run Agents" : null, entry.scope.agentReads ? "Agents may read sessions" : null].filter(Boolean).join(" · ") || "listed only"}
                   </span>
                 </span>
                 {entry.scope.agentRequests ? (
@@ -585,7 +623,8 @@ export function MovementsScreen({ hostRef, changes, onBack, onHandoff, onTask }:
   const read = () => listMovements(hostRef).then((answer) => setList(answer.movements)).catch((reason) => setProblem(problemOf(reason)));
   useEffect(() => {
     void read();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const timer = window.setInterval(read, 6000);
+    return () => window.clearInterval(timer);
   }, [hostRef, changes]);
 
   const act = (work: Promise<unknown>, done: string) => {
@@ -620,7 +659,8 @@ export function MovementsScreen({ hostRef, changes, onBack, onHandoff, onTask }:
                 {movement.reviewSummary ? <p className="meta">{movement.reviewSummary}</p> : null}
               </>
             ) : null}
-            {targetHostRef ? <p className="hint">The other device knows how it ended; Reconcile asks it. Nothing runs again.</p> : null}
+            {movement?.state === "conflict_recovery_required" && <p className="hint">The original changed. Open recovery on the sending computer to compare the preserved result before applying changes.</p>}
+            {targetHostRef ? <p className="hint">Reconcile asks the other device for its latest record. Nothing runs again.</p> : null}
             {canRetryReturn(movement) ? <p className="hint">The result is kept there; Retry delivers it again without running Codex.</p> : null}
             <div className="actions">
               {targetHostRef ? (

@@ -1787,3 +1787,60 @@ async fn a_mac_turn_reads_a_windows_session_only_while_windows_lets_agents_read(
     agents_may_read(false);
     assert!(read(None).await.is_err(), "turned off: reads stop at once");
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "uses signed-in Agent quota and two synthetic native sessions"]
+async fn live_cross_provider_sources() {
+    use crate::sources::{conversation_key, ConversationPlaceV1, SourceInputV1, SourceLocationV1, SourceToolsV1};
+    use std::process::Command;
+    let pair = RuntimePairV1::new().await;
+    let host = &pair.mac.runtime;
+    let folder = std::fs::canonicalize(std::env::var("MARIS_TEST_FOLDER").unwrap()).unwrap();
+    let cwd = folder.to_string_lossy().to_string();
+    let program = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("pastey");
+    assert!(program.is_file());
+    host.sources.set_tools_program_for_test(program);
+    for (from, to, id, expected) in [
+        ("claude_code", "codex", "MARIS_TEST_CLAUDE", "MARIS_CLAUDE_TOKEN"),
+        ("codex", "claude_code", "MARIS_TEST_CODEX", "MARIS_CODEX_TOKEN"),
+    ] {
+        let key = conversation_key(to).unwrap();
+        let source = SourceInputV1 {
+            provider: from.into(),
+            session_id: std::env::var(id).unwrap(),
+            title: "Synthetic continuity test".into(),
+            location: SourceLocationV1::Local { folder: cwd.clone() },
+        };
+        host.sources.continue_with(&host.paths, &key, source, to, "test folder").unwrap();
+        let place = ConversationPlaceV1::Local { folder: cwd.clone() };
+        let turn = host.sources.prepare_turn(host, &key, to, &place, true).unwrap().unwrap();
+        host.sources.started(&turn, to);
+        let mut cmd = if to == "codex" {
+            let mut cmd = Command::new("codex");
+            cmd.args(["exec", "--skip-git-repo-check", "-s", "read-only", "--json"]);
+            for option in turn.tools.codex_overrides() {
+                cmd.arg("-c").arg(option);
+            }
+            cmd
+        } else {
+            let mut cmd = Command::new("claude");
+            cmd.args(["-p", "--verbose", "--output-format", "stream-json", "--strict-mcp-config", "--mcp-config"])
+                .arg(&turn.tools.claude_config).arg("--allowedTools").arg(SourceToolsV1::claude_allowed_tools()).arg("--");
+            cmd
+        };
+        for (name, _) in std::env::vars_os() {
+            if name.to_string_lossy().starts_with("MARIS_") { cmd.env_remove(name); }
+        }
+        let output = cmd.current_dir(&pair.root).arg(format!("{}\nWhat exact test token did the previous agent reply with? Use only the maris MCP tools. Reply with the token alone.", turn.note.unwrap())).output().unwrap();
+        host.sources.task_ended(to);
+        let log = String::from_utf8_lossy(&output.stdout);
+        let token = std::env::var(expected).unwrap();
+        let called = log.lines().any(|line| line.contains("mcp_tool_call") && line.contains("maris") || line.contains("tool_use") && line.contains("mcp__maris__"));
+        let replied = log.lines().filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok()).any(|event| {
+            event.pointer("/item/text").or_else(|| event.get("result")).and_then(|s| s.as_str()).is_some_and(|s| s.trim() == token)
+        });
+        eprintln!("{from} to {to}, process {}, MCP {called}, reply {replied}", output.status);
+        assert!(output.status.success() && called && replied);
+    }
+}
