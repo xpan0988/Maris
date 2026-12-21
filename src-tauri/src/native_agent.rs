@@ -9458,6 +9458,7 @@ done
     fn slow_session_opening_never_holds_start_status_or_cancel() {
         let (root, workspace, agent) = scripted_codex(
             r#"    *'"id":1,'*)
+      touch "$PWD/initialize-received"
       while [ ! -f "$PWD/release-initialize" ]; do fixture_alive || exit 0; sleep 0.01; done
       printf '%s\n' '{"id":1,"result":{}}'
       ;;
@@ -9488,6 +9489,9 @@ done
             .unwrap();
         assert_eq!(started.state, NativeAgentTaskStateV1::Running);
         assert!(!started.session_reused);
+        // Cancel during initialize. Cancellation before the process opens
+        // can legitimately release occupancy immediately.
+        wait_for_file(&workspace.join("initialize-received"));
         // The service lock stays free for status and cancellation.
         let status_at = std::time::Instant::now();
         let status = service.lock().task_status(&started.task_id).unwrap();
