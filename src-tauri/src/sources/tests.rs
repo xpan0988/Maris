@@ -208,7 +208,9 @@ fn the_pointer_note_names_sources_and_how_to_read_them_and_summarises_nothing() 
     let remaining = pointer_note(&sources[1..], &facts, &NoteViewV1::default());
     assert!(remaining.contains(r#"mcp__maris__outline({"source":"S2"})"#));
     assert!(!remaining.contains("S1"));
-    let windows = pointer_note(&sources, &facts, &NoteViewV1 { reader_host_ref: Some("host:pc"), this_device: "Studio Mac" });
+    let windows = pointer_note(&sources, &facts, &NoteViewV1 { provider: PROVIDER_CODEX, reader_host_ref: Some("host:pc"), this_device: "Studio Mac" });
+    assert!(!note.contains("ALL_TOOLS"));
+    assert!(windows.contains("ALL_TOOLS"));
     assert!(windows.contains("- S1: Claude Code session \"Cursor pagination\", folder \"api\" on Studio Mac."), "{windows}");
     assert!(windows.contains("- S2: Codex session, folder \"web\" on this device."), "{windows}");
 }

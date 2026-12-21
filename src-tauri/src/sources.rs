@@ -561,7 +561,8 @@ impl SourcesV1 {
         let token = hex::encode(rand::random::<[u8; 32]>());
         let tools = self.bind(runtime, key, &token)?;
         self.tokens.lock().insert(token.clone(), TokenUseV1::Conversation { key: key.to_owned(), task: None });
-        let (note, digest) = self.note_for(runtime, key, &sources, new_conversation, &NoteViewV1::default())?;
+        let view = NoteViewV1 { provider, ..Default::default() };
+        let (note, digest) = self.note_for(runtime, key, &sources, new_conversation, &view)?;
         Ok(Some(PreparedSourcesV1 { tools, token, note, digest, key: key.to_owned() }))
     }
 
@@ -611,7 +612,7 @@ impl SourcesV1 {
         let host_ref = host_ref.as_str();
         self.bind_turn(key, provider, place, new_conversation)?;
         let this_device = crate::device_profile::device_name();
-        let view = NoteViewV1 { reader_host_ref: Some(host_ref), this_device: &this_device };
+        let view = NoteViewV1 { provider, reader_host_ref: Some(host_ref), this_device: &this_device };
         let (note, digest) = self.note_for(runtime, key, &sources, new_conversation, &view)?;
         Ok(Some(RemoteTurnSourcesV1 { key: key.to_owned(), note, digest }))
     }
@@ -935,6 +936,7 @@ fn write_private(path: &Path, content: &str) -> AppResult<()> {
 /// Whose Agent reads a pointer note.
 #[derive(Default)]
 pub(crate) struct NoteViewV1<'a> {
+    pub(crate) provider: &'a str,
     /// The paired device that runs the turn; absent for this device.
     pub(crate) reader_host_ref: Option<&'a str>,
     /// This device's name, for a reader elsewhere.
@@ -983,6 +985,12 @@ pub(crate) fn pointer_note(sources: &[SourceV1], facts: &HashMap<String, String>
          mcp__maris__outline({{\"source\":\"{example}\"}}) and mcp__maris__read({{\"source\":\"{example}\",\"turn\":1}}). \
          Also available: sources (status), search, changes.\n",
     );
+    if view.provider == PROVIDER_CODEX {
+        note.push_str(
+            "If using functions.exec, you can check ALL_TOOLS and call the chosen tools.mcp__maris__* \
+             in the same invocation.\n",
+        );
+    }
     let folder_of = |folder: &str| Path::new(folder).file_name().map_or_else(|| folder.to_owned(), |name| name.to_string_lossy().into_owned());
     for source in sources {
         let place = match (&source.location, view.reader_host_ref) {
