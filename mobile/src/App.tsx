@@ -473,6 +473,7 @@ function HostScreen({
   const [shared, setShared] = useState<SharedItem[]>([]);
   const [view, setView] = useState<View>(initialTask ? { name: "task", taskId: initialTask } : { name: "home" });
   const [changes, setChanges] = useState(0);
+  const [receipt, setReceipt] = useState<string | null>(null);
   const [unresolved, setUnresolved] = useState(0);
   const [leaving, setLeaving] = useState(false);
   const [unreached, setUnreached] = useState(false);
@@ -480,6 +481,7 @@ function HostScreen({
   // Opening something by hand drops a message about what was there before.
   const go = (next: View) => {
     setProblem(null);
+    setReceipt(null);
     setView(next);
   };
   const home = () => {
@@ -556,6 +558,7 @@ function HostScreen({
             : problem.message}
         </p>
       ) : null}
+      {host.unlocked && receipt && <p className="hint" role="status">{receipt}</p>}
       {!host.unlocked ? (
         <div className="empty">
           {!host.connected && <p className="hint">Trying to reach {host.name}… Check the network and that Maris is open there.</p>}
@@ -573,7 +576,12 @@ function HostScreen({
           </button>
         </div>
       ) : view.name === "approval" ? (
-        <ApprovalScreen hostRef={hostRef} item={view.item} onDone={view.back ?? home} />
+        <ApprovalScreen hostRef={hostRef} item={view.item} onDone={view.back ?? home} onAnswered={(answer) => {
+          (view.back ?? home)();
+          setReceipt(answer === "deny"
+            ? `You denied this ${view.item.agent} request. The Agent may continue.`
+            : `You approved this ${view.item.agent} request once. Check the result when the turn ends.`);
+        }} />
       ) : view.name === "request" ? (
         <RequestScreen hostRef={hostRef} item={view.item} onDone={home} onTask={(taskId) => go({ name: "task", taskId })} />
       ) : view.name === "conversations" ? (
@@ -610,7 +618,7 @@ function HostScreen({
           taskId={view.taskId}
           changes={changes}
           onBack={() => (view.back ? go(view.back) : go({ name: "conversations" }))}
-          onSession={(entry) => go({ name: "session", place: here(entry.placeId!), session: entry.session, back: view })}
+          onSession={(entry) => go({ name: "session", place: here(entry.placeId!), session: entry.session, back: view.back?.name === "session" ? view.back.back : view.back ?? { name: "conversations" } })}
           onApproval={(item) => go({ name: "approval", item, back: () => go(view) })}
         />
       ) : view.name === "computer" ? (
@@ -751,7 +759,7 @@ function NeedsYou({ needs, onOpen }: { needs: Attention | null; onOpen: (item: A
 }
 
 /** One approval, shown exactly as the Agent asked; the answer names what was shown. */
-function ApprovalScreen({ hostRef, item, onDone }: { hostRef: string; item: AttentionItem; onDone: () => void }) {
+function ApprovalScreen({ hostRef, item, onDone, onAnswered }: { hostRef: string; item: AttentionItem; onDone: () => void; onAnswered: (answer: "approve_once" | "deny") => void }) {
   const [reviews, setReviews] = useState<DecisionReview[] | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
@@ -765,7 +773,7 @@ function ApprovalScreen({ hostRef, item, onDone }: { hostRef: string; item: Atte
   const answer = (review: DecisionReview, decision: "approve_once" | "deny") => {
     setBusy(true);
     decide(hostRef, item, review, decision)
-      .then(onDone)
+      .then(() => onAnswered(decision))
       .catch((reason) => setProblem(problemOf(reason)))
       .finally(() => setBusy(false));
   };
