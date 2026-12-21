@@ -5945,7 +5945,6 @@ impl NativeAgentServiceV1 {
                 summary,
                 output,
             } = {
-                #[cfg(target_os = "macos")]
                 let _awake = durable_paths.as_ref().and_then(|paths| crate::availability::hold(&paths.app_data_dir));
                 run.run(&progress)
             };

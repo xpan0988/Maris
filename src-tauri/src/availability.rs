@@ -27,6 +27,44 @@ fn login_entry(exe: &Path) -> Result<String, String> {
     ))
 }
 
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub(crate) use windows::hold;
+#[cfg(any(target_os = "linux", test))]
+mod linux;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::hold;
+
+#[cfg(target_os = "linux")]
+fn login_file() -> Result<std::path::PathBuf, String> {
+    Ok(dirs::config_dir()
+        .ok_or("User config directory unavailable")?
+        .join("autostart/maris-host.desktop"))
+}
+#[cfg(target_os = "linux")]
+fn login_entry(exe: &Path) -> Result<String, String> {
+    let path = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from);
+    linux::entry(path.as_deref().unwrap_or(exe))
+}
+
+#[cfg(not(windows))]
+fn login(change: Option<bool>) -> Result<bool, String> {
+    let file = login_file()?;
+    if let Some(enable) = change {
+        if enable {
+            let entry = login_entry(&std::env::current_exe().map_err(|e| e.to_string())?)?;
+            fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
+            update(&file, true, entry.as_bytes()).map_err(|e| e.to_string())?;
+        } else {
+            update(&file, false, b"").map_err(|e| e.to_string())?;
+        }
+    }
+    file.try_exists().map_err(|e| e.to_string())
+}
+#[cfg(windows)]
+use windows::login;
+
 #[tauri::command]
 pub fn host_availability(
     state: tauri::State<'_, Arc<HostRuntime>>,
@@ -34,34 +72,35 @@ pub fn host_availability(
     awake: Option<bool>,
     prompts: Option<bool>,
 ) -> Result<serde_json::Value, String> {
-    #[cfg(target_os = "macos")]
-    {
-        let file = login_file()?;
-        let marker = state.paths.app_data_dir.join("keep-awake");
-        let relay = state.paths.app_data_dir.join("claude-bash-prompts");
-        if let Some(enable) = prompts {
-            update(&relay, enable, b"enabled").map_err(|e| e.to_string())?;
+    let marker = state.paths.app_data_dir.join("keep-awake");
+    let relay = state.paths.app_data_dir.join("claude-bash-prompts");
+    if let Some(enable) = prompts {
+        if !cfg!(target_os = "macos") {
+            return Err("Claude prompts require macOS".into());
         }
-        if let Some(enable) = login {
-            let entry = login_entry(&std::env::current_exe().map_err(|e| e.to_string())?)?;
-            if enable {
-                fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
-            }
-            update(&file, enable, entry.as_bytes()).map_err(|e| e.to_string())?;
-        }
-        if let Some(enable) = awake {
-            update(&marker, enable, b"enabled").map_err(|e| e.to_string())?;
-        }
-        Ok(serde_json::json!({"login":file.is_file(),"awake":marker.is_file(),"prompts":relay.is_file()}))
+        update(&relay, enable, b"enabled").map_err(|e| e.to_string())?;
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (state, login, awake, prompts);
-        Ok(serde_json::Value::Null)
+    if let Some(enable) = awake {
+        if enable && cfg!(target_os = "linux") && !Path::new("/usr/bin/systemd-inhibit").is_file() {
+            return Err("Idle prevention requires systemd-inhibit and logind.".into());
+        }
+        update(&marker, enable, b"enabled").map_err(|e| e.to_string())?;
     }
+    let enabled = self::login(login)?;
+    Ok(
+        serde_json::json!({"login":enabled,"awake":marker.is_file(),"prompts":cfg!(target_os="macos").then(||relay.is_file())}),
+    )
 }
 
-#[cfg(any(test, target_os = "macos"))]
+#[test]
+fn linux_login_is_one_literal_argument() {
+    assert!(linux::entry(Path::new("/opt/My App/run"))
+        .unwrap()
+        .contains("Exec=\"/opt/My App/run\""));
+    for invalid in ["relative", "/a%F", "/app\nHidden=true"] {
+        assert!(linux::entry(Path::new(invalid)).is_err());
+    }
+}
 fn update(file: &Path, enabled: bool, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     if enabled {
