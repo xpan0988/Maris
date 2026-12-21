@@ -3055,7 +3055,11 @@ pub async fn receive_room_control_event_handler(
                     let mut agents = ctx.state.native_agents.lock();
                     let relayed_task = relayed.as_ref().map(|(task_id, _)| task_id.clone());
                     if agents
-                        .accept_bridge_workspace_prepare(&binding, request)
+                        .accept_bridge_workspace_prepare(
+                            &binding,
+                            request,
+                            crate::host_runtime::verified_peer_device_for(&ctx.state, &binding),
+                        )
                         .is_err()
                     {
                         if let Some(task_id) = relayed_task {
@@ -3070,13 +3074,6 @@ pub async fn receive_room_control_event_handler(
                     // Taken when the landed workspace's run starts.
                     if let Some((task_id, tools)) = relayed {
                         agents.set_task_tools(&task_id, tools);
-                    }
-                    // Whether that device's Full Access admits the landed
-                    // workspace is decided when it lands.
-                    if let Some(device) =
-                        crate::host_runtime::verified_peer_device_for(&ctx.state, &binding)
-                    {
-                        agents.remember_movement_device(&movement_id, device);
                     }
                 }
                 let runtime = ctx.state.clone();

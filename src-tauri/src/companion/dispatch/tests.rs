@@ -325,17 +325,23 @@ async fn the_phone_starts_turns_and_continues_sessions_only_as_it_saw_them() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_phone_moves_a_place_only_as_it_saw_it() {
-    phone_movement(false).await;
+    phone_movement(false, false).await;
 }
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_phone_moves_a_place_with_a_claude_source() {
-    phone_movement(true).await;
+    phone_movement(true, false).await;
 }
 
 #[cfg(unix)]
-async fn phone_movement(with_source: bool) {
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_phone_decides_a_handoff_request_and_receives_the_result() {
+    phone_movement(false, true).await;
+}
+
+#[cfg(unix)]
+async fn phone_movement(with_source: bool, answer: bool) {
     use crate::room_control::runtime_pair_tests::ROOM;
     let pair = RuntimePairV1::new().await;
     let codex = install_windows_codex(&pair);
@@ -389,6 +395,33 @@ async fn phone_movement(with_source: bool) {
     let task_id = approved["movement"]["taskId"].as_str().unwrap().to_owned();
     pair.windows_review_appears(&task_id).await;
     assert_eq!(codex.turn_starts(), 0);
+
+    if answer {
+        codex.asks_approval();
+        pair.windows_accepts(&task_id).unwrap();
+        for _ in 0..200 {
+            let needs = call("review", None, CompanionCommandV1::Attention).await.unwrap();
+            if let Some(item) = needs["items"].as_array().unwrap().iter().find(|i| i["kind"] == "approval") {
+                assert_eq!(item["taskId"], task_id);
+                let status = call("status", None, CompanionCommandV1::TaskStatus { task_id: task_id.clone() }).await.unwrap();
+                let review = &status["status"]["nativeDecisions"][0];
+                assert_eq!(review["canAccept"], true, "{review}");
+                let decision = CompanionCommandV1::DecideNative {
+                    task_id: task_id.clone(),
+                    review_ref: review["reviewRef"].as_str().unwrap().into(),
+                    content_digest: review["contentDigest"].as_str().unwrap().into(),
+                    decision: maris_companion::NativeDecisionV1::ApproveOnce,
+                };
+                call("answer", Some(item["stateVersion"].as_str().unwrap().into()), decision).await.unwrap();
+                assert_eq!(pair.mac_task_ends(&task_id).await.state, crate::native_agent::NativeAgentTaskStateV1::Completed);
+                assert_eq!(codex.approval_answers().len(), 1);
+                assert_eq!(codex.turn_starts(), 1);
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("missing handoff approval");
+    }
 
     // Nothing needs resolving yet. Then the Mac loses track of the task, as
     // when a delivery to Windows fails: it is on the Bridge's recovery

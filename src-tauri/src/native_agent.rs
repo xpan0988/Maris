@@ -3016,32 +3016,33 @@ impl NativeAgentServiceV1 {
         &mut self,
         binding: &HostSessionBinding,
         request: NativeAgentWorkspacePrepareV1,
+        device: Option<crate::device_identity::VerifiedPeerDevice>,
     ) -> AppResult<()> {
         let movement_id = request.movement_id.clone();
+        let task_id = request.task_id.clone();
+        let first = !self.task_bridges.contains_key(&task_id)
+            && !self.workspace_movements.contains_key(&movement_id);
         self.accept_bridge_workspace_prepare_from(
             &binding.bridge_id,
             binding.peer_host_ref.as_str(),
             request,
         )?;
-        self.movement_bindings.insert(movement_id, binding.clone());
-        Ok(())
-    }
-
-    /// Records the device proven in exactly the session a workspace movement
-    /// was prepared over. Nothing else: whether it has Full Access is decided
-    /// again, from durable state, when the workspace lands.
-    pub(crate) fn remember_movement_device(
-        &mut self,
-        movement_id: &str,
-        device: crate::device_identity::VerifiedPeerDevice,
-    ) {
-        let proven_there = self
-            .movement_bindings
-            .get(movement_id)
-            .is_some_and(|binding| device.binding.binding_ref == binding.binding_ref);
-        if proven_there {
-            self.movement_devices.insert(movement_id.to_owned(), device);
+        // Replay may acknowledge preparation, never add or replace a
+        // requester. Admission and every later decision recheck authority.
+        if first {
+            self.movement_bindings.insert(movement_id.clone(), binding.clone());
+            if let Some(device) = device.filter(|peer| {
+                peer.binding.validate_current(binding, crate::storage::now_ts()).is_ok()
+            }) {
+                self.task_requesters.insert(task_id, NativeTaskRequesterV1 {
+                    bridge_id: binding.bridge_id.clone(),
+                    peer_host_ref: binding.peer_host_ref.as_str().to_owned(),
+                    fingerprint: device.fingerprint.clone(),
+                });
+                self.movement_devices.insert(movement_id, device);
+            }
         }
+        Ok(())
     }
 
     /// Preparation authority from the authenticated peer whose durable
@@ -11621,11 +11622,9 @@ done
                         source_bytes: identity.byte_count,
                         sources: false,
                     },
+                    device,
                 )
                 .unwrap();
-            if let Some(device) = device {
-                self.service.remember_movement_device(movement_id, device);
-            }
             let package = crate::regular_file_set_transfer::prepare_package(
                 &source,
                 &source,
@@ -11646,6 +11645,34 @@ done
                 .start_received_workspace_task_with_executable(&agent, movement_id, &landed)
                 .unwrap()
         }
+    }
+
+    #[test]
+    fn workspace_replay_cannot_add_or_replace_a_decision_owner() {
+        let mut h = full_access_fixture();
+        let (binding, device) = h.proven(GRANT_BRIDGE, "mac", "s1");
+        let (later, other) = h.proven(GRANT_BRIDGE, "mac", "s2");
+        for (id, proof) in [("unproven", None), ("proven", Some(device.clone()))] {
+            let request = NativeAgentWorkspacePrepareV1 {
+                schema_version: NATIVE_AGENT_WORKSPACE_MOVEMENT_SCHEMA.into(),
+                movement_id: format!("movement-{id}"),
+                task_id: format!("task-{id}"),
+                source_host_ref: binding.peer_host_ref.as_str().into(),
+                target_host_ref: h.windows_host.as_str().into(),
+                agent_capability: CODEX_CAPABILITY_ID.into(),
+                task: "edit".into(),
+                resume: true,
+                source_object: movement_object(),
+                source_digest: "a".repeat(64),
+                source_bytes: 1,
+                sources: false,
+            };
+            h.service.accept_bridge_workspace_prepare(&binding, request.clone(), proof).unwrap();
+            h.service.accept_bridge_workspace_prepare(&later, request.clone(), Some(other.clone())).unwrap();
+            assert_eq!(h.service.movement_bindings[&request.movement_id].binding_ref, binding.binding_ref);
+        }
+        assert!(!h.service.task_requesters.contains_key("task-unproven"));
+        assert_eq!(h.service.task_requesters["task-proven"].fingerprint, device.fingerprint);
     }
 
     #[test]

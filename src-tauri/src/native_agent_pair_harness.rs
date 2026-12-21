@@ -164,7 +164,7 @@ done
         let (prepare, metadata, package) = self.outbound.take().unwrap();
         self.delivered = Some((prepare.clone(), metadata.clone()));
         self.executor
-            .accept_bridge_workspace_prepare(&Self::pair_binding(), prepare)
+            .accept_bridge_workspace_prepare(&Self::pair_binding(), prepare, None)
             .unwrap();
         self.executor
             .validate_workspace_transfer(&metadata, PAIR_EXECUTOR)
@@ -2547,7 +2547,7 @@ fn denying_a_workspace_review_is_a_clean_definite_non_start() {
         .is_err());
     assert!(h
         .executor
-        .accept_bridge_workspace_prepare(&NativeAgentPairHarnessV1::pair_binding(), prepare)
+        .accept_bridge_workspace_prepare(&NativeAgentPairHarnessV1::pair_binding(), prepare, None)
         .is_ok());
     assert!(h.executor.invocation_reviews(crate::storage::now_ts()).is_empty());
     assert!(h
@@ -2675,7 +2675,7 @@ fn burn_before_accept_removes_the_workspace_review_for_good() {
     let (prepare, metadata) = h.delivered.clone().unwrap();
     assert!(h
         .executor
-        .accept_bridge_workspace_prepare(&NativeAgentPairHarnessV1::pair_binding(), prepare)
+        .accept_bridge_workspace_prepare(&NativeAgentPairHarnessV1::pair_binding(), prepare, None)
         .is_err());
     assert!(h
         .executor
@@ -2694,7 +2694,7 @@ fn duplicate_preparation_and_landing_keep_one_review_and_one_start() {
     let (prepare, metadata) = h.delivered.clone().unwrap();
     assert!(h
         .executor
-        .accept_bridge_workspace_prepare(&NativeAgentPairHarnessV1::pair_binding(), prepare)
+        .accept_bridge_workspace_prepare(&NativeAgentPairHarnessV1::pair_binding(), prepare, None)
         .is_ok());
     // A duplicate landing passes Transfer validation but never replaces the
     // owned tree or creates a second Review.
