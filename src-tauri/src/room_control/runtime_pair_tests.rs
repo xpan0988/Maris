@@ -1816,22 +1816,98 @@ async fn live_cross_provider_sources() {
         let place = ConversationPlaceV1::Local { folder: cwd.clone() };
         let turn = host.sources.prepare_turn(host, &key, to, &place, true).unwrap().unwrap();
         host.sources.started(&turn, to);
-        let mut cmd = if to == "codex" {
-            let mut cmd = Command::new("codex");
-            cmd.args(["exec", "--skip-git-repo-check", "-s", "read-only", "--json"]);
-            for option in turn.tools.codex_overrides() {
-                cmd.arg("-c").arg(option);
+        let receiver = |manual: bool| {
+            let mut cmd = Command::new(if to == "codex" { "codex" } else { "claude" });
+            if to == "codex" {
+                cmd.args(["exec", "--skip-git-repo-check", "-s", "read-only", "--json"]);
+                if !manual {
+                    for option in turn.tools.codex_overrides() {
+                        cmd.arg("-c").arg(option);
+                    }
+                }
+            } else {
+                cmd.args(["-p", "--verbose", "--output-format", "stream-json", "--strict-mcp-config"]);
+                if !manual {
+                    cmd.arg("--mcp-config").arg(&turn.tools.claude_config)
+                        .arg("--allowedTools").arg(SourceToolsV1::claude_allowed_tools());
+                }
+                cmd.arg("--");
+            }
+            for (name, _) in std::env::vars_os() {
+                if name.to_string_lossy().starts_with("MARIS_") { cmd.env_remove(name); }
             }
             cmd
-        } else {
-            let mut cmd = Command::new("claude");
-            cmd.args(["-p", "--verbose", "--output-format", "stream-json", "--strict-mcp-config", "--mcp-config"])
-                .arg(&turn.tools.claude_config).arg("--allowedTools").arg(SourceToolsV1::claude_allowed_tools()).arg("--");
-            cmd
         };
-        for (name, _) in std::env::vars_os() {
-            if name.to_string_lossy().starts_with("MARIS_") { cmd.env_remove(name); }
+        if let Ok(base) = std::env::var("MARIS_AB_TRANSCRIPTS") {
+            for manual in [false, true, true, false] {
+                let dir = pair.root.join(uuid::Uuid::new_v4().to_string());
+                std::fs::create_dir(&dir).unwrap();
+                if manual {
+                    std::fs::copy(PathBuf::from(&base).join(from), dir.join("transcript.json"))
+                        .unwrap();
+                }
+                let question = "Return only the final color, marble count, star count, total item count, and code word in that order separated by spaces. No punctuation.";
+                let prompt = if manual {
+                    format!("Read the two native messages in transcript.json with a read-only tool. {question}")
+                } else {
+                    format!(
+                        "{}\nUse only the maris MCP tools. {question}",
+                        turn.note.as_ref().unwrap()
+                    )
+                };
+                let start = std::time::Instant::now();
+                let output = receiver(manual).current_dir(&dir).arg(prompt).output().unwrap();
+                let elapsed = start.elapsed().as_millis();
+                assert!(output.status.success());
+                let mut reply = String::new();
+                let mut calls = 0;
+                let log = String::from_utf8_lossy(&output.stdout);
+                for line in log.lines() {
+                    let Ok(e) = serde_json::from_str::<serde_json::Value>(line) else {
+                        continue;
+                    };
+                    if let Some(t) = e
+                        .pointer("/item/text")
+                        .or_else(|| e.get("result"))
+                        .and_then(|v| v.as_str())
+                    {
+                        reply = t.to_string();
+                    }
+                    if e["type"] == "item.completed" {
+                        let item = &e["item"];
+                        if (manual && item["type"] == "command_execution")
+                            || (!manual && item["type"] == "mcp_tool_call" && item["server"] == "maris")
+                        {
+                            calls += 1;
+                        }
+                    }
+                    if e["type"] == "assistant" {
+                        for block in e["message"]["content"].as_array().into_iter().flatten() {
+                            let name = block["name"].as_str().unwrap_or_default();
+                            if block["type"] == "tool_use" && if manual {
+                                matches!(name, "Read" | "Bash")
+                            } else {
+                                name.starts_with("mcp__maris__")
+                            } {
+                                calls += 1;
+                            }
+                        }
+                    }
+                    if let Some(u) = e.get("usage") {
+                        eprintln!(
+                            "trial {from} manual={manual} ms={elapsed} calls={calls} input={} cache={} created={} output={} correct={}",
+                            u["input_tokens"], u.get("cached_input_tokens").unwrap_or(&u["cache_read_input_tokens"]),
+                            u["cache_creation_input_tokens"], u["output_tokens"],
+                            reply.trim().eq_ignore_ascii_case("green 7 2 9 lime")
+                        );
+                    }
+                }
+                assert!(calls > 0 && reply.trim().eq_ignore_ascii_case("green 7 2 9 lime"));
+            }
+            host.sources.task_ended(to);
+            continue;
         }
+        let mut cmd = receiver(false);
         let output = cmd.current_dir(&pair.root).arg(format!("{}\nWhat exact test token did the previous agent reply with? Use only the maris MCP tools. Reply with the token alone.", turn.note.unwrap())).output().unwrap();
         host.sources.task_ended(to);
         let log = String::from_utf8_lossy(&output.stdout);

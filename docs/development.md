@@ -226,6 +226,25 @@ Physical acceptance supplements the desktop checks below. Use a Mac with this bu
 
 Use a disposable empty folder with no personal data. Build the desktop binary with `cargo build --locked --bin pastey` in src-tauri. Create one ordinary Claude session and one Codex thread in that folder, each replying with a different random test word. Keep the expected words outside the directory. Set MARIS_TEST_FOLDER to its absolute path, MARIS_TEST_CLAUDE and MARIS_TEST_CODEX to the respective native identifiers, and MARIS_CLAUDE_TOKEN and MARIS_CODEX_TOKEN to the respective synthetic words. These are test answers, never credentials. Run `cargo test --locked --bin pastey live_cross_provider_sources -- --ignored --nocapture`. It calls Continue with, prepares the scoped MCP configuration, checks a tool call and the final answer in both directions and ends each grant. Uses the signed-in subscriptions. This exercises the Host and installed CLIs directly. It measures neither UI performance nor real task quality.
 
+**Single-machine retrieval pilot, 2026-12-21.** Codex CLI 0.170.0 and Claude Code 2.1.337, default models and effort. Use the same command above with MARIS_AB_TRANSCRIPTS set to a directory containing files named codex and claude_code. For this mode replace the token tasks with the following prompt in each fresh native session. Save only its user and assistant messages in the matching file as a JSON array of role/content objects. Omit the test token variables.
+
+> Fictional arithmetic puzzle, completely invented. A toy owl first wanted 4 blue marbles but changed its mind. Final order 7 green marbles and 2 gold stars. Code word LIME. Restate the final order and code word only. No tools.
+
+Each receiver starts four fresh processes in ABBA order with separate working directories. A gets Continue with and MCP. B gets a pre-extracted native message pair and a local read tool. Both must return the final color, marble count, star count, total and code. The test removes MARIS variables from the child. It checks a provider tool event and exact answer ignoring case. One source per direction is reused, so repeated measurements can benefit from caches.
+
+| Receiver | Arm | CLI ms | Input | Cache read | Cache creation | Output |
+|---|---|---:|---:|---:|---:|---:|
+| Codex | A | 12325 | 77435 | 65178 | — | 101 |
+| Codex | B | 11558 | 51125 | 39170 | — | 62 |
+| Codex | B | 8923 | 51118 | 25472 | — | 59 |
+| Codex | A | 14323 | 77495 | 65161 | — | 96 |
+| Claude | A | 6147 | 8 | 61849 | 16869 | 239 |
+| Claude | B | 5148 | 4 | 34952 | 15584 | 229 |
+| Claude | B | 4886 | 4 | 34919 | 15546 | 230 |
+| Claude | A | 5708 | 8 | 61544 | 16585 | 226 |
+
+In this strict rerun each destination used one matching tool call per trial. Both arms returned all five fields in all four attempts, with no extra prompts allowed and no observed substitutions of superseded values. A averaged 3.084 s longer for Codex and 0.911 s longer for Claude. Native counters show more input for A. Codex includes cached input in input, Claude reports its cache reads and writes separately. The earlier matched pilot also passed 8/8 with A slower in both directions. The first unmatched tool configuration is excluded. Timing starts at CLI spawn, excluding setup, finding or extracting transcripts, user interaction and transfer. No inference about human speed, recovery or complex edits follows from this short task.
+
 For the product comparison, prepare two equivalent copies of each task with different identifiers and values. Include one superseded instruction, one accepted design decision, one unfinished edit and one known failing check. Freeze the starting tree, native history, rubric and hidden checks before assignment. Pair trials by operator, source provider, destination provider and model, effort, machine, network and starting history size. Alternate AB and BA across operators and use fresh destination sessions. Never expose a previous trial's answers. Run both directions and record same-machine and two-machine trials separately.
 
 - A uses Continue with and lets the receiving Agent choose its reads. B finds the original native transcript manually and gives the receiving Agent read access or a copy without Maris. Give both the identical next task, with no injected summary. Count permission steps and transfer time in both arms.
