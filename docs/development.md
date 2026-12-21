@@ -272,6 +272,32 @@ MARIS_TRIAL=base MARIS_ORDER=AB cargo test --manifest-path src-tauri/Cargo.toml 
 
 Keep the fixture unchanged for the next build. Rebuild pastey and repeat the last line with a new alphanumeric label and BA order. Each source writes two revisions through the harness with two batches of 370 historical records, then accepts accounting rules and a superseding correction before pausing. Each recipient gets the same current SQL within its pair. A uses a real Continue with grant and B gets eight messages verified against native history. The harness writes each returned SQL statement, grades it on eight in-memory databases, then resumes the same receiver for a priority column. A gets a fresh grant token on resume. No generated code runs outside the restricted SQL checks. No automatic retries or corrections. A pause here is intentional, separate from the killed-process pilot. The comparison excludes human effort and direct editor behavior. Use stdout JSON for each step, including any failed cases. Total input includes cache reads and creation. Only Codex resume counts are differenced.
 
+**Native retest, 2026-12-22.** Same CLI versions and defaults as the puzzle pilot, one Mac, signed-in CLIs, local Host, no phone or UI. [Per-step measurements](../tools/native-session-handoff/continuity-2026-12-22.csv) include cache counters and output. Order is per receiver and build. Totals count all reported input across requests including cache hits, so they measure repeated processing, not peak context, fresh tokens or price. CLI elapsed time excludes source creation, extraction, grant setup, grading and human actions.
+
+Short task, two fresh sessions per cell in ABBA order. All 24 exact answers passed across three builds. Each entry gives mean milliseconds / total input tokens.
+
+| Receiver | Original A | Original B | Discovery changes A | Discovery changes B | Final A | Final B |
+|---|---:|---:|---:|---:|---:|---:|
+| Codex | 13234.5 / 77453 | 10414.5 / 51097.5 | 13131 / 77406 | 9153 / 51088 | 10156 / 51486 | 10119.5 / 51108.5 |
+| Claude Code | 5958 / 77988 | 4885.5 / 50390.5 | 4428.5 / 52035.5 | 4990 / 50388.5 | 3936.5 / 52059.5 | 4946 / 50489.5 |
+
+One successful MCP call concealed an extra model request. In the two original Codex A runs, the native records showed a standalone tool lookup followed by a separate read. One run accumulated 25611, 51448 and 77460 input tokens. Local B required just two requests. Example signatures alone left both lookups intact. After the optional Codex batching hint both A runs used two requests. In Claude A, both baseline runs had one ToolSearch and all four subsequent runs had zero after the two common tools requested upfront loading. These behaviors remain client choices. The small residual input gap includes access instructions and tool definitions. Timing also varies with network, caching and output length.
+
+Long task, 59645 Claude and 59704 Codex message characters respectively. Each cell sums receiver time in milliseconds / total input for the pending edit and its follow-up. Each trial starts from the same frozen second revision for its source. Each of the twelve trials passed eight checks twice. No clarifications were allowed. An initial harness attempt put Claude resume arguments after the end of options and failed the identity check. That incomplete block was excluded and the entire baseline rerun before runtime changes.
+
+| Receiver | Build and order | A | B |
+|---|---|---:|---:|
+| Codex | baseline-AB | 33870 / 177287 | 28776 / 107170 |
+| Codex | final-BA | 25062 / 79128 | 40197 / 105727 |
+| Codex | final-AB | 25961 / 79118 | 28201 / 105712 |
+| Claude Code | baseline-AB | 19420 / 231823 | 18326 / 203715 |
+| Claude Code | final-BA | 12928 / 80242 | 26109 / 303607 |
+| Claude Code | final-AB | 15462 / 80503 | 28801 / 346045 |
+
+All four final A trials used one outline call and no further retrieval on the second turn. In the two final Codex pairs, A averaged 79123 total input tokens against 105719.5 for B, yet input minus cache reads was higher for A (22768.5 versus 13556). Claude input minus cache reads including cache creation averaged 17848.5 versus 48787.
+
+The original A runs fetched large import batches through full turn reads. A bounded multiline outline now exposes the short corrections and the starts of the longer prompts when requested. It contains transcript prefixes, with no generated summary. The agents can still request more. These samples test a narrow distribution of tasks where important rules occur near the start of long messages. They do not establish benefits for every history. Repeated fixtures, CLI cache state and variable network latency limit timing comparisons. Input totals alone cannot establish billing savings. The human study below remains separate.
+
 For the product comparison, prepare two equivalent copies of each task with different identifiers and values. Include one superseded instruction, one accepted design decision, one unfinished edit and one known failing check. Freeze the starting tree, native history, rubric and hidden checks before assignment. Pair trials by operator, source provider, destination provider and model, effort, machine, network and starting history size. Alternate AB and BA across operators and use fresh destination sessions. Never expose a previous trial's answers. Run both directions and record same-machine and two-machine trials separately.
 
 - A uses Continue with and lets the receiving Agent choose its reads. B finds the original native transcript manually and gives the receiving Agent read access or a copy without Maris. Give both the identical next task, with no injected summary. Count permission steps and transfer time in both arms.
