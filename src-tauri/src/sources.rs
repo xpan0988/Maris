@@ -976,9 +976,12 @@ fn facts_line(snapshot: &sessions::NativeSessionSnapshotV1) -> String {
 /// The note a turn carries when its conversation's sources are new to it:
 /// what it may read and how. Facts only; never a summary.
 pub(crate) fn pointer_note(sources: &[SourceV1], facts: &HashMap<String, String>, view: &NoteViewV1) -> String {
-    let mut note = String::from(
-        "[Maris] For this conversation you may read these earlier Agent sessions, read-only, with the `maris` tools \
-         (sources, outline, read, search, changes):\n",
+    let Some(first) = sources.first() else { return String::new() };
+    let example = &first.id;
+    let mut note = format!(
+        "[Maris] Earlier sessions (read-only). Optional MCP calls include \
+         mcp__maris__outline({{\"source\":\"{example}\"}}) and mcp__maris__read({{\"source\":\"{example}\",\"turn\":1}}). \
+         Also available: sources (status), search, changes.\n",
     );
     let folder_of = |folder: &str| Path::new(folder).file_name().map_or_else(|| folder.to_owned(), |name| name.to_string_lossy().into_owned());
     for source in sources {
@@ -995,9 +998,9 @@ pub(crate) fn pointer_note(sources: &[SourceV1], facts: &HashMap<String, String>
         note.push_str(&format!("- {}: {} session{title}, {place}.{facts}\n", source.id, provider_name(&source.provider)));
     }
     note.push_str(&format!(
-        "Read only what you need. Their replies are another Agent's own account, not verified facts. \
-         `sources` shows their current state. Without the tools, a shell runs the same calls: \
-         \"${ENV_PROGRAM}\" {CLI_ARG} outline S1 (PowerShell: & $env:{ENV_PROGRAM} {CLI_ARG} outline S1).\n\n"
+        "Read only what you need. Agent replies are not verified facts. \
+         Shell fallback: \
+         \"${ENV_PROGRAM}\" {CLI_ARG} outline {example} (PowerShell: & $env:{ENV_PROGRAM} {CLI_ARG} outline {example}).\n\n"
     ));
     note
 }
@@ -1515,12 +1518,18 @@ fn forward(config: &Path, tool: &str, arguments: &Value) -> Result<String, Strin
 }
 
 fn tool_schema(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
-    json!({
+    let mut schema = json!({
         "name": name,
         "description": description,
         "inputSchema": {"type": "object", "properties": properties, "required": required, "additionalProperties": false},
         "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
-    })
+    });
+    // Claude can load the two common entry points without a ToolSearch turn.
+    // The client's loading policy and the per-call grant checks still apply.
+    if matches!(name, "outline" | "read") {
+        schema["_meta"] = json!({"anthropic/alwaysLoad": true});
+    }
+    schema
 }
 
 fn tool_list() -> Value {

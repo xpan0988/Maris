@@ -198,11 +198,16 @@ fn the_pointer_note_names_sources_and_how_to_read_them_and_summarises_nothing() 
         "- S1: Claude Code session \"Cursor pagination\", folder \"api\" on this device. 3 prompt(s), last turn 2026-12-01 10:01 UTC (completed), nothing has it open."
     ));
     assert!(note.contains("- S2: Codex session, folder \"web\" on Windows PC.\n"));
+    assert!(note.contains(r#"mcp__maris__outline({"source":"S1"})"#));
+    assert!(note.contains(r#"mcp__maris__read({"source":"S1","turn":1})"#));
     assert!(note.contains("read-only") && note.contains("not verified facts"));
     assert!(note.contains("\"$MARIS\" --maris-read outline S1"), "the shell form: {note}");
     assert!(!note.contains("/Users/someone"), "no paths");
     // The same sources, read by an Agent on Windows: this device is named,
     // and a session on Windows is on that Agent's own device.
+    let remaining = pointer_note(&sources[1..], &facts, &NoteViewV1::default());
+    assert!(remaining.contains(r#"mcp__maris__outline({"source":"S2"})"#));
+    assert!(!remaining.contains("S1"));
     let windows = pointer_note(&sources, &facts, &NoteViewV1 { reader_host_ref: Some("host:pc"), this_device: "Studio Mac" });
     assert!(windows.contains("- S1: Claude Code session \"Cursor pagination\", folder \"api\" on Studio Mac."), "{windows}");
     assert!(windows.contains("- S2: Codex session, folder \"web\" on this device."), "{windows}");
@@ -448,6 +453,11 @@ fn the_server_speaks_mcp_lists_five_read_only_tools_and_passes_calls_on() {
     let tools = answers[1]["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().map(|tool| tool["name"].as_str().unwrap()).collect();
     assert_eq!(names, TOOLS);
+    let upfront: Vec<_> = tools.iter()
+        .filter(|tool| tool["_meta"]["anthropic/alwaysLoad"] == true)
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(upfront, ["outline", "read"]);
     assert!(tools.iter().all(|tool| tool["annotations"]["readOnlyHint"] == true && tool["annotations"]["destructiveHint"] == false));
     assert_eq!(answers[2]["result"]["content"][0]["text"], "3 turn(s).");
     assert_eq!(answers[3]["result"]["isError"], true);
