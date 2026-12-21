@@ -1081,9 +1081,15 @@ fn cut_at(text: &str, max: usize) -> &str {
     &text[..end]
 }
 
-fn first_line(text: &str, max: usize) -> String {
-    let line = text.lines().find(|line| !line.trim().is_empty()).unwrap_or("");
-    plain(line, max)
+// A bounded verbatim prefix, flattened to keep one line per turn. Mark
+// omissions even when the first line alone would fit.
+fn preview(text: &str, max: usize) -> String {
+    let prefix: String = text.trim_start().chars().take(max + 1).collect();
+    let mut result = plain(&prefix, max);
+    if prefix.chars().count() > max && !result.ends_with('…') {
+        result.push('…');
+    }
+    result
 }
 
 fn date(at_ms: Option<u64>) -> String {
@@ -1132,19 +1138,29 @@ pub(crate) fn run_tool(history: &SourceHistoryV1, tool: &str, args: &ToolArgsV1)
         "outline" => {
             let from = args.from.unwrap_or(1).max(1);
             let mut out = format!("{count} turn(s){missing}. Turn, time, prompt → reply, tool calls, files edited:\n");
+            // Give short pages space for multi-line corrections, keeping long
+            // histories compact. Reserve room for a continuation on UTF-8 pages.
+            let rows = count.saturating_sub(from - 1).clamp(1, OUTLINE_PAGE);
+            let prompt_limit = (4096 / rows).clamp(OUTLINE_TEXT, 768);
+            let mut next = from;
             for (index, turn) in history.turns.iter().enumerate().skip(from - 1).take(OUTLINE_PAGE) {
-                out.push_str(&format!(
+                let row = format!(
                     "{}. {} · \"{}\" → \"{}\" · {} tool call(s) · {} file(s)\n",
                     index + 1,
                     date(turn.at_ms),
-                    first_line(&turn.prompt, OUTLINE_TEXT),
-                    first_line(&turn.reply, OUTLINE_TEXT),
+                    preview(&turn.prompt, prompt_limit),
+                    preview(&turn.reply, OUTLINE_TEXT),
                     turn.tools.len(),
                     turn.changed.len()
-                ));
+                );
+                if out.len() + row.len() > MAX_ANSWER_BYTES - 80 {
+                    break;
+                }
+                out.push_str(&row);
+                next += 1;
             }
-            if from - 1 + OUTLINE_PAGE < count {
-                out.push_str(&format!("More: outline with from={}.\n", from + OUTLINE_PAGE));
+            if next <= count {
+                out.push_str(&format!("More: outline with from={next}.\n"));
             }
             Ok(out)
         }
@@ -1537,7 +1553,7 @@ fn tool_list() -> Value {
     let turn = json!({"type": "integer", "minimum": 1, "description": "1 is the oldest turn"});
     json!([
         tool_schema("sources", "The earlier Agent sessions you may read for this conversation, with their current state.", json!({}), &[]),
-        tool_schema("outline", "One line per turn of a source: time, the user's prompt, the start of the reply, tool calls and files edited. 100 turns per page.", json!({"source": source, "from": {"type": "integer", "minimum": 1}}), &["source"]),
+        tool_schema("outline", "Turn previews: time, user prompt, reply, tool and file counts. … marks clipping. Up to 100 turns per page.", json!({"source": source, "from": {"type": "integer", "minimum": 1}}), &["source"]),
         tool_schema("read", "One turn of a source in full: the prompt, the reply, its tool calls or the files its edits named (part), in pages.", json!({"source": source, "turn": turn, "part": {"type": "string", "enum": ["all", "prompt", "reply", "tools", "changes"]}, "offset": {"type": "integer", "minimum": 0}}), &["source", "turn"]),
         tool_schema("search", "Turns of a source that mention some text, with a short excerpt each.", json!({"source": source, "query": {"type": "string", "maxLength": MAX_QUERY}}), &["source", "query"]),
         tool_schema("changes", "The files a source's edit tools named, by turn (all turns, or one).", json!({"source": source, "turn": turn}), &["source"]),

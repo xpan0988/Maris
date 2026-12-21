@@ -574,3 +574,35 @@ fn drafts_that_never_ran_are_evicted_before_conversations_that_did() {
     assert_eq!(sources.list(&ran).len(), 1, "the conversation that ran is kept");
     assert_eq!(storage::load_source_grants(&fixture.paths).unwrap().len(), MAX_CONVERSATIONS);
 }
+
+#[test]
+fn outlines_expose_multiline_corrections_and_page_by_utf8_bytes_without_skips() {
+    let fixture = FixtureV1::new();
+    fixture.transcript(120);
+    let mut history = fixture.history();
+    for turn in &mut history.turns {
+        turn.prompt = "新".repeat(1000);
+        turn.reply = "🦉".repeat(500);
+    }
+    let mut from = 1;
+    while from <= 120 {
+        let page = run_tool(&history, "outline", &args(json!({"from": from}))).unwrap();
+        assert!(page.len() <= MAX_ANSWER_BYTES);
+        let mut rows = page.lines().skip(1).filter(|line| !line.starts_with("More:")).peekable();
+        assert!(rows.peek().is_some());
+        for row in rows {
+            assert!(row.starts_with(&format!("{from}. ")) && row.contains('…'));
+            from += 1;
+        }
+        if from <= 120 {
+            assert!(page.ends_with(&format!("More: outline with from={from}.\n")));
+        }
+    }
+    assert_eq!(from, 121);
+    history.turns.truncate(2);
+    history.turns[0].prompt = format!("Old rule\n{}\nCorrection: use 40", "x".repeat(250));
+    let page = run_tool(&history, "outline", &ToolArgsV1::default()).unwrap();
+    assert!(page.contains(" Correction: use 40"));
+    assert_eq!(page.lines().count(), 3);
+    assert!(run_tool(&history, "outline", &args(json!({"from": usize::MAX}))).is_ok());
+}
