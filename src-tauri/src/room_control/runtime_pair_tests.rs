@@ -1839,7 +1839,9 @@ async fn live_cross_provider_sources() {
             cmd
         };
         if let Ok(base) = std::env::var("MARIS_AB_TRANSCRIPTS") {
-            for manual in [false, true, true, false] {
+            let recover = std::env::var("MARIS_AB_RECOVERY").as_deref() == Ok("1");
+            let order = if recover { &[false, true][..] } else { &[false, true, true, false][..] };
+            for &manual in order {
                 let dir = pair.root.join(uuid::Uuid::new_v4().to_string());
                 std::fs::create_dir(&dir).unwrap();
                 if manual {
@@ -1855,6 +1857,31 @@ async fn live_cross_provider_sources() {
                         turn.note.as_ref().unwrap()
                     )
                 };
+                if recover {
+                    // Disposable, read-only puzzle only. Stop this test's own
+                    // first CLI after the answer-bearing tool result, before
+                    // accepting any final answer. Leave the grant in scope.
+                    use std::io::{BufRead, BufReader};
+                    let began = std::time::Instant::now();
+                    let mut child = receiver(manual).current_dir(&dir).arg(&prompt)
+                        .stdout(std::process::Stdio::piped()).spawn().unwrap();
+                    let stream = BufReader::new(child.stdout.take().unwrap());
+                    let mut read = false;
+                    for line in stream.lines().map_while(Result::ok) {
+                        let Ok(event) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
+                        let result = event["type"] == "item.completed"
+                            && matches!(event["item"]["type"].as_str(), Some("command_execution" | "mcp_tool_call"))
+                            || event["type"] == "user" && line.contains("tool_result");
+                        if result && line.to_lowercase().contains("lime") {
+                            read = true;
+                            child.kill().unwrap();
+                            break;
+                        }
+                    }
+                    let exit = child.wait().unwrap();
+                    assert!(read && !exit.success(), "no confirmed mid-read interruption for {from}");
+                    eprintln!("interrupted {from} manual={manual} ms={}", began.elapsed().as_millis());
+                }
                 let start = std::time::Instant::now();
                 let output = receiver(manual).current_dir(&dir).arg(prompt).output().unwrap();
                 let elapsed = start.elapsed().as_millis();
