@@ -251,7 +251,9 @@ async fn a_host_for_the_simulator() {
 /// Files in `MARIS_SIM_HOST`: it writes `pairing.txt`, `scan.txt` (what the
 /// desk's QR code carries) and `granted.txt`;
 /// creating `request` makes the Mac ask (then `requested.txt`); creating
-/// `ask` makes Codex's next turn wait for an approval; `stop` ends it. It
+/// `ask` makes subsequent Codex turns wait for approval;
+/// MARIS_SIM_DUAL=1 with a fresh output directory adds mac/scan.txt for
+/// the same phone to initiate a handoff from MacSample to Windows. `stop` ends it. It
 /// prints the Agents' runs as they start.
 ///
 /// MARIS_SIM_HOST=$TMPDIR/sim-host cargo test --bin pastey -- --ignored --nocapture a_working_host_for_the_simulator
@@ -344,18 +346,34 @@ async fn a_working_host_for_the_simulator() {
     let text = maris_link::wire::encode_ticket(&ticket).unwrap();
     std::fs::write(out.join("pairing.txt"), format!("{text}\n{}\n", pairing.code)).unwrap();
     std::fs::write(out.join("scan.txt"), maris_link::wire::encode_scan(&text, &pairing.code)).unwrap();
-    println!("ticket: {text}\ncode: {}", pairing.code);
+    // Optional second phone entry on the same Bridge. Keep the peer local
+    // and use only the installed fixture Agent on the receiving Windows side.
+    let dual = std::env::var("MARIS_SIM_DUAL").as_deref() == Ok("1");
+    let mut mac_granted = false;
+    if dual {
+        let mac = &pair.mac.runtime;
+        let dir = out.join("mac");
+        std::fs::create_dir(&dir).unwrap();
+        let folder = pair.root.join("MacSample");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("README.md"), "Sample for return").unwrap();
+        crate::places::remember(&mac.paths, folder.to_str().unwrap()).unwrap();
+        crate::runs::start_listener(mac);
+        let local = IrohCarrier::start_local(connectivity::inbound_sink(mac)).await.unwrap();
+        let card = CarrierCardV1 { direct_addrs: local.bound_addrs(), relay_url: None, ..local.local_card() };
+        connectivity::use_carrier(mac, move |_| local);
+        let pairing = open_companion_pairing(mac).unwrap();
+        let mut ticket = parse_ticket(&pairing.ticket, &["iroh"]).unwrap();
+        ticket.card = card;
+        let text = maris_link::wire::encode_ticket(&ticket).unwrap();
+        std::fs::write(dir.join("scan.txt"), maris_link::wire::encode_scan(&text, &pairing.code)).unwrap();
+    }
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(minutes * 60);
-    let mut granted = false;
-    let (mut codex_runs, mut claude_runs) = (0, 0);
-    let mut last_push_view = String::new();
-    while std::time::Instant::now() < deadline && !out.join("stop").exists() {
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        if !granted {
+    fn grant_first(host: &crate::host_runtime::HostRuntime, out: &std::path::Path, granted: &mut bool) {
+        if !*granted {
             let waiting = host.companion.lock().pending_enrollments(storage::now_ts());
             if let Some(waiting) = waiting.first() {
-                println!("granting {}, fingerprint {}", waiting.label, waiting.fingerprint);
+                println!("granting test phone");
                 host.companion
                     .lock()
                     .grant(
@@ -370,9 +388,20 @@ async fn a_working_host_for_the_simulator() {
                         storage::now_ts(),
                     )
                     .unwrap();
-                granted = true;
+                *granted = true;
                 std::fs::write(out.join("granted.txt"), &waiting.fingerprint).unwrap();
             }
+        }
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(minutes * 60);
+    let mut granted = false;
+    let (mut codex_runs, mut claude_runs) = (0, 0);
+    let mut last_push_view = String::new();
+    while std::time::Instant::now() < deadline && !out.join("stop").exists() {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        grant_first(&host, &out, &mut granted);
+        if dual {
+            grant_first(&pair.mac.runtime, &out.join("mac"), &mut mac_granted);
         }
         if out.join("request").exists() {
             let _ = std::fs::remove_file(out.join("request"));
