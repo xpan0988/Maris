@@ -1100,6 +1100,60 @@ fn preview(text: &str, max: usize) -> String {
     result
 }
 
+// Keep verbatim excerpts around bulky numeric tables/logs. Compare the
+// non-numeric fragments, including separators, without parsing their meaning.
+fn prompt_preview(text: &str, max: usize) -> String {
+    let text = text.trim();
+    if text.chars().nth(max).is_none() {
+        return plain(text, max);
+    }
+    let mut compact = String::new();
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
+        let checkpoint = lines.clone();
+        let mut repeats = 0;
+        // Fold only long runs with at least three numeric fields, so a pair
+        // of corrections or a numbered list doesn't disappear.
+        if numeric_shape(line).filter(|b| *b == b'0').nth(2).is_some() {
+            while lines.next_if(|other| numeric_shape(line).eq(numeric_shape(other))).is_some() {
+                repeats += 1;
+            }
+        }
+        compact.push_str(line);
+        if repeats >= 7 {
+            compact.push_str(&format!(" [… {repeats} rows omitted]"));
+        } else {
+            lines = checkpoint;
+        }
+        compact.push(' ');
+    }
+    let text = compact.trim();
+    let len = text.chars().count();
+    if len <= max {
+        return plain(text, max);
+    }
+    // Use the same character budget even when no rows could be folded.
+    let width = max / 4;
+    debug_assert!(max >= OUTLINE_TEXT);
+    let part = |start, size| text.chars().skip(start).take(size).collect::<String>();
+    let excerpts = format!(
+        "{} […] {} […] {}",
+        part(0, max - 2 * width - 10),
+        part((len - width) / 2, width),
+        part(len - width, width)
+    );
+    plain(&excerpts, max)
+}
+
+fn numeric_shape(line: &str) -> impl Iterator<Item = u8> + '_ {
+    let mut digit = false;
+    line.bytes().filter_map(move |b| {
+        let previous = digit;
+        digit = b.is_ascii_digit();
+        if digit { (!previous).then_some(b'0') } else { Some(b) }
+    })
+}
+
 fn date(at_ms: Option<u64>) -> String {
     at_ms
         .and_then(|ms| time::OffsetDateTime::from_unix_timestamp((ms / 1000) as i64).ok())
@@ -1156,7 +1210,7 @@ pub(crate) fn run_tool(history: &SourceHistoryV1, tool: &str, args: &ToolArgsV1)
                     "{}. {} · \"{}\" → \"{}\" · {} tool call(s) · {} file(s)\n",
                     index + 1,
                     date(turn.at_ms),
-                    preview(&turn.prompt, prompt_limit),
+                    prompt_preview(&turn.prompt, prompt_limit),
                     preview(&turn.reply, OUTLINE_TEXT),
                     turn.tools.len(),
                     turn.changed.len()
@@ -1561,7 +1615,7 @@ fn tool_list() -> Value {
     let turn = json!({"type": "integer", "minimum": 1, "description": "1 is the oldest turn"});
     json!([
         tool_schema("sources", "The earlier Agent sessions you may read for this conversation, with their current state.", json!({}), &[]),
-        tool_schema("outline", "Turn previews: time, user prompt, reply, tool and file counts. … marks clipping. Up to 100 turns per page.", json!({"source": source, "from": {"type": "integer", "minimum": 1}}), &["source"]),
+        tool_schema("outline", "Turn previews: time, prompt excerpts, reply start, tool and file counts. … marks omitted content. Use read for exact text. Up to 100 turns.", json!({"source": source, "from": {"type": "integer", "minimum": 1}}), &["source"]),
         tool_schema("read", "One turn of a source in full: the prompt, the reply, its tool calls or the files its edits named (part), in pages.", json!({"source": source, "turn": turn, "part": {"type": "string", "enum": ["all", "prompt", "reply", "tools", "changes"]}, "offset": {"type": "integer", "minimum": 0}}), &["source", "turn"]),
         tool_schema("search", "Turns of a source that mention some text, with a short excerpt each.", json!({"source": source, "query": {"type": "string", "maxLength": MAX_QUERY}}), &["source", "query"]),
         tool_schema("changes", "The files a source's edit tools named, by turn (all turns, or one).", json!({"source": source, "turn": turn}), &["source"]),

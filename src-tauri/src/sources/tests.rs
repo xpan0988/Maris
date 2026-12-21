@@ -608,3 +608,25 @@ fn outlines_expose_multiline_corrections_and_page_by_utf8_bytes_without_skips() 
     assert_eq!(page.lines().count(), 3);
     assert!(run_tool(&history, "outline", &args(json!({"from": usize::MAX}))).is_ok());
 }
+
+#[test]
+fn outlines_keep_corrections_between_repeated_rows_without_changing_reads() {
+    let fixture = FixtureV1::new();
+    fixture.transcript(1);
+    let mut history = fixture.history();
+    let rows = |n| (0..n).map(|i| format!("line {i} input={} time={}s\n", i * 20, i + 1)).collect::<String>();
+    let prompt = format!("Original limit 80\n{}Final limit 49\n{}最后一个条件 🦉", rows(37), rows(203));
+    history.turns[0].prompt = prompt.clone();
+    let page = run_tool(&history, "outline", &ToolArgsV1::default()).unwrap();
+    for excerpt in ["Original limit 80", "36 rows omitted", "Final limit 49", "202 rows omitted", "最后一个条件 🦉"] {
+        assert!(page.contains(excerpt), "{page}");
+    }
+    let raw = run_tool(&history, "read", &args(json!({"turn": 1, "part": "prompt"}))).unwrap();
+    assert_eq!(raw, prompt);
+    let prose = format!("start {}middle{} tail", "中".repeat(1500), "🦉".repeat(1500));
+    let excerpt = prompt_preview(&prose, OUTLINE_TEXT);
+    assert!(excerpt.starts_with("start") && excerpt.contains("middle") && excerpt.ends_with("tail"));
+    assert_eq!(excerpt.matches("[…]").count(), 2);
+    assert!(excerpt.chars().count() <= OUTLINE_TEXT);
+    assert!(!prompt_preview(&format!("{}{}", rows(7), prose), OUTLINE_TEXT).contains("rows omitted"));
+}
