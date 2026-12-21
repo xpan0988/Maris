@@ -38,9 +38,9 @@ Old March import for context only:
     yield """Release correction for the pending edit. Replace day 32 by day 40, including for loans returned later than that day (clip them). Replace grace by 2 days. Keep the rest of revision 2 and the accounting decision. Break ties by branch then patron ascending after sorting balance descending. No new columns yet. Pause before implementation. No tools, reply only ACK."""
 
 
-def invoke(provider, cwd, prompt, session=None, options=()):
+def invoke(provider, cwd, prompt, session=None, options=(), *, edit=False):
     if provider == "codex":
-        args = ["codex", "exec", "--skip-git-repo-check", "-s", "read-only", "--json", *options]
+        args = ["codex", "exec", "--skip-git-repo-check", "-s", "workspace-write" if edit else "read-only", "--json", *options]
         if session:
             args += ["resume", session]
         args += ["-"]
@@ -49,6 +49,9 @@ def invoke(provider, cwd, prompt, session=None, options=()):
                 "--strict-mcp-config"]
         if session:
             args += ["--resume", session]
+        if edit:
+            args += ["--tools", "Read,Edit,Write,Bash,Glob,Grep",
+                     "--allowedTools", "Edit,Write,Bash(python3 -B -m unittest)"]
         args.extend(options)
     start = time.monotonic()
     result = subprocess.run(args, cwd=cwd, input=prompt, text=True, capture_output=True,
@@ -60,6 +63,7 @@ def invoke(provider, cwd, prompt, session=None, options=()):
     sid = reply = usage = None
     tools = []
     pending = {}
+    test_runs = 0
     for event in events:
         sid = event.get("session_id", event.get("thread_id", sid))
         if event["type"] == "item.completed":
@@ -72,17 +76,22 @@ def invoke(provider, cwd, prompt, session=None, options=()):
                 if item["type"] == "mcp_tool_call" and item.get("server") != "maris":
                     continue
                 content = item.get("result", item.get("aggregated_output", ""))
+                if item["type"] == "command_execution" and "python3 -B -m unittest" in item.get("command", ""):
+                    test_runs += int(bool(re.search(r"Ran \d+ tests?.*?\bOK\b", str(content), re.S)))
                 tools.append([item.get("tool", item["type"]), len(str(content))])
         if event["type"] == "assistant":
             for part in event["message"]["content"]:
                 if part["type"] == "tool_use":
-                    pending[part["id"]] = part["name"]
+                    pending[part["id"]] = (part["name"], part.get("input", {}).get("command", ""))
         if event["type"] == "user":
             for part in event["message"]["content"]:
                 if isinstance(part, dict) and part.get("type") == "tool_result":
-                    name = pending.pop(part.get("tool_use_id"), None)
+                    name, command = pending.pop(part.get("tool_use_id"), (None, ""))
                     if name and not part.get("is_error"):
-                        tools.append([name, len(str(part.get("content", "")))])
+                        content = str(part.get("content", ""))
+                        tools.append([name, len(content)])
+                        if name == "Bash" and "python3 -B -m unittest" in command:
+                            test_runs += int(bool(re.search(r"Ran \d+ tests?.*?\bOK\b", content, re.S)))
         if event["type"] == "result":
             reply = event["result"]
         usage = event.get("usage", usage)
@@ -93,6 +102,8 @@ def invoke(provider, cwd, prompt, session=None, options=()):
     total = usage["input_tokens"] + (cached + created if provider == "claude_code" else 0)
     stats = dict(ms=ms, tools=tools, total=total, cached=cached, created=created,
                  output=usage["output_tokens"], phase="source")
+    if edit:
+        stats["test_runs"] = test_runs
     return sid, reply.strip(), stats
 
 

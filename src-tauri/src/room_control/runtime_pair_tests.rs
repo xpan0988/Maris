@@ -1954,6 +1954,18 @@ async fn live_cross_provider_sources() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "signed-in subscriptions, generated library SQL sessions only"]
 async fn live_library_handoff() {
+    live_handoff("compare.py", "Library report").await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "signed-in subscriptions, disposable Git repositories with direct edits and tests"]
+async fn live_repository_handoff() {
+    live_handoff("repository.py", "Usage comparison").await;
+}
+
+#[cfg(unix)]
+async fn live_handoff(script: &str, title: &str) {
     use crate::sources::{conversation_key, ConversationPlaceV1, SourceInputV1, SourceLocationV1, SourceToolsV1};
     use std::io::Write;
     use std::process::{Command, Stdio};
@@ -1990,7 +2002,7 @@ async fn live_library_handoff() {
                 let source = SourceInputV1 {
                     provider: from.into(),
                     session_id: saved["id"].as_str().unwrap().into(),
-                    title: "Library report".into(),
+                    title: title.into(),
                     location: SourceLocationV1::Local {
                         folder: root.join(from).to_str().unwrap().into(),
                     },
@@ -2025,10 +2037,8 @@ async fn live_library_handoff() {
                     }
                 }
                 let mut child = Command::new("python3")
-                    .arg(concat!(
-                        env!("CARGO_MANIFEST_DIR"),
-                        "/../tools/native-session-handoff/compare.py"
-                    ))
+                    .arg("-B")
+                    .arg(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tools/native-session-handoff").join(script))
                     .arg("receive")
                     .arg(&root)
                     .arg(from)
@@ -2057,5 +2067,5 @@ async fn live_library_handoff() {
             }
         }
     }
-    assert!(missed.is_empty(), "SQL mismatches: {missed:?}");
+    assert!(missed.is_empty(), "Handoff mismatches: {missed:?}");
 }
