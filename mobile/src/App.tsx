@@ -49,6 +49,7 @@ import {
   type Task,
 } from "./core";
 import "./styles.css";
+import { nativeDecisionUnavailableCopy } from "../../src/lib/nativeDecisions";
 import { ago, statusName } from "./words";
 import {
   ComputerScreen,
@@ -77,7 +78,13 @@ export function App() {
   const refresh = useCallback(() => {
     phoneStatus()
       .then((next) => {
-        setStatus(next);
+        // Two paired machines can report the same display name. Keep the
+        // same distinguishing suffix on overview rows and the Host screen.
+        const hosts = next.hosts.map(host => next.hosts.some(other =>
+          other.hostRef !== host.hostRef && other.name === host.name)
+          ? { ...host, name: `${host.name} · ${host.hostRef.slice(-8)}` }
+          : host);
+        setStatus({ ...next, hosts });
         setProblem(null);
       })
       .catch((reason) => setProblem(problemOf(reason)));
@@ -795,7 +802,7 @@ function ApprovalScreen({ hostRef, item, onDone, onAnswered }: { hostRef: string
               <pre className="code">{change.diff}</pre>
             </details>
           ))}
-          {review.unavailableReason ? <p className="hint">This cannot be answered here ({review.unavailableReason}).</p> : null}
+          {review.unavailableReason ? <p className="hint">{nativeDecisionUnavailableCopy(review.unavailableReason)}{!review.canAccept && !review.canDecline && " Go back to check the run or stop it."}</p> : null}
           <div className="actions">
             <button type="button" className="quiet" disabled={busy || !review.canDecline} onClick={() => answer(review, "deny")}>Deny</button>
             <button type="button" className="primary" disabled={busy || !review.canAccept} onClick={() => answer(review, "approve_once")}>Approve once</button>
@@ -841,8 +848,12 @@ function Share({ hostRef, items, onShared }: { hostRef: string; items: SharedIte
   const send = () => {
     setBusy(true);
     setProblem(null);
+    setSent(null);
     shareText(hostRef, text, copy)
-      .then(() => {
+      .then((answer) => {
+        setSent(answer.copyProblem
+          ? `Text received. It could not be copied. ${answer.copyProblem}`
+          : answer.copied ? "Text received and copied on the computer." : "Text received on the computer.");
         setText("");
         onShared();
       })
@@ -874,7 +885,7 @@ function Share({ hostRef, items, onShared }: { hostRef: string; items: SharedIte
           send();
         }}
       >
-        <textarea value={text} onChange={(event) => setText(event.target.value)} rows={3} placeholder="Text for the computer" />
+        <textarea disabled={busy} value={text} onChange={(event) => { setSent(null); setText(event.target.value); }} rows={3} placeholder="Text for the computer" />
         <label className="check">
           <input type="checkbox" checked={copy} onChange={(event) => setCopy(event.target.checked)} />
           Also copy it there
@@ -893,7 +904,7 @@ function Share({ hostRef, items, onShared }: { hostRef: string; items: SharedIte
             }}
           />
         </label>
-        {sent ? <p className="hint">{sent}</p> : null}
+        {sent ? <p className="hint" role="status">{sent}</p> : null}
       </form>
       {waiting.length > 0 ? (
         <ul className="list">
@@ -1108,7 +1119,7 @@ function TaskScreen({ hostRef, taskId, changes, onBack, onApproval, onSession }:
     <>
       <div className="bar">
         <button type="button" className="link" onClick={onBack}>Back</button>
-        <span className="meta">{current ? current.status.state === "running" && current.status.code === "native_agent_awaiting_native_decision" ? "Waiting" : statusName[current.status.state] ?? current.status.state : "Reading…"}</span>
+        <span className="meta">{stopping ? "Stopping…" : current ? current.status.state === "running" && current.status.code === "native_agent_awaiting_native_decision" ? "Waiting" : statusName[current.status.state] ?? current.status.state : "Reading…"}</span>
         <span />
       </div>
       {current ? (
@@ -1121,7 +1132,13 @@ function TaskScreen({ hostRef, taskId, changes, onBack, onApproval, onSession }:
               ? <p className="result">{output.text}{output.truncated ? "… (partial reply)" : ""}</p>
               : <p className="hint">No readable reply. Check the native session.</p>}
           </> : null}
-          {current.status.result ? <p className="result">{current.status.result}</p> : going && current.status.code !== "native_agent_awaiting_native_decision" ? <p className="hint">It runs on the computer; you can leave this screen.</p> : null}
+          {current.status.result ? <p className="result">{current.status.result}</p> : null}
+          {!stopping && current.status.state === "queued" ? (
+            <p className="hint">Start pending. Check Needs you on the receiving computer for a request.</p>
+          ) : null}
+          {!stopping && current.status.state === "running" && !current.status.result && current.status.code !== "native_agent_awaiting_native_decision" ? (
+            <p className="hint">The turn is running. You can leave this screen.</p>
+          ) : null}
           {current.status.code && !going && current.status.code !== "native_agent_completed" ? (
             <p className="hint">{endedWhy[current.status.code] ?? `(${current.status.code})`}</p>
           ) : null}

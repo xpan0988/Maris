@@ -615,7 +615,7 @@ const movementWords: Record<string, string> = {
   review: "Being prepared",
   awaiting_approval: "Waits for approval",
   transferring_to_agent: "Sending",
-  agent_running: "Codex is running there",
+  agent_running: "Sent to the other computer. Open the run to check for approval or progress.",
   returning_result: "Returning the result",
   applying_result: "Applying the result",
   completed: "Done",

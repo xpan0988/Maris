@@ -45,6 +45,7 @@ body {
 .bar {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
+  column-gap: 8px;
   align-items: center;
   min-height: 44px;
   margin-bottom: 8px;
@@ -89,7 +90,8 @@ input:not([type="checkbox"]), textarea {
 
 .card { background: var(--surface); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .card p { overflow-wrap: anywhere; }
-.card .meta { white-space: normal; }
+.card .meta, p.meta, .row .meta { white-space: normal; overflow-wrap: anywhere; }
+.row .meta { flex-shrink: 0; max-width: 58%; text-align: right; }
 .card p { margin: 0; }
 .code { font-family: ui-monospace, Menlo, monospace; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }

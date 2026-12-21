@@ -119,7 +119,7 @@ export function hostCall<T = unknown>(hostRef: string, command: unknown, stateVe
 export const attention = (hostRef: string) => hostCall<Attention>(hostRef, { command: "attention" });
 export const listShared = (hostRef: string) => hostCall<{ items: SharedItem[]; version: string }>(hostRef, { command: "list_shared" });
 export const shareText = (hostRef: string, text: string, copyToClipboard: boolean) =>
-  hostCall(hostRef, { command: "share_text", args: { text, copy_to_clipboard: copyToClipboard } });
+  hostCall<FileSent>(hostRef, { command: "share_text", args: { text, copy_to_clipboard: copyToClipboard } });
 /** What the computer holds for this phone: text, or a file kept in Files (Maris). */
 export type Fetched = { item: SharedItem; text?: string; savedAs?: string; picture?: string | null };
 export const fetchShared = (hostRef: string, itemId: string) => invoke<Fetched>("fetch_shared_item", { hostRef, itemId });
