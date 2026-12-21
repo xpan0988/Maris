@@ -52,33 +52,42 @@ def invoke(provider, cwd, prompt, session=None, options=()):
         args.extend(options)
     start = time.monotonic()
     result = subprocess.run(args, cwd=cwd, input=prompt, text=True, capture_output=True,
-                            timeout=240, env={k:v for k, v in os.environ.items() if not k.startswith("MARIS_")})
+                            timeout=240, env={k: v for k, v in os.environ.items() if not k.startswith("MARIS_")})
     events = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
     if result.returncode or not events or events[-1].get("is_error"):
         raise RuntimeError(f"{provider} failed (exit {result.returncode})")
     ms = round((time.monotonic() - start) * 1000)
     sid = reply = usage = None
     tools = []
+    pending = {}
     for event in events:
         sid = event.get("session_id", event.get("thread_id", sid))
         if event["type"] == "item.completed":
             item = event["item"]
             if item["type"] == "agent_message":
                 reply = item["text"]
-            else:
-                tools.append([item.get("tool", item["type"]), len(str(item.get("result", item.get("aggregated_output", ""))))])
+            elif item["type"] in ("mcp_tool_call", "command_execution"):
+                if item.get("error") or item.get("status") == "failed" or item.get("exit_code"):
+                    continue
+                if item["type"] == "mcp_tool_call" and item.get("server") != "maris":
+                    continue
+                content = item.get("result", item.get("aggregated_output", ""))
+                tools.append([item.get("tool", item["type"]), len(str(content))])
         if event["type"] == "assistant":
             for part in event["message"]["content"]:
                 if part["type"] == "tool_use":
-                    tools.append([part["name"], 0])
+                    pending[part["id"]] = part["name"]
         if event["type"] == "user":
             for part in event["message"]["content"]:
-                if isinstance(part, dict) and part.get("type") == "tool_result" and tools:
-                    tools[-1][1] = len(str(part.get("content", "")))
+                if isinstance(part, dict) and part.get("type") == "tool_result":
+                    name = pending.pop(part.get("tool_use_id"), None)
+                    if name and not part.get("is_error"):
+                        tools.append([name, len(str(part.get("content", "")))])
         if event["type"] == "result":
             reply = event["result"]
         usage = event.get("usage", usage)
-    assert sid and (not session or session == sid) and reply and usage
+    if not sid or (session and session != sid) or not reply or not usage:
+        raise ValueError("Missing native result or mismatched resumed session")
     cached = usage.get("cached_input_tokens", usage.get("cache_read_input_tokens", 0))
     created = usage.get("cache_creation_input_tokens", 0)
     total = usage["input_tokens"] + (cached + created if provider == "claude_code" else 0)
@@ -132,9 +141,10 @@ def transcript(provider, saved):
         if isinstance(content, list):
             content = "".join(b["text"] for b in content if b.get("type") in ("input_text", "output_text", "text"))
         entry = dict(role=msg["role"], content=content.strip())
-        if len(messages)<len(wanted) and entry == wanted[len(messages)]:
+        if len(messages) < len(wanted) and entry == wanted[len(messages)]:
             messages.append(entry)
-    assert len(messages) == 8 and messages == wanted
+    if len(messages) != 8 or messages != wanted:
+        raise ValueError("Native history does not match the fixture")
     return json.dumps(messages, indent=2)
 
 

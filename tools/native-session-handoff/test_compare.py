@@ -1,6 +1,9 @@
+import json
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
-from compare import check, sql, usage_delta
+from compare import check, invoke, sql, usage_delta
 
 
 class Comparison(unittest.TestCase):
@@ -32,3 +35,44 @@ class Comparison(unittest.TestCase):
         self.assertEqual(usage_delta("claude_code", current, previous), current)
         with self.assertRaises(ValueError):
             usage_delta("codex", previous, current)
+
+    @patch("compare.subprocess.run")
+    def test_resume_and_parallel_claude_reads(self, run):
+        events = [
+            dict(type="assistant", message=dict(content=[
+                dict(type="tool_use", name="read", id="a"),
+                dict(type="tool_use", name="outline", id="b"),
+                dict(type="tool_use", name="search", id="c"),
+            ])),
+            dict(type="user", message=dict(content=[
+                dict(type="tool_result", tool_use_id="b", content="two"),
+                dict(type="tool_result", tool_use_id="c", content="denied", is_error=True),
+                dict(type="tool_result", tool_use_id="a", content="four"),
+            ])),
+            dict(type="result", result="OK", session_id="resumed",
+                 usage=dict(input_tokens=2, cache_creation_input_tokens=10,
+                            cache_read_input_tokens=20, output_tokens=1)),
+        ]
+        run.return_value = SimpleNamespace(returncode=0, stdout="\n".join(map(json.dumps, events)))
+        _, _, stats = invoke("claude_code", ".", "test", "resumed", ["--allowedTools", "read", "--"])
+        args = run.call_args.args[0]
+        self.assertLess(args.index("--resume"), args.index("--"))
+        self.assertEqual(stats["tools"], [["outline", 3], ["read", 4]])
+        self.assertEqual(stats["total"], 32)
+        with self.assertRaises(ValueError):
+            invoke("claude_code", ".", "test", "wrong")
+
+    @patch("compare.subprocess.run")
+    def test_unrelated_or_failed_codex_calls_are_not_retrieval(self, run):
+        events = [
+            dict(type="thread.started", thread_id="trial"),
+            dict(type="item.completed", item=dict(type="mcp_tool_call", tool="read", server="other")),
+            dict(type="item.completed", item=dict(type="mcp_tool_call", tool="read",
+                                                  server="maris", status="failed")),
+            dict(type="item.completed", item=dict(type="agent_message", text="OK")),
+            dict(type="turn.completed", usage=dict(input_tokens=25, cached_input_tokens=10, output_tokens=2)),
+        ]
+        run.return_value = SimpleNamespace(returncode=0, stdout="\n".join(map(json.dumps, events)))
+        _, _, stats = invoke("codex", ".", "test")
+        self.assertEqual(stats["tools"], [])
+        self.assertEqual(stats["total"], 25)
