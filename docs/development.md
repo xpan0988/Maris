@@ -258,6 +258,20 @@ In this strict rerun each destination used one matching tool call per trial. Bot
 
 All four recovered with one additional launch and one matching tool call. Usage is for the completed attempt only. Each arm retained its original access, so this isolates rereading cost. There were no edits to lose. Fixed order and a single pair per direction cannot establish a speed advantage. Manual reauthorization, operator time, extra explanations and recovery of partially edited work still need the operator study below.
 
+**Mid-edit SQL comparison (Unix, opt-in).** From the repository root with both CLIs signed in, use only the generated disposable fixture. This consumes subscription usage. The native sessions remain in the local CLI histories.
+
+```sh
+export MARIS_LIBRARY_FIXTURE="$(mktemp -d)"
+python3 -B -m unittest discover -s tools/native-session-handoff
+for provider in codex claude_code; do
+  python3 tools/native-session-handoff/compare.py seed "$MARIS_LIBRARY_FIXTURE" "$provider"
+done
+cargo build --manifest-path src-tauri/Cargo.toml --locked --bin pastey
+MARIS_TRIAL=base MARIS_ORDER=AB cargo test --manifest-path src-tauri/Cargo.toml --locked --bin pastey live_library_handoff -- --ignored --nocapture
+```
+
+Keep the fixture unchanged for the next build. Rebuild pastey and repeat the last line with a new alphanumeric label and BA order. Each source writes two revisions through the harness with two batches of 370 historical records, then accepts accounting rules and a superseding correction before pausing. Each recipient gets the same current SQL within its pair. A uses a real Continue with grant and B gets eight messages verified against native history. The harness writes each returned SQL statement, grades it on eight in-memory databases, then resumes the same receiver for a priority column. A gets a fresh grant token on resume. No generated code runs outside the restricted SQL checks. No automatic retries or corrections. A pause here is intentional, separate from the killed-process pilot. The comparison excludes human effort and direct editor behavior. Use stdout JSON for each step, including any failed cases. Total input includes cache reads and creation. Only Codex resume counts are differenced.
+
 For the product comparison, prepare two equivalent copies of each task with different identifiers and values. Include one superseded instruction, one accepted design decision, one unfinished edit and one known failing check. Freeze the starting tree, native history, rubric and hidden checks before assignment. Pair trials by operator, source provider, destination provider and model, effort, machine, network and starting history size. Alternate AB and BA across operators and use fresh destination sessions. Never expose a previous trial's answers. Run both directions and record same-machine and two-machine trials separately.
 
 - A uses Continue with and lets the receiving Agent choose its reads. B finds the original native transcript manually and gives the receiving Agent read access or a copy without Maris. Give both the identical next task, with no injected summary. Count permission steps and transfer time in both arms.

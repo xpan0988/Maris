@@ -1888,6 +1888,7 @@ async fn live_cross_provider_sources() {
                 assert!(output.status.success());
                 let mut reply = String::new();
                 let mut calls = 0;
+                let mut searches = 0;
                 let log = String::from_utf8_lossy(&output.stdout);
                 for line in log.lines() {
                     let Ok(e) = serde_json::from_str::<serde_json::Value>(line) else {
@@ -1911,6 +1912,7 @@ async fn live_cross_provider_sources() {
                     if e["type"] == "assistant" {
                         for block in e["message"]["content"].as_array().into_iter().flatten() {
                             let name = block["name"].as_str().unwrap_or_default();
+                            if name == "ToolSearch" { searches += 1; }
                             if block["type"] == "tool_use" && if manual {
                                 matches!(name, "Read" | "Bash")
                             } else {
@@ -1922,7 +1924,7 @@ async fn live_cross_provider_sources() {
                     }
                     if let Some(u) = e.get("usage") {
                         eprintln!(
-                            "trial {from} manual={manual} ms={elapsed} calls={calls} input={} cache={} created={} output={} correct={}",
+                            "trial {from} manual={manual} ms={elapsed} calls={calls} searches={searches} input={} cache={} created={} output={} correct={}",
                             u["input_tokens"], u.get("cached_input_tokens").unwrap_or(&u["cache_read_input_tokens"]),
                             u["cache_creation_input_tokens"], u["output_tokens"],
                             reply.trim().eq_ignore_ascii_case("green 7 2 9 lime")
@@ -1946,4 +1948,114 @@ async fn live_cross_provider_sources() {
         eprintln!("{from} to {to}, process {}, MCP {called}, reply {replied}", output.status);
         assert!(output.status.success() && called && replied);
     }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "signed-in subscriptions, generated library SQL sessions only"]
+async fn live_library_handoff() {
+    use crate::sources::{conversation_key, ConversationPlaceV1, SourceInputV1, SourceLocationV1, SourceToolsV1};
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let pair = RuntimePairV1::new().await;
+    let host = &pair.mac.runtime;
+    let root = std::fs::canonicalize(std::env::var("MARIS_LIBRARY_FIXTURE").unwrap()).unwrap();
+    let program = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("pastey");
+    assert!(program.is_file());
+    host.sources.set_tools_program_for_test(program);
+    let label = std::env::var("MARIS_TRIAL").unwrap();
+    assert!(label.chars().all(|c| c.is_ascii_alphanumeric()));
+    let order = std::env::var("MARIS_ORDER").unwrap_or_else(|_| "AB".into());
+    assert!(matches!(order.as_str(), "AB" | "BA"));
+    let mut missed = Vec::new();
+    for (from, to) in [("claude_code", "codex"), ("codex", "claude_code")] {
+        let load = |path| serde_json::from_slice::<serde_json::Value>(&std::fs::read(path).unwrap()).unwrap();
+        let saved = load(root.join(format!("{from}.json")));
+        for arm in order.chars() {
+            assert!(matches!(arm, 'A' | 'B'));
+            let name = format!("{label}-{to}-{arm}");
+            let folder = root.join(&name);
+            std::fs::create_dir(&folder).unwrap();
+            let key = conversation_key(to).unwrap();
+            let place = ConversationPlaceV1::Local {
+                folder: folder.to_str().unwrap().into(),
+            };
+            if arm == 'A' {
+                let source = SourceInputV1 {
+                    provider: from.into(),
+                    session_id: saved["id"].as_str().unwrap().into(),
+                    title: "Library report".into(),
+                    location: SourceLocationV1::Local {
+                        folder: root.join(from).to_str().unwrap().into(),
+                    },
+                };
+                host.sources
+                    .continue_with(&host.paths, &key, source, to, "report")
+                    .unwrap();
+            }
+            for step in 1..=2 {
+                let mut options = Vec::new();
+                let mut note = None;
+                if arm == 'A' {
+                    let turn = host
+                        .sources
+                        .prepare_turn(host, &key, to, &place, step == 1)
+                        .unwrap()
+                        .unwrap();
+                    host.sources.started(&turn, &name);
+                    note = turn.note;
+                    if to == "codex" {
+                        for arg in turn.tools.codex_overrides() {
+                            options.extend(["-c".into(), arg]);
+                        }
+                    } else {
+                        options.extend([
+                            "--mcp-config".into(),
+                            turn.tools.claude_config.to_str().unwrap().into(),
+                            "--allowedTools".into(),
+                            SourceToolsV1::claude_allowed_tools(),
+                            "--".into(),
+                        ]);
+                    }
+                }
+                let mut child = Command::new("python3")
+                    .arg(concat!(
+                        env!("CARGO_MANIFEST_DIR"),
+                        "/../tools/native-session-handoff/compare.py"
+                    ))
+                    .arg("receive")
+                    .arg(&root)
+                    .arg(from)
+                    .arg(arm.to_string())
+                    .arg(step.to_string())
+                    .stdin(Stdio::piped())
+                    .spawn()
+                    .unwrap();
+                let config = serde_json::json!({"note":note,"options":options,"folder":folder});
+                child
+                    .stdin
+                    .take()
+                    .unwrap()
+                    .write_all(config.to_string().as_bytes())
+                    .unwrap();
+                let status = child.wait().unwrap();
+                host.sources.task_ended(&name);
+                assert!(status.success(), "{name} step {step}");
+                let result = load(root.join(format!("{name}.json")));
+                if result["stats"]["failed"] != serde_json::json!([]) {
+                    missed.push(format!("{name} step {step}: {}", result["stats"]["failed"]));
+                }
+                if arm == 'A' && step == 1 {
+                    host.sources.name_session(&key, result["id"].as_str().unwrap(), None);
+                }
+            }
+        }
+    }
+    assert!(missed.is_empty(), "SQL mismatches: {missed:?}");
 }
