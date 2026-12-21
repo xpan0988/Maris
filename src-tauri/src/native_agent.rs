@@ -3515,12 +3515,14 @@ impl NativeAgentServiceV1 {
                 let paths = self.durable_paths.as_ref().ok_or_else(|| {
                     AppError::InvalidInput("Native Agent result persistence is unavailable.".into())
                 })?;
-                validate_exact_app_owned_result(paths, snapshot, identity)?;
+                // Older records kept the workspace file fingerprints. Package
+                // only the verified private copy, including on Retry Return.
+                let verified = validate_exact_app_owned_result(paths, snapshot, identity)?;
                 return Ok((
                     record.status.task_id.clone(),
                     snapshot.clone(),
                     prepared.source_host_ref.clone(),
-                    identity.clone(),
+                    verified,
                 ));
             }
         }
@@ -3657,7 +3659,7 @@ impl NativeAgentServiceV1 {
         let paths = self.durable_paths.as_ref().ok_or_else(|| {
             AppError::InvalidInput("Native Agent result persistence is unavailable.".into())
         })?;
-        validate_exact_app_owned_result(paths, snapshot, identity)
+        validate_exact_app_owned_result(paths, snapshot, identity).map(|_| ())
     }
 
     pub(crate) fn authorize_source_apply_retry(
@@ -3962,7 +3964,7 @@ impl NativeAgentServiceV1 {
                     .map(|((snapshot, identity), paths)| (snapshot, identity, paths))?;
                 validate_exact_app_owned_result(paths, snapshot, identity)
                     .ok()
-                    .map(|()| identity.digest.clone())
+                    .map(|verified| verified.digest)
             }),
             apply_completed: movement.is_some_and(|value| value.apply_completed),
             code: movement
@@ -8129,7 +8131,7 @@ fn validate_exact_app_owned_result(
     paths: &crate::storage::AppPaths,
     snapshot: &Path,
     expected: &crate::safe_file_identity::RegularFileSetIdentity,
-) -> AppResult<()> {
+) -> AppResult<crate::safe_file_identity::RegularFileSetIdentity> {
     let root = fs::canonicalize(paths.app_data_dir.join("native-agent-results"))
         .map_err(|_| AppError::InvalidInput("Native Agent result root is unavailable.".into()))?;
     let snapshot = fs::canonicalize(snapshot).map_err(|_| {
@@ -8151,7 +8153,7 @@ fn validate_exact_app_owned_result(
     if !same_logical_file_set(&observed, expected) {
         return invalid("Native Agent retained result no longer matches its durable identity.");
     }
-    Ok(())
+    Ok(observed)
 }
 
 fn snapshot_exact_workspace_result(
@@ -8190,14 +8192,16 @@ fn snapshot_exact_workspace_result(
         if !same_logical_file_set(&observed, &identity) {
             return invalid("Native Agent result did not survive durable snapshot.");
         }
-        Ok(())
+        // A copied file has its own filesystem identity. Transfer checks
+        // that exact file again while streaming it.
+        Ok(observed)
     })();
     if result.is_err() {
         if let Some(root) = snapshot.parent() {
             let _ = fs::remove_dir_all(root);
         }
     }
-    result.map(|()| (snapshot, identity))
+    result.map(|observed| (snapshot, observed))
 }
 
 /// Finalizes an encrypted workspace Transfer into a Host-private task tree or
@@ -17079,12 +17083,28 @@ done
             .captured_result_snapshot_for_return("movement-result")
             .unwrap();
         assert!(snapshot.starts_with(paths.app_data_dir.join("native-agent-results")));
-        let mut after = NativeAgentServiceV1::with_paths(paths).unwrap();
+        // Simulate a pre-fix envelope. Its digest belongs to the result,
+        // but its local file fingerprints describe the original workspace.
+        let original = crate::safe_file_identity::capture_regular_file_set_identity(
+            &workspace,
+            crate::storage::MAX_FILE_SIZE_BYTES,
+        ).unwrap();
+        before.workspace_movements.get_mut("movement-result").unwrap().result_identity = Some(original);
+        before.persist_envelope("task-result", None).unwrap();
+        fs::write(workspace.join("result.txt"), b"changed after snapshot").unwrap();
+        let mut after = NativeAgentServiceV1::with_paths(paths.clone()).unwrap();
         let (_, retried, _, retried_identity) = after
             .captured_result_snapshot_for_return("movement-result")
             .unwrap();
         assert_eq!(retried, snapshot);
         assert_eq!(retried_identity, identity);
+        let package = crate::regular_file_set_transfer::prepare_package(
+            &retried, &retried, &retried_identity, &paths.temp_dir,
+        ).unwrap();
+        crate::regular_file_set_transfer::cleanup_package(&package);
+        assert_eq!(fs::read(retried.join("result.txt")).unwrap(), b"stable result");
+        fs::write(retried.join("result.txt"), b"changed retained copy").unwrap();
+        assert!(after.captured_result_snapshot_for_return("movement-result").is_err());
         assert_eq!(
             after.movement_status("movement-result").unwrap().state,
             NativeAgentWorkspaceMovementStateV1::ReturningResult

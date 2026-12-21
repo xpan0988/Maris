@@ -414,9 +414,17 @@ async fn phone_movement(with_source: bool, answer: bool) {
                 };
                 call("answer", Some(item["stateVersion"].as_str().unwrap().into()), decision).await.unwrap();
                 assert_eq!(pair.mac_task_ends(&task_id).await.state, crate::native_agent::NativeAgentTaskStateV1::Completed);
-                assert_eq!(codex.approval_answers().len(), 1);
-                assert_eq!(codex.turn_starts(), 1);
-                return;
+                for _ in 0..200 {
+                    let status = mac.native_agents.lock().movement_status(&movement_id).unwrap();
+                    if status.state == crate::native_agent::NativeAgentWorkspaceMovementStateV1::Completed {
+                        assert_eq!(codex.approval_answers().len(), 1);
+                        assert_eq!(codex.turn_starts(), 1);
+                        return;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+                panic!("return pending: {:?} {:?}", mac.native_agents.lock().movement_status(&movement_id),
+                    pair.windows.runtime.native_agents.lock().movement_status(&movement_id));
             }
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
