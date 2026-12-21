@@ -197,6 +197,7 @@ export type SessionHistory = {
 
 export type TaskState = "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted" | string;
 export type Task = {
+  handoff?: { state: string; appliedHere: boolean; retryRequired: boolean };
   localSession?: Pick<Session, "provider" | "sessionId">;
   status: { taskId: string; agentId: string; workspaceName: string; state: TaskState; output?: { schemaVersion?: string; text?: unknown; truncated?: boolean }; result?: string; code?: string; nativeDecisions?: DecisionReview[] };
   stateVersion: string;

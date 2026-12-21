@@ -623,6 +623,7 @@ function HostScreen({
         <TaskScreen
           hostRef={hostRef}
           taskId={view.taskId}
+          onRecovery={() => go({ name: "movements" })}
           changes={changes}
           onBack={() => (view.back ? go(view.back) : go({ name: "conversations" }))}
           onSession={(entry) => go({ name: "session", place: here(entry.placeId!), session: entry.session, back: view.back?.name === "session" ? view.back.back : view.back ?? { name: "conversations" } })}
@@ -1067,11 +1068,14 @@ const endedWhy: Record<string, string> = {
   native_agent_full_access_revoked: "Full Access was turned off while it ran.",
 };
 
-function TaskScreen({ hostRef, taskId, changes, onBack, onApproval, onSession }: { onSession: (entry: SessionEntry) => void; hostRef: string; taskId: string; changes: number; onBack: () => void; onApproval: (item: AttentionItem) => void }) {
+function TaskScreen({ hostRef, taskId, changes, onBack, onApproval, onSession, onRecovery }: { onRecovery: () => void; onSession: (entry: SessionEntry) => void; hostRef: string; taskId: string; changes: number; onBack: () => void; onApproval: (item: AttentionItem) => void }) {
   const [current, setCurrent] = useState<Task | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
   const output = current?.status.output;
+  const handoff = current?.handoff;
+  const returning = !!handoff && !handoff.retryRequired &&
+    ["agent_running", "returning_result", "applying_result"].includes(handoff.state);
   const stopping = current?.status.code === "native_agent_cancel_requested";
   const going = stopping || !current || current.status.state === "queued" || current.status.state === "running";
 
@@ -1084,12 +1088,12 @@ function TaskScreen({ hostRef, taskId, changes, onBack, onApproval, onSession }:
         .catch((reason) => !stopped && setProblem(problemOf(reason)));
     void readNow();
     // Events tell of approvals and endings; a slow read keeps the state honest in between.
-    const timer = going && !busy ? window.setInterval(readNow, 3000) : undefined;
+    const timer = (going || returning) && !busy ? window.setInterval(readNow, 3000) : undefined;
     return () => {
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [hostRef, taskId, changes, going, busy]);
+  }, [hostRef, taskId, changes, going, returning, busy]);
 
   const waiting = current?.status.nativeDecisions?.filter((review) => review.state === "pending") ?? [];
   // Only the device that started a run decides its approvals: the Host's
@@ -1132,6 +1136,17 @@ function TaskScreen({ hostRef, taskId, changes, onBack, onApproval, onSession }:
               ? <p className="result">{output.text}{output.truncated ? "… (partial reply)" : ""}</p>
               : <p className="hint">No readable reply. Check the native session.</p>}
           </> : null}
+          {handoff && (current.status.state === "completed" || handoff.retryRequired || handoff.state === "conflict_recovery_required") && (
+            <>
+              <p role="status">{handoff.appliedHere ? "Returned files applied to the original folder."
+                : handoff.retryRequired ? "The result is retained. Retry the return without rerunning the Agent."
+                : handoff.state === "conflict_recovery_required" ? "The original changed. Compare both copies on the sending computer."
+                : handoff.state === "completed" ? "Result sent back. Check the original computer for Apply."
+                : returning ? "Waiting for confirmation that the result was applied."
+                : "Apply is unconfirmed. Check recovery before starting another turn."}</p>
+              {!handoff.appliedHere && <button type="button" className="quiet" onClick={onRecovery}>Handoffs and recovery</button>}
+            </>
+          )}
           {current.status.result ? <p className="result">{current.status.result}</p> : null}
           {!stopping && current.status.state === "queued" ? (
             <p className="hint">Start pending. Check Needs you on the receiving computer for a request.</p>

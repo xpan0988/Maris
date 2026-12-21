@@ -417,6 +417,10 @@ async fn phone_movement(with_source: bool, answer: bool) {
                 for _ in 0..200 {
                     let status = mac.native_agents.lock().movement_status(&movement_id).unwrap();
                     if status.state == crate::native_agent::NativeAgentWorkspaceMovementStateV1::Completed {
+                        let receipt = call("receipt", None, CompanionCommandV1::TaskStatus { task_id: task_id.clone() }).await.unwrap();
+                        assert_eq!(receipt["handoff"]["appliedHere"], true);
+                        assert_eq!(receipt["handoff"]["state"], "completed");
+                        assert!(!pair.windows.runtime.native_agents.lock().task_handoff(&task_id).unwrap().1);
                         assert_eq!(codex.approval_answers().len(), 1);
                         assert_eq!(codex.turn_starts(), 1);
                         return;

@@ -142,7 +142,15 @@ pub(crate) fn dispatch(state: &Arc<AppState>, request: AuthorizedRequestV1) -> R
             let status = state.native_agents.lock().task_status(task_id).map_err(refused)?;
             state.runs.seen(task_id);
             let mut answer = task_answer(status);
-            if let Some(session) = state.native_agents.lock().local_task_native_session(task_id) {
+            let native = state.native_agents.lock();
+            if let Some((movement, applied)) = native.task_handoff(task_id) {
+                answer["handoff"] = json!({
+                    "state": movement.state,
+                    "appliedHere": applied,
+                    "retryRequired": movement.code.as_deref() == Some("result_return_retry_required"),
+                });
+            }
+            if let Some(session) = native.local_task_native_session(task_id) {
                 answer["localSession"] = json!({"provider": session.provider, "sessionId": session.session_id});
             }
             Ok(answer)

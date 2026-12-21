@@ -3446,6 +3446,16 @@ impl NativeAgentServiceV1 {
         Ok(())
     }
 
+    /// Only the source can attest that the returned tree was installed.
+    /// Never expose source paths or snapshots in the phone task response.
+    pub(crate) fn task_handoff(&self, task_id: &str) -> Option<(&NativeAgentWorkspaceMovementV1, bool)> {
+        self.workspace_movements.values()
+            .find(|record| record.status.task_id == task_id)
+            .map(|record| (&record.status, record.source.is_some()
+                && record.apply_completed
+                && record.status.state == NativeAgentWorkspaceMovementStateV1::Completed))
+    }
+
     pub(crate) fn movement_status(
         &self,
         movement_id: &str,
