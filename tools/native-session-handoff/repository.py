@@ -195,7 +195,7 @@ def codex_requests(root, phase):
 
 def export(root, labels):
     writer = csv.writer(sys.stdout, lineterminator="\n")
-    writer.writerow("phase step ms input cached created output tests changes tools failures codex_input/cache".split())
+    writer.writerow("phase step ms input cached created output tests changes tools result_lengths failures codex_input/cache".split())
     for label in labels:
         rows = [json.loads(line) for line in (root / (label + ".log")).read_text().splitlines()
                 if line.startswith('{"ms":')]
@@ -218,7 +218,30 @@ def export(root, labels):
             writer.writerow([phase, r["step"], r["ms"], r["total"], r["cached"],
                              "" if trace else r["created"], r["output"], r["test_runs"],
                              " ".join(r["changed"]), " ".join(t[0] for t in r["tools"]),
-                             " ".join(r["failed"]), " ".join(trace)])
+                             " ".join(str(t[1]) for t in r["tools"]), " ".join(r["failed"]), " ".join(trace)])
+
+
+def probe(root):
+    """Hold prompt, working directory and permissions fixed. No Source grant."""
+    folder = root / "probe"
+    folder.mkdir(mode=0o700)
+    binary = Path(__file__).resolve().parents[2] / "src-tauri/target/debug/pastey"
+    # The server lists tools without a config. No token exists to answer a read.
+    args = ["--maris-sources", str(folder / "absent.json")]
+    listing = subprocess.check_output(
+        [binary, *args], input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n', text=True)
+    if {t["name"] for t in json.loads(listing)["result"]["tools"]} != {
+            "sources", "outline", "read", "changes", "search"}:
+        raise ValueError("Unexpected tool list")
+    enabled = ["-c", "mcp_servers.maris.command=" + json.dumps(str(binary)),
+               "-c", "mcp_servers.maris.args=" + json.dumps(args),
+               "-c", 'mcp_servers.maris.default_tools_approval_mode="approve"']
+    for arm in "ABBA":
+        _, reply, data = invoke("codex", folder, "Reply only OK. No tools.",
+                                options=enabled if arm == "A" else ())
+        if reply != "OK" or data["tools"]:
+            raise ValueError("Not a matched no-tool response")
+        print(json.dumps(dict(arm=arm, **data)), flush=True)
 
 
 if __name__ == "__main__":
@@ -226,5 +249,7 @@ if __name__ == "__main__":
         seed(Path(sys.argv[2]).resolve(), sys.argv[3])
     elif sys.argv[1] == "receive":
         receive(Path(sys.argv[2]), sys.argv[3], sys.argv[4], int(sys.argv[5]))
+    elif sys.argv[1] == "probe":
+        probe(Path(sys.argv[2]).resolve())
     elif sys.argv[1] == "export":
         export(Path(sys.argv[2]).resolve(), sys.argv[3:])
