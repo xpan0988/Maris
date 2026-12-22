@@ -1250,8 +1250,15 @@ pub(crate) fn run_tool(history: &SourceHistoryV1, tool: &str, args: &ToolArgsV1)
                 for (part, text) in [("prompt", turn.prompt.clone()), ("reply", turn.reply.clone()), ("tools", turn.tools.join("\n")), ("changes", turn.changed.join("\n"))] {
                     let lower = text.to_lowercase();
                     if let Some(at) = lower.find(&needle) {
-                        let begin = at.saturating_sub(SNIPPET / 2);
-                        let snippet: String = text.chars().skip(text[..begin.min(text.len())].chars().count()).take(SNIPPET).collect();
+                        // 'at' indexes lowercase bytes. A multi-byte character or
+                        // expanding lowercase mapping can move the original boundary.
+                        let mut folded = 0;
+                        let matched = text.chars().take_while(|c| {
+                            folded += c.to_lowercase().map(char::len_utf8).sum::<usize>();
+                            folded <= at
+                        }).count();
+                        let begin = matched.saturating_sub(SNIPPET / 2);
+                        let snippet: String = text.chars().skip(begin).take(SNIPPET).collect();
                         hits.push(format!("turn {}, {part}: …{}…", index + 1, plain(&snippet, SNIPPET)));
                         if hits.len() == MAX_HITS {
                             break 'turns;

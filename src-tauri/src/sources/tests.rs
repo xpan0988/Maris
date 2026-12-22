@@ -630,3 +630,15 @@ fn outlines_keep_corrections_between_repeated_rows_without_changing_reads() {
     assert!(excerpt.chars().count() <= OUTLINE_TEXT);
     assert!(!prompt_preview(&format!("{}{}", rows(7), prose), OUTLINE_TEXT).contains("rows omitted"));
 }
+
+#[test]
+fn search_finds_omitted_prompt_text_after_unicode_case_expansion() {
+    let fixture = FixtureV1::new();
+    fixture.transcript(1);
+    let mut history = fixture.history();
+    let prompt = format!("{}{}最终条件{}", "İ".repeat(300), "中".repeat(101), "🦉".repeat(1600));
+    assert!(!prompt_preview(&prompt, 768).contains("最终条件"));
+    history.turns[0].prompt = prompt;
+    let hits = run_tool(&history, "search", &args(json!({"query": "最终条件"}))).unwrap();
+    assert!(hits.contains("最终条件"), "{hits}");
+}
