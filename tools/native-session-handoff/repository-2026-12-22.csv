@@ -1,0 +1,17 @@
+phase,step,ms,input,cached,created,output,tests,changes,tools,result_lengths,failures,codex_input/cache
+base-codex-A,1,34951,142799,120582,,1009,1,compare.py metrics.py test_compare.py test_metrics.py,outline command_execution command_execution read read command_execution,2983 481 7977 32080 32150 107,,25794/8448 27084/25791 29423/27081 29845/29420 30653/29842
+base-codex-A,2,27457,94577,92899,,841,1,compare.py metrics.py test_compare.py test_metrics.py,command_execution command_execution,2438 107,,30749/30650 31506/30746 32322/31503
+base-codex-B,1,35425,174961,157264,,956,1,compare.py metrics.py test_compare.py test_metrics.py,command_execution command_execution command_execution command_execution,1731 12467 2427 106,,25622/13696 26237/25619 29897/26234 30552/29894 31275/30549 31378/31272
+base-codex-B,2,23522,95553,94830,,543,1,compare.py metrics.py test_compare.py test_metrics.py,command_execution,106,,31472/31375 31989/31469 32092/31986
+base-claude_code-A,1,26860,333129,272969,60144,2695,1,metrics.py test_compare.py test_metrics.py,mcp__maris__outline Bash mcp__maris__read mcp__maris__search mcp__maris__read Write Write Edit Bash,2942 19803 32039 401 32109 166 171 105 108,,
+base-claude_code-A,2,14832,246721,244220,2491,1517,1,metrics.py test_compare.py test_metrics.py,Edit Edit Edit Edit Edit Edit Bash,166 171 202 171 171 105 108,,
+base-claude_code-B,1,26409,264803,214861,49926,2661,1,metrics.py test_compare.py test_metrics.py,Bash Read Read Bash Write Write Edit Bash,1974 1194 64336 8042 166 171 105 108,,
+base-claude_code-B,2,19903,228954,225792,3152,2284,1,metrics.py test_compare.py test_metrics.py,Edit Edit Edit Edit Edit Edit Edit Edit Bash,166 166 171 202 171 171 105 105 108,,
+post-codex-B,1,38097,167843,138510,,959,1,compare.py metrics.py test_compare.py test_metrics.py,command_execution command_execution command_execution command_execution,3331 5719 284 106,,25622/0 26843/25619 28353/26840 28493/28350 29214/28490 29318/29211
+post-codex-B,2,29350,120867,119443,,633,1,compare.py metrics.py test_compare.py test_metrics.py,command_execution command_execution,2284 106,,29414/29315 30095/29411 30628/30092 30730/30625
+post-codex-A,1,33002,109784,80786,,845,1,metrics.py test_compare.py test_metrics.py,outline command_execution command_execution command_execution,2576 437 5259 106,,25794/0 26773/25791 28228/26770 28989/28225
+post-codex-A,2,18871,58712,58068,,493,1,metrics.py test_compare.py test_metrics.py,command_execution,106,,29085/28986 29627/29082
+post-claude_code-B,1,32512,225736,177715,48007,3154,1,metrics.py test_compare.py test_metrics.py,Bash Read Read Write Write Edit Bash,1476 33376 34536 166 171 105 110,,
+post-claude_code-B,2,19058,276545,273443,3090,1907,1,metrics.py test_compare.py test_metrics.py,Edit Edit Edit Edit Edit Edit Edit Edit Bash,166 166 105 171 171 171 202 171 97,,
+post-claude_code-A,1,27853,204187,161803,42370,2651,1,metrics.py test_compare.py test_metrics.py,mcp__maris__outline Bash mcp__maris__search mcp__maris__search mcp__maris__read Write Write Edit Bash,2535 19803 401 221 32109 166 171 105 110,,
+post-claude_code-A,2,17981,176293,173521,2762,1887,1,metrics.py test_compare.py test_metrics.py,Edit Edit Edit Edit Edit Edit Edit Bash,166 171 202 171 171 105 105 110,,

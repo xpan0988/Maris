@@ -298,6 +298,45 @@ All four final A trials used one outline call and no further retrieval on the se
 
 The original A runs fetched large import batches through full turn reads. A bounded multiline outline now exposes the short corrections and the starts of the longer prompts when requested. It contains transcript prefixes, with no generated summary. The agents can still request more. These samples test a narrow distribution of tasks where important rules occur near the start of long messages. They do not establish benefits for every history. Repeated fixtures, CLI cache state and variable network latency limit timing comparisons. Input totals alone cannot establish billing savings. The human study below remains separate.
 
+**Direct repository edits, 2026-12-22.** The [runner](../tools/native-session-handoff/repository.py) extracts the real comparison tool and its tests at `4f800d4` into disposable Git repositories. Each native source directly implements a metrics module with tests, then integrates it into the existing tool and updates its tests. The two subsequent messages contain 920 synthetic log records. Each has a correction in its middle and another at its end. The source pauses before implementation. Four file hashes must match across receivers for that source. A uses Continue with, B gets the same eight messages matched against native history. Neither gets a summary. The receiver implements the pending release, then resumes to add a row count. Each step requires changed production and test files and observed successful unittest output. The external oracle checks both public functions on eight inputs per step, including superseded thresholds, excluded rows, per-row caps and empty input.
+
+Opt in on a Mac with the same signed-in CLIs and build as above. This consumes subscription quota. It permits direct workspace edits and test execution in disposable copies. Use only the provided fixture. No customer data, paid API keys or production checkout as the fixture. Keep logs outside the individual checkouts.
+
+```sh
+export MARIS_LIBRARY_FIXTURE="$(mktemp -d)"
+runner=tools/native-session-handoff/repository.py
+for provider in codex claude_code; do
+  python3 -B "$runner" seed "$MARIS_LIBRARY_FIXTURE" "$provider"
+done
+# For each build use a new label and preserve the original source directories.
+MARIS_TRIAL=base MARIS_ORDER=AB cargo test --manifest-path src-tauri/Cargo.toml --locked --bin pastey live_repository_handoff -- --ignored --nocapture > "$MARIS_LIBRARY_FIXTURE/base.log" 2>&1
+# Rebuild after changing Sources. Use the same fixture.
+MARIS_TRIAL=post MARIS_ORDER=BA cargo test --manifest-path src-tauri/Cargo.toml --locked --bin pastey live_repository_handoff -- --ignored --nocapture > "$MARIS_LIBRARY_FIXTURE/post.log" 2>&1
+python3 -B "$runner" export "$MARIS_LIBRARY_FIXTURE" base post
+python3 -B "$runner" probe "$MARIS_LIBRARY_FIXTURE"
+```
+
+[Per-step results](../tools/native-session-handoff/repository-2026-12-22.csv) include tool result lengths in characters of the CLI representation, which can differ from what the model sees. Each Codex input/cache pair is one native request, reconciled to CLI totals. All times are CLI elapsed milliseconds summed over two receiver steps. Uncached means total input less cache reads, including Claude cache creation. No human retrieval time is included.
+
+| Receiver | Version | Arm | ms | Input | Uncached | Output |
+|---|---|---|---:|---:|---:|---:|
+| codex | base | A | 62408 | 237376 | 23895 | 1850 |
+| codex | base | B | 58947 | 270514 | 18420 | 1499 |
+| claude_code | base | A | 41692 | 579850 | 62661 | 4212 |
+| claude_code | base | B | 46312 | 493757 | 53104 | 4945 |
+| codex | post | B | 67447 | 288710 | 30757 | 1592 |
+| codex | post | A | 51873 | 168496 | 29642 | 1338 |
+| claude_code | post | B | 51570 | 502281 | 51123 | 5061 |
+| claude_code | post | A | 45834 | 380480 | 45156 | 4538 |
+
+All 256 checks passed across 16 receiver steps. Native records confirmed retrieval in all eight sessions. The agents changed multiple files and ran tests in each step. Independent final-tree reruns passed 77 tests across the eight copies. The initial 768-character previews omitted all four corrections. Both receivers retrieved both long prompts and recovered them. After the outline change, Codex used only the outline and Claude used the outline, two searches and one full prompt. The benefit here was less retrieval, with no difference in correctness. Claude A took longer than its own baseline. One pair per version per direction does not establish general latency or cost savings.
+
+Same Mac, Codex 0.170.0 and Claude Code 2.1.337. A first BA attempt stopped during manual Codex editing with an explicit native usage-limit error. Its partial changes were excluded. After a gap of about 14 hours, the entire BA block was run in fresh copies after rechecking the source hashes and native histories. The retest used the outline change at `6614d13`. The subsequent Unicode search offset fix was tested separately. The single project slice, synthetic logs, fixed correction positions, CLI cache variation and absence of a human operator limit generalization.
+
+On the baseline Codex pair, the first request used 25794/8448 input/cache for A and 25622/13696 for B. Of the 5475 extra uncached tokens in A, 5248 came from lower first-request cache reuse, 172 from extra first-request input and 55 from later requests. On the BA retest both first requests had zero cache hits. Later requests used 3848 uncached tokens for A versus 5135 for B. In the earlier SQL retests the same first-request split accounts for most of the mean gap (9472 fewer cache reads for A versus a 9212.5 token uncached gap).
+
+The no-tool probe used one empty working directory, no source grant, a fixed read-only prompt and fresh Codex processes. The only configuration change was adding the Maris server. In ABBA order the four input/cache pairs were 25297/13696, 25290/8448, 25290/13696 and 25297/8448. All returned OK without tool calls. Both configurations saw both cache levels. The measured registration difference was seven input tokens with no pointer. Provider cache policy and timing remain uncontrolled. These runs do not show a fixed cache penalty for registering Maris.
+
 For the product comparison, prepare two equivalent copies of each task with different identifiers and values. Include one superseded instruction, one accepted design decision, one unfinished edit and one known failing check. Freeze the starting tree, native history, rubric and hidden checks before assignment. Pair trials by operator, source provider, destination provider and model, effort, machine, network and starting history size. Alternate AB and BA across operators and use fresh destination sessions. Never expose a previous trial's answers. Run both directions and record same-machine and two-machine trials separately.
 
 - A uses Continue with and lets the receiving Agent choose its reads. B finds the original native transcript manually and gives the receiving Agent read access or a copy without Maris. Give both the identical next task, with no injected summary. Count permission steps and transfer time in both arms.
