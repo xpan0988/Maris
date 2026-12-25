@@ -21,7 +21,7 @@ Include what you can of: the affected version, the platforms of both devices, ho
 
 - What a native agent does inside its own sandbox and permissions. Report that to the agent's vendor.
 - Actions a device can take under Full Access its user deliberately gave.
-- Risks of unsigned builds: the builds are not yet code-signed or notarized, which the README states.
+- Installer signing limitations described in the [installation guide](docs/guides/getting-started.md#install).
 - n0's public relays and other third-party services.
 
 ## Supported versions

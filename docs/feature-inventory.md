@@ -2,7 +2,7 @@
 
 Taken from the code at `02a000c` (version 2.0.0) on 9 December 2026, then updated the same day for the continuity redesign (Collaboration retired; Runs and Sources added; Sources from the shell, lineage and Continue with… on another device) and the removal of unreachable code, and on 13 December 2026 for the desktop closure (pairing across the internet, Send this folder with Sources, exact remote sessions, Sources bound to one conversation, the remaining multi-peer work). Updated 18 December for native-only execution. The visual Feature Map in `feature-map.html` is generated from the same data.
 
-**128 features in 14 areas: 117 implemented, 8 gated, 1 experimental, 2 incomplete.** The product on main is the native-Agent path (Codex and Claude Code across two paired devices) plus Share, Inbox and Sources (a conversation reading earlier sessions you attach). Multi-peer Bridge admission and the phone Companion remain off in the product.
+**128 features in 14 areas: 117 implemented, 8 gated, 1 experimental, 2 incomplete.** The product on main is the native-Agent path (Codex and Claude Code across two paired devices) plus Share, Inbox and Sources (a conversation reading earlier sessions you attach). Multi-peer Bridge admission remains off. Companion is enabled on main.
 
 ## Status definitions
 
@@ -17,7 +17,7 @@ Taken from the code at `02a000c` (version 2.0.0) on 9 December 2026, then update
 
 The statuses describe the code on `main` at the dates above, not a release. The latest release is Pastey 2.0.0 (29 October 2026). Everything in the CHANGELOG's `Unreleased` section is implemented on main but not released; it is planned for Maris 2.1 — Agent Continuity, after the physical acceptance in [development](development.md). In particular these Implemented features are on main only: Sources and Continue with… (local, remote and with Send this folder), session lineage, Claude Code as a native agent (here and on another device), first pairing across the internet, the model picker, transfer resume, and the run settings (execution profile, Codex network by folder, notifications). The README's [Status](../README.md#status) section summarises the split.
 
-Not yet in this inventory: the phone Companion (built after 13 December; its Host side is off in the product by `companion::local::COMPANIONS = false`, and the iOS app is in development). See [mobile product definition §11](research/mobile-product-definition.md#11-implementation-status).
+The desktop counts exclude the iOS Companion. Hosts can grant access, and the phone supports approvals, continuation, handoffs and [optional push](security-model.md#companion-push). See [device verification](development.md#companion-verification) and [installer signing](guides/getting-started.md#install).
 
 ## Feature Map
 
@@ -275,7 +275,7 @@ Where: Sidebar → Settings.
 | Advanced | Internet congestion control | Experimental | Default Cubic, or BBRv3 (labelled experimental, measured only in emulation); needs Developer tools; restarts the carrier. | `SettingsScreens.tsx` |
 | Advanced | Diagnostics | Implemented | Open the logs folder; Copy the last error. | `diagnostics.rs` |
 | About | Version and application data | Implemented | Version and Reveal for the data folder. | `SettingsScreens.tsx` |
-| About | Check for updates | Implemented | Opens the releases page in the browser; there is no in-app updater, and builds are unsigned. | `commands.rs` |
+| About | Check for updates | Implemented | Opens the releases page in the browser; there is no in-app updater. | `commands.rs` |
 
 ### Inside a Bridge
 
@@ -417,7 +417,7 @@ Where: Layer 5, native path.
 | Group | Feature | Status | What it does | Source |
 |---|---|---|---|---|
 | Lifecycle | Capability-neutral lifecycle | Implemented | Adapters registered by capability id; Core carries opaque bounded input and output and never interprets them. | `native_agent.rs` |
-| Lifecycle | Codex adapter | Implemented | Codex CLI or the ChatGPT desktop app's bundled Codex, on macOS and Windows; Windows backend with its sandbox; Windows Stop fixed. | `capability/codex.rs, windows_codex_backend.rs` |
+| Lifecycle | Codex adapter | Implemented | Codex CLI or the ChatGPT desktop app's bundled Codex, on macOS and Windows; Maris uses the native app-server protocol. Codex manages its own sandbox on both platforms. | `native_agent/capability/codex.rs` |
 | Lifecycle | Claude Code adapter | Implemented | Lifeline process on Unix, Job Object on Windows; refuses a workspace Claude Code does not trust. | `capability/claude_code.rs` |
 | Lifecycle | Executor admission | Implemented | Every remote invocation waits for a one-shot Accept or Deny; each task has one immutable owner, Local or its Bridge. | `native_agent/admission.rs` |
 | Lifecycle | Full Access grant | Implemented | Directional, durable until revoked; replaces Accept and nothing else; revocation closes its terminals and stops its tasks. | `full_access.rs` |
@@ -452,10 +452,10 @@ Method: each command registered in `src-tauri/src/main.rs` was matched against f
 
 ## Not counted: absent, proposed or out of scope
 
-Named in the docs as not implemented or out of scope. None of these exist in the code.
+These items are outside the desktop feature counts.
 
-- Push wake-up and offline delivery queues
-- Headless Host or background service; no start-at-sign-in setting
+- Offline queues for agent work
+- Headless Host or background service (startup at sign-in is available)
 - Observing or steering a turn the Codex app is running
 - Claude Code --bg continuation on Windows
 - Generic capability acquisition or installation
@@ -463,8 +463,8 @@ Named in the docs as not implemented or out of scope. None of these exist in the
 - Provider marketplace, routing or fallback
 - Agent collaboration (members, Journal, messages, auto grants, plans): built, never shipped, removed 2026-12-09
 - Workspace handoff and artifact exchange between devices (Remote Office proposals, not pursued)
-- Notifications on a paired device
-- In-app updater; code signing and notarisation
+- Forwarding notifications to another desktop
+- In-app updater
 
 ## Not counted: development and validation tooling
 

@@ -1,35 +1,12 @@
 # Maris
 
-**Different agents. Different devices. One continuous workflow.**
+**Your agent hit its limit. Your work didn't.**
 
-Vendor-independent infrastructure for AI agent continuity across providers, sessions, workspaces, and devices.
+Continue any agent session with the other agent, on this machine or another of yours. The next agent reads the original session, not a summary.
 
-Preserve native agent capabilities. Maintain local authority. Keep work continuous.
+If Claude Code stops halfway through a change, open its session in Maris and choose **Continue with… → Codex**. Pick a folder and start the next turn. Codex can search the original conversation for the failing test, your last correction or the files Claude changed. The same flow works in reverse.
 
-> **Release status.** The latest release is **Pastey 2.0.0** (October 2026), Maris's previous name. Most of the continuity features below are **on main**: built and covered by deterministic tests, but not yet physically accepted on real devices or released. They are planned for **Maris 2.1 — Agent Continuity**. Every feature on this page is labelled with its status; see [Status](#status).
-
-<!-- Demo: docs/assets/demo-continue-with.gif. A Claude Code session on a Mac is continued by Codex on a Windows PC. Recorded during the physical acceptance of the release candidate; see docs/README.md#demo. -->
-
-## Why Maris
-
-Work an AI agent does stays where it was done, locked in by four boundaries:
-
-- **Provider.** You hit a usage limit, or another model suits the next step better.
-- **Session.** The context is exhausted or compacted, or another client holds the session.
-- **Device and workspace.** The files, hardware or credentials the next step needs are on another computer.
-- **Time.** You come back tomorrow, on a different machine.
-
-Crossing any of them today means copying, pasting and re-explaining, and context is lost on the way. Maris makes earlier work addressable and readable, under your authority, wherever and by whichever agent it continues.
-
-## Product, architecture, vision
-
-| | |
-|---|---|
-| **Product: Agent Continuity Infrastructure** | Work continues across AI providers, agents, sessions, workspaces and devices. |
-| **Architecture: a vendor-independent Agent Governance Plane** | Native agents keep their own capabilities. Maris governs where work runs and who may start it, moves resources, owns the task lifecycle and recovery, and coordinates continuity. |
-| **Vision: Personal Distributed Intelligence Infrastructure** | The devices and compute you own, and the intelligence different vendors provide, organised into one governable distributed environment. This is a long-term direction, not a current feature. |
-
-Maris is not a remote-execution tool, a multi-agent collaboration framework, or a client for any one AI vendor. Running an agent on another device is one way work continues; it is not the product.
+[Try it from source](#development) · [Follow the handoff guide](docs/guides/continue-with.md) · [Install a release](#install)
 
 ## What you can do
 
@@ -40,7 +17,7 @@ Maris is not a remote-execution tool, a multi-agent collaboration framework, or 
 | **Work in another workspace or on another device.** Start or continue a native agent in a folder another device shares with you, after that device's Accept or under the Full Access its user gave you. | Released for Codex · On main for Claude Code |
 | **Hand off a whole folder.** Send a workspace to another device, together with read access to the conversation's Sources; run there; bring the result back. The result is applied only if your copy is unchanged. | Released for Codex (without Sources) · On main with Sources |
 | **Keep every run under control.** Follow progress, answer the agent's own approvals, Stop, Reconcile an uncertain outcome, and get notified when a run needs you. | Released for Codex · On main for Claude Code and notifications |
-| **Your phone as a Companion** to your own computers: see runs, answer approvals, keep work moving. | In development; off in the product |
+| **Your phone as a Companion** to your own computers: see runs, answer approvals, keep work moving. | On main · [iPhone and TestFlight checks](docs/development.md#companion-verification) |
 
 ## Native agents
 
@@ -52,6 +29,21 @@ Maris uses each agent through its own interface. It does not reimplement agents,
 | Claude Code | Anthropic | On main (2.1.317+ on macOS, 2.1.319+ on Windows) | On main | On main | Not supported |
 
 Sources and Continue with… work across both agents in either direction: a Codex conversation can read a Claude Code session, and the reverse. Each agent plugs into the same capability-neutral lifecycle through an adapter. Support for more native agents is a design direction, not a current feature.
+
+## Install
+
+> **Release status.** [Pastey 2.0.0](https://github.com/xpan0988/Maris/releases/latest) is the latest stable desktop release. Cross-agent handoff and Companion support are [on main](#status) for Maris 2.1.
+
+| Platform | File | Notes |
+|---|---|---|
+| macOS, Apple Silicon | `pastey_2.0.0_aarch64.dmg` | Tested on current macOS. There is no Intel build. |
+| Windows 11 x64 | `pastey_2.0.0_x64-setup.exe` | Installs for the current user. Used in physical testing. |
+| Windows 11 x64 | `pastey_2.0.0_x64_en-US.msi` | Installs for all users. Not used in physical testing. |
+
+From Maris 2.1 the files are named `maris_<version>_*`. Windows installers are unsigned. Treat macOS downloads as unsigned unless the release workflow has signed and notarized that build. See [installation instructions](docs/guides/getting-started.md#install).
+
+- [Getting started](docs/guides/getting-started.md): install, pair two devices, run an agent.
+- [Upgrading from Pastey](docs/guides/upgrading-from-pastey.md): Maris keeps Pastey's data, pairings and Full Access grants.
 
 ## How continuity works
 
@@ -70,6 +62,27 @@ flowchart LR
   C -. "lineage: continues S1" .-> S1
 ```
 
+## Why Maris
+
+Work an AI agent does stays where it was done, locked in by four boundaries:
+
+- **Provider.** You hit a usage limit, or another model suits the next step better.
+- **Session.** The context is exhausted or compacted, or another client holds the session.
+- **Device and workspace.** The files, hardware or credentials the next step needs are on another computer.
+- **Time.** You come back tomorrow, on a different machine.
+
+Crossing any of them today means copying, pasting and re-explaining, and context is lost on the way. Maris makes earlier work addressable and readable, under your authority, wherever and by whichever agent it continues.
+
+## Product, architecture, vision
+
+| Perspective | What it means |
+|---|---|
+| **Product: Agent Continuity Infrastructure** | Work continues across AI providers, agents, sessions, workspaces and devices. |
+| **Architecture: a vendor-independent Agent Governance Plane** | Native agents keep their own capabilities. Maris governs where work runs and who may start it, moves resources, owns the task lifecycle and recovery, and coordinates continuity. |
+| **Vision: Personal Distributed Intelligence Infrastructure** | The devices and compute you own, and the intelligence different vendors provide, organised into one governable distributed environment. This is a long-term direction, not a current feature. |
+
+Maris is not a remote-execution tool, a multi-agent collaboration framework, or a client for any one AI vendor. Running an agent on another device is one way work continues; it is not the product.
+
 ## The governance plane
 
 | The native agent owns | Maris owns |
@@ -82,14 +95,20 @@ flowchart LR
 
 **Local authority** means the device that runs the work decides:
 
-- **Every request from another device waits for Accept on the device that runs it**, unless that device's user gave yours Full Access. Full Access works in one direction and ends with Revoke, Forget, re-pairing or Burn.
+- **A run requested over a Bridge waits for Accept on the device that runs it**, unless that device's user gave yours Full Access. Full Access works in one direction and ends with Revoke, Forget, re-pairing or Burn.
 - **Reading sessions is a separate permission.** Another device's sessions are readable only where it shares the folder with *Agents may read sessions* on. Full Access does not include it, and Detach stops the next read.
 - **Identity is cryptographic.** Devices pair once with a one-time code (the password of a SPAKE2 exchange), pin each other's identity key, and prove it on every reconnect. Addresses and names never count as identity.
 - **Nothing reruns by itself.** A dropped connection never re-sends agent work, an uncertain outcome says so and offers Reconcile, and a returned result never overwrites a folder that changed in the meantime.
 - **Burn** revokes everything a Bridge authorised.
-- **No Maris account or server.** Devices connect directly. Across the internet they fall back to a relay: n0's public relays by default, or your own. Your agents still use their own providers and sign-ins.
+- **Device connections.** No Maris account is required. Devices connect directly when possible, with encrypted transport via n0's public relays or your own relay as a fallback. Agents use their own providers and sign-ins.
 
-More: [security model](docs/security-model.md), [architecture](docs/architecture.md).
+See the [security model](docs/security-model.md) and [architecture](docs/architecture.md) for details.
+
+## iOS Companion
+
+On main, open **Settings → Devices & trust → Companions → Pair a phone…** on the computer. Compare the fingerprint before granting access. You can review requests, answer approvals and follow runs from your iPhone.
+
+**Push is optional.** By default, enabling notifications routes them through the publisher's Google Cloud Run push relay to Apple Push Notification service (APNs). The relay sees the APNs token, environment, timing, message size and an opaque identifier for repeated notices. It cannot decrypt the notice, read your sessions or approve work. To self-host, [deploy the relay](tools/push-relay/README.md) with APNs credentials for your app, then choose **Notifications → Use another relay** and enter its HTTPS URL. See [push privacy and setup](docs/security-model.md#companion-push).
 
 ## Status
 
@@ -97,9 +116,11 @@ More: [security model](docs/security-model.md), [architecture](docs/architecture
 
 **On main, not yet released:** Sources; Continue with… across agents and devices, with lineage; Claude Code as a native agent, on this device and on another; one handoff that moves a folder together with its Sources; first pairing across the internet; choosing the model and effort for a turn; resuming interrupted transfers; settings and notifications for the runs you start.
 
-**Built but off in the product:** Bridges with more than two devices; the Host side of the phone Companion. Each stays off until its physical acceptance passes.
+**Built but off in the product:** Bridges with more than two devices await physical acceptance.
 
-**In development:** the iOS Companion app. It runs in the simulator; Secure Enclave, Face ID, push notifications and real-device networking are not yet verified.
+**Companion is enabled on main.** On a real iPhone, pairing over a relayed link, Secure Enclave signing, Face ID approval and sandbox push delivery passed. TestFlight 0.1.0.2 received a production APNs notification. The simulator also showed Return and Apply with two test Hosts.
+
+**Still pending on hardware** are end-to-end push through the default Cloud Run relay with TestFlight 0.1.0.3, Wi-Fi and cellular measurements, and a handoff through Return and Apply on two physical computers observed from the phone. See [Companion evidence](docs/development.md#companion-verification).
 
 **Long-term vision, not implemented:** more native agents; agents choosing where work runs; headless Hosts; Linux as a supported platform; Personal Distributed Intelligence Infrastructure.
 
@@ -108,36 +129,21 @@ More: [security model](docs/security-model.md), [architecture](docs/architecture
 What was verified, and how, is recorded in [development](docs/development.md#automated-local-and-physical-evidence).
 
 - **Physically verified** with packaged builds on a Mac and a Windows PC: a Bridge across separate networks; Codex on another device; identity and the secure session; Full Access, including while Windows is locked; connection and agent recovery; workspace movement, Return and Apply.
+- **Live CLI checks** on one Mac exercised handoffs in both directions with Codex and Claude Code ([results](docs/development.md#repeatable-continuity-comparison)).
 - **Covered by deterministic tests, physical acceptance pending:** Sources, Continue with…, Claude Code on another device, sending a folder with its Sources, and first pairing across the internet. The checklists are in [development](docs/development.md#sources-validation-and-physical-acceptance) and the [rename release gate](docs/development.md#release-gate-the-rename-from-pastey-to-maris).
-- **Not verified:** relay-only connections, sleep and wake.
+- **Desktop acceptance pending:** relay-only Bridges, sleep and wake.
 
 Known limitations:
 
 - macOS (Apple Silicon) and Windows 11 x64 are the supported platforms. Linux is not supported, and its CI job fails.
-- The builds are not code-signed or notarized.
 - A production Bridge connects two devices.
 - Throughput across the internet is low in tests so far: about 0.4 MB/s over a phone hotspot, and about 1 MiB/s through n0's public relays.
 - Sending a folder is Codex only. A second movement or Return that starts while one is still sending is refused, not queued.
 - Workspace movement carries at most 1,024 regular files. Symlinks, special files, empty folders, executable modes, names that collide when case is ignored, and names that are not portable between macOS and Windows are refused before review.
 - On Windows, a run notification needs a program you choose; there is no system notification.
-- Maris has no background service. For unattended use of a Windows PC it must start at sign-in.
+- Maris has no background service. For unattended use on Windows, enable startup at sign-in.
 
 The complete list is in the [CHANGELOG](CHANGELOG.md) and the [release scope review](docs/release-scope-review.md).
-
-## Install
-
-Until Maris 2.1 is released, the latest download is **Pastey 2.0.0** from [Releases](https://github.com/xpan0988/Maris/releases/latest). It contains the features marked Released.
-
-| Platform | File | Notes |
-|---|---|---|
-| macOS, Apple Silicon | `pastey_2.0.0_aarch64.dmg` | Tested on current macOS. There is no Intel build. |
-| Windows 11 x64 | `pastey_2.0.0_x64-setup.exe` | Installs for the current user. Used in physical testing. |
-| Windows 11 x64 | `pastey_2.0.0_x64_en-US.msi` | Installs for all users. Not used in physical testing. |
-
-From Maris 2.1 the files are named `maris_<version>_*`. The builds are not code-signed or notarized: see [getting started](docs/guides/getting-started.md#install) for opening them on macOS and Windows.
-
-- [Getting started](docs/guides/getting-started.md): install, pair two devices, run an agent.
-- [Upgrading from Pastey](docs/guides/upgrading-from-pastey.md): Maris keeps Pastey's data, pairings and Full Access grants.
 
 ## Documentation
 

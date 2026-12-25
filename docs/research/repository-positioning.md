@@ -2,7 +2,7 @@
 
 # Maris GitHub 仓库更新方案：以 Agent Continuity 为核心（2026-12-15）
 
-> **Approved and implemented 2026-12-15.** 本方案已获批准，并已在仓库文档中实施（README、`docs/guides/`、`docs/concepts/`、`docs/security-model.md`、两个文档索引、architecture、第三方许可证合规）。同日确定的三层定位取代了本文 §2.1 的一句话定义和 §3.2 的 README 草稿：Product 为 Agent Continuity Infrastructure，Architecture 为 Vendor-independent Agent Governance Plane，Vision 为 Personal Distributed Intelligence Infrastructure。现行文案以 `README.md` 和 `docs/concepts/agent-continuity.md` 为准。Maris 的 LICENSE 仍未决定，第 7 节的选项依然有效；下一正式版本定为 Maris 2.1 — Agent Continuity。以下正文保持审阅时的原样，只有 §9.2 第 5 项按实施时的核对结果作了更正。
+> **Approved and implemented 2026-12-15.** 本方案已获批准，并已在仓库文档中实施（README、`docs/guides/`、`docs/concepts/`、`docs/security-model.md`、两个文档索引、architecture、第三方许可证合规）。同日确定的三层定位取代了本文 §2.1 的一句话定义和 §3.2 的 README 草稿：Product 为 Agent Continuity Infrastructure，Architecture 为 Vendor-independent Agent Governance Plane，Vision 为 Personal Distributed Intelligence Infrastructure。现行文案以 `README.md` 和 `docs/concepts/agent-continuity.md` 为准。Maris 现采用 [Apache-2.0](../../LICENSE)，第 7 节仅记录当时的选项。下一正式版本定为 Maris 2.1 — Agent Continuity。以下为历史方案，涉及许可、Companion 和签名的示例已更新。
 
 Status (as reviewed): **proposal, not approved.** 本阶段只提交方案：不添加 LICENSE，不创建 Release，不修改产品实现，不提交或推送任何改动。代码基线 `3b6c8b4`。
 
@@ -47,7 +47,7 @@ Status (as reviewed): **proposal, not approved.** 本阶段只提交方案：不
 | 按名称选择模型和推理强度；中断的传输可续传 | **On main** | 部分有实测；打包后的 UI 和 Windows 未测 |
 | 自动运行的执行配置、按文件夹放开 Codex 网络、后台通知 | **On main** | Windows 没有本地系统通知（K3），只能通过用户指定的程序 |
 | 多设备 Bridge（一个 Bridge 内超过两台设备） | **Built, off** | `bridge_auth::ADDING_BRIDGE_DEVICES = false`，等 Stage L 物理清单通过后才打开 |
-| 移动端 Companion（iOS） | **Built, off** / **In development** | Host 端已实现，`companion::local::COMPANIONS = false`；iOS 外壳只在模拟器里跑过；Secure Enclave、Face ID、APNs、TestFlight 都还需要真机或 Apple Developer Program |
+| 移动端 Companion（iOS） | **On main** | Host 已开启。真机验证了 Secure Enclave、Face ID 和推送，TestFlight 0.1.0.2 收到生产 APNs 通知。默认 Cloud Run 中继端到端验证仍待完成。 |
 | Generic Managed 执行路径（Plan / Review / Search / Transform / Transfer / Execute） | **Built**，没有界面入口 | 后端完整，UI 中无法起草 Plan（feature-inventory 中标为 Incomplete） |
 | Linux | 不在支持范围内 | 自 1.9.1 起，CI 的 Linux 任务每次都失败 |
 | 支持更多 Native Agent、任意 Agent、Headless Host、由 Agent 选择执行设备 | **Design direction** | 架构文档明确写着目前不支持 |
@@ -87,7 +87,7 @@ Native Agent 完成的工作被锁在四个边界里：
 | 使用 | 避免（首屏） | 原因 |
 |---|---|---|
 | Native Agent、Place、Run、Source、Continue with…、Handoff | general-capability、managed semantic model、Layer N、capability family | 首屏只讲用户能感知的概念 |
-| "No Maris account or server" | "No cloud" | Agent 本身调用各自厂商的云；跨互联网时默认使用 n0 的公共中继 |
+| "No Maris account required" | "No cloud" | 设备优先直连，必要时经传输中继。可选的手机推送默认经过发布者部署在 Cloud Run 上的中继。 |
 | "Codex and Claude Code today" | "any agent"、"all major agents" | 目前只有两个 Native Agent 适配器 |
 | "hand off"、"continue"、"read earlier work" | "multi-agent collaboration"、"agents talk to each other" | Collaboration 已在 2026-12-09 退役，不能拿已删除的能力做卖点 |
 | "you approve on the device that runs it" | "seamless"、"automatic" | Maris 的承诺恰恰是每次越界都要授权 |
@@ -115,7 +115,7 @@ Native Agent 完成的工作被锁在四个边界里：
 
 ### 3.2 完整文案（英文，作为 `README.md` 的替换稿）
 
-> 说明：`docs/assets/demo-continue-with.gif` 等资源尚不存在，见第 5 节。License 一节按当前事实（没有许可证）书写，选定许可证后再替换。
+> 说明：`docs/assets/demo-continue-with.gif` 等资源尚不存在，见第 5 节。
 
 ````markdown
 # Maris
@@ -148,7 +148,7 @@ Crossing any of these today means copying, pasting and re-explaining, and contex
 | **Run on your other computers**: start or continue a native Agent in a folder another device shares with you. That device's user accepts, or has given you Full Access. | Released (Codex) · On main (Claude Code) |
 | **Hand off a whole folder**: send a workspace to another device with access to the conversation's Sources, run there, bring the result back. It applies only if your copy is unchanged. | Released (movement, Codex) · On main (with Sources) |
 | **Stay in control of every run**: follow progress, answer the Agent's own approvals, Stop, Reconcile an uncertain outcome, and get notified when a run needs you. | Released (Codex) · On main (Claude Code, notifications) |
-| **Your phone as a Companion** to your own computers: see runs, answer approvals, continue work. | In development, off in the product |
+| **Your phone as a Companion** to your own computers: see runs, answer approvals, continue work. | Enabled on main |
 
 ## Native Agents
 
@@ -193,7 +193,7 @@ Who owns what:
 - **Identity is cryptographic.** Devices pair once with a one-time code (a SPAKE2 password), pin each other's identity key and prove it on every reconnect. Addresses and names never count as identity.
 - **Nothing reruns by itself.** A dropped connection never re-sends Agent work; an uncertain outcome says so and offers Reconcile. A returned result never overwrites a folder that changed meanwhile.
 - **Burn** revokes everything a Bridge authorized.
-- **No Maris account or server.** Devices connect directly; across the internet they fall back to a relay (n0's public relays by default, or your own). Your Agents still use their own providers and sign-ins.
+- **No Maris account required.** Devices connect directly where possible, with n0 or your own transport relay as fallback. Optional iOS push goes through the publisher’s Cloud Run relay by default. It sees routing metadata and encrypted notices. Choose **Notifications → Use another relay** to change it.
 
 Details: [security model](docs/security-model.md).
 
@@ -203,9 +203,9 @@ Details: [security model](docs/security-model.md).
 
 **On main, not yet released**: Sources; Continue with… across Agents and devices, with lineage; Claude Code as a Native Agent, locally and on another device; one Handoff that moves a folder with its Sources; first pairing across the internet; model and effort choice; resumable transfers; run settings and notifications.
 
-**Built, off in the product**: Bridges with more than two devices; the phone Companion's Host side.
+**Built, off in the product**: Bridges with more than two devices.
 
-**In development**: the iOS Companion app (runs in the simulator; device features and push are not yet verified).
+**On main**: iOS Companion, tested on an iPhone and through TestFlight. End-to-end delivery through the default push relay is pending.
 
 **Design direction, not implemented**: more Native Agents; an Agent choosing where work runs; headless Hosts; Linux as a supported platform.
 
@@ -220,7 +220,7 @@ Maris records what was verified, and how, in [development](docs/development.md#a
 Known limitations:
 
 - macOS (Apple Silicon) and Windows 11 x64 only. Linux is not supported; its CI job fails.
-- Builds are not code-signed or notarized.
+- Windows installers are unsigned. Only label a macOS release signed and notarized once both steps succeed.
 - A production Bridge connects two devices.
 - Throughput across the internet is low in tests so far (about 0.4 MB/s over a phone hotspot, about 1 MiB/s through n0's relays).
 - Sending a folder is Codex only. A second movement or Return while one is sending is refused, not queued.
@@ -240,7 +240,7 @@ Until the first Maris release, the latest download is **Pastey 2.0.0** on [Relea
 | Windows 11 x64 | `pastey_2.0.0_x64-setup.exe` | Current user. Used in physical testing. |
 | Windows 11 x64 | `pastey_2.0.0_x64_en-US.msi` | All users. Not used in physical testing. |
 
-The builds are unsigned. On macOS, if Maris is blocked, choose System Settings → Privacy & Security → Open Anyway; if macOS says it is damaged, run `xattr -dr com.apple.quarantine /Applications/Maris.app` once. On Windows, choose More info → Run anyway.
+See the installation guide for platform-specific signing status.
 
 Getting started: [install both devices, pair them, run an Agent](docs/guides/getting-started.md).
 
@@ -265,7 +265,7 @@ Builds, the validation stack and the physical acceptance checklists are in [deve
 
 ## License
 
-This repository does not yet have an open-source license. Until one is added, all rights are reserved.
+Maris is licensed under Apache-2.0.
 
 ## Name
 
@@ -334,7 +334,7 @@ Maris was called Pastey, after its first feature: pasting across devices. Maris 
 | **D** | 恢复 | 运行中断网再重连 → Reconcile，没有第二次运行 | 20 秒 | Released（Codex） |
 | **E** | 长视频（1:30–2:00） | A → B → C 串起来，加上旁白：四个边界、pull 而不是 push、执行方说了算 | — | 用于 Release 页面、HN、博客 |
 
-**不要拍**：手机 Companion（产品中尚未开放）、多设备 Bridge（开关关闭）、Generic Managed Plan（没有界面）。等它们发布之后再补拍。
+**不要拍**：手机 Companion（尚未正式发布）、多设备 Bridge（开关关闭）、Generic Managed Plan（没有界面）。等它们发布之后再补拍。
 
 ### 5.3 静态素材
 
@@ -401,9 +401,11 @@ docs/
 
 ### 7.1 先要知道的事实
 
-- **现在没有 LICENSE，等于保留全部权利。**按 GitHub 服务条款，别人可以在 GitHub 上查看和 fork，但不能合法地使用、修改或再分发代码。对开发者来说，这是比 star 数少更大的门槛。
+> 本节记录 2026-12-15 的决策背景。此后已移除下述 Codex crate，当前依赖见 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)。
+
+- **审阅时尚未添加 LICENSE。**按 GitHub 服务条款，别人可以在 GitHub 上查看和 fork，但不能合法地使用、修改或再分发代码。对开发者来说，这是比 star 数少更大的门槛。
 - **只有一位作者。**`git shortlog` 显示所有提交都出自你名下的三个身份，另有一次 Claude 协作提交。现在选择或更换许可证不需要征得任何人同意。一旦接受外部贡献，再更换许可证就需要所有贡献者同意，或者事先签好 CLA。
-- **仓库里有 vendored 的 Apache-2.0 代码**，来自 OpenAI Codex：`src-tauri/crates/windows-codex-sandbox`（自带 LICENSE、NOTICE、UPSTREAM）和 `codex-utils-{absolute-path,string,pty}`。后三个只在 `Cargo.toml` 中声明了 `license = "Apache-2.0"`，**目录里缺少 LICENSE 和 NOTICE 文件**，`codex-utils-pty` 中还有带第三方版权头的文件。无论选择哪种许可证，都应该补上这些文件和署名。这项要求和你选哪种许可证无关。
+- **当时仓库里有 vendored 的 Apache-2.0 代码**，来自 OpenAI Codex：`src-tauri/crates/windows-codex-sandbox`（自带 LICENSE、NOTICE、UPSTREAM）和 `codex-utils-{absolute-path,string,pty}`。后三个只在 `Cargo.toml` 中声明了 `license = "Apache-2.0"`，**目录里缺少 LICENSE 和 NOTICE 文件**，`codex-utils-pty` 中还有带第三方版权头的文件。无论选择哪种许可证，都应该补上这些文件和署名。这项要求和你选哪种许可证无关。
 - **依赖**：805 个 crate，绝大多数是 MIT 或 Apache-2.0；少数是 MPL-2.0（`cssparser`、`selectors`、`attohttpc` 等，属于文件级 copyleft，不影响你的选择），`webpki-roots` 是 CDLA-Permissive-2.0。npm 依赖以 MIT 为主。**没有 GPL 依赖会限制你的选择。**发布的二进制应附带第三方许可证清单（可以用 `cargo-about` 或 `cargo-deny` 生成）。
 - **iOS Companion** 会通过 App Store 分发。GPL 和 AGPL 与 App Store 条款的兼容性存在公认的争议（[判断]：作为唯一版权人，你可以对自己的代码另行授权，但一旦合入外部 GPL 贡献，就会变得复杂）。
 
@@ -432,7 +434,7 @@ docs/
 
 - **商标**：任何开源许可证都不授予名称和 logo 的使用权。建议在 README 或 `TRADEMARKS.md` 中声明 "Maris" 名称和图标的使用规则；正式推广前先查一下 "Maris" 在软件类别是否已被注册（尚未查证）。
 - **贡献协议**：选择宽松许可证时用 DCO（`Signed-off-by`）；如果希望保留日后改许可证或双许可的余地，用 CLA。
-- **各个 Cargo 和 npm 清单中补上 `license` 字段**（目前 `pastey`、`maris-companion`、`maris-link` 都没有）。
+- **各个 Cargo 和 npm 清单中补上 `license` 字段**（审阅时 `pastey`、`maris-companion`、`maris-link` 都没有）。
 
 ---
 
@@ -468,7 +470,7 @@ docs/
 
 1. **跨设备执行**放在第二位讲："连续性经常需要换一台机器"。
 2. **多 Agent**只讲"接力"（relay）和"读取彼此的工作"，不讲"协作"或"对话"。依据：`collaboration-advantage.md` 的实验表明，价值来自独立执行和直接读取，而不是 Agent 之间的对话。这本身就是一个值得写成博客的发现。
-3. **移动端**讲成"你作为执行设备的主人，换个设备在场"（Companion：同等可见、较小控制范围），状态标为 In development。
+3. **移动端**讲成"你作为执行设备的主人，换个设备在场"（Companion：同等可见、较小控制范围），状态标为 On main。
 4. **General-capability** 只放在 `architecture.md` 的 Design direction 中，保留"不声称 AGI、不支持任意 Agent"的原有限定语。
 
 ---
@@ -517,7 +519,7 @@ Maris 2.1 — Agent Continuity
 | `development.md` 中的 release 示例命令 | 写的是 "Pastey 2.0 Beta 3" | 改为 Maris 示例（文档修改） |
 | 应用内的 Releases 链接 | 已指向 Maris 仓库 | 不变 |
 | 图标 | 未评估 | [判断] 如果图标仍与 Pastey 相同，可以在改名发布时一并更新，但这不是必须的 |
-| 代码签名、公证 | 无 | 发布之后再做：Apple Developer Program（同时也是 iOS Companion 进入 TestFlight 的前提）和 Windows 代码签名 |
+| 代码签名、公证 | Windows 未签名 | macOS 须在发布流程完成签名和公证后才能标注。iOS TestFlight 签名与桌面版无关。 |
 
 ### 9.5 上线顺序
 

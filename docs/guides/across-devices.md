@@ -50,7 +50,12 @@ Throughput across the internet has been low in tests: about 0.4 MB/s over a phon
 - **Stop** ends a run; on Windows it is reported only once the run's processes are gone.
 - **Burn** a Bridge to revoke everything it authorised at once.
 
+## Use an iPhone as a Companion
+
+On main, choose **Settings → Devices & trust → Companions → Pair a phone…** on each computer. Scan the code privately, compare fingerprints and grant access on the computer. In **Computers**, unlock each Host to see its work and respond to pending requests. Pairing alone grants no authority.
+
+[Optional push notifications](../security-model.md#companion-push) use the publisher's Cloud Run relay by default. You can switch relays or leave push off and refresh when you open the app. See [iPhone and TestFlight verification](../development.md#companion-verification).
+
 ## Not yet available
 
 - **More than two devices in one Bridge:** built, off in the product until its physical acceptance passes.
-- **The phone Companion:** in development; off in the product.

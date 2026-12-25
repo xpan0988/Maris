@@ -71,8 +71,8 @@ Continuity across providers and devices is only useful if it is trustworthy. The
 |---|---|
 | Codex on another device, workspace movement, read-only views of another device's sessions | Released (Pastey 2.0.0) |
 | Sources, Continue with… across agents and devices, lineage, Claude Code as a native agent, one handoff that moves a folder with its Sources | On main: deterministic tests pass; [physical acceptance](../development.md#sources-validation-and-physical-acceptance) pending; planned for Maris 2.1 |
-| Bridges with more than two devices; the Host side of the phone Companion | Built, off in the product |
-| The iOS Companion app | In development |
+| Bridges with more than two devices | Built, off in the product |
+| Host grants and the iOS Companion | Enabled on main · [iPhone and TestFlight checks](../development.md#companion-verification) |
 | More native agents; agents choosing where work runs; headless Hosts; Personal Distributed Intelligence Infrastructure | Long-term vision |
 
 ## History

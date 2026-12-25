@@ -14,10 +14,10 @@ Download from [Releases](https://github.com/xpan0988/Maris/releases/latest). Unt
 | Windows 11 x64 | `*_x64-setup.exe` | Installs for the current user. This is the installer used in physical testing. |
 | Windows 11 x64 | `*_x64_en-US.msi` | Installs for all users. Not used in physical testing. |
 
-The builds are not code-signed or notarized:
+Windows installers are unsigned. The current macOS release workflow does not sign or notarize installers. Check the release notes for confirmation of both steps before relying on them.
 
-- **macOS:** if Maris is blocked on first open, choose System Settings → Privacy & Security → Open Anyway. If macOS says the app is damaged, run `xattr -dr com.apple.quarantine /Applications/Maris.app` once (`pastey.app` for Pastey 2.0.0), then open it.
-- **Windows:** if SmartScreen says it protected your PC, choose More info → Run anyway.
+- **macOS:** verify the release source before opening the disk image. If macOS reports damage, download a fresh copy from Releases.
+- **Windows:** SmartScreen may warn about the unknown publisher. Verify the download source before proceeding.
 
 Install the same version on both devices. Devices on an earlier version cannot pair with or reconnect to 2.0.0 or later.
 

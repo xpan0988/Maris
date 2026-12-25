@@ -20,7 +20,7 @@ Maris lets one device start work on another and lets one agent read another's se
 | Run that request | **Accept** on the executing device, each time | One run | Released |
 | Run without Accept | **Full Access**, given on the controlled device after a consent dialog, to one paired device, in one direction | Revoke, Forget, re-pairing, Burn | Released |
 | Let its agents read sessions (Sources) | The sharing device: **Agents may read sessions** switch. Full Access does not include it | Switch off, stop sharing, expiry, revoke, Burn; Detach on the reading side | On main |
-| Use the phone as a Companion | A grant made on the Host, after fingerprint comparison and consent | Revoke, Forget, optional lapse | Built, off in the product |
+| Use the phone as a Companion | A grant made on the Host, after fingerprint comparison and consent | Revoke, Forget, optional lapse | Enabled on main |
 
 Further rules:
 
@@ -53,13 +53,24 @@ Further rules:
 
 - Control messages between devices are encrypted, and checked for replay and rate before anything acts on them.
 - Across the internet, Maris connects directly where it can and otherwise through a relay (n0's public relays by default, or your own). A relay carries encrypted bytes only. A path change or carrier loss is a transport event that never admits, resends or reruns anything.
-- Maris has no account system and runs no server of its own. Agents use their own providers and sign-ins.
+- Devices pair without a Maris account. Agents use their own providers and sign-ins.
+
+### Companion push
+
+The phone can refresh directly from its Hosts whenever you open the app. If you enable notifications, the default path is Host → publisher's push relay on Google Cloud Run → Apple Push Notification service (APNs) → iPhone. This service is separate from the transport relays above.
+
+- **Registration.** The relay receives the platform, APNs device token and sandbox or production flag. It encrypts these under its own secret and returns a send capability. The Host receives that capability from the phone.
+- **Delivery.** The relay opens the capability to recover the token. It sees the encrypted notice, its size, delivery timing and status, and a collapse ID that links repeat sends for the same item. The service can observe request metadata such as source IP addresses.
+- **Content and control.** Only the phone and Host have the notification key. The relay cannot decrypt the event type, agent, folder name, Host or item details. It receives no session transcript or workspace files. The phone opens the notice, and any decision still requires an authenticated session with the Host.
+- **Logs.** The relay maintains no phone or notice database. Its application logs include platform, environment and delivery outcomes, including errors. They omit tokens, capabilities and notices. Cloud Run can retain request logs separately.
+
+To switch, [deploy your own relay](../tools/push-relay/README.md) over HTTPS. APNs credentials must cover the installed app's bundle ID. With your own Apple team, build and sign the app for that team and configure the matching APNs topic. In **Notifications → Use another relay**, enter the HTTPS base URL and select **Turn on** or **Use this relay**. Unlock any remaining Hosts so they receive the new settings.
 
 ## What this model does not cover
 
 - **The agents themselves.** Maris does not inspect what an agent does inside its sandbox. Your trust in a run is your trust in that agent's own permissions and sandbox, configured on the device that runs it.
 - **A compromised device.** A device you paired and gave Full Access to can do what Full Access allows until you revoke it.
-- **Unsigned builds.** Releases are not code-signed or notarized; verify that you downloaded them from this repository's Releases page.
+- **Installer provenance.** Windows installers are unsigned. The current macOS release workflow does not sign or notarize installers. Check the release notes for confirmation of both steps before relying on them.
 - **Not yet physically verified:** see [development](development.md#automated-local-and-physical-evidence) for what has and has not been checked on real devices.
 
 ## Reporting a vulnerability

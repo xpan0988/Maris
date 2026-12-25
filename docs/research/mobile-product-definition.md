@@ -262,15 +262,15 @@ The link reuses the parts that work: SPAKE2 pairing by code, pinned device and c
 **Source.** The Host's existing notify events (`NeedsYouV1`), plus `request` for incoming Reviews, which wait 15 minutes and so need prompt delivery, and `shared` for items the Host sent to the phone. A notification is sent only for an item the phone has not seen, with a collapse id per item and a rate limit per Host.
 
 **Path.** Host → push relay → APNs / FCM → phone:
-- **Payload.** `{send capability, ciphertext}`. The ciphertext is the kind, Agent, Place name, Host and item id, encrypted under a **notification key** the phone gave the Host through the encrypted link at grant time. A notification service extension (iOS) or the app's messaging service (Android) decrypts it on the phone and shows "Codex waits for your approval in scheduler · Mac". Content details (the command text, a reply) stay off by default, as on the desktop.
+- **Payload.** `{send capability, collapse ID, ciphertext}`. The ciphertext is the kind, Agent, Place name, Host and item id, encrypted under a **notification key** the phone gave the Host through the encrypted link when push is configured. A notification service extension (iOS) or the app's messaging service (Android) decrypts it on the phone and shows "Codex waits for your approval in scheduler · Mac". Content details (the command text, a reply) stay off by default, as on the desktop.
 - **Relay.** A small, stateless open-source service. The send capability is the phone's push token sealed under the relay's key, which the phone obtained when it registered and handed to the Host. The relay unseals it, forwards, and keeps nothing. It sees tokens, timing and volume; it never sees content, and it decides nothing. A notification carries no authority: acting always means opening the app and acting within an app session.
 
 **No mandatory central service.** The platforms set what is possible here, and this design is explicit about it:
 - An App Store build can be woken only through APNs with the publisher's key [platform]. For the official iOS app, the Maris project therefore operates a default relay. It is replaceable by anyone who builds their own app with their own key, and it is never required:
   - the app works fully without push, refreshing whenever it opens;
   - the Host's existing **notify program** remains an independent channel, for example a self-hosted ntfy. The Host adds a `maris://host/<id>/item/<id>` link to its payload, so that tapping the notification opens the Companion at that item.
-- On Android, **UnifiedPush** lets the user's own distributor (such as ntfy) deliver directly, with no Maris relay. FCM through the relay is the default for users without one.
-- Push is off until the user turns it on during pairing, and it can be turned off for each Host.
+- In the proposed Android design, **UnifiedPush** lets the user's own distributor (such as ntfy) deliver directly, with no Maris relay. FCM through the relay is the default for users without one.
+- Push is opt-in under **Notifications**. See [relay visibility and configuration](../security-model.md#companion-push).
 
 **Later.** Approve once and Deny buttons on the notification itself, under `authenticationRequired`. They are best-effort: they need an unlocked device, handlers may not run after a force-quit, and network calls from notification handlers are reported unreliable [platform]. A Live Activity for a running turn, and a widget for Needs you.
 
@@ -341,17 +341,17 @@ D12 leaves the remaining decisions to judgement. Taken on 2026-12-14:
 | The Host is asleep or Maris is not running | The commonest real failure | Start at sign-in and stay awake (phase 1); honest status |
 | Operating the default relay | A service with credentials and uptime and privacy obligations | Stateless, content-free, open source, replaceable; the product works without it |
 | Pressure toward parity of control | Equal visibility invites requests for equal control | The closed allow-list, D1, and §6.2's exclusions |
-| App Store review of a QUIC peer-to-peer app | Distribution | TestFlight in phase 0 (S4) [to verify] |
+| App Store review of a QUIC peer-to-peer app | Distribution | TestFlight verified with 0.1.0.2. Public App Store review remains separate. |
 
 ## 11. Implementation status
 
-As of 2026-12-18:
+Implementation notes from 18 December onward. See [Companion verification](../development.md#companion-verification) for device and simulator coverage.
 
 **Feasibility**
 - **Signature interoperability (S2, part).** A P-256 key created in the Secure Enclave with CryptoKit on an Apple-silicon Mac signed a message, and `ring` (already Maris's crypto library) verified the DER signature against the key's X9.63 form. The recorded vector is a test in the protocol crate (`a_secure_enclave_signature_verifies`). The macOS sandbox Claude Code runs commands in hides the Secure Enclave, so this ran outside it.
 - **The shared protocol runs on iOS.** With Xcode 27.2 (iOS SDK 27.2), `maris-companion` and `maris-link` build for `aarch64-apple-ios` and `aarch64-apple-ios-sim`, and their test binaries pass inside the iOS 27.2 simulator (iPhone 18 Pro), run with `xcrun simctl spawn`: 11 and 9 tests.
 - **S1, iroh from an iOS build: passes in the simulator.** `tools/companion-ios-probe` builds iroh 1.3 (the desktop's version and features) for the simulator and dials a Mac listener, each run with a fresh endpoint (a cold start). Starting from the relay only (the listener's id and relay URL, as a ticket gives them), 20 dials connected in 1.1–2.5 s and echoed within 1.5–3.0 s; 16 moved to a direct path (RTT 0.3–3.5 ms) and 4 stayed relayed (RTT 0.6–1.2 s, through the US-west relay). With direct addresses known, 20 dials echoed in 12–122 ms, all direct. The simulator shares the Mac's network stack, so these are near-loopback figures: a phone on Wi-Fi and on cellular is still to be measured.
-- **The shell: Tauri 2 on iOS works.** `mobile/` is the Companion's own Tauri app (its own UI entry, not the desktop's screens). `tauri ios init` and `tauri ios build --target aarch64-sim` produce `Maris.app`, which installs and starts in the simulator, renders its React UI and calls the shared Rust core (it signs a request with a fresh app-session key and checks the default step-up policy). This settles the §7.6 shell choice in favour of Tauri, pending S2 and S3.
+- **The shell: Tauri 2 on iOS works.** `mobile/` is the Companion's own Tauri app (its own UI entry, not the desktop's screens). `tauri ios init` and `tauri ios build --target aarch64-sim` produce `Maris.app`, which installs and starts in the simulator, renders its React UI and calls the shared Rust core (it signs a request with a fresh app-session key and checks the default step-up policy). This settles the §7.6 shell choice in favour of Tauri.
 - **Still needs hardware, and blocks nothing above:** Wi-Fi and cellular measurements. The Secure Enclave key behind Face ID (S2) and APNs delivery through the relay to the extension (S3) were checked on an iPhone on 2026-12-18. TestFlight (S4) and production APNs were checked on 2026-12-19: build 0.1.0.2, installed from TestFlight, registered with the relay for production (`sandbox=false`); a request made as the phone left was sent to api.push.apple.com 5 seconds later and reached the iPhone.
 
 **Built**
