@@ -4,7 +4,7 @@ Thank you for your interest. Maris is Agent Continuity Infrastructure: it keeps 
 
 ## Before you contribute code
 
-Maris's own code does not yet have an open-source license, so code contributions cannot be accepted yet. The contribution terms (a Developer Certificate of Origin or a contributor agreement) will be set when the license is chosen. Until then, issues and discussion are welcome: bug reports, physical test results, documentation corrections and design questions.
+Maris is licensed under [Apache-2.0](LICENSE). Code contributions remain closed pending a decision on contribution terms. Until then, issues and discussion are welcome: bug reports, physical test results, documentation corrections and design questions.
 
 ## Reporting bugs
 

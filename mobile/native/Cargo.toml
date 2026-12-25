@@ -1,6 +1,7 @@
 [package]
 name = "tauri-plugin-maris-native"
 version = "0.1.0"
+license = "Apache-2.0"
 edition = "2021"
 description = "The Companion app's native pieces on iOS: the Keychain, the Secure Enclave Companion key, scanning a pairing code, push registration and notification permission. Called from the app's Rust, never from the page."
 publish = false

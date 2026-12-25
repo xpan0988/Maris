@@ -2,6 +2,7 @@
 name = "maris-companion-app"
 version = "0.1.0"
 description = "Maris on a phone: the Companion shell (docs/research/mobile-product-definition.md)."
+license = "Apache-2.0"
 edition = "2021"
 publish = false
 

@@ -6,8 +6,7 @@
 //   - Rust crates the desktop app (src-tauri) links, through normal and build
 //     dependencies on every target platform;
 //   - npm packages the frontend bundle contains (production dependencies).
-// Not covered: development-only dependencies and the mobile Companion, which
-// is not distributed.
+// Not covered: development-only dependencies and the separate iOS Companion.
 //
 // Usage:
 //   node scripts/generate-third-party-notices.mjs          write the file
@@ -293,7 +292,7 @@ Maris's desktop packages contain the third-party software listed here, each used
 
 It covers ${counts["Rust crate"] ?? 0} Rust crates and ${counts["npm package"] ?? 0} npm packages: the desktop app's non-development dependencies on every platform and the frontend's production dependencies.
 
-Maris's own code is not covered by this file. The repository does not yet have a license for it.
+Maris is licensed under [Apache-2.0](LICENSE). These notices cover third-party code only.
 
 ## Packages
 

@@ -4,7 +4,7 @@ Maris's desktop packages contain the third-party software listed here, each used
 
 It covers 786 Rust crates and 114 npm packages: the desktop app's non-development dependencies on every platform and the frontend's production dependencies.
 
-Maris's own code is not covered by this file. The repository does not yet have a license for it.
+Maris is licensed under [Apache-2.0](LICENSE). These notices cover third-party code only.
 
 ## Packages
 

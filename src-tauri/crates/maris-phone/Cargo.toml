@@ -1,6 +1,7 @@
 [package]
 name = "maris-phone"
 version = "0.1.0"
+license = "Apache-2.0"
 edition = "2021"
 description = "The phone's side of the Companion: its keys, the link to a Host (pair, reconnect, calls and events) and the app session. The app shell supplies the Companion key and stores what this hands it."
 

@@ -1,6 +1,7 @@
 [package]
 name = "maris-link"
 version = "0.1.0"
+license = "Apache-2.0"
 edition = "2021"
 description = "The Bridge link protocol a device needs to join a Host: pairing, the signed transcripts and the tunnel wire formats. Shared by the desktop Host and the phone Companion; no transport inside."
 

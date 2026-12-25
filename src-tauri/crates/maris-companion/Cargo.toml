@@ -1,6 +1,7 @@
 [package]
 name = "maris-companion"
 version = "0.1.0"
+license = "Apache-2.0"
 edition = "2021"
 description = "The Companion protocol: what a phone sends a Host it is the Companion of, and how the Host checks it. Transport-agnostic."
 

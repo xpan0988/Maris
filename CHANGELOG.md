@@ -6,6 +6,10 @@ The current development changes belong in `Unreleased`. Each release archives th
 
 ## Unreleased
 
+### License
+
+- Maris is now licensed under [Apache-2.0](LICENSE). Third-party dependencies retain their own licenses.
+
 ### Removed
 
 - Settings no longer offers a worker provider or managed Execute runtime. Device Details keeps connection checks and drops the managed Plan self-check. Codex and Claude Code use their own execution environments.
@@ -72,7 +76,7 @@ The current development changes belong in `Unreleased`. Each release archives th
 
 - **Maris is described as Agent Continuity Infrastructure.** The README, the new [documentation index](docs/README.md) and the [architecture](docs/architecture.md) now state the product (work continues across AI providers, agents, sessions, workspaces and devices), the architecture (a vendor-independent Agent Governance Plane) and the long-term vision (Personal Distributed Intelligence Infrastructure), and label every capability Released, On main, Built but off, In development or Long-term vision. Nothing in the product changed.
 - **New user guides and concepts:** [getting started](docs/guides/getting-started.md), [Continue with… and Sources](docs/guides/continue-with.md), [working across devices](docs/guides/across-devices.md), [upgrading from Pastey](docs/guides/upgrading-from-pastey.md), [Agent Continuity](docs/concepts/agent-continuity.md) and the [security model](docs/security-model.md); an index of the [research records](docs/research/README.md) with each one's standing; [CONTRIBUTING](CONTRIBUTING.md), [SECURITY](SECURITY.md) and issue templates.
-- **Third-party notices ship with the app.** `THIRD_PARTY_NOTICES.md` lists the licenses of the third-party code the desktop packages contain (Rust crates, the Windows sandbox helpers and the frontend's npm packages), and is bundled as an app resource. `scripts/generate-third-party-notices.mjs` regenerates it, and `--check` fails when it is stale. The crates adapted from OpenAI Codex (`codex-utils-absolute-path`, `codex-utils-pty`, `codex-utils-string`) now carry the upstream Apache-2.0 `LICENSE` and a `NOTICE` that also names the MIT-licensed code they contain (wezterm, path-absolutize). Maris's own code still has no license.
+- **Third-party notices ship with the app.** [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) covers the Rust and npm dependencies in the desktop packages. Regenerate it with `node scripts/generate-third-party-notices.mjs` and verify it with `--check`. The removed Codex sandbox and utility crates are no longer bundled.
 
 ## 2.0.0 — Pastey 2.0 — 2026-10-29
 

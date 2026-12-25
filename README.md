@@ -170,4 +170,4 @@ Build with `npm run build` or `npm run tauri:build`. Release builds, the validat
 
 ## License
 
-Maris's own code does not yet have an open-source license; until one is added, all rights are reserved. Third-party code that Maris contains keeps its own license: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Maris is licensed under Apache-2.0. Third-party code that Maris contains keeps its own license: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
