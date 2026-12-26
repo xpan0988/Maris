@@ -214,7 +214,10 @@ fn delete_part(part_path: &PathBuf, why: &str) {
 
 /// Drops partials past their time, deleting their files.
 pub(crate) fn expire(state: &AppState) {
-    let now = Instant::now();
+    expire_at(state, Instant::now());
+}
+
+pub(super) fn expire_at(state: &AppState, now: Instant) {
     let expired: Vec<ResumablePartial> = {
         let mut kept = state.resumable_receives.lock();
         let (expired, live) = std::mem::take(&mut *kept)
@@ -393,11 +396,4 @@ pub(crate) fn discard(adopted: AdoptedPartial) {
 #[cfg(test)]
 pub(crate) fn kept_count(state: &AppState) -> usize {
     state.resumable_receives.lock().len()
-}
-
-#[cfg(test)]
-pub(crate) fn age_all(state: &AppState, by: Duration) {
-    for partial in state.resumable_receives.lock().iter_mut() {
-        partial.kept_at = partial.kept_at.checked_sub(by).unwrap_or(partial.kept_at);
-    }
 }

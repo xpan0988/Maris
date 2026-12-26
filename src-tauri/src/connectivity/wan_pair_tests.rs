@@ -914,15 +914,25 @@ impl ShapedPair {
     /// `RESUME_OUTAGE_S`, and waits for the reconnect: the interrupted
     /// attempt's report.
     async fn interrupted_send(&self, scenario: &str, file: &Payload, after: f64) -> Report {
-        let sending = self.send(file);
+        self.interrupt(scenario, file, self.send(file), after).await
+    }
+
+    async fn interrupt(
+        &self,
+        scenario: &str,
+        file: &Payload,
+        sending: Sending,
+        after: f64,
+    ) -> Report {
         let outage_at = self.secs() + after;
+        let elapsed = outage_at - sending.started_at;
         self.outage(after, RESUME_OUTAGE_S);
         let report = self
             .report(
                 scenario,
                 file,
                 sending,
-                json!({"outage_after_s": after, "outage_s": RESUME_OUTAGE_S}),
+                json!({"outage_after_s": elapsed, "outage_s": RESUME_OUTAGE_S}),
             )
             .await;
         report.assert_interrupted_keeping_at_most_a_resumable_partial();
@@ -1103,15 +1113,36 @@ async fn wan_after_expiry_the_resend_is_whole() {
     let _tunnel = TunnelOnlyReconnect::on();
     let pair = ShapedPair::new(resume_spec()).await;
     let file = payload(&pair, "resume-expiry", RESUME_MIB);
+    // A fixed delay can interrupt both concurrent chunks before either
+    // arrives. Expiry requires an actual partial on the receiving Host.
+    let sending = pair.send(&file);
+    tokio::time::timeout(Duration::from_secs(120), async {
+        while progress(
+            &pair.pair.windows,
+            &sending.item_id,
+            pair.started,
+            sending.started_at,
+        )
+        .last_bytes
+            == 0
+        {
+            assert!(
+                !sending.handle.is_finished(),
+                "send ended without a partial"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the receiver made progress before the outage");
     let first = pair
-        .interrupted_send("resume_expiry_first", &file, 12.0)
+        .interrupt("resume_expiry_first", &file, sending, 0.0)
         .await;
     assert_eq!(first.kept, 1);
-    crate::transfer::age_resumable_partials(
+    crate::transfer::expire_resumable_partials_after(
         &pair.pair.windows.runtime,
         Duration::from_secs(31 * 60),
     );
-    crate::transfer::expire_resumable_partials(&pair.pair.windows.runtime);
     assert_eq!(pair.windows_kept(), 0);
     assert_eq!(part_files(&pair.pair.root.join(pair.pair.windows.name)), 0);
     let (whole, carried) = pair.send_measured("resume_expiry_whole", &file).await;

@@ -99,10 +99,11 @@ pub(crate) fn kept_resumable_partials(state: &AppState) -> usize {
     resume::kept_count(state)
 }
 
-/// Tests: makes this Host's kept partials `by` older.
+/// Test expiry against a future clock. Subtracting a TTL from a Windows
+/// Instant can underflow on a machine that just booted.
 #[cfg(test)]
-pub(crate) fn age_resumable_partials(state: &AppState, by: Duration) {
-    resume::age_all(state, by)
+pub(crate) fn expire_resumable_partials_after(state: &AppState, by: Duration) {
+    resume::expire_at(state, Instant::now() + by)
 }
 
 /// Deletes partial files kept for a resend past `resume::RESUMABLE_PARTIAL_TTL`.
@@ -2040,9 +2041,8 @@ async fn send_chunk_with_retry(
         }
 
         let attempt_started_at = Instant::now();
-        // Cancel, Burn and a lost session end an upload already under way:
-        // dropping the request closes its connection, so no more of the
-        // chunk leaves this device and the receiver never gets a whole body.
+        // Dropping the request stops further writes. Bytes already queued
+        // by the transport cannot be recalled.
         let result = tokio::select! {
             biased;
             () = cancel_token.cancelled() => {
@@ -2162,6 +2162,28 @@ async fn send_chunk_once(
     }
 }
 
+fn chunk_body(request: reqwest::RequestBuilder, payload: Vec<u8>) -> reqwest::RequestBuilder {
+    #[cfg(not(windows))]
+    return request.body(payload);
+
+    #[cfg(windows)]
+    {
+        // Winsock can queue an entire multi-MiB write before a slow peer
+        // reads it. Bound each write so dropping an in-flight request can
+        // still stop the rest of the body. Preserve the exact wire length.
+        let mut remaining = Bytes::from(payload);
+        let len = remaining.len();
+        let parts = std::iter::from_fn(move || {
+            let n = remaining.len().min(64 * 1024);
+            (n != 0).then(|| Ok::<_, std::io::Error>(remaining.split_to(n)))
+        });
+        let stream = futures_util::stream::iter(parts);
+        request
+            .header(reqwest::header::CONTENT_LENGTH, len)
+            .body(reqwest::Body::wrap_stream(stream))
+    }
+}
+
 async fn send_binary_chunk_once(
     client: &reqwest::Client,
     base_url: &str,
@@ -2218,12 +2240,12 @@ async fn send_binary_chunk_once(
         request_body_size,
         ChunkProtocol::BinaryV1,
     );
-    let response = client
+    let request = client
         .post(&chunk_url)
         .timeout(CHUNK_REQUEST_TIMEOUT)
         .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
-        .header(CHUNK_PROTOCOL_HEADER, CHUNK_PROTOCOL_BINARY_V1)
-        .body(request_body)
+        .header(CHUNK_PROTOCOL_HEADER, CHUNK_PROTOCOL_BINARY_V1);
+    let response = chunk_body(request, request_body)
         .send()
         .await
         .map_err(chunk_failure_from_reqwest)?;
@@ -2278,11 +2300,11 @@ async fn send_json_chunk_once(
         request_body_size,
         ChunkProtocol::JsonV1,
     );
-    let response = client
+    let request = client
         .post(&chunk_url)
         .timeout(CHUNK_REQUEST_TIMEOUT)
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .body(request_body)
+        .header(reqwest::header::CONTENT_TYPE, "application/json");
+    let response = chunk_body(request, request_body)
         .send()
         .await
         .map_err(chunk_failure_from_reqwest)?;
@@ -8374,6 +8396,11 @@ mod join_authentication {
     /// the connection closes before the rest of the chunk is sent.
     #[tokio::test]
     async fn cancelling_ends_a_chunk_upload_already_in_flight() {
+        check_in_flight_cancel(ChunkProtocol::BinaryV1).await;
+        check_in_flight_cancel(ChunkProtocol::JsonV1).await;
+    }
+
+    async fn check_in_flight_cancel(protocol: ChunkProtocol) {
         use tokio::io::AsyncReadExt;
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
             .await
@@ -8385,10 +8412,13 @@ mod join_authentication {
         // take back) and reports how much arrived in all.
         let cancel = CancellationToken::new();
         let seen_by_receiver = cancel.clone();
+        let (started, first_read) = oneshot::channel();
         let receiver = tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut buf = vec![0u8; 16 * 1024];
-            let mut received = 0usize;
+            let mut received = socket.read(&mut buf).await.unwrap();
+            assert!(received > 0);
+            started.send(()).unwrap();
             loop {
                 match socket.read(&mut buf).await {
                     Ok(0) | Err(_) => return received,
@@ -8403,6 +8433,7 @@ mod join_authentication {
         let body = vec![7u8; DEFAULT_CHUNK_SIZE_BYTES as usize];
         let cancelling = cancel.clone();
         let cancelled_at = tokio::spawn(async move {
+            let _ = tokio::time::timeout(Duration::from_secs(5), first_read).await;
             tokio::time::sleep(Duration::from_millis(400)).await;
             cancelling.cancel();
             Instant::now()
@@ -8419,7 +8450,7 @@ mod join_authentication {
             &[0u8; 12],
             &body,
             &cancel,
-            ChunkProtocol::BinaryV1,
+            protocol,
         )
         .await;
         let returned_at = Instant::now();
@@ -8433,7 +8464,7 @@ mod join_authentication {
             .expect("the connection closes once the sender cancels")
             .unwrap();
         assert!(
-            received < body.len(),
+            received > 0 && received < body.len(),
             "the rest of the chunk was never sent ({received} of {} bytes)",
             body.len()
         );
@@ -8877,8 +8908,7 @@ mod join_authentication {
         let pair = ResumePair::new("resume-expired").await;
         let content = resume_content(10);
         pair.interrupted_after(&content, 3, false).await;
-        resume::age_all(&pair.receiver.state, resume::RESUMABLE_PARTIAL_TTL);
-        expire_resumable_partials(&pair.receiver.state);
+        expire_resumable_partials_after(&pair.receiver.state, resume::RESUMABLE_PARTIAL_TTL);
         assert!(pair.parts().is_empty());
         let (probe, _, held) = pair.resend_by_hand(&content).await;
         assert!(held.is_empty(), "nothing offered after expiry");
@@ -8900,8 +8930,7 @@ mod join_authentication {
         pair.send(&second).await.expect("completes");
         assert_eq!(pair.copies(&second), 1);
         assert_eq!(resume::kept_count(&pair.receiver.state), 1, "not adopted");
-        resume::age_all(&pair.receiver.state, resume::RESUMABLE_PARTIAL_TTL);
-        expire_resumable_partials(&pair.receiver.state);
+        expire_resumable_partials_after(&pair.receiver.state, resume::RESUMABLE_PARTIAL_TTL);
         assert_eq!(resume::kept_count(&pair.receiver.state), 0);
         assert!(pair.parts().is_empty());
     }

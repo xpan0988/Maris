@@ -2911,6 +2911,13 @@ pub(crate) fn save_native_agent_conflict(
     paths: &AppPaths,
     record: &StoredNativeAgentConflict,
 ) -> AppResult<()> {
+    // Match create_private_tree_root: on Windows the base is canonical
+    // (including its verbatim prefix), then the private namespace is joined.
+    // Never resolve the namespace itself through a junction.
+    #[cfg(windows)]
+    let base = fs::canonicalize(&paths.app_data_dir)?;
+    #[cfg(not(windows))]
+    let base = &paths.app_data_dir;
     if record.movement_id.trim().is_empty()
         || record.movement_id.len() > 256
         || record.task_id.trim().is_empty()
@@ -2920,9 +2927,9 @@ pub(crate) fn save_native_agent_conflict(
             .result_digest
             .bytes()
             .all(|value| value.is_ascii_hexdigit())
-        || !record
-            .retained_tree
-            .starts_with(paths.app_data_dir.join("native-agent-conflicts"))
+        || record.retained_tree.file_name() != Some("tree".as_ref())
+        || record.retained_tree.parent().and_then(Path::parent)
+            != Some(base.join("native-agent-conflicts").as_path())
     {
         return Err(AppError::InvalidInput(
             "Native Agent conflict recovery record is invalid.".into(),

@@ -330,50 +330,47 @@ fn background_session_continuation_is_unavailable_on_windows() {
 }
 
 #[test]
-fn no_bridge_peer_learns_of_it_or_can_invoke_it() {
+fn claude_conversation_advertises_its_exact_protocols_without_starting_a_turn() {
     let fixture = FixtureV1::new("complete");
-    assert!(fixture.service().native_capability_facts().is_empty());
-    assert!(fixture.adapter().supported_protocols().is_empty());
+    let facts = fixture.service().native_capability_facts();
+    assert_eq!(facts.len(), 1);
+    assert_eq!(facts[0].capability_id, CLAUDE_CODE_CONVERSATION_ID);
+    assert!(facts[0].available);
+    assert_eq!(facts[0].supported_protocols, CONVERSATION_INVOKE_PROTOCOLS);
+    assert!(fixture.runs().is_empty());
 }
 
-/// Even when Claude Code is available here, a peer is told of Codex only.
 #[test]
-fn a_peer_sees_codex_only_when_claude_code_is_available_locally() {
+fn a_peer_needs_a_claude_conversation_fact_in_addition_to_codex() {
     let fixture = FixtureV1::new("complete");
-    let claude = fixture.adapter();
-    assert_eq!(
-        claude.availability_report().state,
-        NativeAgentCapabilityStateV1::Available
-    );
     let codex = Arc::new(crate::native_agent::capability::codex::CodexNativeAdapterV1::default());
-    let service =
-        NativeAgentServiceV1::with_paths_and_adapters(fixture.paths(), vec![codex, claude.clone()])
-            .unwrap();
-    let facts = service.native_capability_facts();
-    let described: Vec<_> = facts
+    let service = NativeAgentServiceV1::with_paths_and_adapters(
+        fixture.paths(),
+        vec![codex, fixture.adapter()],
+    )
+    .unwrap();
+    let mut peer = crate::peer_capabilities::PeerCapabilityProjection {
+        schema_version: crate::peer_capabilities::PEER_CAPABILITY_SCHEMA.into(),
+        peer_session_id: "peer".into(),
+        observed_at: 1,
+        capabilities: service.native_capability_facts(),
+    };
+    let seen = crate::native_agent::remote_native_capabilities(&peer);
+    assert_eq!(seen.len(), 2);
+    assert!(seen
         .iter()
-        .map(|fact| serde_json::to_value(fact).unwrap())
-        .collect();
-    assert_eq!(facts.len(), 1, "{described:?}");
-    assert!(
-        described
-            .iter()
-            .all(|fact| !fact.to_string().contains("claude")),
-        "{described:?}"
-    );
-    let seen = crate::native_agent::remote_native_capabilities(
-        &crate::peer_capabilities::PeerCapabilityProjection {
-            schema_version: crate::peer_capabilities::PEER_CAPABILITY_SCHEMA.into(),
-            peer_session_id: "peer".into(),
-            observed_at: 1,
-            capabilities: facts,
-        },
-    );
+        .any(|cap| cap.agent_id == CLAUDE_CODE_CONVERSATION_ID
+            && cap.state == NativeAgentCapabilityStateV1::Available));
+
+    // Pastey 2.0 advertises Codex without a remote Claude conversation.
+    peer.capabilities
+        .retain(|fact| fact.capability_id == "agent.coding.codex");
+    let legacy = crate::native_agent::remote_native_capabilities(&peer);
+    assert_eq!(legacy.len(), 1);
+    assert_eq!(legacy[0].agent_id, "agent.coding.codex");
     assert_eq!(
-        seen.iter()
-            .map(|capability| capability.agent_id.as_str())
-            .collect::<Vec<_>>(),
-        ["agent.coding.codex"]
+        peer.native_agent_state(CLAUDE_CODE_CONVERSATION_ID, &CONVERSATION_INVOKE_PROTOCOLS),
+        NativeAgentCapabilityStateV1::Unavailable
     );
 }
 

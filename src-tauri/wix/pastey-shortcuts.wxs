@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <!-- The shipped 2.0.0 MSI skips RemoveShortcuts during a major upgrade.
+         Read its registered location before RemoveExistingProducts so
+         custom install locations work without consulting NSIS registry keys. -->
+    <Property Id="PASTEY_INSTALL_FOLDER">
+      <RegistrySearch Id="FindPasteyInstallFolder" Root="HKLM" Win64="yes"
+                      Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\{DA7973D3-800B-46EE-A7D3-460F57108EF4}"
+                      Name="InstallLocation" Type="directory" />
+    </Property>
+    <DirectoryRef Id="ProgramMenuFolder">
+      <Directory Id="PasteyProgramsFolder" Name="pastey" />
+    </DirectoryRef>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="RemovePastey200Shortcuts" Guid="*" Win64="yes">
+        <!-- Only the official Pastey 2.0.0 x64 product, never a fresh install. -->
+        <Condition>NOT Installed AND WIX_UPGRADE_DETECTED ~= "{DA7973D3-800B-46EE-A7D3-460F57108EF4}"</Condition>
+        <RegistryValue Root="HKLM" Key="Software\localfirst\Maris" Name="Pastey200Shortcuts"
+                       Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFile Id="PasteyDesktopLink" Directory="DesktopFolder" Name="pastey.lnk" On="install" />
+        <RemoveFile Id="PasteyMenuLink" Directory="PasteyProgramsFolder" Name="pastey.lnk" On="install" />
+        <RemoveFolder Id="PasteyMenuFolder" Directory="PasteyProgramsFolder" On="install" />
+        <RemoveFile Id="PasteyUninstallLink" Property="PASTEY_INSTALL_FOLDER" Name="Uninstall pastey.lnk" On="install" />
+        <RemoveFolder Id="PasteyEmptyFolder" Property="PASTEY_INSTALL_FOLDER" On="install" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

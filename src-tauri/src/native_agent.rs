@@ -9108,6 +9108,32 @@ mod tests {
         use super::*;
         include!("native_agent_pair_harness.rs");
     }
+
+    // Windows cannot execute an extensionless shebang script. Keep the same
+    // test protocol and ledgers, launching through Git for Windows's shell.
+    #[cfg(windows)]
+    fn windows_shell_fixture(script: &Path) -> PathBuf {
+        let git = PathBuf::from(std::env::var_os("ProgramFiles").unwrap()).join("Git");
+        let shell = git.join("bin/sh.exe");
+        assert!(
+            shell.is_file(),
+            "Install Git for Windows to run the shell fixtures"
+        );
+        // MSYS reports PPID 1 to the first shell launched by cmd. Keep a
+        // shell parent so the fixtures' kill -0 checks can observe it.
+        fs::write(script.with_extension("sh"), "sh \"$@\"\nexit $?\n").unwrap();
+        let launcher = script.with_extension("cmd");
+        fs::write(
+            &launcher,
+            format!(
+                "@echo off\r\nset \"PATH={}\\usr\\bin;%PATH%\"\r\n\"{}\" \"%~dpn0.sh\" \"%~dpn0\" %*\r\n",
+                git.display(),
+                shell.display()
+            ),
+        )
+        .unwrap();
+        launcher
+    }
     #[cfg(unix)]
     mod resource_occupancy;
 
@@ -9181,6 +9207,8 @@ done
             permissions.set_mode(0o700);
             fs::set_permissions(&agent, permissions).unwrap();
         }
+        #[cfg(windows)]
+        let agent = windows_shell_fixture(&agent);
         (root, workspace, agent)
     }
 
@@ -9273,6 +9301,8 @@ done
         .replace("{ACK}", SCRIPTED_ACK)
         .replace("{COMPLETED}", SCRIPTED_COMPLETED);
         fs::write(&agent, script).unwrap();
+        #[cfg(windows)]
+        let agent = windows_shell_fixture(&agent);
         #[cfg(unix)]
         {
             let mut permissions = fs::metadata(&agent).unwrap().permissions();
@@ -10253,6 +10283,8 @@ done
 "#
         .replace("{ROOT}", root.to_str().unwrap());
         fs::write(&agent, script).unwrap();
+        #[cfg(windows)]
+        let agent = windows_shell_fixture(&agent);
         #[cfg(unix)]
         {
             let mut permissions = fs::metadata(&agent).unwrap().permissions();
@@ -15180,7 +15212,13 @@ done
             .unwrap()
             .expect("durable conflict receipt");
         assert_eq!(stored.retained_tree, retained);
-        assert!(retained.starts_with(paths.app_data_dir.join("native-agent-conflicts")));
+        assert!(retained
+            .canonicalize()
+            .unwrap()
+            .starts_with(conflict_root(&paths).canonicalize().unwrap()));
+        let mut outside = stored;
+        outside.retained_tree = returned.join("tree");
+        assert!(crate::storage::save_native_agent_conflict(&paths, &outside).is_err());
         fs::remove_dir_all(&returned).unwrap();
         assert_eq!(
             fs::read(retained.join("result.txt")).unwrap(),

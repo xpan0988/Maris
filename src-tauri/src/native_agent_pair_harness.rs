@@ -63,7 +63,8 @@ while IFS= read -r line; do
         echo '{{"method":"turn/completed","params":{{"threadId":"native-thread","turn":{{"id":"native-turn","items":[],"status":"failed","error":{{"message":"fixture failure"}}}}}}}}'
       else
         echo agent-result > "$PWD/result.txt"
-        if [ -f '{}/unrepresentable-turn' ]; then touch "$PWD/result.sh"; chmod +x "$PWD/result.sh"; fi
+        # Empty directories cannot be represented on either platform.
+        if [ -f '{}/unrepresentable-turn' ]; then mkdir "$PWD/empty"; fi
         echo done >> '{}/turn-completions'
         echo '{{"method":"turn/completed","params":{{"threadId":"native-thread","turn":{{"id":"native-turn","items":[],"status":"completed","error":null}}}}}}'
       fi
@@ -81,6 +82,8 @@ done
             permissions.set_mode(0o700);
             fs::set_permissions(&agent, permissions).unwrap();
         }
+        #[cfg(windows)]
+        let agent = windows_shell_fixture(&agent);
         let requester_paths = durable_paths(&root.join("requester"));
         let executor_paths = durable_paths(&root.join("executor"));
         assert_ne!(requester_paths.db_path, executor_paths.db_path);

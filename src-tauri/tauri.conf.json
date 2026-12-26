@@ -41,7 +41,9 @@
     ],
     "windows": {
       "wix": {
-        "upgradeCode": "631b48a7-fbc4-52c4-9c0f-c45790993090"
+        "upgradeCode": "631b48a7-fbc4-52c4-9c0f-c45790993090",
+        "fragmentPaths": ["wix/pastey-shortcuts.wxs"],
+        "componentRefs": ["RemovePastey200Shortcuts"]
       }
     }
   }

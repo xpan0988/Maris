@@ -62,7 +62,7 @@ test("SemVer rejects malformed and leading-zero versions", () => {
 test("all packaged version surfaces retain the exact beta version", () => {
   const version = "2.0.0-beta.1";
   assert.match(updateCargoTomlPackageVersion(read("src-tauri/Cargo.toml"), version), /^version = "2\.0\.0-beta\.1"$/m);
-  assert.match(updateCargoLockPackageVersion(read("src-tauri/Cargo.lock"), "pastey", version), /\[\[package\]\]\nname = "pastey"\nversion = "2\.0\.0-beta\.1"/);
+  assert.match(updateCargoLockPackageVersion(read("src-tauri/Cargo.lock"), "pastey", version), /\[\[package\]\]\r?\nname = "pastey"\r?\nversion = "2\.0\.0-beta\.1"/);
   assert.equal(JSON.parse(updatePackageJsonVersion(read("package.json"), version)).version, version);
   const lock = JSON.parse(updatePackageLockVersion(read("package-lock.json"), version));
   assert.equal(lock.version, version);
@@ -246,7 +246,7 @@ test("prerelease allows just DMG and NSIS, rejects stale assets and partial Linu
 });
 
 test("only the dependent publish job can create a release after asset verification", () => {
-  const [build, publish] = read(".github/workflows/release.yml").split("\n  publish:\n");
+  const [build, publish] = read(".github/workflows/release.yml").split(/\r?\n  publish:\r?\n/);
   assert.match(build, /os: macos-26\b/);
   assert.match(build, /contents: read/);
   assert.doesNotMatch(build, /contents: write|gh release create|action-gh-release/);
