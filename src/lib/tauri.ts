@@ -218,6 +218,10 @@ export function startNativeClaudeCodeTask(workspace: string, task: string, newCo
   return invoke("start_native_claude_code_task", { workspace, task, newConversation, options, conversationId });
 }
 
+export function startNativeDshTask(workspace: string, task: string, newConversation = true, options: NativeSessionOptions | null = null, conversationId: string | null = null): Promise<NativeAgentTaskStatus> {
+  return invoke("start_native_dsh_task", { workspace, task, newConversation, options, conversationId });
+}
+
 /** Runs Claude Code in a folder another Bridge Host shares with this
  * device, named by its reference (`SharedWorkspace.scopeRef`): continuing
  * this device's Claude Code conversation there (`resume`), or beginning one.
@@ -227,6 +231,12 @@ export function startRemoteNativeClaudeCodeTask(
   roomId: string, peerSessionId: string, targetHostRef: string, scopeRef: string, task: string, resume: boolean, options: NativeSessionOptions | null = null, conversationId: string | null = null,
 ): Promise<NativeAgentTaskStatus> {
   return invoke("start_remote_native_claude_code_task", { roomId, peerSessionId, targetHostRef, scopeRef, task, resume, options, conversationId });
+}
+
+export function startRemoteNativeDshTask(
+  roomId: string, peerSessionId: string, targetHostRef: string, scopeRef: string, task: string, resume: boolean, options: NativeSessionOptions | null = null, conversationId: string | null = null,
+): Promise<NativeAgentTaskStatus> {
+  return invoke("start_remote_native_dsh_task", { roomId, peerSessionId, targetHostRef, scopeRef, task, resume, options, conversationId });
 }
 
 /** A native Agent's own model and reasoning effort, chosen explicitly by the
@@ -832,11 +842,11 @@ export function removeFullAccessFolder(grantId: string, workspace: string): Prom
 /** Native session discovery (read only). Rust owns every rule: live state
  * comes only from a live source, history only explains how a stopped
  * session ended, and an agent's own words are claims, not proof. */
-export type NativeSessionProvider = "claude_code" | "codex";
+export type NativeSessionProvider = "claude_code" | "codex" | "dsh";
 export type EvidenceBasis = "fact" | "inference" | "unknown";
 export type NativeSessionLiveState = "running" | "attached" | "not_running" | "unknown";
-export type NativeSessionLastTurn = "completed" | "interrupted" | "failed" | "in_progress" | "none" | "unreadable";
-export type NativeSessionStatus = "running" | "idle" | "completed" | "interrupted" | "failed" | "unknown";
+export type NativeSessionLastTurn = "quota_exhausted" | "completed" | "interrupted" | "failed" | "in_progress" | "none" | "unreadable";
+export type NativeSessionStatus = "quota_exhausted" | "running" | "idle" | "completed" | "interrupted" | "failed" | "unknown";
 export type NativeSessionResumeVerdict = "safe" | "unsafe" | "unknown";
 
 /** A native Agent's model configuration, read only, as the Agent itself
@@ -924,7 +934,7 @@ export interface RemoteNativeSession {
   live: { state: NativeSessionLiveState; source: string; observedAtMs: number; detail: string | null };
   /** `marker`: the provider's id of the last entry. Continuing requires the
    * session to still end with it. */
-  lastTurn: { outcome: NativeSessionLastTurn; atMs: number | null; source: string; marker?: string | null };
+  lastTurn: { outcome: NativeSessionLastTurn; resetAtMs?: number | null; atMs: number | null; source: string; marker?: string | null };
   status: NativeSessionStatus;
   statusBasis: EvidenceBasis;
   resume: { verdict: NativeSessionResumeVerdict; reasons: string[] };

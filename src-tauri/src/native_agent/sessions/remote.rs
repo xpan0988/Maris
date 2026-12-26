@@ -185,6 +185,8 @@ pub(crate) struct RemoteLiveV1 {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct RemoteLastTurnV1 {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) reset_at_ms: Option<u64>,
     pub(crate) outcome: LastTurnV1,
     pub(crate) at_ms: Option<u64>,
     pub(crate) source: String,
@@ -357,7 +359,11 @@ pub(crate) fn task_session_answer(
     local_host_ref: &str,
     session: Option<RemoteTaskSessionV1>,
 ) -> RemoteSessionResponseV1 {
-    let outcome = if session.is_some() { RemoteSessionOutcomeV1::Ok } else { RemoteSessionOutcomeV1::NotFound };
+    let outcome = if session.is_some() {
+        RemoteSessionOutcomeV1::Ok
+    } else {
+        RemoteSessionOutcomeV1::NotFound
+    };
     let mut answer = response(query, local_host_ref, outcome, &[]);
     answer.task_session = session;
     answer
@@ -370,6 +376,10 @@ fn invalid<T>(message: &str) -> AppResult<T> {
 fn bounded(text: &str, limit: usize) -> bool {
     text.chars().count() <= limit && !text.chars().any(|c| c.is_control() && c != '\n')
 }
+
+// Old readers reject a third provider and unknown request fields. Negotiate
+// the wider reply in the opaque, echoed id. This grants no access.
+pub(crate) const DSH_REQUEST_PREFIX: &str = "dsh1-";
 
 fn valid_request_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
@@ -393,7 +403,9 @@ fn valid_config(
 }
 
 fn valid_provider(provider: &str) -> bool {
-    provider == PROVIDER_CLAUDE_CODE || provider == PROVIDER_CODEX
+    provider == PROVIDER_CLAUDE_CODE
+        || provider == PROVIDER_CODEX
+        || provider == super::PROVIDER_DSH
 }
 
 fn valid_session_id(id: &str) -> bool {
@@ -455,8 +467,9 @@ pub(crate) fn validate_query(query: &RemoteSessionQueryV1) -> AppResult<()> {
         return invalid("Invalid native session query.");
     }
     if task_session
-        && (query.task_id.as_deref().is_none_or(|task| task.is_empty() || task.len() > 128 || task.chars().any(char::is_control))
-            || query.provider.is_some()
+        && (query.task_id.as_deref().is_none_or(|task| {
+            task.is_empty() || task.len() > 128 || task.chars().any(char::is_control)
+        }) || query.provider.is_some()
             || query.session_id.is_some()
             || query.scope_ref.is_some()
             || query.text.is_some())
@@ -465,26 +478,48 @@ pub(crate) fn validate_query(query: &RemoteSessionQueryV1) -> AppResult<()> {
     }
     if relaying {
         let arguments = query.arguments.as_ref().expect("checked");
-        if !query.tool.as_deref().is_some_and(|tool| crate::sources::TOOLS.contains(&tool))
-            || query.task_id.as_deref().is_none_or(|task| task.is_empty() || task.len() > 128 || task.chars().any(char::is_control))
+        if !query
+            .tool
+            .as_deref()
+            .is_some_and(|tool| crate::sources::TOOLS.contains(&tool))
+            || query.task_id.as_deref().is_none_or(|task| {
+                task.is_empty() || task.len() > 128 || task.chars().any(char::is_control)
+            })
             || query.provider.is_some()
             || query.session_id.is_some()
             || query.scope_ref.is_some()
-            || arguments.source.as_deref().is_some_and(|source| source.len() > 8)
-            || arguments.part.as_deref().is_some_and(|part| part.len() > 16)
-            || arguments.query.as_deref().is_some_and(|text| !bounded(text, MAX_QUERY_TEXT))
+            || arguments
+                .source
+                .as_deref()
+                .is_some_and(|source| source.len() > 8)
+            || arguments
+                .part
+                .as_deref()
+                .is_some_and(|part| part.len() > 16)
+            || arguments
+                .query
+                .as_deref()
+                .is_some_and(|text| !bounded(text, MAX_QUERY_TEXT))
         {
             return invalid("A relayed read names one tool and its task.");
         }
     }
     if reading {
         let arguments = query.arguments.as_ref().expect("checked");
-        if !matches!(query.tool.as_deref(), Some("outline" | "read" | "search" | "changes"))
-            || query.provider.is_none()
+        if !matches!(
+            query.tool.as_deref(),
+            Some("outline" | "read" | "search" | "changes")
+        ) || query.provider.is_none()
             || query.session_id.is_none()
             || query.scope_ref.is_none()
-            || arguments.source.as_deref().is_some_and(|source| source.len() > 8)
-            || arguments.part.as_deref().is_some_and(|part| part.len() > 16)
+            || arguments
+                .source
+                .as_deref()
+                .is_some_and(|source| source.len() > 8)
+            || arguments
+                .part
+                .as_deref()
+                .is_some_and(|part| part.len() > 16)
             || arguments
                 .query
                 .as_deref()
@@ -559,12 +594,15 @@ pub(crate) fn validate_response(response: &RemoteSessionResponseV1) -> AppResult
             .text
             .as_deref()
             .is_some_and(|text| text.len() > crate::sources::MAX_ANSWER_BYTES)
-        || response.task_session.as_ref().is_some_and(|session| !session.is_valid())
+        || response
+            .task_session
+            .as_ref()
+            .is_some_and(|session| !session.is_valid())
     {
         return invalid("Invalid native session answer.");
     }
     if let Some(discovery) = &response.discovery {
-        if discovery.sessions.len() > MAX_REMOTE_SESSIONS || discovery.providers.len() > 2 {
+        if discovery.sessions.len() > MAX_REMOTE_SESSIONS || discovery.providers.len() > 3 {
             return invalid("Invalid native session answer.");
         }
         for provider in &discovery.providers {
@@ -585,9 +623,12 @@ pub(crate) fn validate_response(response: &RemoteSessionResponseV1) -> AppResult
         discovery.sessions.iter().try_for_each(validate_session)?;
     }
     if let Some(models) = &response.models {
-        if models.len() > 2
+        if models.len() > 3
             || models.iter().any(|catalog| !catalog.is_valid())
-            || (models.len() == 2 && models[0].agent == models[1].agent)
+            || models
+                .iter()
+                .enumerate()
+                .any(|(i, m)| models[..i].iter().any(|prior| prior.agent == m.agent))
         {
             return invalid("Invalid native model list.");
         }
@@ -674,6 +715,17 @@ fn scope_for<'a>(
         .find(|scope| scope.workspace == Path::new(workspace))
 }
 
+fn compatible_session(mut row: RemoteSessionV1, modern: bool) -> RemoteSessionV1 {
+    if !modern && row.last_turn.outcome == LastTurnV1::QuotaExhausted {
+        row.last_turn.outcome = LastTurnV1::Failed;
+        row.last_turn.reset_at_ms = None;
+        if row.status == SessionStatusV1::QuotaExhausted {
+            row.status = SessionStatusV1::Failed;
+        }
+    }
+    row
+}
+
 fn remote_session(session: &NativeSessionV1, scope: &SessionReadScopeV1) -> RemoteSessionV1 {
     RemoteSessionV1 {
         provider: session.provider.into(),
@@ -697,6 +749,7 @@ fn remote_session(session: &NativeSessionV1, scope: &SessionReadScopeV1) -> Remo
             detail: session.live.detail.as_deref().map(safe),
         },
         last_turn: RemoteLastTurnV1 {
+            reset_at_ms: session.last_turn.reset_at_ms,
             outcome: session.last_turn.outcome,
             at_ms: session.last_turn.at_ms,
             source: safe(&session.last_turn.source),
@@ -881,6 +934,8 @@ pub(crate) fn answer(
     codex: &CodexSessionSourceV1,
     local_host_ref: &str,
 ) -> RemoteSessionResponseV1 {
+    let include_dsh = query.request_id.starts_with(DSH_REQUEST_PREFIX)
+        || query.provider.as_deref() == Some(super::PROVIDER_DSH);
     if scopes.is_empty() {
         return response(
             query,
@@ -910,11 +965,12 @@ pub(crate) fn answer(
             );
         }
         let mut answer = response(query, local_host_ref, RemoteSessionOutcomeV1::Ok, scopes);
-        let catalogs = crate::native_agent::model_catalog::read(
+        let catalogs = crate::native_agent::model_catalog::read_for_client(
             claude,
             codex,
             query.provider.as_deref(),
             query.refresh == Some(true),
+            include_dsh,
         );
         answer.models = Some(fit_models(
             catalogs
@@ -927,10 +983,18 @@ pub(crate) fn answer(
     if query.operation == RemoteSessionOperationV1::Read {
         return read_source(query, scopes, claude, codex, local_host_ref);
     }
-    if matches!(query.operation, RemoteSessionOperationV1::Relay | RemoteSessionOperationV1::TaskSession) {
+    if matches!(
+        query.operation,
+        RemoteSessionOperationV1::Relay | RemoteSessionOperationV1::TaskSession
+    ) {
         // Answered from this device's own records of the asking device's
         // runs (`relay_answer`, `task_session_answer`), never here.
-        return response(query, local_host_ref, RemoteSessionOutcomeV1::NotAuthorized, scopes);
+        return response(
+            query,
+            local_host_ref,
+            RemoteSessionOutcomeV1::NotAuthorized,
+            scopes,
+        );
     }
     let selected: Vec<SessionReadScopeV1> = scopes
         .iter()
@@ -964,13 +1028,15 @@ pub(crate) fn answer(
                 text: query.text.clone(),
                 active_within_secs: query.active_within_secs,
             };
-            let discovery = super::discover(claude, codex, &workspaces, &local);
+            let discovery =
+                super::discover_for_client(claude, codex, &workspaces, &local, include_dsh);
             let mut sessions: Vec<RemoteSessionV1> = discovery
                 .sessions
                 .iter()
                 .filter_map(|session| {
-                    scope_for(&selected, &session.workspace)
-                        .map(|scope| remote_session(session, scope))
+                    scope_for(&selected, &session.workspace).map(|scope| {
+                        compatible_session(remote_session(session, scope), include_dsh)
+                    })
                 })
                 .collect();
             let mut truncated = sessions.len() > MAX_REMOTE_SESSIONS;
@@ -1004,7 +1070,11 @@ pub(crate) fn answer(
             let session_id = query.session_id.as_deref().unwrap_or_default();
             match super::inspect(claude, codex, &workspaces, provider, session_id) {
                 Ok(snapshot) => match scope_for(&selected, &snapshot.session.workspace) {
-                    Some(scope) => answer.snapshot = Some(remote_snapshot(&snapshot, scope)),
+                    Some(scope) => {
+                        let mut view = remote_snapshot(&snapshot, scope);
+                        view.session = compatible_session(view.session, include_dsh);
+                        answer.snapshot = Some(view);
+                    }
                     None => answer.outcome = RemoteSessionOutcomeV1::NotFound,
                 },
                 Err(_) => answer.outcome = RemoteSessionOutcomeV1::NotFound,
@@ -1024,11 +1094,17 @@ fn read_source(
     codex: &CodexSessionSourceV1,
     local_host_ref: &str,
 ) -> RemoteSessionResponseV1 {
-    let Some(scope) = scopes
-        .iter()
-        .find(|scope| Some(&scope.scope_ref) == query.scope_ref.as_ref() && scope.read_sessions && scope.agent_reads)
-    else {
-        return response(query, local_host_ref, RemoteSessionOutcomeV1::NotAuthorized, scopes);
+    let Some(scope) = scopes.iter().find(|scope| {
+        Some(&scope.scope_ref) == query.scope_ref.as_ref()
+            && scope.read_sessions
+            && scope.agent_reads
+    }) else {
+        return response(
+            query,
+            local_host_ref,
+            RemoteSessionOutcomeV1::NotAuthorized,
+            scopes,
+        );
     };
     let mut answer = response(query, local_host_ref, RemoteSessionOutcomeV1::Ok, scopes);
     let provider = query.provider.as_deref().unwrap_or_default();
@@ -1114,11 +1190,19 @@ pub(crate) fn begin_answer(bridge_id: &str) -> Option<InFlightGuardV1> {
 
 /// The answer to a `Relay`: `text` when this device answered it, or not
 /// authorised when the task is not one it sent there.
-pub(crate) fn relay_answer(query: &RemoteSessionQueryV1, local_host_ref: &str, text: Option<String>) -> RemoteSessionResponseV1 {
+pub(crate) fn relay_answer(
+    query: &RemoteSessionQueryV1,
+    local_host_ref: &str,
+    text: Option<String>,
+) -> RemoteSessionResponseV1 {
     let mut answer = response(
         query,
         local_host_ref,
-        if text.is_some() { RemoteSessionOutcomeV1::Ok } else { RemoteSessionOutcomeV1::NotAuthorized },
+        if text.is_some() {
+            RemoteSessionOutcomeV1::Ok
+        } else {
+            RemoteSessionOutcomeV1::NotAuthorized
+        },
         &[],
     );
     answer.text = text.map(|text| {

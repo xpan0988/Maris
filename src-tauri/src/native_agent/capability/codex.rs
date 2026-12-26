@@ -37,6 +37,7 @@ use std::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::activity::{NativeActivityV1, NativePlanStepV1, PlanStepStateV1};
 use super::{
     CapabilityAvailabilityV1, ExclusivityKeyV1, NativeCapabilityAdapterV1, NativeConversationV1,
     NativeInvocationOutcomeV1, NativeInvocationProgressV1, NativeInvocationRunV1,
@@ -46,7 +47,6 @@ use super::{
 use crate::error::{AppError, AppResult};
 use crate::native_agent::sessions::PROVIDER_CODEX as PROVIDER_CODEX_SESSIONS;
 use crate::native_agent::NativeSessionOptionsV1;
-use super::activity::{NativeActivityV1, NativePlanStepV1, PlanStepStateV1};
 use crate::native_agent::{
     invalid, native_decision_content_digest, NativeAgentCapabilityStateV1, NativeAgentServiceV1,
     NativeConversationContinuityV1, NativeDecisionContentV1, NativeDecisionKindV1,
@@ -774,7 +774,9 @@ impl NativeCapabilityAdapterV1 for CodexNativeAdapterV1 {
             .as_ref()
             .and_then(|conversation| conversation.execution.as_ref())
             .map(|profile| profile.codex.clone());
-        let tools = conversation.as_ref().and_then(|conversation| conversation.tools.clone());
+        let tools = conversation
+            .as_ref()
+            .and_then(|conversation| conversation.tools.clone());
         let (key, continuation) = match conversation {
             Some(conversation) => {
                 if conversation.continue_existing != parsed.resume {
@@ -1188,6 +1190,12 @@ impl NativeInvocationRunV1 for CodexInvocationRunV1 {
                         output: None,
                     };
                 }
+                // Sources checks the native identity of each task, including
+                // turns that reuse a live app-server without thread/resume.
+                progress.conversation_established(
+                    NativeConversationContinuityV1::Continued,
+                    OpaqueCapabilityPayloadV1::new(json!({ "threadId": session.1 })),
+                );
                 session
             }
             None => match self.open_session(progress) {
@@ -1203,8 +1211,16 @@ impl NativeInvocationRunV1 for CodexInvocationRunV1 {
             .as_ref()
             .map(|execution| execution.turn_params(&self.workspace))
             .unwrap_or_default();
-        let report = controller.run_turn_with(&thread_id, &self.prompt, None, &self.options, &execution, progress);
-        self.unresolved = (report.outcome == NativeTurnOutcomeV1::Unknown && !report.stop_requested)
+        let report = controller.run_turn_with(
+            &thread_id,
+            &self.prompt,
+            None,
+            &self.options,
+            &execution,
+            progress,
+        );
+        self.unresolved = (report.outcome == NativeTurnOutcomeV1::Unknown
+            && !report.stop_requested)
             .then(|| (thread_id.clone(), report.turn_id.clone()));
         // Windows ends a stopped turn's session (`end_after_stop`): no later
         // task may reuse it. Elsewhere the session is kept, as before.
@@ -1245,15 +1261,24 @@ impl NativeInvocationRunV1 for CodexInvocationRunV1 {
         }
     }
 
-    fn resolve_after_unknown(&mut self, progress: &dyn NativeInvocationProgressV1) -> Option<NativeInvocationOutcomeV1> {
-        let (Some((controller, _)), Some((thread_id, turn_id))) = (self.session.clone(), self.unresolved.take()) else {
+    fn resolve_after_unknown(
+        &mut self,
+        progress: &dyn NativeInvocationProgressV1,
+    ) -> Option<NativeInvocationOutcomeV1> {
+        let (Some((controller, _)), Some((thread_id, turn_id))) =
+            (self.session.clone(), self.unresolved.take())
+        else {
             self.wait_until_observation_lost();
             return None;
         };
         let report = controller.resolve_after_unknown(&thread_id, turn_id, progress)?;
         Some(match report.outcome {
             NativeTurnOutcomeV1::Completed => report.response.into_completed_outcome(),
-            kind => NativeInvocationOutcomeV1 { kind, summary: None, output: None },
+            kind => NativeInvocationOutcomeV1 {
+                kind,
+                summary: None,
+                output: None,
+            },
         })
     }
 }
@@ -1962,8 +1987,7 @@ const NOT_INSTALLED_DETAIL: &str = "Maris found no `codex` command on PATH and n
 #[cfg(windows)]
 const NOT_INSTALLED_DETAIL: &str = "Maris looked for codex.exe and codex.cmd in every folder on PATH, including the current user and system PATH, and for a desktop app with a bundled Codex, and found neither. Check that `codex --version` works in a new terminal, or run scripts/diagnose-windows-codex.ps1.";
 #[cfg(not(any(target_os = "macos", windows)))]
-const NOT_INSTALLED_DETAIL: &str =
-    "Maris found no `codex` command on PATH. Install the Codex CLI.";
+const NOT_INSTALLED_DETAIL: &str = "Maris found no `codex` command on PATH. Install the Codex CLI.";
 
 fn with_backend(
     mut report: CapabilityAvailabilityV1,
@@ -2167,7 +2191,10 @@ fn codex_activity(method: &str, message: &Value) -> Vec<NativeActivityV1> {
                     "inProgress" => PlanStepStateV1::InProgress,
                     _ => PlanStepStateV1::Pending,
                 };
-                Some(NativePlanStepV1 { text: text.to_owned(), state })
+                Some(NativePlanStepV1 {
+                    text: text.to_owned(),
+                    state,
+                })
             })
             .collect();
         return vec![NativeActivityV1::Plan(steps)];
@@ -2210,10 +2237,16 @@ fn codex_activity(method: &str, message: &Value) -> Vec<NativeActivityV1> {
         "fileChange" => (
             match paths.as_slice() {
                 [] => "Edit files".to_owned(),
-                [one] => format!("Edit {}", one.file_name().map_or_else(|| one.to_string_lossy(), |name| name.to_string_lossy())),
+                [one] => format!(
+                    "Edit {}",
+                    one.file_name()
+                        .map_or_else(|| one.to_string_lossy(), |name| name.to_string_lossy())
+                ),
                 [first, rest @ ..] => format!(
                     "Edit {} and {} more",
-                    first.file_name().map_or_else(|| first.to_string_lossy(), |name| name.to_string_lossy()),
+                    first
+                        .file_name()
+                        .map_or_else(|| first.to_string_lossy(), |name| name.to_string_lossy()),
                     rest.len()
                 ),
             },
@@ -2547,7 +2580,10 @@ impl CodexAppServerV1 {
         command.arg("app-server");
         // Maris's Source tools, for this process only (`-c mcp_servers.*`;
         // the user's config.toml is untouched).
-        for value in tools.map(|tools| tools.codex_overrides()).unwrap_or_default() {
+        for value in tools
+            .map(|tools| tools.codex_overrides())
+            .unwrap_or_default()
+        {
             command.args(["-c", &value]);
         }
         // And their shell form, for its commands.
@@ -2850,6 +2886,8 @@ impl CodexAppServerV1 {
         // Why the outcome is unknown, if it is: a fixed code for the
         // lifecycle log, never native content.
         let mut unknown_reason = "terminal_unrecognised";
+        let mut quota_reset = None;
+        let mut terminal_quota = None;
         let outcome = loop {
             let message = match self.next_observation() {
                 Ok(ObservedLineV1::Message(message)) => message,
@@ -2923,6 +2961,17 @@ impl CodexAppServerV1 {
                         }
                     }
                 }
+                (Some("account/rateLimits/updated"), None) => {
+                    quota_reset = crate::native_agent::quota::exhausted_window(
+                        &message["params"]["rateLimits"],
+                    );
+                }
+                (Some("error"), None)
+                    if names_exact_turn(&message, thread_id, &turn_id)
+                        && message["params"]["willRetry"] == false =>
+                {
+                    terminal_quota = crate::native_agent::quota::error(&message["params"]["error"]);
+                }
                 (Some("item/started"), None) => {
                     let item = message.pointer("/params/item");
                     if names_exact_turn(&message, thread_id, &turn_id)
@@ -2969,7 +3018,8 @@ impl CodexAppServerV1 {
                 // Another thread's or turn's end on this connection (Codex
                 // runs its own threads on it) is not this turn's: observing
                 // goes on until this exact turn reports its end.
-                (Some("turn/completed"), None) if !names_terminal_of(&message, thread_id, &turn_id) => {}
+                (Some("turn/completed"), None)
+                    if !names_terminal_of(&message, thread_id, &turn_id) => {}
                 (Some("turn/completed"), None) => {
                     let outcome = codex_completed_turn_outcome(&message, thread_id, &turn_id);
                     if outcome == NativeTurnOutcomeV1::Completed && !response.has_answer() {
@@ -2996,6 +3046,19 @@ impl CodexAppServerV1 {
                 }
                 _ => {}
             }
+        };
+        let outcome = match outcome {
+            NativeTurnOutcomeV1::QuotaExhausted(reset) => {
+                NativeTurnOutcomeV1::QuotaExhausted(reset.or(quota_reset))
+            }
+            NativeTurnOutcomeV1::Failed | NativeTurnOutcomeV1::Completed
+                if terminal_quota.is_some() =>
+            {
+                NativeTurnOutcomeV1::QuotaExhausted(
+                    terminal_quota.and_then(|q| q.0).or(quota_reset),
+                )
+            }
+            other => other,
         };
         if !awaiting_decisions.is_empty() {
             progress.awaiting_native_decision(false);
@@ -3037,7 +3100,11 @@ impl CodexAppServerV1 {
             let method = message.get("method").and_then(Value::as_str);
             let request_id = message.get("id").filter(|id| !id.is_null());
             if method.is_none() && request_id.and_then(Value::as_u64) == Some(TURN_START_ID) {
-                if let Some(id) = message.pointer("/result/turn/id").and_then(Value::as_str).filter(|id| !id.is_empty()) {
+                if let Some(id) = message
+                    .pointer("/result/turn/id")
+                    .and_then(Value::as_str)
+                    .filter(|id| !id.is_empty())
+                {
                     turn_id.get_or_insert_with(|| id.to_owned());
                 }
                 continue;
@@ -3048,7 +3115,9 @@ impl CodexAppServerV1 {
                 }
                 continue;
             }
-            let Some(turn) = turn_id.as_deref() else { continue };
+            let Some(turn) = turn_id.as_deref() else {
+                continue;
+            };
             if let Some(method) = method {
                 if names_exact_turn(&message, thread_id, turn) {
                     for activity in codex_activity(method, &message) {
@@ -3062,11 +3131,22 @@ impl CodexAppServerV1 {
             if method == Some("turn/completed") && names_terminal_of(&message, thread_id, turn) {
                 let outcome = codex_completed_turn_outcome(&message, thread_id, turn);
                 if outcome == NativeTurnOutcomeV1::Completed && !response.has_answer() {
-                    for item in message.pointer("/params/turn/items").and_then(Value::as_array).into_iter().flatten() {
+                    for item in message
+                        .pointer("/params/turn/items")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                    {
                         response.observe_item(Some(item));
                     }
                 }
-                return Some(CodexTurnReportV1 { outcome, response, stop_requested: false, turn_id: Some(turn.to_owned()), unknown_reason: "terminal_unrecognised" });
+                return Some(CodexTurnReportV1 {
+                    outcome,
+                    response,
+                    stop_requested: false,
+                    turn_id: Some(turn.to_owned()),
+                    unknown_reason: "terminal_unrecognised",
+                });
             }
         }
     }
@@ -3631,6 +3711,9 @@ fn codex_completed_turn_outcome(
     };
     if turn.get("id").and_then(Value::as_str) != Some(turn_id) {
         return NativeTurnOutcomeV1::Unknown;
+    }
+    if let Some(quota) = crate::native_agent::quota::codex(&message["params"]["turn"]) {
+        return NativeTurnOutcomeV1::QuotaExhausted(quota.0);
     }
     match turn.get("status").and_then(Value::as_str) {
         Some("completed") if turn.get("error").is_none_or(Value::is_null) => {
@@ -4554,48 +4637,102 @@ mod tests {
         let command = json!({"type": "commandExecution", "id": "c1", "command": "npm test", "status": "inProgress", "exitCode": null});
         assert_eq!(
             codex_activity("item/started", &item("item/started", command)),
-            vec![NativeActivityV1::Started { id: "c1".into(), label: "npm test".into(), command: true }]
+            vec![NativeActivityV1::Started {
+                id: "c1".into(),
+                label: "npm test".into(),
+                command: true
+            }]
         );
         let finished = json!({"type": "commandExecution", "id": "c1", "command": "npm test", "status": "completed", "exitCode": 1});
         assert_eq!(
             codex_activity("item/completed", &item("item/completed", finished))[1],
-            NativeActivityV1::Finished { id: "c1".into(), failed: true }
+            NativeActivityV1::Finished {
+                id: "c1".into(),
+                failed: true
+            }
         );
         let edit = json!({"type": "fileChange", "id": "f1", "status": "completed", "changes": [{"path": "/w/a.js", "kind": {"type": "update"}, "diff": ""}, {"path": "/w/b.js", "kind": {"type": "add"}, "diff": ""}]});
         let reported = codex_activity("item/completed", &item("item/completed", edit));
-        assert!(matches!(&reported[0], NativeActivityV1::Started { label, command: false, .. } if label == "Edit a.js and 1 more"));
-        assert_eq!(reported[2], NativeActivityV1::FilesChanged(vec![PathBuf::from("/w/a.js"), PathBuf::from("/w/b.js")]));
+        assert!(
+            matches!(&reported[0], NativeActivityV1::Started { label, command: false, .. } if label == "Edit a.js and 1 more")
+        );
+        assert_eq!(
+            reported[2],
+            NativeActivityV1::FilesChanged(vec![
+                PathBuf::from("/w/a.js"),
+                PathBuf::from("/w/b.js")
+            ])
+        );
         // A declined edit changed nothing.
         let declined = json!({"type": "fileChange", "id": "f2", "status": "declined", "changes": [{"path": "/w/c.js", "kind": {"type": "update"}, "diff": ""}]});
         let reported = codex_activity("item/completed", &item("item/completed", declined));
         assert_eq!(reported.len(), 3);
-        assert_eq!(reported[1], NativeActivityV1::Finished { id: "f2".into(), failed: true });
+        assert_eq!(
+            reported[1],
+            NativeActivityV1::Finished {
+                id: "f2".into(),
+                failed: true
+            }
+        );
         // A declined action is also reported as refused for want of an
         // approval; a command that failed is not.
-        assert_eq!(reported[2], NativeActivityV1::Denied { label: "Edit c.js".into() });
+        assert_eq!(
+            reported[2],
+            NativeActivityV1::Denied {
+                label: "Edit c.js".into()
+            }
+        );
         let declined = json!({"type": "commandExecution", "id": "c2", "command": "git push", "status": "declined", "exitCode": null});
         assert_eq!(
             codex_activity("item/completed", &item("item/completed", declined))[2],
-            NativeActivityV1::Denied { label: "git push".into() }
+            NativeActivityV1::Denied {
+                label: "git push".into()
+            }
         );
         // The reply itself and reasoning are not activity.
-        assert!(codex_activity("item/completed", &item("item/completed", json!({"type": "agentMessage", "id": "m", "text": "hi"}))).is_empty());
-        assert!(codex_activity("item/completed", &item("item/completed", json!({"type": "reasoning", "id": "r"}))).is_empty());
+        assert!(codex_activity(
+            "item/completed",
+            &item(
+                "item/completed",
+                json!({"type": "agentMessage", "id": "m", "text": "hi"})
+            )
+        )
+        .is_empty());
+        assert!(codex_activity(
+            "item/completed",
+            &item("item/completed", json!({"type": "reasoning", "id": "r"}))
+        )
+        .is_empty());
         let plan = json!({"method": "turn/plan/updated", "params": {"threadId": "t", "turnId": "u", "plan": [{"step": "read", "status": "completed"}, {"step": "edit", "status": "inProgress"}]}});
         assert_eq!(
             codex_activity("turn/plan/updated", &plan),
             vec![NativeActivityV1::Plan(vec![
-                NativePlanStepV1 { text: "read".into(), state: PlanStepStateV1::Completed },
-                NativePlanStepV1 { text: "edit".into(), state: PlanStepStateV1::InProgress },
+                NativePlanStepV1 {
+                    text: "read".into(),
+                    state: PlanStepStateV1::Completed
+                },
+                NativePlanStepV1 {
+                    text: "edit".into(),
+                    state: PlanStepStateV1::InProgress
+                },
             ])]
         );
         assert!(codex_activity("turn/diff/updated", &plan).is_empty());
         // A compaction of the thread's context (0.170's item, and the
         // deprecated notification), reported once it completed.
         let compaction = json!({"type": "contextCompaction", "id": "k1"});
-        assert!(codex_activity("item/started", &item("item/started", compaction.clone())).is_empty());
-        assert_eq!(codex_activity("item/completed", &item("item/completed", compaction)), vec![NativeActivityV1::Compacted]);
-        let compacted = json!({"method": "thread/compacted", "params": {"threadId": "t", "turnId": "u"}});
-        assert_eq!(codex_activity("thread/compacted", &compacted), vec![NativeActivityV1::Compacted]);
+        assert!(
+            codex_activity("item/started", &item("item/started", compaction.clone())).is_empty()
+        );
+        assert_eq!(
+            codex_activity("item/completed", &item("item/completed", compaction)),
+            vec![NativeActivityV1::Compacted]
+        );
+        let compacted =
+            json!({"method": "thread/compacted", "params": {"threadId": "t", "turnId": "u"}});
+        assert_eq!(
+            codex_activity("thread/compacted", &compacted),
+            vec![NativeActivityV1::Compacted]
+        );
     }
 }

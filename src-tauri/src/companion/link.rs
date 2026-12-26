@@ -26,15 +26,15 @@ use serde_json::json;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use maris_companion::link::{
-    carrier_binding, session_pair, CallV1, HostFrameV1, LinkCallV1, LinkEventV1, LinkJoinedV1, LinkOfferV1, LinkOpenV1,
-    LinkRefusalV1, OutcomeV1, COMPANION_ROOM, MAX_LINK_FRAME_BYTES,
+    carrier_binding, session_pair, CallV1, HostFrameV1, LinkCallV1, LinkEventV1, LinkJoinedV1,
+    LinkOfferV1, LinkOpenV1, LinkRefusalV1, OutcomeV1, COMPANION_ROOM, MAX_LINK_FRAME_BYTES,
 };
 use maris_link::pairing::{
-    decode_32, host_pair_offer, pair_ack, random_32, reconnect_ack, sign_reconnect_offer, valid_request_id,
-    verify_pair_join, verify_reconnect_join, JoinRoomRequest, JoinRoomResponse, OfferedRoom, PairQuery,
-    ReconnectChallenge, ReconnectQuery, PROTOCOL,
+    decode_32, host_pair_offer, pair_ack, random_32, reconnect_ack, sign_reconnect_offer,
+    valid_request_id, verify_pair_join, verify_reconnect_join, JoinRoomRequest, JoinRoomResponse,
+    OfferedRoom, PairQuery, ReconnectChallenge, ReconnectQuery, PROTOCOL,
 };
-use maris_link::wire::{frame, check_frame_length, PairTicketV1, TICKET_SCHEMA};
+use maris_link::wire::{check_frame_length, frame, PairTicketV1, TICKET_SCHEMA};
 
 use super::{CompanionPairingV1, CompanionRefusalV1};
 use crate::{
@@ -62,34 +62,52 @@ pub(crate) fn open_companion_pairing(state: &AppState) -> AppResult<CompanionPai
     // The card first: no window opens that no phone could reach.
     pairing_ticket(state, "")?;
     let (ticket, code, expires_at) = state.companion.lock().open_pairing(storage::now_ts());
-    Ok(CompanionPairingV1 { ticket: pairing_ticket(state, &ticket)?, code, expires_at })
+    Ok(CompanionPairingV1 {
+        ticket: pairing_ticket(state, &ticket)?,
+        code,
+        expires_at,
+    })
 }
 
 /// The pairing window still open, as it was shown.
 pub(crate) fn shown_companion_pairing(state: &AppState) -> Option<CompanionPairingV1> {
     let (ticket, code, expires_at) = state.companion.lock().pairing_shown(storage::now_ts())?;
-    Some(CompanionPairingV1 { ticket: pairing_ticket(state, &ticket).ok()?, code, expires_at })
+    Some(CompanionPairingV1 {
+        ticket: pairing_ticket(state, &ticket).ok()?,
+        code,
+        expires_at,
+    })
 }
 
 /// The ticket a phone scans: the window's id with this Host's carrier card.
 fn pairing_ticket(state: &AppState, ticket: &str) -> AppResult<String> {
     let card = connectivity::local_card(state).ok_or_else(|| {
-        AppError::InvalidInput("Turn on Connect across the internet on this computer to pair a phone.".into())
+        AppError::InvalidInput(
+            "Turn on Connect across the internet on this computer to pair a phone.".into(),
+        )
     })?;
-    Ok(maris_link::wire::encode_ticket(&PairTicketV1 { schema_version: TICKET_SCHEMA.into(), ticket: ticket.into(), card })?)
+    Ok(maris_link::wire::encode_ticket(&PairTicketV1 {
+        schema_version: TICKET_SCHEMA.into(),
+        ticket: ticket.into(),
+        card,
+    })?)
 }
 
 /// Whether the carrier should let `remote_id` finish its handshake: a
 /// paired phone's key, or any key while a pairing window is open.
 pub(crate) fn admits(state: &AppState, carrier: &str, remote_id: &str) -> bool {
     state.companion.lock().pairing_open(storage::now_ts())
-        || storage::companion_device_by_carrier(&state.paths, carrier, remote_id).is_ok_and(|device| device.is_some())
+        || storage::companion_device_by_carrier(&state.paths, carrier, remote_id)
+            .is_ok_and(|device| device.is_some())
 }
 
 type Reader = Box<dyn AsyncRead + Send + Unpin>;
 type Writer = Box<dyn AsyncWrite + Send + Unpin>;
 
-async fn read_frame<T: DeserializeOwned>(stream: &mut CarrierStream, wait: Duration) -> AppResult<Option<T>> {
+async fn read_frame<T: DeserializeOwned>(
+    stream: &mut CarrierStream,
+    wait: Duration,
+) -> AppResult<Option<T>> {
     read_from(&mut stream.reader, wait).await
 }
 
@@ -97,7 +115,10 @@ async fn write_frame(stream: &mut CarrierStream, value: &impl Serialize) -> AppR
     write_to(&mut stream.writer, value).await
 }
 
-async fn read_from<T: DeserializeOwned>(reader: &mut Reader, wait: Duration) -> AppResult<Option<T>> {
+async fn read_from<T: DeserializeOwned>(
+    reader: &mut Reader,
+    wait: Duration,
+) -> AppResult<Option<T>> {
     let read = async {
         let mut length = [0u8; 4];
         match reader.read_exact(&mut length).await {
@@ -117,7 +138,9 @@ async fn read_from<T: DeserializeOwned>(reader: &mut Reader, wait: Duration) -> 
 }
 
 async fn write_to(writer: &mut Writer, value: &impl Serialize) -> AppResult<()> {
-    writer.write_all(&frame(&serde_json::to_vec(value)?)).await?;
+    writer
+        .write_all(&frame(&serde_json::to_vec(value)?))
+        .await?;
     writer.flush().await?;
     Ok(())
 }
@@ -147,7 +170,17 @@ pub(crate) async fn serve(
     let proved = match open {
         LinkOpenV1::Pair { query } => {
             let carrier_pair = format!("{}|{remote_id}", local.endpoint_id);
-            pair(state, carrier, remote_id, &mut stream, ticket_or_room, &query, &binding, &carrier_pair).await?
+            pair(
+                state,
+                carrier,
+                remote_id,
+                &mut stream,
+                ticket_or_room,
+                &query,
+                &binding,
+                &carrier_pair,
+            )
+            .await?
         }
         LinkOpenV1::Reconnect { query } if ticket_or_room == COMPANION_ROOM => {
             reconnect(state, carrier, remote_id, &mut stream, &query, &binding).await?
@@ -159,9 +192,20 @@ pub(crate) async fn serve(
         return Ok(());
     };
     logging::write_transfer_line("[pastey companion] event=link_opened");
-    state.companion.lock().link_opened(&phone.session_pair, phone.device_key, &phone.phone_host_ref);
+    state.companion.lock().link_opened(
+        &phone.session_pair,
+        phone.device_key,
+        &phone.phone_host_ref,
+    );
     let CarrierStream { reader, mut writer } = stream;
-    let result = serve_calls(state, reader, &mut writer, &phone.session_pair, &phone.phone_host_ref).await;
+    let result = serve_calls(
+        state,
+        reader,
+        &mut writer,
+        &phone.session_pair,
+        &phone.phone_host_ref,
+    )
+    .await;
     state.companion.lock().link_closed(&phone.session_pair);
     super::items::link_closed(&phone.session_pair);
     let _ = writer.shutdown().await;
@@ -169,7 +213,12 @@ pub(crate) async fn serve(
     result
 }
 
-fn offered_room<'a>(binding: &'a str, device_name: &'a str, host_ref: &'a str, expires_at: i64) -> OfferedRoom<'a> {
+fn offered_room<'a>(
+    binding: &'a str,
+    device_name: &'a str,
+    host_ref: &'a str,
+    expires_at: i64,
+) -> OfferedRoom<'a> {
     OfferedRoom {
         room_id: COMPANION_ROOM,
         port: 0,
@@ -215,10 +264,19 @@ async fn pair(
     binding: &str,
     carrier_pair: &str,
 ) -> AppResult<Option<ProvedPhone>> {
-    let msg_a = STANDARD.decode(&query.pake).ok().filter(|msg| msg.len() == 33);
-    let well_formed = query.kind == "pair_query" && query.protocol == PROTOCOL && valid_request_id(&query.request_id);
+    let msg_a = STANDARD
+        .decode(&query.pake)
+        .ok()
+        .filter(|msg| msg.len() == 33);
+    let well_formed = query.kind == "pair_query"
+        && query.protocol == PROTOCOL
+        && valid_request_id(&query.request_id);
     let answer = match msg_a {
-        Some(msg_a) if well_formed => state.companion.lock().answer_pairing(ticket, storage::now_ts()).map(|answer| (msg_a, answer)),
+        Some(msg_a) if well_formed => state
+            .companion
+            .lock()
+            .answer_pairing(ticket, storage::now_ts())
+            .map(|answer| (msg_a, answer)),
         _ => None,
     };
     let Some((msg_a, (code, expires_at))) = answer else {
@@ -234,12 +292,30 @@ async fn pair(
     };
     let identity = local_device_identity(state)?;
     let device_name = crate::transfer::device_name();
-    let room = offered_room(binding, &device_name, state.local_host_ref.as_str(), expires_at);
-    let Some(pairing) = host_pair_offer(query, &msg_a, &code, &room, &identity.public_key(), Some(carrier_pair)) else {
+    let room = offered_room(
+        binding,
+        &device_name,
+        state.local_host_ref.as_str(),
+        expires_at,
+    );
+    let Some(pairing) = host_pair_offer(
+        query,
+        &msg_a,
+        &code,
+        &room,
+        &identity.public_key(),
+        Some(carrier_pair),
+    ) else {
         write_frame(stream, &LinkOfferV1::Refused(LinkRefusalV1::not_proved())).await?;
         return Ok(None);
     };
-    write_frame(stream, &LinkOfferV1::Pair { offer: pairing.offer.clone() }).await?;
+    write_frame(
+        stream,
+        &LinkOfferV1::Pair {
+            offer: pairing.offer.clone(),
+        },
+    )
+    .await?;
     let Some(request) = read_frame::<JoinRoomRequest>(stream, HANDSHAKE_TIMEOUT).await? else {
         return Ok(None);
     };
@@ -264,8 +340,20 @@ async fn pair(
     // One code pairs one phone.
     state.companion.lock().close_pairing();
     logging::write_transfer_line("[pastey companion] event=phone_paired");
-    write_frame(stream, &joined(state, binding, pair_ack(&pairing.keys, &join_digest, &identity))).await?;
-    Ok(Some(ProvedPhone { phone_host_ref, device_key, session_pair: session_pair(&join_digest) }))
+    write_frame(
+        stream,
+        &joined(
+            state,
+            binding,
+            pair_ack(&pairing.keys, &join_digest, &identity),
+        ),
+    )
+    .await?;
+    Ok(Some(ProvedPhone {
+        phone_host_ref,
+        device_key,
+        session_pair: session_pair(&join_digest),
+    }))
 }
 
 async fn reconnect(
@@ -277,9 +365,12 @@ async fn reconnect(
     binding: &str,
 ) -> AppResult<Option<ProvedPhone>> {
     let device = storage::companion_device_by_carrier(&state.paths, carrier, remote_id)?;
-    let device_key = device.as_ref().and_then(|device| decode_32(&device.phone_device_key));
+    let device_key = device
+        .as_ref()
+        .and_then(|device| decode_32(&device.phone_device_key));
     let client_nonce = decode_32(&query.nonce);
-    let (Some(device), Some(device_key), Some(client_nonce)) = (device, device_key, client_nonce) else {
+    let (Some(device), Some(device_key), Some(client_nonce)) = (device, device_key, client_nonce)
+    else {
         write_frame(
             stream,
             &LinkOfferV1::Refused(LinkRefusalV1::new(
@@ -316,13 +407,22 @@ async fn reconnect(
         responder_transport_key: binding,
     };
     let digest = verify_reconnect_join(&challenge, &request, &device_key).ok();
-    let same_phone = join_matches_link(state, &request, binding).is_some_and(|phone| phone == device.phone_host_ref);
+    let same_phone = join_matches_link(state, &request, binding)
+        .is_some_and(|phone| phone == device.phone_host_ref);
     let Some(digest) = digest.filter(|_| same_phone) else {
         write_frame(stream, &LinkJoinedV1::Refused(LinkRefusalV1::not_proved())).await?;
         return Ok(None);
     };
-    write_frame(stream, &joined(state, binding, reconnect_ack(&digest, &identity))).await?;
-    Ok(Some(ProvedPhone { phone_host_ref: device.phone_host_ref, device_key, session_pair: session_pair(&digest) }))
+    write_frame(
+        stream,
+        &joined(state, binding, reconnect_ack(&digest, &identity)),
+    )
+    .await?;
+    Ok(Some(ProvedPhone {
+        phone_host_ref: device.phone_host_ref,
+        device_key,
+        session_pair: session_pair(&digest),
+    }))
 }
 
 /// Answers the phone's calls in order and, while its app session is open,
@@ -408,7 +508,11 @@ async fn serve_calls(
 
 /// The attention list's version, when an app session is open and it moved
 /// since the phone was last told.
-fn attention_moved(state: &AppState, session_pair: &str, told: &mut Option<String>) -> Option<String> {
+fn attention_moved(
+    state: &AppState,
+    session_pair: &str,
+    told: &mut Option<String>,
+) -> Option<String> {
     let now = storage::now_ts();
     if !state.companion.lock().session_open(session_pair, now) {
         *told = None;
@@ -423,8 +527,17 @@ fn attention_moved(state: &AppState, session_pair: &str, told: &mut Option<Strin
 
 /// What this Host holds for the phone and has from it, when an app session
 /// is open and it moved since the phone was last told.
-fn shared_moved(state: &AppState, session_pair: &str, phone_host_ref: &str, told: &mut Option<String>) -> Option<String> {
-    if !state.companion.lock().session_open(session_pair, storage::now_ts()) {
+fn shared_moved(
+    state: &AppState,
+    session_pair: &str,
+    phone_host_ref: &str,
+    told: &mut Option<String>,
+) -> Option<String> {
+    if !state
+        .companion
+        .lock()
+        .session_open(session_pair, storage::now_ts())
+    {
         *told = None;
         return None;
     }
@@ -435,13 +548,21 @@ fn shared_moved(state: &AppState, session_pair: &str, phone_host_ref: &str, told
     })
 }
 
-fn answer(state: &Arc<AppState>, session_pair: &str, call: CallV1) -> Result<serde_json::Value, CompanionRefusalV1> {
+fn answer(
+    state: &Arc<AppState>,
+    session_pair: &str,
+    call: CallV1,
+) -> Result<serde_json::Value, CompanionRefusalV1> {
     let now = storage::now_ts();
     let paths = &state.paths;
     let authorized = {
         let mut companion = state.companion.lock();
         match call {
-            CallV1::Nonce => return companion.issue_nonce(session_pair).map(|nonce| json!({ "nonce": nonce })),
+            CallV1::Nonce => {
+                return companion
+                    .issue_nonce(session_pair)
+                    .map(|nonce| json!({ "nonce": nonce }))
+            }
             CallV1::Enroll(enrollment) => {
                 return companion
                     .receive_enrollment(session_pair, &enrollment, now)
@@ -453,7 +574,9 @@ fn answer(state: &Arc<AppState>, session_pair: &str, call: CallV1) -> Result<ser
                     .map(|opened| json!(opened))
             }
             CallV1::StepUpNonce => {
-                return companion.issue_step_up_nonce(session_pair, now).map(|nonce| json!({ "nonce": nonce }))
+                return companion
+                    .issue_step_up_nonce(session_pair, now)
+                    .map(|nonce| json!({ "nonce": nonce }))
             }
             CallV1::Request(request) => companion.authorize(paths, session_pair, &request, now)?,
             CallV1::Upload(chunk) => {

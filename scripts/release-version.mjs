@@ -70,11 +70,12 @@ function main() {
     return;
   }
 
+  // Rust sources are independent of the version edits. Check them before writing.
+  run("cargo", ["fmt", "--check"], { cwd: path.join(repoRoot, "src-tauri") });
   for (const edit of planned) {
     writeText(edit.path, edit.content);
   }
 
-  run("cargo", ["fmt", "--check"], { cwd: path.join(repoRoot, "src-tauri") });
   run("cargo", ["check"], { cwd: path.join(repoRoot, "src-tauri") });
   if (hasPackageScript("check:version")) {
     run("npm", ["run", "check:version"], { cwd: repoRoot });

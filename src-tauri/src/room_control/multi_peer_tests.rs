@@ -57,7 +57,13 @@ impl RuntimeTrioV1 {
             )
             .unwrap();
         }
-        Self { _turn: turn, root, a, b, c }
+        Self {
+            _turn: turn,
+            root,
+            a,
+            b,
+            c,
+        }
     }
 
     /// `from` sends one Room Control event to `to` over their own session.
@@ -67,7 +73,10 @@ impl RuntimeTrioV1 {
         to: &PairHostV1,
         build: impl Fn(&crate::room_control::RoomControlSessionContext) -> Value,
     ) -> crate::error::AppResult<()> {
-        let session = from.runtime.resolve_current_remote_host_session(ROOM, &to.host_ref()).await?;
+        let session = from
+            .runtime
+            .resolve_current_remote_host_session(ROOM, &to.host_ref())
+            .await?;
         let route = &session.binding().peer_route_ref;
         let context =
             crate::room_control::room_control_session_context_for_peer(&from.runtime, ROOM, route)?;
@@ -82,9 +91,17 @@ impl RuntimeTrioV1 {
         .map(|_| ())
     }
 
-    pub(crate) async fn send_native(&self, from: &PairHostV1, to: &PairHostV1, kind: &str, payload: Value) -> crate::error::AppResult<()> {
-        self.send(from, to, |context| crate::room_control::native_agent_event(kind, payload.clone(), context).unwrap())
-            .await
+    pub(crate) async fn send_native(
+        &self,
+        from: &PairHostV1,
+        to: &PairHostV1,
+        kind: &str,
+        payload: Value,
+    ) -> crate::error::AppResult<()> {
+        self.send(from, to, |context| {
+            crate::room_control::native_agent_event(kind, payload.clone(), context).unwrap()
+        })
+        .await
     }
 
     /// `a` holds a queued task `peer` asked it for.
@@ -98,7 +115,11 @@ impl RuntimeTrioV1 {
     }
 
     pub(crate) fn state(&self, task_id: &str) -> Option<NativeAgentTaskStateV1> {
-        self.a.runtime.native_agents.lock().task_state_for_test(task_id)
+        self.a
+            .runtime
+            .native_agents
+            .lock()
+            .task_state_for_test(task_id)
     }
 
     fn pinned(&self, peer: &PairHostV1) -> bool {
@@ -147,10 +168,25 @@ async fn one_peer_cannot_cancel_another_peers_task() {
     let task = "native-agent:held-by-b";
     trio.hold(&trio.b, task);
 
-    assert!(trio.send_native(&trio.c, &trio.a, "native_agent.cancel", cancel(&trio.a, task)).await.is_err());
+    assert!(trio
+        .send_native(
+            &trio.c,
+            &trio.a,
+            "native_agent.cancel",
+            cancel(&trio.a, task)
+        )
+        .await
+        .is_err());
     assert_eq!(trio.state(task), Some(NativeAgentTaskStateV1::Queued));
 
-    trio.send_native(&trio.b, &trio.a, "native_agent.cancel", cancel(&trio.a, task)).await.unwrap();
+    trio.send_native(
+        &trio.b,
+        &trio.a,
+        "native_agent.cancel",
+        cancel(&trio.a, task),
+    )
+    .await
+    .unwrap();
     assert_eq!(trio.state(task), Some(NativeAgentTaskStateV1::Cancelled));
 }
 
@@ -165,7 +201,13 @@ async fn one_peer_cannot_report_on_a_task_another_peer_runs() {
         .runtime
         .native_agents
         .lock()
-        .queue_bridge_remote_task(ROOM, task, trio.b.host_ref().as_str(), r"C:\Users\someone\project", "answer me")
+        .queue_bridge_remote_task(
+            ROOM,
+            task,
+            trio.b.host_ref().as_str(),
+            r"C:\Users\someone\project",
+            "answer me",
+        )
         .unwrap();
     let mut done = queued.clone();
     done.state = NativeAgentTaskStateV1::Running;
@@ -176,10 +218,15 @@ async fn one_peer_cannot_report_on_a_task_another_peer_runs() {
         "status": done,
     });
 
-    assert!(trio.send_native(&trio.c, &trio.a, "native_agent.status", status.clone()).await.is_err());
+    assert!(trio
+        .send_native(&trio.c, &trio.a, "native_agent.status", status.clone())
+        .await
+        .is_err());
     assert_eq!(trio.state(task), Some(queued.state.clone()));
 
-    trio.send_native(&trio.b, &trio.a, "native_agent.status", status).await.unwrap();
+    trio.send_native(&trio.b, &trio.a, "native_agent.status", status)
+        .await
+        .unwrap();
     assert_eq!(trio.state(task), Some(NativeAgentTaskStateV1::Running));
 }
 
@@ -194,7 +241,11 @@ async fn a_departing_peer_takes_only_its_own_work() {
     trio.give_full_access(&trio.c);
 
     trio.send(&trio.c, &trio.a, |context| {
-        crate::room_control::bridge_departure_event(crate::room_control::BridgeDepartureKind::Burn, context).unwrap()
+        crate::room_control::bridge_departure_event(
+            crate::room_control::BridgeDepartureKind::Burn,
+            context,
+        )
+        .unwrap()
     })
     .await
     .unwrap();
@@ -202,14 +253,25 @@ async fn a_departing_peer_takes_only_its_own_work() {
     assert!(!trio.pinned(&trio.c));
     assert!(trio.pinned(&trio.b));
     assert_eq!(trio.state("native-agent:held-by-c"), None);
-    assert_eq!(trio.state("native-agent:held-by-b"), Some(NativeAgentTaskStateV1::Queued));
+    assert_eq!(
+        trio.state("native-agent:held-by-b"),
+        Some(NativeAgentTaskStateV1::Queued)
+    );
     assert!(!trio.holds_full_access(&trio.c));
     assert!(trio.holds_full_access(&trio.b));
     // B's session is untouched: its requests still reach A and act.
-    trio.send_native(&trio.b, &trio.a, "native_agent.cancel", cancel(&trio.a, "native-agent:held-by-b"))
-        .await
-        .unwrap();
-    assert_eq!(trio.state("native-agent:held-by-b"), Some(NativeAgentTaskStateV1::Cancelled));
+    trio.send_native(
+        &trio.b,
+        &trio.a,
+        "native_agent.cancel",
+        cancel(&trio.a, "native-agent:held-by-b"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        trio.state("native-agent:held-by-b"),
+        Some(NativeAgentTaskStateV1::Cancelled)
+    );
 }
 
 /// C's session ends (its liveness failed): only C's unobserved task needs
@@ -220,13 +282,26 @@ async fn a_lost_session_ends_only_that_peers_session() {
     trio.hold(&trio.b, "native-agent:held-by-b");
     trio.hold(&trio.c, "native-agent:held-by-c");
 
-    trio.a.runtime.purge_room_peer(ROOM, trio.c.host_ref().as_str());
+    trio.a
+        .runtime
+        .purge_room_peer(ROOM, trio.c.host_ref().as_str());
 
-    assert_eq!(trio.state("native-agent:held-by-c"), Some(NativeAgentTaskStateV1::Interrupted));
-    assert_eq!(trio.state("native-agent:held-by-b"), Some(NativeAgentTaskStateV1::Queued));
-    trio.send_native(&trio.b, &trio.a, "native_agent.cancel", cancel(&trio.a, "native-agent:held-by-b"))
-        .await
-        .unwrap();
+    assert_eq!(
+        trio.state("native-agent:held-by-c"),
+        Some(NativeAgentTaskStateV1::Interrupted)
+    );
+    assert_eq!(
+        trio.state("native-agent:held-by-b"),
+        Some(NativeAgentTaskStateV1::Queued)
+    );
+    trio.send_native(
+        &trio.b,
+        &trio.a,
+        "native_agent.cancel",
+        cancel(&trio.a, "native-agent:held-by-b"),
+    )
+    .await
+    .unwrap();
 }
 
 /// C pairs anew with another key (adding a device): fresh trust for C
@@ -251,7 +326,10 @@ async fn fresh_trust_of_one_peer_purges_only_that_peer() {
 
     assert_eq!(trio.state("native-agent:held-by-c"), None);
     assert!(!trio.holds_full_access(&trio.c));
-    assert_eq!(trio.state("native-agent:held-by-b"), Some(NativeAgentTaskStateV1::Queued));
+    assert_eq!(
+        trio.state("native-agent:held-by-b"),
+        Some(NativeAgentTaskStateV1::Queued)
+    );
     assert!(trio.holds_full_access(&trio.b));
     // Readmitted: C may own a new task again.
     trio.hold(&trio.c, "native-agent:new-of-c");
@@ -262,13 +340,27 @@ async fn fresh_trust_of_one_peer_purges_only_that_peer() {
 async fn a_shared_bridge_does_not_introduce_its_peers_to_each_other() {
     let trio = RuntimeTrioV1::new().await;
     for (local, peer) in [(&trio.b, &trio.c), (&trio.c, &trio.b)] {
-        storage::remove_departed_bridge_peer(&local.runtime.paths, ROOM, &peer.route_ref()).unwrap();
-        assert!(local.runtime.resolve_current_remote_host_session(ROOM, &peer.host_ref()).await.is_err());
+        storage::remove_departed_bridge_peer(&local.runtime.paths, ROOM, &peer.route_ref())
+            .unwrap();
+        assert!(local
+            .runtime
+            .resolve_current_remote_host_session(ROOM, &peer.host_ref())
+            .await
+            .is_err());
     }
     trio.hold(&trio.b, "native-agent:with-a-direct-route");
-    trio.send_native(&trio.b, &trio.a, "native_agent.cancel", cancel(&trio.a, "native-agent:with-a-direct-route"))
-        .await.unwrap();
-    assert_eq!(trio.state("native-agent:with-a-direct-route"), Some(NativeAgentTaskStateV1::Cancelled));
+    trio.send_native(
+        &trio.b,
+        &trio.a,
+        "native_agent.cancel",
+        cancel(&trio.a, "native-agent:with-a-direct-route"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        trio.state("native-agent:with-a-direct-route"),
+        Some(NativeAgentTaskStateV1::Cancelled)
+    );
 }
 
 /// A Full Access grant to B admits B only: it is found for B's proven
@@ -289,8 +381,14 @@ async fn one_peers_full_access_admits_no_other_peer() {
     }
     let now = storage::now_ts();
     let admitted = |peer: &PairHostV1| {
-        let binding = crate::host_runtime::current_host_session_binding(&trio.a.runtime, ROOM, &peer.route_ref()).unwrap();
-        let device = crate::host_runtime::verified_peer_device_for(&trio.a.runtime, &binding).expect("proven device");
+        let binding = crate::host_runtime::current_host_session_binding(
+            &trio.a.runtime,
+            ROOM,
+            &peer.route_ref(),
+        )
+        .unwrap();
+        let device = crate::host_runtime::verified_peer_device_for(&trio.a.runtime, &binding)
+            .expect("proven device");
         crate::full_access::admitting_grant(&trio.a.runtime.paths, &device, &binding, now).unwrap()
     };
     assert!(admitted(&trio.b).is_some());
@@ -306,21 +404,35 @@ async fn burn_tells_every_peer_and_bridge_plans_need_a_single_peer() {
         trio.a.runtime.clone(),
         ROOM,
         json!({ "kind": "bridge_plan.v2.review_request" }),
-        Some(crate::room_control::selected_peer_route(ROOM, &trio.b.route_ref())),
+        Some(crate::room_control::selected_peer_route(
+            ROOM,
+            &trio.b.route_ref(),
+        )),
     )
     .await
     .unwrap_err();
-    assert!(refused.message().contains("paired with one device"), "{}", refused.message());
+    assert!(
+        refused.message().contains("paired with one device"),
+        "{}",
+        refused.message()
+    );
 
-    assert!(crate::commands::burn_room_and_notify(trio.a.runtime.clone(), ROOM).await.unwrap());
+    assert!(
+        crate::commands::burn_room_and_notify(trio.a.runtime.clone(), ROOM)
+            .await
+            .unwrap()
+    );
     assert!(storage::is_burned_bridge(&trio.a.runtime.paths, ROOM).unwrap());
     for (remaining, other) in [(&trio.b, &trio.c), (&trio.c, &trio.b)] {
         let pins = storage::bridge_peer_pins(&remaining.runtime.paths, ROOM).unwrap();
         assert_eq!(pins.len(), 1);
         assert_eq!(pins[0].peer_host_ref, other.host_ref().as_str());
-        remaining.runtime.resolve_current_remote_host_session(ROOM, &other.host_ref()).await.unwrap();
+        remaining
+            .runtime
+            .resolve_current_remote_host_session(ROOM, &other.host_ref())
+            .await
+            .unwrap();
     }
-
 }
 
 /// A's user forgets C: A ends C's sessions, pin and work only. B stays
@@ -333,14 +445,22 @@ async fn forgetting_one_device_leaves_the_other_peers_alone() {
     trio.give_full_access(&trio.b);
     trio.give_full_access(&trio.c);
     let key = device_key(&trio.c);
-    storage::remember_known_device(&trio.a.runtime.paths, &key, trio.c.host_ref().as_str(), "c").unwrap();
+    storage::remember_known_device(&trio.a.runtime.paths, &key, trio.c.host_ref().as_str(), "c")
+        .unwrap();
 
-    crate::commands::forget_known_device_now(&trio.a.runtime, &crate::device_identity::fingerprint(&key)).unwrap();
+    crate::commands::forget_known_device_now(
+        &trio.a.runtime,
+        &crate::device_identity::fingerprint(&key),
+    )
+    .unwrap();
 
     assert!(!trio.pinned(&trio.c));
     assert!(trio.pinned(&trio.b));
     assert_eq!(trio.state("native-agent:held-by-c"), None);
-    assert_eq!(trio.state("native-agent:held-by-b"), Some(NativeAgentTaskStateV1::Queued));
+    assert_eq!(
+        trio.state("native-agent:held-by-b"),
+        Some(NativeAgentTaskStateV1::Queued)
+    );
     assert!(!trio.holds_full_access(&trio.c));
     assert!(trio.holds_full_access(&trio.b));
     let connected: Vec<_> = storage::list_bridge_peer_endpoints(&trio.a.runtime.paths, ROOM)
@@ -350,9 +470,14 @@ async fn forgetting_one_device_leaves_the_other_peers_alone() {
         .filter_map(|peer| peer.logical_host_ref)
         .collect();
     assert_eq!(connected, vec![trio.b.host_ref().as_str().to_owned()]);
-    trio.send_native(&trio.b, &trio.a, "native_agent.cancel", cancel(&trio.a, "native-agent:held-by-b"))
-        .await
-        .unwrap();
+    trio.send_native(
+        &trio.b,
+        &trio.a,
+        "native_agent.cancel",
+        cancel(&trio.a, "native-agent:held-by-b"),
+    )
+    .await
+    .unwrap();
 }
 
 /// Full Access is per paired device: the Bridge view lists each device
@@ -366,7 +491,12 @@ async fn full_access_is_given_and_revoked_per_device() {
     assert_eq!(view.devices.len(), 2);
     assert!(view.devices.iter().all(|device| device.grant.is_some()));
 
-    crate::full_access::revoke_full_access_of(&trio.a.runtime.paths, ROOM, Some(trio.b.host_ref().as_str())).unwrap();
+    crate::full_access::revoke_full_access_of(
+        &trio.a.runtime.paths,
+        ROOM,
+        Some(trio.b.host_ref().as_str()),
+    )
+    .unwrap();
     assert!(!trio.holds_full_access(&trio.b));
     assert!(trio.holds_full_access(&trio.c));
     let info = storage::room_to_info_with_bridge_peers(

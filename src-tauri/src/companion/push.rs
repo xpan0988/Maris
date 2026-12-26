@@ -29,7 +29,9 @@ use std::{
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 
-use maris_companion::push::{collapse_id, seal_notice, PushNoticeV1, PushTargetV1, RelayAnswerV1, RelaySendV1};
+use maris_companion::push::{
+    collapse_id, seal_notice, PushNoticeV1, PushTargetV1, RelayAnswerV1, RelaySendV1,
+};
 
 use crate::{
     config, crypto,
@@ -72,11 +74,16 @@ pub(crate) struct OutgoingV1 {
 }
 
 /// `SetPush`: the phone turns this Host's notifications on, or off.
-pub(crate) fn set(state: &AppState, grant_id: &str, target: Option<&PushTargetV1>) -> AppResult<Value> {
+pub(crate) fn set(
+    state: &AppState,
+    grant_id: &str,
+    target: Option<&PushTargetV1>,
+) -> AppResult<Value> {
     let stored = match target {
         Some(target) => {
             let key = config::master_key(&state.config.read())?;
-            let (sealed_key, sealed_key_nonce) = crypto::wrap_bytes(target.notification_key.as_bytes(), &key)?;
+            let (sealed_key, sealed_key_nonce) =
+                crypto::wrap_bytes(target.notification_key.as_bytes(), &key)?;
             Some(StoredCompanionPush {
                 grant_id: grant_id.to_owned(),
                 relay_url: target.relay_url.trim_end_matches('/').to_owned(),
@@ -111,17 +118,28 @@ pub(crate) fn relays(state: &AppState) -> HashMap<String, String> {
 }
 
 fn relay_label(url: &str) -> String {
-    url.split_once("://").map_or(url, |(_, rest)| rest).split('/').next().unwrap_or(url).to_owned()
+    url.split_once("://")
+        .map_or(url, |(_, rest)| rest)
+        .split('/')
+        .next()
+        .unwrap_or(url)
+        .to_owned()
 }
 
 /// What may be told to `phone_host_ref` now.
 fn items(state: &AppState, phone_host_ref: &str, attention: &[ItemV1]) -> Vec<ItemV1> {
     let mut items = attention.to_vec();
-    let held = storage::list_companion_items(&state.paths, Some(phone_host_ref)).unwrap_or_default();
+    let held =
+        storage::list_companion_items(&state.paths, Some(phone_host_ref)).unwrap_or_default();
     items.extend(
         held.into_iter()
             .filter(|item| item.direction == super::items::TO_PHONE && item.fetched_at.is_none())
-            .map(|item| ItemV1 { id: format!("shared:{}", item.item_id), kind: "shared".into(), agent: None, place: None }),
+            .map(|item| ItemV1 {
+                id: format!("shared:{}", item.item_id),
+                kind: "shared".into(),
+                agent: None,
+                place: None,
+            }),
     );
     items
 }
@@ -134,11 +152,20 @@ pub(crate) fn due(state: &AppState, now: i64) -> Vec<OutgoingV1> {
     if targets.is_empty() {
         return Vec::new();
     }
-    let grants = state.companion.lock().list(&state.paths, now).unwrap_or_default();
+    let grants = state
+        .companion
+        .lock()
+        .list(&state.paths, now)
+        .unwrap_or_default();
     let attention: Vec<ItemV1> = super::attention::attention(state, now)
         .items
         .into_iter()
-        .map(|item| ItemV1 { id: item.id, kind: item.kind.to_owned(), agent: Some(item.agent), place: item.place })
+        .map(|item| ItemV1 {
+            id: item.id,
+            kind: item.kind.to_owned(),
+            agent: Some(item.agent),
+            place: item.place,
+        })
         .collect();
     let Ok(master_key) = config::master_key(&state.config.read()) else {
         return Vec::new();
@@ -149,10 +176,16 @@ pub(crate) fn due(state: &AppState, now: i64) -> Vec<OutgoingV1> {
     let mut told = TOLD.lock();
     told.retain(|grant_id, _| targets.iter().any(|target| &target.grant_id == grant_id));
     for target in targets {
-        let Some(grant) = grants.iter().find(|grant| grant.grant_id == target.grant_id && !grant.lapsed) else {
+        let Some(grant) = grants
+            .iter()
+            .find(|grant| grant.grant_id == target.grant_id && !grant.lapsed)
+        else {
             continue;
         };
-        let open = state.companion.lock().phone_session_open(&grant.phone_host_ref, now);
+        let open = state
+            .companion
+            .lock()
+            .phone_session_open(&grant.phone_host_ref, now);
         let current = items(state, &grant.phone_host_ref, &attention);
         let record = told.entry(target.grant_id.clone()).or_default();
         if open || !record.seeded {
@@ -161,17 +194,23 @@ pub(crate) fn due(state: &AppState, now: i64) -> Vec<OutgoingV1> {
             continue;
         }
         // An item that left and comes back is new again.
-        record.items.retain(|id| current.iter().any(|item| &item.id == id));
+        record
+            .items
+            .retain(|id| current.iter().any(|item| &item.id == id));
         while record.sent_at.front().is_some_and(|at| now - at >= 60) {
             record.sent_at.pop_front();
         }
-        let Some(key) = crypto::unwrap_bytes(&target.sealed_key, &target.sealed_key_nonce, &master_key)
-            .ok()
-            .and_then(|key| String::from_utf8(key).ok())
+        let Some(key) =
+            crypto::unwrap_bytes(&target.sealed_key, &target.sealed_key_nonce, &master_key)
+                .ok()
+                .and_then(|key| String::from_utf8(key).ok())
         else {
             continue;
         };
-        let new: Vec<ItemV1> = current.into_iter().filter(|item| !record.items.contains(&item.id)).collect();
+        let new: Vec<ItemV1> = current
+            .into_iter()
+            .filter(|item| !record.items.contains(&item.id))
+            .collect();
         for item in new {
             if record.sent_at.len() >= NOTICES_PER_MINUTE {
                 break;
@@ -185,7 +224,9 @@ pub(crate) fn due(state: &AppState, now: i64) -> Vec<OutgoingV1> {
                 item_id: item.id.clone(),
                 at: now,
             };
-            let Ok(sealed_notice) = seal_notice(&key, &notice) else { continue };
+            let Ok(sealed_notice) = seal_notice(&key, &notice) else {
+                continue;
+            };
             record.items.insert(item.id.clone());
             record.sent_at.push_back(now);
             outgoing.push(OutgoingV1 {
@@ -204,18 +245,25 @@ pub(crate) fn due(state: &AppState, now: i64) -> Vec<OutgoingV1> {
 
 /// Posts one notice to its relay. A relay that says the token is gone ends
 /// the target.
-pub(crate) async fn send(state: &AppState, client: &reqwest::Client, outgoing: OutgoingV1) -> AppResult<RelayAnswerV1> {
+pub(crate) async fn send(
+    state: &AppState,
+    client: &reqwest::Client,
+    outgoing: OutgoingV1,
+) -> AppResult<RelayAnswerV1> {
     let answer = client
         .post(format!("{}/v1/send", outgoing.relay_url))
         .json(&outgoing.send)
         .send()
         .await
-        .map_err(|error| AppError::Network(format!("The push relay could not be reached: {error}")))?;
+        .map_err(|error| {
+            AppError::Network(format!("The push relay could not be reached: {error}"))
+        })?;
     let status = answer.status();
-    let answer: RelayAnswerV1 = answer
-        .json()
-        .await
-        .map_err(|_| AppError::Network(format!("The push relay answered {status} without saying more.")))?;
+    let answer: RelayAnswerV1 = answer.json().await.map_err(|_| {
+        AppError::Network(format!(
+            "The push relay answered {status} without saying more."
+        ))
+    })?;
     if answer.gone {
         turn_off(state, &outgoing.grant_id)?;
     }
@@ -234,7 +282,9 @@ pub(crate) fn start(state: &Arc<AppState>) {
             let Some(state) = weak.upgrade() else { break };
             for outgoing in due(&state, storage::now_ts()) {
                 match send(&state, &client, outgoing).await {
-                    Ok(answer) if answer.sent => logging::write_transfer_line("[pastey companion] event=push_sent"),
+                    Ok(answer) if answer.sent => {
+                        logging::write_transfer_line("[pastey companion] event=push_sent")
+                    }
                     Ok(answer) => logging::write_transfer_line(&format!(
                         "[pastey companion] event=push_not_sent gone={}",
                         answer.gone

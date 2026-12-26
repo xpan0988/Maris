@@ -26,7 +26,8 @@ const MAX_PATH_CHARS: usize = 512;
 /// Claude Code permission modes Pastey may pass (2.1.318 `--permission-mode`
 /// choices; `bypassPermissions` is never passed: it skips the prompts the
 /// deny rules exist to keep).
-pub(crate) const CLAUDE_PERMISSION_MODES: [&str; 5] = ["manual", "acceptEdits", "auto", "dontAsk", "plan"];
+pub(crate) const CLAUDE_PERMISSION_MODES: [&str; 5] =
+    ["manual", "acceptEdits", "auto", "dontAsk", "plan"];
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -96,9 +97,7 @@ fn invalid<T>(message: impl Into<String>) -> AppResult<T> {
 /// One line of printable text: never something a command line or a settings
 /// file could read as more than one value.
 fn plain(text: &str, max: usize) -> bool {
-    !text.trim().is_empty()
-        && text.chars().count() <= max
-        && !text.chars().any(|c| c.is_control())
+    !text.trim().is_empty() && text.chars().count() <= max && !text.chars().any(|c| c.is_control())
 }
 
 fn valid_domain(domain: &str) -> bool {
@@ -136,18 +135,29 @@ impl ExecutionProfileV1 {
         }
         for rules in [&claude.allow, &claude.deny] {
             if rules.len() > MAX_RULES || rules.iter().any(|rule| !plain(rule, MAX_RULE_CHARS)) {
-                return invalid("A Claude Code permission rule is empty, too long, or not one line.");
+                return invalid(
+                    "A Claude Code permission rule is empty, too long, or not one line.",
+                );
             }
         }
         if claude.allowed_domains.len() > MAX_DOMAINS
-            || claude.allowed_domains.iter().any(|domain| !valid_domain(domain))
+            || claude
+                .allowed_domains
+                .iter()
+                .any(|domain| !valid_domain(domain))
         {
-            return invalid("A network host is not a domain name (wildcards only as *.example.com).");
+            return invalid(
+                "A network host is not a domain name (wildcards only as *.example.com).",
+            );
         }
-        if claude.allow_write.len() > MAX_PATHS || claude.allow_write.iter().any(|path| !valid_folder(path)) {
+        if claude.allow_write.len() > MAX_PATHS
+            || claude.allow_write.iter().any(|path| !valid_folder(path))
+        {
             return invalid("A writable folder must be named from / or ~/, and not be the root or the home folder.");
         }
-        if (claude.sandbox_auto_allow || !claude.allowed_domains.is_empty() || !claude.allow_write.is_empty())
+        if (claude.sandbox_auto_allow
+            || !claude.allowed_domains.is_empty()
+            || !claude.allow_write.is_empty())
             && !claude.sandbox
         {
             return invalid("Network hosts, writable folders and running sandboxed commands without a prompt need Claude Code's sandbox on.");
@@ -176,7 +186,8 @@ impl ExecutionProfileV1 {
         }
         if codex.writable_roots.len() > MAX_PATHS
             || codex.writable_roots.iter().any(|path| !valid_folder(path))
-            || (!codex.writable_roots.is_empty() && codex.sandbox.as_deref() != Some("workspace-write"))
+            || (!codex.writable_roots.is_empty()
+                && codex.sandbox.as_deref() != Some("workspace-write"))
         {
             return invalid("Codex's extra writable folders need its workspace-write sandbox, each named from / or ~/.");
         }
@@ -231,14 +242,20 @@ impl ExecutionProfileV1 {
                 .iter()
                 .map(|domain| (*domain).into())
                 .collect(),
-                allow_write: ["~/.cargo", "~/.npm", "~/.rustup"].iter().map(|path| (*path).into()).collect(),
+                allow_write: ["~/.cargo", "~/.npm", "~/.rustup"]
+                    .iter()
+                    .map(|path| (*path).into())
+                    .collect(),
             },
             codex: CodexExecutionV1 {
                 approval_policy: Some("on-request".into()),
                 approvals_reviewer: Some("auto_review".into()),
                 sandbox: Some("workspace-write".into()),
                 network_access: false,
-                writable_roots: ["~/.cargo", "~/.npm"].iter().map(|path| (*path).into()).collect(),
+                writable_roots: ["~/.cargo", "~/.npm"]
+                    .iter()
+                    .map(|path| (*path).into())
+                    .collect(),
             },
         }
     }
@@ -317,8 +334,7 @@ impl CodexExecutionV1 {
     }
 }
 
-impl ExecutionProfileV1 {
-}
+impl ExecutionProfileV1 {}
 
 #[cfg(test)]
 mod tests {
@@ -326,22 +342,44 @@ mod tests {
 
     #[test]
     fn presets_are_valid_and_never_bypass_or_open_everything() {
-        for profile in [ExecutionProfileV1::ask(), ExecutionProfileV1::unattended_engineering()] {
+        for profile in [
+            ExecutionProfileV1::ask(),
+            ExecutionProfileV1::unattended_engineering(),
+        ] {
             profile.validate().unwrap();
         }
         let unattended = ExecutionProfileV1::unattended_engineering();
-        assert!(unattended.claude.deny.iter().any(|rule| rule == "Bash(git push *)"));
+        assert!(unattended
+            .claude
+            .deny
+            .iter()
+            .any(|rule| rule == "Bash(git push *)"));
         let settings = unattended.claude.settings();
-        assert_eq!(settings["sandbox"]["allowUnsandboxedCommands"], json!(false));
+        assert_eq!(
+            settings["sandbox"]["allowUnsandboxedCommands"],
+            json!(false)
+        );
         assert!(!settings.to_string().contains("bypassPermissions"));
         let params = unattended.codex.turn_params(std::path::Path::new("/w"));
-        let sandbox = &params.iter().find(|(key, _)| *key == "sandboxPolicy").unwrap().1;
+        let sandbox = &params
+            .iter()
+            .find(|(key, _)| *key == "sandboxPolicy")
+            .unwrap()
+            .1;
         assert_eq!(sandbox["type"], json!("workspaceWrite"));
         assert_eq!(sandbox["networkAccess"], json!(false));
         assert_eq!(sandbox["writableRoots"][0], json!("/w"));
         assert!(ExecutionProfileV1::ask().is_ask());
-        assert!(ExecutionProfileV1::ask().claude.settings().as_object().unwrap().is_empty());
-        assert!(ExecutionProfileV1::ask().codex.turn_params(std::path::Path::new("/w")).is_empty());
+        assert!(ExecutionProfileV1::ask()
+            .claude
+            .settings()
+            .as_object()
+            .unwrap()
+            .is_empty());
+        assert!(ExecutionProfileV1::ask()
+            .codex
+            .turn_params(std::path::Path::new("/w"))
+            .is_empty());
     }
 
     #[test]
@@ -352,15 +390,27 @@ mod tests {
             change(&mut profile);
             profile.validate().is_err()
         };
-        assert!(refused(&|p| p.claude.permission_mode = Some("bypassPermissions".into())));
-        assert!(refused(&|p| p.codex.sandbox = Some("danger-full-access".into())));
-        assert!(refused(&|p| p.codex.approval_policy = Some("untrusted".into())));
+        assert!(refused(
+            &|p| p.claude.permission_mode = Some("bypassPermissions".into())
+        ));
+        assert!(refused(
+            &|p| p.codex.sandbox = Some("danger-full-access".into())
+        ));
+        assert!(refused(
+            &|p| p.codex.approval_policy = Some("untrusted".into())
+        ));
         assert!(refused(&|p| p.claude.deny.push("Bash(x)\nBash(y)".into())));
-        assert!(refused(&|p| p.claude.allowed_domains.push("evil.com/path".into())));
+        assert!(refused(&|p| p
+            .claude
+            .allowed_domains
+            .push("evil.com/path".into())));
         assert!(refused(&|p| p.claude.allow_write.push("~".into())));
         assert!(refused(&|p| p.claude.allow_write.push("/".into())));
         assert!(refused(&|p| p.claude.allow_write.push("~/../etc".into())));
-        assert!(refused(&|p| p.codex.writable_roots.push("relative/path".into())));
+        assert!(refused(&|p| p
+            .codex
+            .writable_roots
+            .push("relative/path".into())));
         assert!(refused(&|p| {
             p.claude.sandbox = false;
         }));

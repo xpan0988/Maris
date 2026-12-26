@@ -25,7 +25,7 @@ import { CompanionsSettings } from "./CompanionsSettings";
 import { DeviceTrustSettings } from "./DeviceTrustSettings";
 import { InternetSettings } from "./InternetSettings";
 import { KnownDevicesSettings } from "./KnownDevicesSettings";
-import { CLAUDE_CODE_AGENT_ID } from "./AgentTaskLifecycle";
+import { CLAUDE_CODE_AGENT_ID, DSH_AGENT_ID } from "./AgentTaskLifecycle";
 import { availabilityCopy } from "./NativeAgentPanel";
 import { SessionReadingSettings } from "./SessionReadingSettings";
 import { ThisDeviceSettings } from "./ThisDeviceSettings";
@@ -219,22 +219,25 @@ function AgentSettings() {
     return <small title={shown.detail}>{agentConfigLine(config)} <span className="subtle">· native default, read only.{shown.complete ? "" : ` ${config?.note ?? defaultsProblem ?? "Not reported."}`}</span></small>;
   };
   const codex = capabilities?.find((capability) => capability.agentId === "agent.coding.codex");
+  const dsh = capabilities?.find((capability) => capability.agentId === DSH_AGENT_ID);
   const claude = capabilities?.find((capability) => capability.agentId === CLAUDE_CODE_AGENT_ID);
   return <>
     <section className="section" aria-label="Native Agents on this device">
       <div className="section-head-row"><div className="section-head"><h2>On this device</h2><p>Native Agents keep their own sign-in, model, tools, sandbox and context. Maris only starts them, moves files when you approve, and reports what they return. The model and reasoning shown are what each Agent itself reports for a new task outside any project folder; change them in the Agent's own settings.</p></div>
         <button type="button" className="btn btn-sm" disabled={checking} onClick={() => void check()}><Icon name="refresh" small />{checking ? "Checking…" : "Check again"}</button></div>
       <div className="card">
-        <div className="setting-row"><span><strong>Codex</strong><small>{capabilities === null ? "Checking…" : availabilityCopy(codex ? { state: codex.state, reason: codex.reason, detail: codex.detail, backend: codex.backend } : { state: "unavailable" }, null, false)}</small>{configRow("codex")}</span>
+        <div className="setting-row"><span><strong>GPT · Codex</strong><small>{capabilities === null ? "Checking…" : availabilityCopy(codex ? { state: codex.state, reason: codex.reason, detail: codex.detail, backend: codex.backend } : { state: "unavailable" }, null, false)}</small>{configRow("codex")}</span>
           {capabilities === null ? <Dot pulse /> : <Badge tone={codex?.state === "available" ? "ok" : "warn"}>{codex?.state === "available" ? "Available" : codex?.state === "incompatible" ? "Needs update" : "Unavailable"}</Badge>}</div>
-        <div className="setting-row"><span><strong>Claude Code</strong><small>{capabilities === null ? "Checking…" : availabilityCopy(claude ? { state: claude.state, reason: claude.reason, detail: claude.detail } : { state: "unavailable" }, null, false, CLAUDE_CODE_AGENT_ID)} Runs here, or for a paired device in a folder you share with it, after your Accept or under its Full Access.</small>{configRow("claude_code")}</span>
+        <div className="setting-row"><span><strong>DeepSeek · DSH</strong><small>{capabilities === null ? "Checking…" : availabilityCopy(dsh ?? { state: "unavailable" }, null, false, DSH_AGENT_ID)}</small>{configRow("dsh")}</span>
+          {capabilities === null ? <Dot pulse /> : <Badge tone={dsh?.state === "available" ? "ok" : "warn"}>{dsh?.state === "available" ? "Available" : dsh?.state === "incompatible" ? "Incompatible" : "Unavailable"}</Badge>}</div>
+        <div className="setting-row"><span><strong>Claude · Claude Code</strong><small>{capabilities === null ? "Checking…" : availabilityCopy(claude ? { state: claude.state, reason: claude.reason, detail: claude.detail } : { state: "unavailable" }, null, false, CLAUDE_CODE_AGENT_ID)} Runs here, or for a paired device in a folder you share with it, after your Accept or under its Full Access.</small>{configRow("claude_code")}</span>
           {capabilities === null ? <Dot pulse /> : <Badge tone={claude?.state === "available" ? "ok" : "warn"}>{claude?.state === "available" ? "Available" : claude?.state === "incompatible" ? "Needs update" : "Unavailable"}</Badge>}</div>
       </div>
     </section>
     <section className="section" aria-label="Approvals">
       <div className="section-head"><h2>Approvals</h2></div>
       <div className="card">
-        <div className="setting-row"><span><strong>Agent requests from other devices</strong><small>Each Codex or Claude Code request waits for your Accept on this device, unless you gave the requesting device Full Access (Settings → Permissions).</small></span><span className="value">Reviewed unless Full Access</span></div>
+        <div className="setting-row"><span><strong>Agent requests from other devices</strong><small>Each native Agent request waits for your Accept on this device, unless you gave the requesting device Full Access (Settings → Permissions).</small></span><span className="value">Reviewed unless Full Access</span></div>
         <div className="setting-row"><span><strong>Developer Mode terminals</strong><small>Each terminal request needs a separate Accept on the device it opens on, unless that device gave the requester Full Access.</small></span><span className="value">Reviewed unless Full Access</span></div>
       </div>
     </section>

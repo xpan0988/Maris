@@ -54,7 +54,7 @@ These findings are bounded: small samples, one-shot interactions, and multi-roun
 
 ### Design, not definition
 
-Pull-based continuity is how Maris implements continuity today. It is not the product: if evidence later favours another mechanism for some case, the product stays Agent Continuity and the mechanism changes. The same applies to Codex and Claude Code: they are the native agents supported today, behind a capability-neutral adapter boundary.
+Pull-based continuity is how Maris implements continuity today. It is not the product: if evidence later favours another mechanism for some case, the product stays Agent Continuity and the mechanism changes. The same applies to Codex, DSH and Claude Code: they are the native agents supported today, behind a capability-neutral adapter boundary.
 
 ## What the governance plane adds
 
@@ -70,7 +70,7 @@ Continuity across providers and devices is only useful if it is trustworthy. The
 | | Status |
 |---|---|
 | Codex on another device, workspace movement, read-only views of another device's sessions | Released (Pastey 2.0.0) |
-| Sources, Continue with… across agents and devices, lineage, Claude Code as a native agent, one handoff that moves a folder with its Sources | On main: deterministic tests pass; [physical acceptance](../development.md#sources-validation-and-physical-acceptance) pending; planned for Maris 2.1 |
+| Sources, Continue with… across agents and devices, lineage, DeepSeek and Claude as native agents, one handoff that moves a folder with its Sources | On main: deterministic tests pass; [physical acceptance](../development.md#sources-validation-and-physical-acceptance) pending; planned for Maris 2.1 |
 | Bridges with more than two devices | Built, off in the product |
 | Host grants and the iOS Companion | Enabled on main · [iPhone and TestFlight checks](../development.md#companion-verification) |
 | More native agents; agents choosing where work runs; headless Hosts; Personal Distributed Intelligence Infrastructure | Long-term vision |

@@ -1322,7 +1322,8 @@ exec /usr/bin/perl -e 'use Fcntl qw(:flock); $| = 1; open(my $f, ">>", $ARGV[0])
             backend: "configured",
             version: None,
         };
-        let controller = Arc::new(CodexAppServerV1::launch(&launcher, &fixture.workspace, None).unwrap());
+        let controller =
+            Arc::new(CodexAppServerV1::launch(&launcher, &fixture.workspace, None).unwrap());
         controller.in_use.store(in_use, Ordering::Release);
         // Holding: the lock is taken before initialize is answered.
         assert_eq!(

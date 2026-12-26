@@ -21,12 +21,20 @@ const CORE_KEY: &str = "phone-core-carrier-key";
 async fn memory_stream(carrier: &Arc<dyn Carrier>, card: &CarrierCardV1) -> LinkStreamV1 {
     let link = carrier.connect(card).await.unwrap();
     let stream = link.open_stream().await.unwrap();
-    LinkStreamV1 { reader: stream.reader, writer: stream.writer }
+    LinkStreamV1 {
+        reader: stream.reader,
+        writer: stream.writer,
+    }
 }
 
 /// The desk's user grants the waiting enrollment, as the consent dialog
 /// does, checking the fingerprint the phone shows.
-fn grant(host: &AppState, enrollment: &serde_json::Value, companion: &dyn CompanionKey, policy: Option<StepUpPolicyV1>) -> String {
+fn grant(
+    host: &AppState,
+    enrollment: &serde_json::Value,
+    companion: &dyn CompanionKey,
+    policy: Option<StepUpPolicyV1>,
+) -> String {
     host.companion
         .lock()
         .grant(
@@ -62,52 +70,106 @@ async fn the_phone_core_pairs_enrolls_and_works_with_a_real_host() {
     let (ticket, code) = parse_scan(&scanned, &[memory_carrier::CARRIER]).unwrap();
     assert_eq!(code.as_deref(), Some(pairing.code.as_str()));
     let stream = memory_stream(&carrier, &ticket.card).await;
-    let (link, paired) = HostLink::pair(stream, &ticket, &code.unwrap(), &keys, CORE_KEY, "Core iPhone").await.unwrap();
+    let (link, paired) = HostLink::pair(
+        stream,
+        &ticket,
+        &code.unwrap(),
+        &keys,
+        CORE_KEY,
+        "Core iPhone",
+    )
+    .await
+    .unwrap();
     assert_eq!(paired.host_ref, host.local_host_ref.as_str());
     assert_eq!(paired.card, ticket.card);
-    let phone = storage::list_companion_devices(&host.paths).unwrap()[0].phone_host_ref.clone();
-    assert_eq!(phone, keys.host_ref(), "the Host names the phone by the HostRef its keys derive");
+    let phone = storage::list_companion_devices(&host.paths).unwrap()[0]
+        .phone_host_ref
+        .clone();
+    assert_eq!(
+        phone,
+        keys.host_ref(),
+        "the Host names the phone by the HostRef its keys derive"
+    );
 
     // Paired is not granted.
-    let refused = link.open_session(&keys, &companion, 600).await.err().unwrap();
+    let refused = link
+        .open_session(&keys, &companion, 600)
+        .await
+        .err()
+        .unwrap();
     assert_eq!(refused.code(), "companion_grant_inactive");
     let enrollment = link.enroll(&keys, &companion, "Core iPhone").await.unwrap();
-    let policy = StepUpPolicyV1 { act: true, ..StepUpPolicyV1::default() };
+    let policy = StepUpPolicyV1 {
+        act: true,
+        ..StepUpPolicyV1::default()
+    };
     let grant_id = grant(host, &enrollment, &companion, Some(policy));
 
     let session = link.open_session(&keys, &companion, 600).await.unwrap();
     assert_eq!(session.opened().grant_id, grant_id);
     assert_eq!(session.opened().step_up_policy, policy);
-    let configuration = link.request(&session, CompanionCommandV1::HostConfiguration, None, None).await.unwrap();
+    let configuration = link
+        .request(&session, CompanionCommandV1::HostConfiguration, None, None)
+        .await
+        .unwrap();
     assert!(configuration.is_object(), "{configuration}");
 
     // What the policy asks to confirm is confirmed with the Companion key
     // over the Host's nonce; the Host checks it, then the command's own
     // state (no such task).
-    let stop = || CompanionCommandV1::Stop { task_id: "no-such-task".into() };
+    let stop = || CompanionCommandV1::Stop {
+        task_id: "no-such-task".into(),
+    };
     assert!(session.needs_confirmation(&stop()));
-    let unconfirmed = link.request(&session, stop(), None, None).await.err().unwrap();
+    let unconfirmed = link
+        .request(&session, stop(), None, None)
+        .await
+        .err()
+        .unwrap();
     assert_eq!(unconfirmed.code(), "companion_step_up_required");
-    let confirmed = link.request(&session, stop(), None, Some(&companion)).await.err().unwrap();
+    let confirmed = link
+        .request(&session, stop(), None, Some(&companion))
+        .await
+        .err()
+        .unwrap();
     assert_eq!(confirmed.code(), "companion_command_refused", "{confirmed}");
     let stranger = SoftwareCompanionKey::generate().unwrap();
-    let forged = link.request(&session, stop(), None, Some(&stranger)).await.err().unwrap();
+    let forged = link
+        .request(&session, stop(), None, Some(&stranger))
+        .await
+        .err()
+        .unwrap();
     assert_eq!(forged.code(), "companion_step_up_invalid", "{forged}");
 
     // Sharing: text and a file from the phone, then what the desk holds.
-    let shared = CompanionCommandV1::ShareText { text: "From the core".into(), copy_to_clipboard: false };
+    let shared = CompanionCommandV1::ShareText {
+        text: "From the core".into(),
+        copy_to_clipboard: false,
+    };
     link.request(&session, shared, None, None).await.unwrap();
-    let bytes: Vec<u8> = (0..200_003u32).map(|index| (index * 13 % 251) as u8).collect();
-    let landed = link.share_file(&session, None, "Scan.pdf", "application/pdf", &bytes, false).await.unwrap();
+    let bytes: Vec<u8> = (0..200_003u32)
+        .map(|index| (index * 13 % 251) as u8)
+        .collect();
+    let landed = link
+        .share_file(&session, None, "Scan.pdf", "application/pdf", &bytes, false)
+        .await
+        .unwrap();
     assert_eq!(landed["received"], bytes.len());
-    let file = items::desk_items(host).unwrap().into_iter().find(|item| item.item.kind == "file").unwrap();
+    let file = items::desk_items(host)
+        .unwrap()
+        .into_iter()
+        .find(|item| item.item.kind == "file")
+        .unwrap();
     assert_eq!(std::fs::read(file.path.unwrap()).unwrap(), bytes);
 
     let picked = setup._root.join("Notes.bin");
     std::fs::write(&picked, &bytes[..150_000]).unwrap();
     let text = items::hold_text(host, &phone, "From the desk").unwrap();
     let held = items::hold_file(host, &phone, &picked).unwrap();
-    let listed = link.request(&session, CompanionCommandV1::ListShared, None, None).await.unwrap();
+    let listed = link
+        .request(&session, CompanionCommandV1::ListShared, None, None)
+        .await
+        .unwrap();
     let version = listed["version"].as_str().unwrap().to_owned();
     // Earlier events said "read again" for what the phone itself sent; it
     // is told of this one too.
@@ -122,23 +184,44 @@ async fn the_phone_core_pairs_enrolls_and_works_with_a_real_host() {
     })
     .await
     .unwrap();
-    let fetched = link.fetch_shared(&session, &text.item.item_id).await.unwrap();
-    assert_eq!(fetched.content, FetchedContentV1::Text("From the desk".into()));
-    let fetched = link.fetch_shared(&session, &held.item.item_id).await.unwrap();
-    assert_eq!(fetched.content, FetchedContentV1::File(bytes[..150_000].to_vec()));
+    let fetched = link
+        .fetch_shared(&session, &text.item.item_id)
+        .await
+        .unwrap();
+    assert_eq!(
+        fetched.content,
+        FetchedContentV1::Text("From the desk".into())
+    );
+    let fetched = link
+        .fetch_shared(&session, &held.item.item_id)
+        .await
+        .unwrap();
+    assert_eq!(
+        fetched.content,
+        FetchedContentV1::File(bytes[..150_000].to_vec())
+    );
 
     // Back on the pinned key: a new link, a new app session.
     link.close().await;
     let stream = memory_stream(&carrier, &paired.card).await;
-    let again = HostLink::reconnect(stream, &paired, &keys, CORE_KEY, "Core iPhone").await.unwrap();
+    let again = HostLink::reconnect(stream, &paired, &keys, CORE_KEY, "Core iPhone")
+        .await
+        .unwrap();
     assert_ne!(again.linked().session_pair, "", "a new link session");
     let session = again.open_session(&keys, &companion, 600).await.unwrap();
-    again.request(&session, CompanionCommandV1::HostConfiguration, None, None).await.unwrap();
+    again
+        .request(&session, CompanionCommandV1::HostConfiguration, None, None)
+        .await
+        .unwrap();
 
     // Another phone's keys do not come back as this one.
     let other = PhoneKeysV1::generate().unwrap();
     let stream = memory_stream(&carrier, &paired.card).await;
-    assert!(HostLink::reconnect(stream, &paired, &other, CORE_KEY, "Core iPhone").await.is_err());
+    assert!(
+        HostLink::reconnect(stream, &paired, &other, CORE_KEY, "Core iPhone")
+            .await
+            .is_err()
+    );
 }
 
 /// The same, on the production carrier: the phone's iroh dialer reaches
@@ -148,8 +231,14 @@ async fn the_phone_core_pairs_enrolls_and_works_with_a_real_host() {
 async fn the_phone_core_reaches_a_host_over_iroh() {
     let root = temp_root();
     let host = bare_host(&root, "host");
-    let iroh = IrohCarrier::start_local(connectivity::inbound_sink(&host)).await.unwrap();
-    let card = CarrierCardV1 { direct_addrs: iroh.bound_addrs(), relay_url: None, ..iroh.local_card() };
+    let iroh = IrohCarrier::start_local(connectivity::inbound_sink(&host))
+        .await
+        .unwrap();
+    let card = CarrierCardV1 {
+        direct_addrs: iroh.bound_addrs(),
+        relay_url: None,
+        ..iroh.local_card()
+    };
     let serving = iroh.clone();
     connectivity::use_carrier(&host, move |_| serving as Arc<dyn Carrier>);
 
@@ -160,17 +249,33 @@ async fn the_phone_core_reaches_a_host_over_iroh() {
     let mut ticket = parse_ticket(&pairing.ticket, &["iroh"]).unwrap();
     ticket.card = card;
     let stream = dialer.open(&ticket.card).await.unwrap();
-    let (link, paired) = HostLink::pair(stream, &ticket, &pairing.code, &keys, &dialer.carrier_key(), "Core iPhone").await.unwrap();
+    let (link, paired) = HostLink::pair(
+        stream,
+        &ticket,
+        &pairing.code,
+        &keys,
+        &dialer.carrier_key(),
+        "Core iPhone",
+    )
+    .await
+    .unwrap();
     let enrollment = link.enroll(&keys, &companion, "Core iPhone").await.unwrap();
     grant(&host, &enrollment, &companion, None);
     let session = link.open_session(&keys, &companion, 600).await.unwrap();
-    link.request(&session, CompanionCommandV1::HostConfiguration, None, None).await.unwrap();
+    link.request(&session, CompanionCommandV1::HostConfiguration, None, None)
+        .await
+        .unwrap();
     link.close().await;
 
     let stream = dialer.open(&paired.card).await.unwrap();
-    let again = HostLink::reconnect(stream, &paired, &keys, &dialer.carrier_key(), "Core iPhone").await.unwrap();
+    let again = HostLink::reconnect(stream, &paired, &keys, &dialer.carrier_key(), "Core iPhone")
+        .await
+        .unwrap();
     let session = again.open_session(&keys, &companion, 600).await.unwrap();
-    again.request(&session, CompanionCommandV1::ListShared, None, None).await.unwrap();
+    again
+        .request(&session, CompanionCommandV1::ListShared, None, None)
+        .await
+        .unwrap();
     dialer.close().await;
 }
 
@@ -187,20 +292,37 @@ async fn the_phone_core_reaches_a_host_over_iroh() {
 #[ignore]
 async fn a_host_for_the_simulator() {
     let out = std::path::PathBuf::from(std::env::var("MARIS_SIM_HOST").expect("MARIS_SIM_HOST"));
-    let minutes: u64 = std::env::var("MARIS_SIM_MINUTES").ok().and_then(|value| value.parse().ok()).unwrap_or(10);
+    let minutes: u64 = std::env::var("MARIS_SIM_MINUTES")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(10);
     std::fs::create_dir_all(&out).unwrap();
     let root = temp_root();
     let host = bare_host(&root, "host");
-    let iroh = IrohCarrier::start_local(connectivity::inbound_sink(&host)).await.unwrap();
-    let card = CarrierCardV1 { direct_addrs: iroh.bound_addrs(), relay_url: None, ..iroh.local_card() };
+    let iroh = IrohCarrier::start_local(connectivity::inbound_sink(&host))
+        .await
+        .unwrap();
+    let card = CarrierCardV1 {
+        direct_addrs: iroh.bound_addrs(),
+        relay_url: None,
+        ..iroh.local_card()
+    };
     let serving = iroh.clone();
     connectivity::use_carrier(&host, move |_| serving as Arc<dyn Carrier>);
     let pairing = open_companion_pairing(&host).unwrap();
     let mut ticket = parse_ticket(&pairing.ticket, &["iroh"]).unwrap();
     ticket.card = card;
     let text = maris_link::wire::encode_ticket(&ticket).unwrap();
-    std::fs::write(out.join("pairing.txt"), format!("{text}\n{}\n", pairing.code)).unwrap();
-    std::fs::write(out.join("scan.txt"), maris_link::wire::encode_scan(&text, &pairing.code)).unwrap();
+    std::fs::write(
+        out.join("pairing.txt"),
+        format!("{text}\n{}\n", pairing.code),
+    )
+    .unwrap();
+    std::fs::write(
+        out.join("scan.txt"),
+        maris_link::wire::encode_scan(&text, &pairing.code),
+    )
+    .unwrap();
     println!("ticket: {text}\ncode: {}", pairing.code);
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(minutes * 60);
@@ -211,7 +333,10 @@ async fn a_host_for_the_simulator() {
         if granted.is_none() {
             let waiting = host.companion.lock().pending_enrollments(storage::now_ts());
             if let Some(waiting) = waiting.first() {
-                println!("granting {} ({}), fingerprint {}", waiting.label, waiting.phone_host_ref, waiting.fingerprint);
+                println!(
+                    "granting {} ({}), fingerprint {}",
+                    waiting.label, waiting.phone_host_ref, waiting.fingerprint
+                );
                 host.companion
                     .lock()
                     .grant(
@@ -232,11 +357,22 @@ async fn a_host_for_the_simulator() {
             }
         }
         let desk = items::desk_items(&host).unwrap();
-        for item in desk.iter().filter(|item| item.item.direction == "from_phone").skip(seen) {
+        for item in desk
+            .iter()
+            .filter(|item| item.item.direction == "from_phone")
+            .skip(seen)
+        {
             println!("from the phone: {:?}", item.text);
-            std::fs::write(out.join("received.txt"), item.text.clone().unwrap_or_default()).unwrap();
+            std::fs::write(
+                out.join("received.txt"),
+                item.text.clone().unwrap_or_default(),
+            )
+            .unwrap();
         }
-        seen = desk.iter().filter(|item| item.item.direction == "from_phone").count();
+        seen = desk
+            .iter()
+            .filter(|item| item.item.direction == "from_phone")
+            .count();
         if out.join("stop").exists() {
             break;
         }
@@ -270,9 +406,19 @@ async fn a_working_host_for_the_simulator() {
     use crate::native_agent::PairClaudeFixtureV1;
     use crate::room_control::runtime_pair_tests::{install_windows_codex, RuntimePairV1};
     let out = std::path::PathBuf::from(std::env::var("MARIS_SIM_HOST").expect("MARIS_SIM_HOST"));
-    let minutes: u64 = std::env::var("MARIS_SIM_MINUTES").ok().and_then(|value| value.parse().ok()).unwrap_or(20);
+    let minutes: u64 = std::env::var("MARIS_SIM_MINUTES")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(20);
     std::fs::create_dir_all(&out).unwrap();
-    for name in ["request", "ask", "send", "stop", "requested.txt", "granted.txt"] {
+    for name in [
+        "request",
+        "ask",
+        "send",
+        "stop",
+        "requested.txt",
+        "granted.txt",
+    ] {
         let _ = std::fs::remove_file(out.join(name));
     }
     let pair = RuntimePairV1::new().await;
@@ -295,11 +441,25 @@ async fn a_working_host_for_the_simulator() {
     // the phone then lists the Mac, for what it shares and for handoffs.
     let key = |runtime: &crate::host_runtime::HostRuntime| {
         let master_key = crate::config::master_key(&runtime.config.read()).unwrap();
-        crate::device_identity::load_or_create(&runtime.paths, &master_key).unwrap().public_key()
+        crate::device_identity::load_or_create(&runtime.paths, &master_key)
+            .unwrap()
+            .public_key()
     };
     let room = crate::room_control::runtime_pair_tests::ROOM;
-    crate::storage::pin_bridge_peer(&host.paths, room, pair.mac.host_ref().as_str(), &key(&pair.mac.runtime)).unwrap();
-    crate::storage::pin_bridge_peer(&pair.mac.runtime.paths, room, pair.windows.host_ref().as_str(), &key(&host)).unwrap();
+    crate::storage::pin_bridge_peer(
+        &host.paths,
+        room,
+        pair.mac.host_ref().as_str(),
+        &key(&pair.mac.runtime),
+    )
+    .unwrap();
+    crate::storage::pin_bridge_peer(
+        &pair.mac.runtime.paths,
+        room,
+        pair.windows.host_ref().as_str(),
+        &key(&host),
+    )
+    .unwrap();
     // A second Place, so the phone can start a run while the Mac's holds
     // the shared folder.
     let second = codex.workspace.parent().unwrap().join("Scratch");
@@ -312,40 +472,61 @@ async fn a_working_host_for_the_simulator() {
     // MARIS_SIM_REACH=network: the carrier the desktop runs (iroh's public
     // relays and this machine's own addresses), so a real phone on any
     // network reaches it. Otherwise it is reached on loopback only.
-    let (serving, card): (Arc<dyn Carrier>, CarrierCardV1) = if std::env::var("MARIS_SIM_REACH").as_deref() == Ok("network") {
-        let master_key = crate::config::master_key(&host.config.read()).unwrap();
-        let settings = crate::config::InternetConfig { enabled: true, relay_url: None };
-        let carrier = IrohCarrier::start(
-            &host.paths,
-            &master_key,
-            &settings,
-            crate::config::CarrierCongestionControl::default(),
-            connectivity::inbound_sink(&host),
-        )
-        .await
-        .unwrap();
-        // The ticket names the home relay once the endpoint has one.
-        for _ in 0..100 {
-            if carrier.local_card().relay_url.is_some() {
-                break;
+    let (serving, card): (Arc<dyn Carrier>, CarrierCardV1) =
+        if std::env::var("MARIS_SIM_REACH").as_deref() == Ok("network") {
+            let master_key = crate::config::master_key(&host.config.read()).unwrap();
+            let settings = crate::config::InternetConfig {
+                enabled: true,
+                relay_url: None,
+            };
+            let carrier = IrohCarrier::start(
+                &host.paths,
+                &master_key,
+                &settings,
+                crate::config::CarrierCongestionControl::default(),
+                connectivity::inbound_sink(&host),
+            )
+            .await
+            .unwrap();
+            // The ticket names the home relay once the endpoint has one.
+            for _ in 0..100 {
+                if carrier.local_card().relay_url.is_some() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-        }
-        let card = carrier.local_card();
-        println!("reachable at relay {:?} and {:?}", card.relay_url, card.direct_addrs);
-        (carrier, card)
-    } else {
-        let iroh = IrohCarrier::start_local(connectivity::inbound_sink(&host)).await.unwrap();
-        let card = CarrierCardV1 { direct_addrs: iroh.bound_addrs(), relay_url: None, ..iroh.local_card() };
-        (iroh as Arc<dyn Carrier>, card)
-    };
+            let card = carrier.local_card();
+            println!(
+                "reachable at relay {:?} and {:?}",
+                card.relay_url, card.direct_addrs
+            );
+            (carrier, card)
+        } else {
+            let iroh = IrohCarrier::start_local(connectivity::inbound_sink(&host))
+                .await
+                .unwrap();
+            let card = CarrierCardV1 {
+                direct_addrs: iroh.bound_addrs(),
+                relay_url: None,
+                ..iroh.local_card()
+            };
+            (iroh as Arc<dyn Carrier>, card)
+        };
     connectivity::use_carrier(&host, move |_| serving);
     let pairing = open_companion_pairing(&host).unwrap();
     let mut ticket = parse_ticket(&pairing.ticket, &["iroh"]).unwrap();
     ticket.card = card;
     let text = maris_link::wire::encode_ticket(&ticket).unwrap();
-    std::fs::write(out.join("pairing.txt"), format!("{text}\n{}\n", pairing.code)).unwrap();
-    std::fs::write(out.join("scan.txt"), maris_link::wire::encode_scan(&text, &pairing.code)).unwrap();
+    std::fs::write(
+        out.join("pairing.txt"),
+        format!("{text}\n{}\n", pairing.code),
+    )
+    .unwrap();
+    std::fs::write(
+        out.join("scan.txt"),
+        maris_link::wire::encode_scan(&text, &pairing.code),
+    )
+    .unwrap();
     // Optional second phone entry on the same Bridge. Keep the peer local
     // and use only the installed fixture Agent on the receiving Windows side.
     let dual = std::env::var("MARIS_SIM_DUAL").as_deref() == Ok("1");
@@ -359,17 +540,31 @@ async fn a_working_host_for_the_simulator() {
         std::fs::write(folder.join("README.md"), "Sample for return").unwrap();
         crate::places::remember(&mac.paths, folder.to_str().unwrap()).unwrap();
         crate::runs::start_listener(mac);
-        let local = IrohCarrier::start_local(connectivity::inbound_sink(mac)).await.unwrap();
-        let card = CarrierCardV1 { direct_addrs: local.bound_addrs(), relay_url: None, ..local.local_card() };
+        let local = IrohCarrier::start_local(connectivity::inbound_sink(mac))
+            .await
+            .unwrap();
+        let card = CarrierCardV1 {
+            direct_addrs: local.bound_addrs(),
+            relay_url: None,
+            ..local.local_card()
+        };
         connectivity::use_carrier(mac, move |_| local);
         let pairing = open_companion_pairing(mac).unwrap();
         let mut ticket = parse_ticket(&pairing.ticket, &["iroh"]).unwrap();
         ticket.card = card;
         let text = maris_link::wire::encode_ticket(&ticket).unwrap();
-        std::fs::write(dir.join("scan.txt"), maris_link::wire::encode_scan(&text, &pairing.code)).unwrap();
+        std::fs::write(
+            dir.join("scan.txt"),
+            maris_link::wire::encode_scan(&text, &pairing.code),
+        )
+        .unwrap();
     }
 
-    fn grant_first(host: &crate::host_runtime::HostRuntime, out: &std::path::Path, granted: &mut bool) {
+    fn grant_first(
+        host: &crate::host_runtime::HostRuntime,
+        out: &std::path::Path,
+        granted: &mut bool,
+    ) {
         if !*granted {
             let waiting = host.companion.lock().pending_enrollments(storage::now_ts());
             if let Some(waiting) = waiting.first() {
@@ -405,7 +600,9 @@ async fn a_working_host_for_the_simulator() {
         }
         if out.join("request").exists() {
             let _ = std::fs::remove_file(out.join("request"));
-            let scope = pair.mac_lists_shares().await.unwrap().scopes[0].scope_ref.clone();
+            let scope = pair.mac_lists_shares().await.unwrap().scopes[0]
+                .scope_ref
+                .clone();
             let queued = pair.mac_continues(&scope).await.unwrap();
             pair.windows_review_appears(&queued.task_id).await;
             println!("the Mac asks: {}", queued.task_id);
@@ -420,9 +617,15 @@ async fn a_working_host_for_the_simulator() {
             if let Some(phone) = phones.first() {
                 let held = match named.trim() {
                     "" => items::hold_text(&host, &phone.phone_host_ref, "From the desk: hello."),
-                    path => items::hold_file(&host, &phone.phone_host_ref, std::path::Path::new(path)),
+                    path => {
+                        items::hold_file(&host, &phone.phone_host_ref, std::path::Path::new(path))
+                    }
                 };
-                println!("the desk holds for the phone: {:?}", held.map(|_| named.trim().to_owned()).map_err(|error| error.message()));
+                println!(
+                    "the desk holds for the phone: {:?}",
+                    held.map(|_| named.trim().to_owned())
+                        .map_err(|error| error.message())
+                );
             }
         }
         if out.join("ask").exists() {
@@ -433,12 +636,20 @@ async fn a_working_host_for_the_simulator() {
         // What the push sender sees, when it changes.
         let push_view = {
             let now = storage::now_ts();
-            let targets = storage::companion_push_targets(&host.paths).unwrap_or_default().len();
+            let targets = storage::companion_push_targets(&host.paths)
+                .unwrap_or_default()
+                .len();
             let open = storage::list_companion_devices(&host.paths)
                 .unwrap_or_default()
                 .iter()
-                .any(|phone| host.companion.lock().phone_session_open(&phone.phone_host_ref, now));
-            let waiting = crate::companion::attention::attention(&host, now).items.len();
+                .any(|phone| {
+                    host.companion
+                        .lock()
+                        .phone_session_open(&phone.phone_host_ref, now)
+                });
+            let waiting = crate::companion::attention::attention(&host, now)
+                .items
+                .len();
             format!("push targets {targets}, phone open {open}, attention {waiting}")
         };
         if push_view != last_push_view {

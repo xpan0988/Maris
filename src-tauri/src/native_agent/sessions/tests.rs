@@ -25,6 +25,7 @@ fn live(state: LiveStateV1) -> LiveObservationV1 {
 
 fn turn(outcome: LastTurnV1) -> LastTurnObservationV1 {
     LastTurnObservationV1 {
+        reset_at_ms: None,
         outcome,
         at_ms: Some(1),
         source: "test".into(),
@@ -36,6 +37,27 @@ fn turn(outcome: LastTurnV1) -> LastTurnObservationV1 {
 fn live_facts_decide_execution_and_history_only_explains_a_stopped_session() {
     use EvidenceBasisV1::{Fact, Inference, Unknown};
     let cases = [
+        (
+            LiveStateV1::NotRunning,
+            LastTurnV1::QuotaExhausted,
+            SessionStatusV1::QuotaExhausted,
+            Fact,
+            ResumeVerdictV1::Safe,
+        ),
+        (
+            LiveStateV1::Unknown,
+            LastTurnV1::QuotaExhausted,
+            SessionStatusV1::QuotaExhausted,
+            Fact,
+            ResumeVerdictV1::Unknown,
+        ),
+        (
+            LiveStateV1::Running,
+            LastTurnV1::QuotaExhausted,
+            SessionStatusV1::Running,
+            Fact,
+            ResumeVerdictV1::Unsafe,
+        ),
         // A live source beats any history: a busy session whose history
         // ends on a finished turn still runs.
         (
@@ -536,13 +558,20 @@ fn claude_sessions_are_found_only_in_authorized_workspaces_with_live_state_from_
         (SessionStatusV1::Running, ResumeVerdictV1::Unsafe)
     );
 
-    let cli = fake_claude(&root, &format!(
-        r#"[{{"kind":"background","sessionId":"{BUSY}","status":"waiting","waitingFor":"input needed"}}]"#
-    ));
-    let (waiting, _) = ClaudeSessionSourceV1::at(&config, Some(&cli)).discover(&[workspace.clone()]);
+    let cli = fake_claude(
+        &root,
+        &format!(
+            r#"[{{"kind":"background","sessionId":"{BUSY}","status":"waiting","waitingFor":"input needed"}}]"#
+        ),
+    );
+    let (waiting, _) =
+        ClaudeSessionSourceV1::at(&config, Some(&cli)).discover(&[workspace.clone()]);
     let held = waiting.iter().find(|s| s.session_id == BUSY).unwrap();
     assert_eq!(held.resume.verdict, ResumeVerdictV1::Unsafe);
-    assert_eq!(held.live.detail.as_deref(), Some("background session, status waiting (input needed)"));
+    assert_eq!(
+        held.live.detail.as_deref(),
+        Some("background session, status waiting (input needed)")
+    );
 
     // Without Claude Code's live registry nothing is claimed live.
     let (sessions, observation) =

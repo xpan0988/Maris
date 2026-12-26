@@ -49,7 +49,9 @@ pub(crate) struct ClaudeSessionSourceV1 {
 
 /// One session in Claude Code's live registry.
 fn wait_reason(entry: &Value) -> Option<&'static str> {
-    if entry.get("status")?.as_str()? != "waiting" { return None; }
+    if entry.get("status")?.as_str()? != "waiting" {
+        return None;
+    }
     match entry.get("waitingFor")?.as_str()? {
         "permission prompt" => Some("permission prompt"),
         "input needed" => Some("input needed"),
@@ -201,7 +203,9 @@ impl ClaudeSessionSourceV1 {
                     source: LIVE_SOURCE.into(),
                     observed_at_ms: *observed_at_ms,
                     detail: Some(match entry.reason {
-                        Some(reason) => format!("{} session, status waiting ({reason})", entry.kind),
+                        Some(reason) => {
+                            format!("{} session, status waiting ({reason})", entry.kind)
+                        }
                         None => format!("{} session, status {}", entry.kind, entry.status),
                     }),
                 },
@@ -405,6 +409,9 @@ pub(super) fn last_turn_statement(last_turn: &LastTurnObservationV1) -> Evidence
     let statement = match last_turn.outcome {
         LastTurnV1::Completed => "Its last recorded turn ended normally.",
         LastTurnV1::Interrupted => "Its last recorded turn was interrupted.",
+        LastTurnV1::QuotaExhausted => {
+            "Its last turn stopped because the account quota was exhausted."
+        }
         LastTurnV1::Failed => "Its last recorded turn failed.",
         LastTurnV1::InProgress => "Its history's last write was in the middle of a turn.",
         LastTurnV1::None => "It has no recorded turn.",
@@ -547,6 +554,7 @@ impl TranscriptV1 {
             first_prompt: None,
             last_prompt: None,
             last_turn: LastTurnObservationV1 {
+                reset_at_ms: None,
                 outcome: LastTurnV1::None,
                 at_ms: None,
                 source: "transcript".into(),
@@ -750,8 +758,16 @@ fn observe_turn_entry(
             .and_then(Value::as_str)
             .unwrap_or("assistant entry without stop reason"),
     };
+    let quota = (kind == "assistant")
+        .then(|| super::super::quota::claude(entry, &text))
+        .flatten();
     transcript.last_turn = LastTurnObservationV1 {
-        outcome,
+        reset_at_ms: quota.and_then(|q| q.0),
+        outcome: if quota.is_some() {
+            LastTurnV1::QuotaExhausted
+        } else {
+            outcome
+        },
         at_ms: at,
         source: format!("transcript: last main-chain entry ({reason})"),
         marker: entry
@@ -829,7 +845,7 @@ pub(in crate::native_agent) fn turn_after_prompt(
     path: &Path,
     prompt: &str,
     since_ms: u64,
-) -> Option<(LastTurnV1, Option<String>)> {
+) -> Option<(LastTurnV1, Option<String>, Option<u64>)> {
     let file = fs::File::open(path).ok()?;
     let reader = BufReader::new(file.take(MAX_TRANSCRIPT_BYTES));
     let mut found = false;
@@ -878,18 +894,24 @@ pub(in crate::native_agent) fn turn_after_prompt(
         } else {
             scratch.last_turn.outcome
         };
-        (outcome, reply)
+        (outcome, reply, scratch.last_turn.reset_at_ms)
     })
 }
 
 /// One transcript read turn by turn: a user entry with text begins a turn
 /// (a tool result does not); assistant text is the reply; each tool use is
 /// a line, and an edit names its file.
-pub(in crate::native_agent) fn source_history_of(path: &Path, workspace: &Path) -> Option<SourceHistoryV1> {
+pub(in crate::native_agent) fn source_history_of(
+    path: &Path,
+    workspace: &Path,
+) -> Option<SourceHistoryV1> {
     let file = fs::File::open(path).ok()?;
     let size = file.metadata().ok()?.len();
     let reader = BufReader::new(file.take(MAX_TRANSCRIPT_BYTES));
-    let mut history = SourceHistoryV1 { workspace: workspace.to_path_buf(), ..SourceHistoryV1::default() };
+    let mut history = SourceHistoryV1 {
+        workspace: workspace.to_path_buf(),
+        ..SourceHistoryV1::default()
+    };
     for line in reader.split(b'\n') {
         let Ok(line) = line else { break };
         let Ok(entry) = serde_json::from_slice::<Value>(&line) else {
@@ -901,7 +923,10 @@ pub(in crate::native_agent) fn source_history_of(path: &Path, workspace: &Path) 
         {
             continue;
         }
-        let at = entry.get("timestamp").and_then(Value::as_str).and_then(parse_time_ms);
+        let at = entry
+            .get("timestamp")
+            .and_then(Value::as_str)
+            .and_then(parse_time_ms);
         let blocks: Vec<Value> = match entry.pointer("/message/content") {
             Some(Value::String(text)) => vec![serde_json::json!({"type": "text", "text": text})],
             Some(Value::Array(blocks)) => blocks.clone(),
@@ -928,21 +953,37 @@ pub(in crate::native_agent) fn source_history_of(path: &Path, workspace: &Path) 
         for block in &blocks {
             match block.get("type").and_then(Value::as_str) {
                 Some("text") => {
-                    if let Some(text) = block.get("text").and_then(Value::as_str).filter(|text| !text.trim().is_empty()) {
+                    if let Some(text) = block
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .filter(|text| !text.trim().is_empty())
+                    {
                         history.reply(at, text);
                     }
                 }
                 Some("tool_use") => {
                     let name = block.get("name").and_then(Value::as_str).unwrap_or("tool");
                     let input = block.get("input").cloned().unwrap_or(Value::Null);
-                    let detail = ["command", "file_path", "notebook_path", "pattern", "url", "query", "description"]
-                        .iter()
-                        .find_map(|key| input.get(*key).and_then(Value::as_str))
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| input.to_string());
+                    let detail = [
+                        "command",
+                        "file_path",
+                        "notebook_path",
+                        "pattern",
+                        "url",
+                        "query",
+                        "description",
+                    ]
+                    .iter()
+                    .find_map(|key| input.get(*key).and_then(Value::as_str))
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| input.to_string());
                     history.tool(at, &format!("{name}: {detail}"));
                     if matches!(name, "Edit" | "Write" | "MultiEdit" | "NotebookEdit") {
-                        if let Some(file) = input.get("file_path").or_else(|| input.get("notebook_path")).and_then(Value::as_str) {
+                        if let Some(file) = input
+                            .get("file_path")
+                            .or_else(|| input.get("notebook_path"))
+                            .and_then(Value::as_str)
+                        {
                             history.changed(at, file);
                         }
                     }
@@ -1169,4 +1210,31 @@ pub(in crate::native_agent) fn find_cli() -> Option<PathBuf> {
         }
     }
     None
+}
+
+#[test]
+fn quota_overrides_synthetic_end_turn_only_until_the_next_turn() {
+    let mut transcript = TranscriptV1::empty();
+    for (error, expected) in [
+        (true, LastTurnV1::QuotaExhausted),
+        (false, LastTurnV1::Completed),
+    ] {
+        let entry = serde_json::json!({
+            "isApiErrorMessage":error, "resetsAt": 1900000000,
+            "message":{"content":"You've hit your limit", "stop_reason":"end_turn"}
+        });
+        observe_turn_entry(
+            &mut transcript,
+            &entry,
+            "assistant",
+            Some(1),
+            &mut HashSet::new(),
+            &mut Vec::new(),
+        );
+        assert_eq!(transcript.last_turn.outcome, expected);
+        assert_eq!(
+            transcript.last_turn.reset_at_ms,
+            error.then_some(1900000000000)
+        );
+    }
 }

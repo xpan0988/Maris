@@ -24,19 +24,27 @@ use crate::{
         sessions::{
             self,
             remote::{
-                RemoteScopeV1, RemoteSessionOperationV1, RemoteSessionOutcomeV1, RemoteSessionQueryV1,
-                RemoteSessionResponseV1, RemoteSessionV1, RemoteSnapshotV1,
+                RemoteScopeV1, RemoteSessionOperationV1, RemoteSessionOutcomeV1,
+                RemoteSessionQueryV1, RemoteSessionResponseV1, RemoteSessionV1, RemoteSnapshotV1,
             },
         },
         NativeAgentTaskStatusV1, NativeSessionOptionsV1,
     },
 };
 
-pub(crate) fn shared_place_version(bridge_id: &str, host_ref: &str, scope: &RemoteScopeV1) -> String {
+pub(crate) fn shared_place_version(
+    bridge_id: &str,
+    host_ref: &str,
+    scope: &RemoteScopeV1,
+) -> String {
     version("shared_place", &[bridge_id, host_ref, &as_json(scope)])
 }
 
-pub(crate) fn shared_session_version(bridge_id: &str, host_ref: &str, session: &RemoteSessionV1) -> String {
+pub(crate) fn shared_session_version(
+    bridge_id: &str,
+    host_ref: &str,
+    session: &RemoteSessionV1,
+) -> String {
     version(
         "shared_session",
         &[
@@ -61,7 +69,9 @@ fn query(
     provider: Option<&str>,
     session_id: Option<&str>,
 ) -> AppResult<RemoteSessionResponseV1> {
-    answered(ask(state, bridge_id, host_ref, operation, provider, session_id)?)
+    answered(ask(
+        state, bridge_id, host_ref, operation, provider, session_id,
+    )?)
 }
 
 /// That device's answer as it gave it.
@@ -89,7 +99,12 @@ fn ask(
         arguments: None,
         task_id: None,
     };
-    wait(crate::commands::remote_native_session_query_for(state.clone(), bridge_id, host_ref, query))
+    wait(crate::commands::remote_native_session_query_for(
+        state.clone(),
+        bridge_id,
+        host_ref,
+        query,
+    ))
 }
 
 /// A plain answer, or a refusal in that device's terms.
@@ -97,11 +112,17 @@ fn answered(response: RemoteSessionResponseV1) -> AppResult<RemoteSessionRespons
     let refused = |message: &str| Err(AppError::InvalidInput(message.into()));
     match response.outcome {
         RemoteSessionOutcomeV1::Ok => Ok(response),
-        RemoteSessionOutcomeV1::NotAuthorized => refused("That device does not share this with this computer now."),
+        RemoteSessionOutcomeV1::NotAuthorized => {
+            refused("That device does not share this with this computer now.")
+        }
         RemoteSessionOutcomeV1::NotFound => refused("That device no longer has it."),
-        RemoteSessionOutcomeV1::Busy => refused("That device is still answering another question. Try again."),
+        RemoteSessionOutcomeV1::Busy => {
+            refused("That device is still answering another question. Try again.")
+        }
         RemoteSessionOutcomeV1::Unavailable => refused("That device cannot answer now."),
-        RemoteSessionOutcomeV1::FolderRefused => refused(response.detail.as_deref().unwrap_or("That device refused.")),
+        RemoteSessionOutcomeV1::FolderRefused => {
+            refused(response.detail.as_deref().unwrap_or("That device refused."))
+        }
     }
 }
 
@@ -113,12 +134,28 @@ pub(crate) fn device_label(state: &AppState, bridge_id: &str, host_ref: &str) ->
 
 /// What that device shares with this Host, and its sessions there, each
 /// with the version a turn or a continuation names.
-pub(crate) fn shared_with(state: &Arc<AppState>, bridge_id: &str, host_ref: &str) -> AppResult<Value> {
-    let response = ask(state, bridge_id, host_ref, RemoteSessionOperationV1::Discover, None, None)?;
+pub(crate) fn shared_with(
+    state: &Arc<AppState>,
+    bridge_id: &str,
+    host_ref: &str,
+) -> AppResult<Value> {
+    let response = ask(
+        state,
+        bridge_id,
+        host_ref,
+        RemoteSessionOperationV1::Discover,
+        None,
+        None,
+    )?;
     // A device that grants this Host nothing shares nothing with it: an
     // empty list, not a refusal.
     let response = match response.outcome {
-        RemoteSessionOutcomeV1::NotAuthorized => RemoteSessionResponseV1 { scopes: Vec::new(), discovery: None, full_access: false, ..response },
+        RemoteSessionOutcomeV1::NotAuthorized => RemoteSessionResponseV1 {
+            scopes: Vec::new(),
+            discovery: None,
+            full_access: false,
+            ..response
+        },
         _ => answered(response)?,
     };
     let scopes: Vec<Value> = response
@@ -143,12 +180,26 @@ pub(crate) fn shared_with(state: &Arc<AppState>, bridge_id: &str, host_ref: &str
 }
 
 /// One share as that device states it now.
-pub(crate) fn scope(state: &Arc<AppState>, bridge_id: &str, host_ref: &str, scope_ref: &str) -> AppResult<RemoteScopeV1> {
-    query(state, bridge_id, host_ref, RemoteSessionOperationV1::Workspaces, None, None)?
-        .scopes
-        .into_iter()
-        .find(|scope| scope.scope_ref == scope_ref)
-        .ok_or_else(|| AppError::NotFound("That device no longer shares that folder with this computer.".into()))
+pub(crate) fn scope(
+    state: &Arc<AppState>,
+    bridge_id: &str,
+    host_ref: &str,
+    scope_ref: &str,
+) -> AppResult<RemoteScopeV1> {
+    query(
+        state,
+        bridge_id,
+        host_ref,
+        RemoteSessionOperationV1::Workspaces,
+        None,
+        None,
+    )?
+    .scopes
+    .into_iter()
+    .find(|scope| scope.scope_ref == scope_ref)
+    .ok_or_else(|| {
+        AppError::NotFound("That device no longer shares that folder with this computer.".into())
+    })
 }
 
 /// One of that device's sessions, only in the share the phone named.
@@ -160,14 +211,28 @@ pub(crate) fn snapshot(
     agent: &str,
     session_id: &str,
 ) -> AppResult<RemoteSnapshotV1> {
-    if agent != sessions::PROVIDER_CODEX && agent != sessions::PROVIDER_CLAUDE_CODE {
-        return Err(AppError::InvalidInput("Unknown native Agent provider.".into()));
+    if agent != sessions::PROVIDER_CODEX
+        && agent != sessions::PROVIDER_CLAUDE_CODE
+        && agent != sessions::PROVIDER_DSH
+    {
+        return Err(AppError::InvalidInput(
+            "Unknown native Agent provider.".into(),
+        ));
     }
-    let snapshot = query(state, bridge_id, host_ref, RemoteSessionOperationV1::Inspect, Some(agent), Some(session_id))?
-        .snapshot
-        .ok_or_else(|| AppError::NotFound("That device no longer has that session.".into()))?;
+    let snapshot = query(
+        state,
+        bridge_id,
+        host_ref,
+        RemoteSessionOperationV1::Inspect,
+        Some(agent),
+        Some(session_id),
+    )?
+    .snapshot
+    .ok_or_else(|| AppError::NotFound("That device no longer has that session.".into()))?;
     if snapshot.session.scope_ref != scope_ref {
-        return Err(AppError::NotFound("That session is not in that folder.".into()));
+        return Err(AppError::NotFound(
+            "That session is not in that folder.".into(),
+        ));
     }
     Ok(snapshot)
 }
@@ -175,8 +240,12 @@ pub(crate) fn snapshot(
 /// The route of this Bridge's current session with that device, which the
 /// desk's remote commands check they still use.
 async fn route(state: &Arc<AppState>, bridge_id: &str, host_ref: &str) -> Result<String, String> {
-    let target = HostRef::parse_peer(host_ref.to_owned(), &state.local_host_ref).map_err(|error| error.message())?;
-    let session = state.resolve_current_remote_host_session(bridge_id, &target).await.map_err(|error| error.message())?;
+    let target = HostRef::parse_peer(host_ref.to_owned(), &state.local_host_ref)
+        .map_err(|error| error.message())?;
+    let session = state
+        .resolve_current_remote_host_session(bridge_id, &target)
+        .await
+        .map_err(|error| error.message())?;
     Ok(session.binding().peer_route_ref.clone())
 }
 
@@ -213,9 +282,14 @@ pub(crate) fn turn(
             )
             .await
         }),
-        sessions::PROVIDER_CLAUDE_CODE => wait(async {
+        sessions::PROVIDER_CLAUDE_CODE | sessions::PROVIDER_DSH => wait(async {
             let peer = route(state, &bridge, &host).await?;
-            crate::commands::start_remote_claude_code_turn(
+            crate::commands::start_remote_shared_turn(
+                if agent == sessions::PROVIDER_DSH {
+                    crate::runs::ProviderV1::Dsh
+                } else {
+                    crate::runs::ProviderV1::ClaudeCode
+                },
                 state.clone(),
                 bridge.clone(),
                 peer,
@@ -228,7 +302,9 @@ pub(crate) fn turn(
             )
             .await
         }),
-        _ => Err(AppError::InvalidInput("Unknown native Agent provider.".into())),
+        _ => Err(AppError::InvalidInput(
+            "Unknown native Agent provider.".into(),
+        )),
     }
 }
 
@@ -265,7 +341,12 @@ pub(crate) fn continue_session(
 
 /// Stop for a run this Host asked another device for:
 /// `cancel_remote_native_agent_task`, which tells that device.
-pub(crate) fn stop(state: &Arc<AppState>, bridge_id: &str, host_ref: &str, task_id: &str) -> AppResult<NativeAgentTaskStatusV1> {
+pub(crate) fn stop(
+    state: &Arc<AppState>,
+    bridge_id: &str,
+    host_ref: &str,
+    task_id: &str,
+) -> AppResult<NativeAgentTaskStatusV1> {
     wait(async {
         let peer = route(state, bridge_id, host_ref).await?;
         crate::commands::cancel_remote_native_agent_task_for(

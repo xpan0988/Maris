@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::agent_config::{config_text, config_value};
-use super::sessions::{now_ms, PROVIDER_CLAUDE_CODE, PROVIDER_CODEX};
+use super::sessions::{now_ms, PROVIDER_CLAUDE_CODE, PROVIDER_CODEX, PROVIDER_DSH};
 use super::NativeSessionOptionsV1;
 
 /// Longest list carried; a longer native list is cut.
@@ -104,7 +104,7 @@ pub(crate) struct NativeModelOptionV1 {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct NativeModelCatalogV1 {
-    /// `codex` or `claude_code`.
+    /// Native provider id.
     pub(crate) agent: String,
     pub(crate) state: ModelCatalogStateV1,
     pub(crate) models: Vec<NativeModelOptionV1>,
@@ -196,8 +196,10 @@ impl NativeModelCatalogV1 {
     /// Bounded identifiers and single-line text about a known Agent: what a
     /// requesting device accepts from another Host.
     pub(crate) fn is_valid(&self) -> bool {
-        matches!(self.agent.as_str(), PROVIDER_CODEX | PROVIDER_CLAUDE_CODE)
-            && self.models.len() <= MAX_MODELS
+        matches!(
+            self.agent.as_str(),
+            PROVIDER_CODEX | PROVIDER_CLAUDE_CODE | PROVIDER_DSH
+        ) && self.models.len() <= MAX_MODELS
             && self.models.iter().all(NativeModelOptionV1::is_valid)
             && self.efforts.len() <= MAX_EFFORTS
             && self
@@ -472,6 +474,69 @@ pub(crate) fn codex_options_problem(
     })
 }
 
+fn dsh_catalog() -> NativeModelCatalogV1 {
+    use super::capability::dsh::runtime;
+    let route = runtime::default_route();
+    let request = serde_json::json!({"catalog":true,"provider":route.as_ref().map(|r| &r.0),"model":route.as_ref().map(|r| &r.1)});
+    let source = "DSH ACP · llm.listModels";
+    let value = match runtime::query(request) {
+        Ok(result) => result,
+        Err(error) => {
+            return NativeModelCatalogV1::unavailable(PROVIDER_DSH, source, &error.message())
+        }
+    };
+    let mut list = NativeModelCatalogV1::unavailable(
+        PROVIDER_DSH,
+        source,
+        "DSH reported no resolvable DeepSeek models.",
+    );
+    for row in value["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(MAX_MODELS)
+    {
+        let (Some(provider), Some(model)) = (row["provider"].as_str(), row["model"].as_str())
+        else {
+            continue;
+        };
+        let reasoning = &row["reasoning"];
+        let entry = NativeModelOptionV1 {
+            id: format!("{provider}/{model}"),
+            display_name: config_text(
+                &format!("{} · {provider}", row["name"].as_str().unwrap_or(model)),
+                MAX_NAME_CHARS,
+            ),
+            description: None,
+            resolves_to: None,
+            is_default: route
+                .as_ref()
+                .is_some_and(|r| r.0 == provider && r.1 == model),
+            efforts: reasoning["efforts"].as_array().map(|items| {
+                items
+                    .iter()
+                    .take(MAX_EFFORTS)
+                    .filter_map(|e| {
+                        Some(NativeEffortOptionV1 {
+                            id: effort_value(e["id"].as_str()?)?,
+                            description: text(e["description"].as_str(), MAX_DESCRIPTION_CHARS),
+                        })
+                    })
+                    .collect()
+            }),
+            default_effort: reasoning["defaultEffort"].as_str().and_then(effort_value),
+        };
+        if entry.is_valid() {
+            list.models.push(entry)
+        }
+    }
+    if !list.models.is_empty() {
+        list.state = ModelCatalogStateV1::Reported;
+        list.note = None;
+    }
+    list
+}
+
 /// Catalogs read recently on this Host, by Agent. In memory only.
 static CACHE: Mutex<Option<HashMap<String, (Instant, NativeModelCatalogV1)>>> = Mutex::new(None);
 
@@ -515,6 +580,16 @@ pub(crate) fn read(
     agent: Option<&str>,
     refresh: bool,
 ) -> Vec<NativeModelCatalogV1> {
+    read_for_client(claude, codex, agent, refresh, true)
+}
+
+pub(super) fn read_for_client(
+    claude: &super::sessions::ClaudeSessionSourceV1,
+    codex: &super::sessions::CodexSessionSourceV1,
+    agent: Option<&str>,
+    refresh: bool,
+    include_dsh: bool,
+) -> Vec<NativeModelCatalogV1> {
     let wants = |name: &str| agent.is_none_or(|agent| agent == name);
     std::thread::scope(|scope| {
         let codex = wants(PROVIDER_CODEX)
@@ -522,18 +597,24 @@ pub(crate) fn read(
         let claude = wants(PROVIDER_CLAUDE_CODE).then(|| {
             scope.spawn(|| cached(PROVIDER_CLAUDE_CODE, refresh, || claude.model_catalog()))
         });
-        [(PROVIDER_CODEX, codex), (PROVIDER_CLAUDE_CODE, claude)]
-            .into_iter()
-            .filter_map(|(name, handle)| {
-                Some(handle?.join().unwrap_or_else(|_| {
-                    NativeModelCatalogV1::unavailable(
-                        name,
-                        "Pastey",
-                        "Reading the models stopped unexpectedly.",
-                    )
-                }))
-            })
-            .collect()
+        let dsh = (include_dsh && wants(PROVIDER_DSH))
+            .then(|| scope.spawn(|| cached(PROVIDER_DSH, refresh, dsh_catalog)));
+        [
+            (PROVIDER_CODEX, codex),
+            (PROVIDER_CLAUDE_CODE, claude),
+            (PROVIDER_DSH, dsh),
+        ]
+        .into_iter()
+        .filter_map(|(name, handle)| {
+            Some(handle?.join().unwrap_or_else(|_| {
+                NativeModelCatalogV1::unavailable(
+                    name,
+                    "Pastey",
+                    "Reading the models stopped unexpectedly.",
+                )
+            }))
+        })
+        .collect()
     })
 }
 

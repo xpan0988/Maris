@@ -2,9 +2,11 @@
 
 **Your agent hit its limit. Your work didn't.**
 
-Continue any agent session with the other agent, on this machine or another of yours. The next agent reads the original session, not a summary.
+**GPT ↔ DeepSeek** · Continue a native session with another agent on this computer or a paired device.
 
-If Claude Code stops halfway through a change, open its session in Maris and choose **Continue with… → Codex**. Pick a folder and start the next turn. Codex can search the original conversation for the failing test, your last correction or the files Claude changed. The same flow works in reverse.
+GPT left a tide clock and its test unfinished. The user corrected the hours in chat. With **Continue with…**, DeepSeek read the correction, finished both files and tested all 24 hours. GPT then read DeepSeek’s review code and ran the tests again. Claude can take either role.
+
+![Live Maris demo showing GPT handing a tide clock to DeepSeek and reviewing the result after the return handoff](docs/assets/maris-gpt-deepseek.gif)
 
 [Try it from source](#development) · [Follow the handoff guide](docs/guides/continue-with.md) · [Install a release](#install)
 
@@ -12,27 +14,30 @@ If Claude Code stops halfway through a change, open its session in Maris and cho
 
 | Capability | Status |
 |---|---|
-| **Continue with…** any session using another agent, here or on another of your devices. The new conversation records that it continues the earlier one. | On main |
-| **Sources.** Attach up to 8 earlier sessions to a conversation. Its agent reads them read-only and decides itself what to read and how much. Maris writes no summary. | On main |
-| **Work in another workspace or on another device.** Start or continue a native agent in a folder another device shares with you, after that device's Accept or under the Full Access its user gave you. | Released for Codex · On main for Claude Code |
-| **Hand off a whole folder.** Send a workspace to another device, together with read access to the conversation's Sources; run there; bring the result back. The result is applied only if your copy is unchanged. | Released for Codex (without Sources) · On main with Sources |
-| **Keep every run under control.** Follow progress, answer the agent's own approvals, Stop, Reconcile an uncertain outcome, and get notified when a run needs you. | Released for Codex · On main for Claude Code and notifications |
-| **Your phone as a Companion** to your own computers: see runs, answer approvals, keep work moving. | On main · [iPhone and TestFlight checks](docs/development.md#companion-verification) |
+| **Continue with…** any session using another agent, here or on another of your devices. The new conversation records that it continues the earlier one. | 2.1 candidate · Preview across devices |
+| **Sources.** Attach up to 8 earlier sessions to a conversation. Its agent reads them read-only and decides itself what to read and how much. Maris writes no summary. | 2.1 candidate · Preview across devices |
+| **Work in another workspace or on another device.** Start or continue a native agent in a folder another device shares with you, after that device's Accept or under the Full Access its user gave you. | Released for Codex · Preview for remote DeepSeek and Claude |
+| **Hand off a whole folder.** Send a workspace to another device, together with read access to the conversation's Sources; run there; bring the result back. The result is applied only if your copy is unchanged. | Released for Codex (without Sources) · Preview with Sources |
+| **Keep every run under control.** Follow progress, answer supported approvals, Stop, Reconcile an uncertain outcome, and get notified when a run needs you. | Released for Codex · 2.1 candidate for DeepSeek, Claude and notifications |
+| **Your phone as a Companion** to your own computers: see runs, answer approvals, keep work moving. | Preview for 2.1 handoffs · [iPhone and TestFlight checks](docs/development.md#companion-verification) |
 
 ## Native agents
 
-Maris uses each agent through its own interface. It does not reimplement agents, wrap their models or answer their approvals. Two native agents are supported today:
+Maris uses three independent native adapters. Each engine owns its credentials, tools and execution policy. The picker shows models reported by the engine on the device doing the work. Account access can still differ.
 
-| Native agent | Provider | On this device | On another device | Continue an existing session | Send a folder |
-|---|---|---|---|---|---|
-| Codex | OpenAI | Released | Released | Released (Codex 0.163.0-alpha.10.2 or later) | Released |
-| Claude Code | Anthropic | On main (2.1.317+ on macOS, 2.1.319+ on Windows) | On main | On main | Not supported |
+| Agent | Engine | Local and shared folders | Continue a native session | Send a folder |
+|---|---|---|---|---|
+| GPT | Codex | Released | Codex 0.163.0-alpha.10.2 or later | Released |
+| DeepSeek | [DSH](https://github.com/deepseek-ai/deepseek-harness) | 2.1 candidate | 0.3.0-rc.2 or 0.3.0-rc.4 with ACP | Unavailable |
+| Claude | Claude Code | 2.1 candidate | 2.1.317+ on macOS, 2.1.319+ on Windows | Unavailable |
 
-Sources and Continue with… work across both agents in either direction: a Codex conversation can read a Claude Code session, and the reverse. Each agent plugs into the same capability-neutral lifecycle through an adapter. Support for more native agents is a design direction, not a current feature.
+Use **Continue with…** in any of the six directions. The receiving conversation gets a reference to the source. It can read specific turns on demand until you detach it. Maris generates no summary. See the [GPT ↔ DeepSeek demo](docs/guides/continue-with.md#gpt--deepseek-demo).
+
+DSH uses its own ACP profile. Maris cannot review DSH interactive approval requests, so it declines them. Cross-process activity and per-turn file attribution are unavailable. [Release notes and acceptance scope](.github/release-notes/v2.1.0.md).
 
 ## Install
 
-> **Release status.** [Pastey 2.0.0](https://github.com/xpan0988/Maris/releases/latest) is the latest stable desktop release. Cross-agent handoff and Companion support are [on main](#status) for Maris 2.1.
+> **Release status.** [Pastey 2.0.0](https://github.com/xpan0988/Maris/releases/latest) is the latest stable desktop release. See the [Maris 2.1 candidate and Preview scope](#status) for cross-agent handoffs and Companion support.
 
 | Platform | File | Notes |
 |---|---|---|
@@ -112,9 +117,13 @@ On main, open **Settings → Devices & trust → Companions → Pair a phone…*
 
 ## Status
 
+**Maris 2.1 is feature frozen for release acceptance.** The candidate has not been published.
+
 **Released in Pastey 2.0.0 (October 2026):** pairing and authenticated reconnect; Bridges on the LAN and across the internet; Codex on another device with Accept, Full Access, Stop and Reconcile; workspace movement with Return and Apply; read-only views of another device's sessions.
 
-**On main, not yet released:** Sources; Continue with… across agents and devices, with lineage; Claude Code as a native agent, on this device and on another; one handoff that moves a folder together with its Sources; first pairing across the internet; choosing the model and effort for a turn; resuming interrupted transfers; settings and notifications for the runs you start.
+**In the frozen 2.1 candidate:** Sources; Continue with… across agents and devices, with lineage; DeepSeek and Claude as native agents here and on a paired device; one handoff that moves a folder together with its Sources; first pairing across the internet; choosing the model and effort for a turn; resuming interrupted transfers; settings and notifications for the runs you start.
+
+**Preview pending physical acceptance.** First pairing across the internet, cross-device Sources and Continue with…, remote DeepSeek and Claude, sending folders with Sources, and Companion controls and push for these handoffs are still under test. The [upgrade gate](docs/development.md#release-gate-the-rename-from-pastey-to-maris) and [P1 hardware checklist](docs/development.md#p1-physical-acceptance) track separate requirements.
 
 **Built but off in the product:** Bridges with more than two devices await physical acceptance.
 
@@ -129,13 +138,15 @@ On main, open **Settings → Devices & trust → Companions → Pair a phone…*
 What was verified, and how, is recorded in [development](docs/development.md#automated-local-and-physical-evidence).
 
 - **Physically verified** with packaged builds on a Mac and a Windows PC: a Bridge across separate networks; Codex on another device; identity and the secure session; Full Access, including while Windows is locked; connection and agent recovery; workspace movement, Return and Apply.
+- **Live desktop checks** on one Mac verified both directions of GPT ↔ DeepSeek through Continue with…, including on-demand reads and two recorded handoffs ([run evidence](artifacts/experiments/relay-live/README.md)).
+- **Offline CLI checks** on one Mac used real Codex and DSH with scripted model responses. See [acceptance evidence](.github/release-notes/v2.1.0.md).
 - **Live CLI checks** on one Mac exercised handoffs in both directions with Codex and Claude Code ([results](docs/development.md#repeatable-continuity-comparison)).
-- **Covered by deterministic tests, physical acceptance pending:** Sources, Continue with…, Claude Code on another device, sending a folder with its Sources, and first pairing across the internet. The checklists are in [development](docs/development.md#sources-validation-and-physical-acceptance) and the [rename release gate](docs/development.md#release-gate-the-rename-from-pastey-to-maris).
+- **Covered by deterministic tests, physical acceptance pending:** cross-device Sources and Continue with…, Claude Code on another device, sending a folder with its Sources, and first pairing across the internet. The checklists are in [development](docs/development.md#sources-validation-and-physical-acceptance) and the [rename release gate](docs/development.md#release-gate-the-rename-from-pastey-to-maris).
 - **Desktop acceptance pending:** relay-only Bridges, sleep and wake.
 
 Known limitations:
 
-- macOS (Apple Silicon) and Windows 11 x64 are the supported platforms. Linux is not supported, and its CI job fails.
+- macOS (Apple Silicon) and Windows 11 x64 are the supported platforms. Linux is experimental and outside the supported release targets.
 - A production Bridge connects two devices.
 - Throughput across the internet is low in tests so far: about 0.4 MB/s over a phone hotspot, and about 1 MiB/s through n0's public relays.
 - Sending a folder is Codex only. A second movement or Return that starts while one is still sending is refused, not queued.

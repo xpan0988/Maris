@@ -194,7 +194,8 @@ async fn a_card_is_pinned_only_for_the_bridges_own_peer() {
         &memory_carrier::card("intruder-key"),
     )
     .is_err());
-    assert!(storage::bridge_carrier_pins(&windows.runtime.paths, ROOM).map(|pins| pins.into_iter().next())
+    assert!(storage::bridge_carrier_pins(&windows.runtime.paths, ROOM)
+        .map(|pins| pins.into_iter().next())
         .unwrap()
         .is_none());
     assert!(receive_card(
@@ -231,7 +232,8 @@ async fn a_card_announced_over_the_session_is_pinned_for_the_authenticated_peer(
         .is_err());
 
     announce_card(&mac.runtime).await;
-    let pin = storage::bridge_carrier_pins(&windows.runtime.paths, ROOM).map(|pins| pins.into_iter().next())
+    let pin = storage::bridge_carrier_pins(&windows.runtime.paths, ROOM)
+        .map(|pins| pins.into_iter().next())
         .unwrap()
         .expect("Windows pinned the Mac's card");
     assert_eq!(pin.peer_host_ref, mac.host_ref().as_str());
@@ -443,15 +445,19 @@ async fn a_join_through_a_tunnel_must_come_from_the_pinned_device() {
 
     // Not through a tunnel: the source address is the peer's, as before.
     let lan = SocketAddr::from(([192, 168, 1, 20], 50_123));
-    assert!(tunnel_peer_endpoint(&windows.runtime, ROOM, lan, impostor.as_str())
-        .await
-        .unwrap()
-        .is_none());
+    assert!(
+        tunnel_peer_endpoint(&windows.runtime, ROOM, lan, impostor.as_str())
+            .await
+            .unwrap()
+            .is_none()
+    );
     let loopback = SocketAddr::from((Ipv4Addr::LOCALHOST, 50_124));
-    assert!(tunnel_peer_endpoint(&windows.runtime, ROOM, loopback, impostor.as_str())
-        .await
-        .unwrap()
-        .is_none());
+    assert!(
+        tunnel_peer_endpoint(&windows.runtime, ROOM, loopback, impostor.as_str())
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
 /// Rule 3: the session runs over the tunnel; losing the carrier is a plain
@@ -545,7 +551,8 @@ async fn burn_revokes_the_carrier_pin_and_closes_the_tunnel() {
     crate::commands::burn_bridge_scope(windows.runtime.clone(), ROOM, false)
         .await
         .unwrap();
-    assert!(storage::bridge_carrier_pins(&windows.runtime.paths, ROOM).map(|pins| pins.into_iter().next())
+    assert!(storage::bridge_carrier_pins(&windows.runtime.paths, ROOM)
+        .map(|pins| pins.into_iter().next())
         .unwrap()
         .is_none());
     assert!(storage::bridges_pinning_carrier(
@@ -580,7 +587,8 @@ async fn forgetting_the_device_revokes_its_carrier_key() {
     let wan = WanPair::new().await;
     let (mac, windows) = (&wan.pair.mac, &wan.pair.windows);
     storage::forget_known_device(&windows.runtime.paths, &device_key(mac)).unwrap();
-    assert!(storage::bridge_carrier_pins(&windows.runtime.paths, ROOM).map(|pins| pins.into_iter().next())
+    assert!(storage::bridge_carrier_pins(&windows.runtime.paths, ROOM)
+        .map(|pins| pins.into_iter().next())
         .unwrap()
         .is_none());
     assert!(!Inbound {
@@ -604,7 +612,8 @@ async fn a_carrier_pin_does_not_outlive_its_peer_pin() {
         storage::PinModeV1::Replace,
     )
     .unwrap();
-    assert!(storage::bridge_carrier_pins(&windows.runtime.paths, ROOM).map(|pins| pins.into_iter().next())
+    assert!(storage::bridge_carrier_pins(&windows.runtime.paths, ROOM)
+        .map(|pins| pins.into_iter().next())
         .unwrap()
         .is_none());
 }
@@ -788,52 +797,104 @@ async fn a_first_pairing_across_the_internet_needs_the_code_and_pins_both_carrie
     // Without a carrier there is no ticket; without an open code neither.
     assert!(open_internet_pairing(&mac.runtime, ROOM).is_err());
     use_carrier(&mac.runtime, |sink| network.carrier(MAC_KEY, sink));
-    assert!(open_internet_pairing(&mac.runtime, ROOM).is_err(), "no code is open");
+    assert!(
+        open_internet_pairing(&mac.runtime, ROOM).is_err(),
+        "no code is open"
+    );
     use_carrier(&windows, |sink| network.carrier(WINDOWS_KEY, sink));
     storage::open_pairing_window(&mac.runtime.paths, ROOM, storage::now_ts() + 900).unwrap();
     let ticket = open_internet_pairing(&mac.runtime, ROOM).unwrap();
     let parsed = parse_pair_ticket(&ticket).unwrap();
     assert_eq!(parsed.card.endpoint_id, MAC_KEY);
-    assert!(!ticket.contains(ROOM), "the ticket does not name the Bridge");
+    assert!(
+        !ticket.contains(ROOM),
+        "the ticket does not name the Bridge"
+    );
     assert!(parse_pair_ticket(&ticket.replace("maris-pair:", "maris-pair:x")).is_err());
 
     // A wrong code spends a guess and pairs nothing.
-    assert!(crate::commands::join_across_internet(windows.clone(), &ticket, "87654321").await.is_err());
-    assert!(storage::bridge_peer_pins(&mac.runtime.paths, ROOM).unwrap().is_empty());
+    assert!(
+        crate::commands::join_across_internet(windows.clone(), &ticket, "87654321")
+            .await
+            .is_err()
+    );
+    assert!(storage::bridge_peer_pins(&mac.runtime.paths, ROOM)
+        .unwrap()
+        .is_empty());
     assert!(storage::get_room_by_id(&windows.paths, ROOM).is_err());
 
     // An offer is bound under the code to both carrier keys: a joiner that
     // dialled another key (a substituted ticket) refuses it, and so does
     // one expecting a LAN offer.
     let binding = format!("{MAC_KEY}|{WINDOWS_KEY}");
-    let mut substituted = crate::bridge_auth::PairAttempt::over_carrier("12345678", "attacker-key", WINDOWS_KEY);
-    let offer = crate::bridge_auth::answer_pair_query_over_carrier(&mac.runtime, &substituted.query(), ROOM, &binding).unwrap();
+    let mut substituted =
+        crate::bridge_auth::PairAttempt::over_carrier("12345678", "attacker-key", WINDOWS_KEY);
+    let offer = crate::bridge_auth::answer_pair_query_over_carrier(
+        &mac.runtime,
+        &substituted.query(),
+        ROOM,
+        &binding,
+    )
+    .unwrap();
     assert!(substituted.verify_offer(&offer).is_none());
     let mut lan = crate::bridge_auth::PairAttempt::new("12345678");
-    let offer = crate::bridge_auth::answer_pair_query_over_carrier(&mac.runtime, &lan.query(), ROOM, &binding).unwrap();
+    let offer = crate::bridge_auth::answer_pair_query_over_carrier(
+        &mac.runtime,
+        &lan.query(),
+        ROOM,
+        &binding,
+    )
+    .unwrap();
     assert!(lan.verify_offer(&offer).is_none());
 
     // The right code pairs, through the carrier alone.
-    let room = crate::commands::join_across_internet(windows.clone(), &ticket, "12345678").await.unwrap();
+    let room = crate::commands::join_across_internet(windows.clone(), &ticket, "12345678")
+        .await
+        .unwrap();
     assert_eq!(room.id, ROOM);
     let windows_ref = windows.local_host_ref.as_str().to_owned();
-    let mac_pin = storage::bridge_peer_pin(&mac.runtime.paths, ROOM, Some(&windows_ref)).unwrap().unwrap();
-    assert_eq!(mac_pin.peer_device_public_key, crate::device_identity::load_or_create(&windows.paths, &crate::config::master_key(&windows.config.read()).unwrap()).unwrap().public_key());
+    let mac_pin = storage::bridge_peer_pin(&mac.runtime.paths, ROOM, Some(&windows_ref))
+        .unwrap()
+        .unwrap();
     assert_eq!(
-        storage::bridge_carrier_pin(&mac.runtime.paths, ROOM, &windows_ref).unwrap().unwrap().card.endpoint_id,
+        mac_pin.peer_device_public_key,
+        crate::device_identity::load_or_create(
+            &windows.paths,
+            &crate::config::master_key(&windows.config.read()).unwrap()
+        )
+        .unwrap()
+        .public_key()
+    );
+    assert_eq!(
+        storage::bridge_carrier_pin(&mac.runtime.paths, ROOM, &windows_ref)
+            .unwrap()
+            .unwrap()
+            .card
+            .endpoint_id,
         WINDOWS_KEY
     );
     assert_eq!(
-        storage::bridge_carrier_pin(&windows.paths, ROOM, mac.host_ref().as_str()).unwrap().unwrap().card.endpoint_id,
+        storage::bridge_carrier_pin(&windows.paths, ROOM, mac.host_ref().as_str())
+            .unwrap()
+            .unwrap()
+            .card
+            .endpoint_id,
         MAC_KEY
     );
     // Each reaches the other through its tunnel.
     let mac_side = storage::list_bridge_peer_endpoints(&mac.runtime.paths, ROOM).unwrap();
-    assert!(mac_side.iter().any(|peer| peer.logical_host_ref.as_deref() == Some(windows_ref.as_str())
+    assert!(mac_side.iter().any(|peer| peer.logical_host_ref.as_deref()
+        == Some(windows_ref.as_str())
         && peer.endpoint_host.as_deref() == Some("127.0.0.1")
-        && peer.endpoint_port.is_some_and(|port| is_tunnel_endpoint(&mac.runtime, "127.0.0.1", port))));
+        && peer.endpoint_port.is_some_and(|port| is_tunnel_endpoint(
+            &mac.runtime,
+            "127.0.0.1",
+            port
+        ))));
     let windows_side = storage::list_bridge_peer_endpoints(&windows.paths, ROOM).unwrap();
-    assert!(windows_side.iter().any(|peer| peer.endpoint_port.is_some_and(|port| is_tunnel_endpoint(&windows, "127.0.0.1", port))));
+    assert!(windows_side.iter().any(|peer| peer
+        .endpoint_port
+        .is_some_and(|port| is_tunnel_endpoint(&windows, "127.0.0.1", port))));
     // One code admits one device: the window is closed and its askers
     // are no longer reached; the ticket opens nothing more.
     assert!(mac.runtime.connectivity.pairing_windows.lock().is_empty());
@@ -864,22 +925,62 @@ async fn a_carried_pairing_is_completed_only_through_its_own_carrier_keys() {
     // No window: an unpinned key's Room and Pair streams reach nothing.
     let link = link_to(&mac.runtime, &memory_carrier::card(WINDOWS_KEY)).await;
     if let Ok(link) = link {
-        assert!(exchange(link.as_ref(), TunnelKind::Room, ROOM, b"GET / HTTP/1.0\r\n\r\n").await.is_empty());
-        assert!(exchange(link.as_ref(), TunnelKind::Pair, "no-such-ticket", b"").await.is_empty());
+        assert!(exchange(
+            link.as_ref(),
+            TunnelKind::Room,
+            ROOM,
+            b"GET / HTTP/1.0\r\n\r\n"
+        )
+        .await
+        .is_empty());
+        assert!(
+            exchange(link.as_ref(), TunnelKind::Pair, "no-such-ticket", b"")
+                .await
+                .is_empty()
+        );
     }
     storage::open_pairing_window(&windows.runtime.paths, ROOM, storage::now_ts() + 900).unwrap();
-    let mut attempt = crate::bridge_auth::PairAttempt::over_carrier("12345678", WINDOWS_KEY, MAC_KEY);
+    let mut attempt =
+        crate::bridge_auth::PairAttempt::over_carrier("12345678", WINDOWS_KEY, MAC_KEY);
     let binding = format!("{WINDOWS_KEY}|{MAC_KEY}");
-    let offer = crate::bridge_auth::answer_pair_query_over_carrier(&windows.runtime, &attempt.query(), ROOM, &binding).unwrap();
-    let verified = attempt.verify_offer(&offer).expect("bound to the keys it dialled");
+    let offer = crate::bridge_auth::answer_pair_query_over_carrier(
+        &windows.runtime,
+        &attempt.query(),
+        ROOM,
+        &binding,
+    )
+    .unwrap();
+    let verified = attempt
+        .verify_offer(&offer)
+        .expect("bound to the keys it dialled");
     let master_key = crate::config::master_key(&mac.runtime.config.read()).unwrap();
     let identity = crate::device_identity::load_or_create(&mac.runtime.paths, &master_key).unwrap();
     let mut request = crate::transfer::local_join_request(&mac.runtime, ROOM).unwrap();
     verified.authenticate_join(&identity, &mut request);
-    let transport = windows.runtime.active_servers.lock().get(ROOM).unwrap().transport_public_key();
+    let transport = windows
+        .runtime
+        .active_servers
+        .lock()
+        .get(ROOM)
+        .unwrap()
+        .transport_public_key();
     // Not through the LAN, nor through another carrier key.
     for carrier in [None, Some(format!("{WINDOWS_KEY}|another-key"))] {
-        assert!(crate::bridge_auth::accept_pair_join(&windows.runtime, ROOM, &transport, &request, carrier.as_deref()).is_err());
+        assert!(crate::bridge_auth::accept_pair_join(
+            &windows.runtime,
+            ROOM,
+            &transport,
+            &request,
+            carrier.as_deref()
+        )
+        .is_err());
     }
-    assert!(crate::bridge_auth::accept_pair_join(&windows.runtime, ROOM, &transport, &request, Some(&binding)).is_ok());
+    assert!(crate::bridge_auth::accept_pair_join(
+        &windows.runtime,
+        ROOM,
+        &transport,
+        &request,
+        Some(&binding)
+    )
+    .is_ok());
 }

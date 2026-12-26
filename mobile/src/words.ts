@@ -10,6 +10,7 @@ export function ago(ms?: number): string {
 }
 
 export const statusName: Record<string, string> = {
+  quota_exhausted: "Quota exhausted",
   running: "Running",
   idle: "Idle",
   completed: "Done",

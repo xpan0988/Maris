@@ -40,15 +40,15 @@ use x25519_dalek::{PublicKey, StaticSecret};
 
 // The messages, transcripts, the joiner's side and the checks of one
 // exchange are shared with the phone (`maris-link`).
+use maris_link::pairing::{
+    decode_32, host_pair_offer, mac, mac_matches, pair_ack, pair_join_digest, random_32,
+    reconnect_ack, sign_reconnect_offer, transcript, valid_request_id, verify_pair_join,
+    verify_reconnect_join, HostPairing, PairingKeys, ReconnectChallenge as IssuedChallenge,
+    SIGN_PAIR_JOINER,
+};
 pub(crate) use maris_link::pairing::{
     JoinAck, JoinAuth, OfferedRoom, PairAttempt, PairOffer, PairQuery, ReconnectAttempt,
     ReconnectOffer, ReconnectQuery, VerifiedPairOffer, VerifiedReconnectOffer, PROTOCOL,
-};
-use maris_link::pairing::{
-    decode_32, host_pair_offer, mac, mac_matches, pair_ack, pair_join_digest,
-    random_32, reconnect_ack, sign_reconnect_offer, transcript, valid_request_id,
-    verify_pair_join, verify_reconnect_join, HostPairing, PairingKeys, SIGN_PAIR_JOINER,
-    ReconnectChallenge as IssuedChallenge,
 };
 
 use crate::{
@@ -179,7 +179,8 @@ const ADDING_BRIDGE_DEVICES: bool = false;
 
 /// Whether this Host may add a device to a Bridge.
 pub(crate) fn adding_bridge_devices() -> bool {
-    ADDING_BRIDGE_DEVICES || (cfg!(test) && std::env::var_os("PASTEY_TEST_ADD_BRIDGE_DEVICES").is_some())
+    ADDING_BRIDGE_DEVICES
+        || (cfg!(test) && std::env::var_os("PASTEY_TEST_ADD_BRIDGE_DEVICES").is_some())
 }
 
 /// Answers a pairing query once for every Bridge with an open pairing code.
@@ -248,16 +249,35 @@ pub(crate) fn answer_pair_query_over_carrier(
     room_id: &str,
     carrier: &str,
 ) -> Option<PairOffer> {
-    if query.kind != "pair_query" || query.protocol != PROTOCOL || !valid_request_id(&query.request_id) {
+    if query.kind != "pair_query"
+        || query.protocol != PROTOCOL
+        || !valid_request_id(&query.request_id)
+    {
         return None;
     }
-    let msg_a = STANDARD.decode(&query.pake).ok().filter(|msg| msg.len() == 33)?;
+    let msg_a = STANDARD
+        .decode(&query.pake)
+        .ok()
+        .filter(|msg| msg.len() == 33)?;
     let (port, expires_at, transport_public_key) = {
         let servers = state.active_servers.lock();
         let server = servers.get(room_id)?;
-        (server.port, server.expires_at, server.transport_public_key())
+        (
+            server.port,
+            server.expires_at,
+            server.transport_public_key(),
+        )
     };
-    answer_pair_query_for_room(state, query, &msg_a, room_id, port, expires_at, &transport_public_key, Some(carrier))
+    answer_pair_query_for_room(
+        state,
+        query,
+        &msg_a,
+        room_id,
+        port,
+        expires_at,
+        &transport_public_key,
+        Some(carrier),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -290,11 +310,12 @@ fn answer_pair_query_for_room(
         crate::config::master_key(&config).ok()?
     };
     let room = storage::get_room_by_id(&state.paths, room_id).ok()?;
-    let code = match storage::read_add_device_pairing_code(&state.paths, room_id, &master_key).ok()? {
-        Some(code) if cfg!(test) || adding_bridge_devices() => code,
-        Some(_) => return None,
-        None => storage::read_room_code(&room, &master_key).ok()?,
-    };
+    let code =
+        match storage::read_add_device_pairing_code(&state.paths, room_id, &master_key).ok()? {
+            Some(code) if cfg!(test) || adding_bridge_devices() => code,
+            Some(_) => return None,
+            None => storage::read_room_code(&room, &master_key).ok()?,
+        };
     let identity = local_device_identity(state).ok()?;
     let (offer, pending) = build_pair_offer(
         query,
@@ -330,8 +351,11 @@ fn build_pair_offer(
     now: i64,
     carrier: Option<&str>,
 ) -> Option<(PairOffer, PendingPairing)> {
-    let HostPairing { offer, offer_digest, keys } =
-        host_pair_offer(query, msg_a, code, &room, &identity.public_key(), carrier)?;
+    let HostPairing {
+        offer,
+        offer_digest,
+        keys,
+    } = host_pair_offer(query, msg_a, code, &room, &identity.public_key(), carrier)?;
     let pending = PendingPairing {
         offer: offer.clone(),
         offer_digest,
@@ -351,7 +375,8 @@ pub(crate) fn offer_for_test(
     identity: &DeviceIdentity,
 ) -> Option<PairOffer> {
     let msg_a = STANDARD.decode(&query.pake).ok()?;
-    build_pair_offer(query, &msg_a, code, room, identity, storage::now_ts(), None).map(|(offer, _)| offer)
+    build_pair_offer(query, &msg_a, code, room, identity, storage::now_ts(), None)
+        .map(|(offer, _)| offer)
 }
 
 /// Answers a signed liveness request the way a room server does, without the
@@ -394,7 +419,11 @@ pub(crate) struct AdmittedPairing {
 impl AdmittedPairing {
     pub(crate) fn complete(mut self, state: &AppState) -> JoinAck {
         if let Some((key, completion)) = self.completion.take() {
-            state.bridge_auth.lock().completed_pairings.insert(key, completion);
+            state
+                .bridge_auth
+                .lock()
+                .completed_pairings
+                .insert(key, completion);
         }
         self.ack
     }
@@ -441,11 +470,9 @@ pub(crate) fn accept_pair_join(
             Err(refused())
         };
     }
-    if auth
-        .pending_pairings
-        .get(&key)
-        .is_some_and(|pending| pending.offer.carrier.is_some() && pending.offer.carrier.as_deref() != carrier)
-    {
+    if auth.pending_pairings.get(&key).is_some_and(|pending| {
+        pending.offer.carrier.is_some() && pending.offer.carrier.as_deref() != carrier
+    }) {
         return Err(refused());
     }
     let pending = auth.pending_pairings.remove(&key).ok_or_else(refused)?;
@@ -528,8 +555,12 @@ pub(crate) fn answer_reconnect_query(
     if room.status != RoomStatus::Active {
         return None;
     }
-    let pin =
-        storage::bridge_peer_pin(&state.paths, &query.room_id, Some(&query.requester_host_ref)).ok()??;
+    let pin = storage::bridge_peer_pin(
+        &state.paths,
+        &query.room_id,
+        Some(&query.requester_host_ref),
+    )
+    .ok()??;
     if pin.peer_host_ref != query.requester_host_ref {
         return None;
     }
@@ -607,7 +638,8 @@ pub(crate) fn accept_reconnect_join(
             .ok_or_else(refused)?
     };
     let requester = request.host_ref.as_deref().ok_or_else(refused)?;
-    let pin = storage::bridge_peer_pin(&state.paths, room_id, Some(requester))?.ok_or_else(refused)?;
+    let pin =
+        storage::bridge_peer_pin(&state.paths, room_id, Some(requester))?.ok_or_else(refused)?;
     if challenge.room_id != room_id
         || &challenge.request_id != request_id
         || challenge.client_nonce != client_nonce

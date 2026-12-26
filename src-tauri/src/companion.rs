@@ -31,23 +31,23 @@
 //! `link_closed` when that session ends. Pairing a phone on the link is not a
 //! grant either: it lets the phone connect and ask, nothing more.
 
+mod act;
 mod attention;
 mod dispatch;
-mod act;
-mod movement;
-mod see;
-mod shared;
 pub(crate) mod items;
 pub(crate) mod link;
-pub(crate) mod push;
 pub(crate) mod local;
+mod movement;
+pub(crate) mod push;
+mod see;
+mod shared;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use maris_companion::{
     self as protocol, CommandClassV1, CompanionCommandV1, CompanionErrorV1, CompanionPublicKey,
-    CompanionRequestV1, EnrollmentV1, SessionContext, SessionProofV1, StepUpContext, StepUpPolicyV1,
-    VerifiedSessionV1,
+    CompanionRequestV1, EnrollmentV1, SessionContext, SessionProofV1, StepUpContext,
+    StepUpPolicyV1, VerifiedSessionV1,
 };
 use serde::{Deserialize, Serialize};
 
@@ -78,23 +78,38 @@ pub(crate) struct CompanionRefusalV1 {
 
 impl CompanionRefusalV1 {
     fn new(code: &'static str, message: &str) -> Self {
-        Self { code, message: message.to_owned() }
+        Self {
+            code,
+            message: message.to_owned(),
+        }
     }
 
     fn no_link() -> Self {
-        Self::new("companion_link_required", "The phone is not connected on this link.")
+        Self::new(
+            "companion_link_required",
+            "The phone is not connected on this link.",
+        )
     }
 
     fn no_session() -> Self {
-        Self::new("companion_session_required", "Unlock the app on the phone to open a session.")
+        Self::new(
+            "companion_session_required",
+            "Unlock the app on the phone to open a session.",
+        )
     }
 
     fn grant_inactive() -> Self {
-        Self::new("companion_grant_inactive", "This phone is no longer a Companion of this computer.")
+        Self::new(
+            "companion_grant_inactive",
+            "This phone is no longer a Companion of this computer.",
+        )
     }
 
     fn storage(error: crate::error::AppError) -> Self {
-        Self { code: "companion_unavailable", message: error.message() }
+        Self {
+            code: "companion_unavailable",
+            message: error.message(),
+        }
     }
 }
 
@@ -223,14 +238,22 @@ fn random_id(prefix: &str) -> String {
 
 fn policy_of(grant: &StoredCompanionGrant) -> StepUpPolicyV1 {
     // A policy that does not parse asks for step-up everywhere it can.
-    serde_json::from_str(&grant.step_up_policy)
-        .unwrap_or(StepUpPolicyV1 { share: true, decide: true, act: true, direct: true })
+    serde_json::from_str(&grant.step_up_policy).unwrap_or(StepUpPolicyV1 {
+        share: true,
+        decide: true,
+        act: true,
+        direct: true,
+    })
 }
 
 fn lapsed(grant: &StoredCompanionGrant, now: i64) -> bool {
-    grant
-        .lapse_days
-        .is_some_and(|days| grant.last_used_at.unwrap_or(grant.granted_at).saturating_add(days.saturating_mul(DAY_SECONDS)) <= now)
+    grant.lapse_days.is_some_and(|days| {
+        grant
+            .last_used_at
+            .unwrap_or(grant.granted_at)
+            .saturating_add(days.saturating_mul(DAY_SECONDS))
+            <= now
+    })
 }
 
 fn view(grant: &StoredCompanionGrant, now: i64) -> CompanionGrantViewV1 {
@@ -251,7 +274,12 @@ fn view(grant: &StoredCompanionGrant, now: i64) -> CompanionGrantViewV1 {
 
 impl CompanionService {
     pub(crate) fn new(local_host_ref: impl Into<String>) -> Self {
-        Self { local_host_ref: local_host_ref.into(), links: HashMap::new(), enrollments: HashMap::new(), pairing: None }
+        Self {
+            local_host_ref: local_host_ref.into(),
+            links: HashMap::new(),
+            enrollments: HashMap::new(),
+            pairing: None,
+        }
     }
 
     // --- Pairing (local) ---------------------------------------------------
@@ -264,7 +292,12 @@ impl CompanionService {
         let ticket = uuid::Uuid::new_v4().simple().to_string();
         let code = format!("{:08}", rand::rngs::OsRng.gen_range(0..100_000_000u32));
         let expires_at = now + PAIRING_WINDOW_SECONDS;
-        self.pairing = Some(PairingWindow { ticket: ticket.clone(), code: code.clone(), expires_at, answers: 0 });
+        self.pairing = Some(PairingWindow {
+            ticket: ticket.clone(),
+            code: code.clone(),
+            expires_at,
+            answers: 0,
+        });
         (ticket, code, expires_at)
     }
 
@@ -274,7 +307,15 @@ impl CompanionService {
 
     /// The window still open, to show again: its ticket id, code and end.
     pub(crate) fn pairing_shown(&mut self, now: i64) -> Option<(String, String, i64)> {
-        self.pairing_open(now).then(|| self.pairing.as_ref().map(|window| (window.ticket.clone(), window.code.clone(), window.expires_at)))?
+        self.pairing_open(now).then(|| {
+            self.pairing.as_ref().map(|window| {
+                (
+                    window.ticket.clone(),
+                    window.code.clone(),
+                    window.expires_at,
+                )
+            })
+        })?
     }
 
     pub(crate) fn pairing_open(&mut self, now: i64) -> bool {
@@ -288,7 +329,10 @@ impl CompanionService {
         if !self.pairing_open(now) {
             return None;
         }
-        let window = self.pairing.as_mut().filter(|window| window.ticket == ticket)?;
+        let window = self
+            .pairing
+            .as_mut()
+            .filter(|window| window.ticket == ticket)?;
         window.answers += 1;
         let answer = (window.code.clone(), window.expires_at);
         if window.answers >= PAIRING_MAX_ANSWERS {
@@ -300,10 +344,20 @@ impl CompanionService {
     // --- Link sessions ----------------------------------------------------
 
     /// A phone proved `phone_device_key` on link session `session_pair`.
-    pub(crate) fn link_opened(&mut self, session_pair: &str, phone_device_key: [u8; 32], phone_host_ref: &str) {
+    pub(crate) fn link_opened(
+        &mut self,
+        session_pair: &str,
+        phone_device_key: [u8; 32],
+        phone_host_ref: &str,
+    ) {
         self.links.insert(
             session_pair.to_owned(),
-            Link { phone_device_key, phone_host_ref: phone_host_ref.to_owned(), nonce: None, session: None },
+            Link {
+                phone_device_key,
+                phone_host_ref: phone_host_ref.to_owned(),
+                nonce: None,
+                session: None,
+            },
         );
     }
 
@@ -312,7 +366,10 @@ impl CompanionService {
     pub(crate) fn connected_phones(&self, now: i64) -> HashMap<String, bool> {
         let mut phones = HashMap::new();
         for link in self.links.values() {
-            let open = link.session.as_ref().is_some_and(|session| session.verified.not_after > now);
+            let open = link
+                .session
+                .as_ref()
+                .is_some_and(|session| session.verified.not_after > now);
             *phones.entry(link.phone_host_ref.clone()).or_insert(false) |= open;
         }
         phones
@@ -326,7 +383,10 @@ impl CompanionService {
     /// A fresh one-shot nonce for enrollment or for opening the app session
     /// on this link session. A newer one replaces an unused older one.
     pub(crate) fn issue_nonce(&mut self, session_pair: &str) -> Refusable<String> {
-        let link = self.links.get_mut(session_pair).ok_or_else(CompanionRefusalV1::no_link)?;
+        let link = self
+            .links
+            .get_mut(session_pair)
+            .ok_or_else(CompanionRefusalV1::no_link)?;
         let nonce = random_id("companion-nonce");
         link.nonce = Some(nonce.clone());
         Ok(nonce)
@@ -335,7 +395,9 @@ impl CompanionService {
     fn spend_nonce(link: &mut Link, presented: &str) -> Refusable<()> {
         match link.nonce.take() {
             Some(nonce) if nonce == presented => Ok(()),
-            _ => Err(CompanionRefusalV1::from(CompanionErrorV1::SessionProofInvalid)),
+            _ => Err(CompanionRefusalV1::from(
+                CompanionErrorV1::SessionProofInvalid,
+            )),
         }
     }
 
@@ -350,15 +412,26 @@ impl CompanionService {
         enrollment: &EnrollmentV1,
         now: i64,
     ) -> Refusable<PendingEnrollmentViewV1> {
-        self.enrollments.retain(|_, pending| pending.expires_at > now);
-        let link = self.links.get_mut(session_pair).ok_or_else(CompanionRefusalV1::no_link)?;
+        self.enrollments
+            .retain(|_, pending| pending.expires_at > now);
+        let link = self
+            .links
+            .get_mut(session_pair)
+            .ok_or_else(CompanionRefusalV1::no_link)?;
         let nonce = link.nonce.clone().unwrap_or_default();
         Self::spend_nonce(link, &nonce)?;
-        let verified = protocol::verify_enrollment(enrollment, &self.local_host_ref, &link.phone_device_key, session_pair, &nonce)?;
+        let verified = protocol::verify_enrollment(
+            enrollment,
+            &self.local_host_ref,
+            &link.phone_device_key,
+            session_pair,
+            &nonce,
+        )?;
         let phone_device_key = protocol::encode(&link.phone_device_key);
         let phone_host_ref = link.phone_host_ref.clone();
         // One waiting enrollment per phone; a bounded number in all.
-        self.enrollments.retain(|_, pending| pending.phone_device_key != phone_device_key);
+        self.enrollments
+            .retain(|_, pending| pending.phone_device_key != phone_device_key);
         if self.enrollments.len() >= MAX_PENDING_ENROLLMENTS {
             return Err(CompanionRefusalV1::new(
                 "companion_enrollment_capacity",
@@ -385,7 +458,8 @@ impl CompanionService {
     }
 
     pub(crate) fn pending_enrollments(&mut self, now: i64) -> Vec<PendingEnrollmentViewV1> {
-        self.enrollments.retain(|_, pending| pending.expires_at > now);
+        self.enrollments
+            .retain(|_, pending| pending.expires_at > now);
         let mut views: Vec<_> = self
             .enrollments
             .iter()
@@ -403,20 +477,35 @@ impl CompanionService {
 
     /// Makes a waiting phone a Companion. Local only: this Host's user, after
     /// confirming what it allows and comparing the fingerprint.
-    pub(crate) fn grant(&mut self, paths: &AppPaths, request: &GrantCompanionV1, now: i64) -> Refusable<CompanionGrantViewV1> {
+    pub(crate) fn grant(
+        &mut self,
+        paths: &AppPaths,
+        request: &GrantCompanionV1,
+        now: i64,
+    ) -> Refusable<CompanionGrantViewV1> {
         if !request.understood {
             return Err(CompanionRefusalV1::new(
                 "companion_consent_required",
                 "Confirm what a Companion may do before adding the phone.",
             ));
         }
-        if request.lapse_days.is_some_and(|days| !(1..=365).contains(&days)) {
+        if request
+            .lapse_days
+            .is_some_and(|days| !(1..=365).contains(&days))
+        {
             return Err(CompanionRefusalV1::from(CompanionErrorV1::InvalidInput));
         }
-        self.enrollments.retain(|_, pending| pending.expires_at > now);
-        let pending = self.enrollments.get(&request.enrollment_id).ok_or_else(|| {
-            CompanionRefusalV1::new("companion_enrollment_expired", "The phone's request to be added has expired. Scan the code again.")
-        })?;
+        self.enrollments
+            .retain(|_, pending| pending.expires_at > now);
+        let pending = self
+            .enrollments
+            .get(&request.enrollment_id)
+            .ok_or_else(|| {
+                CompanionRefusalV1::new(
+                    "companion_enrollment_expired",
+                    "The phone's request to be added has expired. Scan the code again.",
+                )
+            })?;
         if pending.companion_key.fingerprint() != request.expected_fingerprint {
             return Err(CompanionRefusalV1::new(
                 "companion_fingerprint_mismatch",
@@ -448,11 +537,20 @@ impl CompanionService {
     /// app sessions end now. Runs already started are the user's own and
     /// keep running.
     pub(crate) fn revoke(&mut self, paths: &AppPaths, grant_id: &str, now: i64) -> Refusable<()> {
-        if !storage::revoke_companion_grant(paths, grant_id, now).map_err(CompanionRefusalV1::storage)? {
-            return Err(CompanionRefusalV1::new("companion_not_found", "That phone is not a Companion of this computer."));
+        if !storage::revoke_companion_grant(paths, grant_id, now)
+            .map_err(CompanionRefusalV1::storage)?
+        {
+            return Err(CompanionRefusalV1::new(
+                "companion_not_found",
+                "That phone is not a Companion of this computer.",
+            ));
         }
         for link in self.links.values_mut() {
-            if link.session.as_ref().is_some_and(|session| session.grant_id == grant_id) {
+            if link
+                .session
+                .as_ref()
+                .is_some_and(|session| session.grant_id == grant_id)
+            {
                 link.session = None;
             }
         }
@@ -460,10 +558,20 @@ impl CompanionService {
     }
 
     /// Chooses which actions ask for confirmation on the phone. Local only.
-    pub(crate) fn set_step_up_policy(&mut self, paths: &AppPaths, grant_id: &str, policy: StepUpPolicyV1) -> Refusable<()> {
+    pub(crate) fn set_step_up_policy(
+        &mut self,
+        paths: &AppPaths,
+        grant_id: &str,
+        policy: StepUpPolicyV1,
+    ) -> Refusable<()> {
         let json = serde_json::to_string(&policy).unwrap_or_default();
-        if !storage::set_companion_step_up_policy(paths, grant_id, &json).map_err(CompanionRefusalV1::storage)? {
-            return Err(CompanionRefusalV1::new("companion_not_found", "That phone is not a Companion of this computer."));
+        if !storage::set_companion_step_up_policy(paths, grant_id, &json)
+            .map_err(CompanionRefusalV1::storage)?
+        {
+            return Err(CompanionRefusalV1::new(
+                "companion_not_found",
+                "That phone is not a Companion of this computer.",
+            ));
         }
         Ok(())
     }
@@ -479,11 +587,18 @@ impl CompanionService {
     /// Forgets a paired phone (local): it cannot connect again until it is
     /// paired again, its grants are revoked, and its links and enrollments
     /// here end at once.
-    pub(crate) fn forget_phone(&mut self, paths: &AppPaths, phone_host_ref: &str, now: i64) -> Refusable<bool> {
-        let removed =
-            storage::forget_companion_device(paths, phone_host_ref, now).map_err(CompanionRefusalV1::storage)?;
-        self.links.retain(|_, link| link.phone_host_ref != phone_host_ref);
-        self.enrollments.retain(|_, pending| pending.phone_host_ref != phone_host_ref);
+    pub(crate) fn forget_phone(
+        &mut self,
+        paths: &AppPaths,
+        phone_host_ref: &str,
+        now: i64,
+    ) -> Refusable<bool> {
+        let removed = storage::forget_companion_device(paths, phone_host_ref, now)
+            .map_err(CompanionRefusalV1::storage)?;
+        self.links
+            .retain(|_, link| link.phone_host_ref != phone_host_ref);
+        self.enrollments
+            .retain(|_, pending| pending.phone_host_ref != phone_host_ref);
         Ok(removed)
     }
 
@@ -499,7 +614,11 @@ impl CompanionService {
 
     /// The grant this phone holds now, read from storage: unrevoked and not
     /// lapsed.
-    fn active_grant(paths: &AppPaths, phone_device_key: &[u8; 32], now: i64) -> Refusable<StoredCompanionGrant> {
+    fn active_grant(
+        paths: &AppPaths,
+        phone_device_key: &[u8; 32],
+        now: i64,
+    ) -> Refusable<StoredCompanionGrant> {
         storage::unrevoked_companion_grant(paths, &protocol::encode(phone_device_key))
             .map_err(CompanionRefusalV1::storage)?
             .filter(|grant| !lapsed(grant, now))
@@ -513,7 +632,10 @@ impl CompanionService {
     pub(crate) fn phone_session_open(&self, phone_host_ref: &str, now: i64) -> bool {
         self.links.values().any(|link| {
             link.phone_host_ref == phone_host_ref
-                && link.session.as_ref().is_some_and(|session| session.verified.not_after > now)
+                && link
+                    .session
+                    .as_ref()
+                    .is_some_and(|session| session.verified.not_after > now)
         })
     }
 
@@ -533,7 +655,10 @@ impl CompanionService {
         proof: &SessionProofV1,
         now: i64,
     ) -> Refusable<protocol::link::SessionOpenedV1> {
-        let link = self.links.get_mut(session_pair).ok_or_else(CompanionRefusalV1::no_link)?;
+        let link = self
+            .links
+            .get_mut(session_pair)
+            .ok_or_else(CompanionRefusalV1::no_link)?;
         Self::spend_nonce(link, &proof.host_nonce)?;
         let grant = Self::active_grant(paths, &link.phone_device_key, now)?;
         let companion_key = CompanionPublicKey::from_base64(&grant.companion_key)?;
@@ -560,12 +685,17 @@ impl CompanionService {
             attempt_order: VecDeque::new(),
             step_up_nonces: HashMap::new(),
         });
-        storage::touch_companion_grant(paths, &grant.grant_id, now).map_err(CompanionRefusalV1::storage)?;
+        storage::touch_companion_grant(paths, &grant.grant_id, now)
+            .map_err(CompanionRefusalV1::storage)?;
         Ok(opened)
     }
 
     /// A one-shot nonce for one step-up, within an open app session.
-    pub(crate) fn issue_step_up_nonce(&mut self, session_pair: &str, now: i64) -> Refusable<String> {
+    pub(crate) fn issue_step_up_nonce(
+        &mut self,
+        session_pair: &str,
+        now: i64,
+    ) -> Refusable<String> {
         let session = self
             .links
             .get_mut(session_pair)
@@ -573,12 +703,19 @@ impl CompanionService {
             .session
             .as_mut()
             .ok_or_else(CompanionRefusalV1::no_session)?;
-        session.step_up_nonces.retain(|_, expires_at| *expires_at > now);
+        session
+            .step_up_nonces
+            .retain(|_, expires_at| *expires_at > now);
         if session.step_up_nonces.len() >= MAX_STEP_UP_NONCES {
-            return Err(CompanionRefusalV1::new("companion_step_up_capacity", "Too many confirmations are pending. Try again."));
+            return Err(CompanionRefusalV1::new(
+                "companion_step_up_capacity",
+                "Too many confirmations are pending. Try again.",
+            ));
         }
         let nonce = random_id("companion-step-up");
-        session.step_up_nonces.insert(nonce.clone(), now + STEP_UP_NONCE_TTL_SECONDS);
+        session
+            .step_up_nonces
+            .insert(nonce.clone(), now + STEP_UP_NONCE_TTL_SECONDS);
         Ok(nonce)
     }
 
@@ -593,7 +730,10 @@ impl CompanionService {
         request: &CompanionRequestV1,
         now: i64,
     ) -> Refusable<AuthorizedRequestV1> {
-        let link = self.links.get_mut(session_pair).ok_or_else(CompanionRefusalV1::no_link)?;
+        let link = self
+            .links
+            .get_mut(session_pair)
+            .ok_or_else(CompanionRefusalV1::no_link)?;
         let Some(session) = link.session.as_mut() else {
             return Err(CompanionRefusalV1::no_session());
         };
@@ -621,7 +761,9 @@ impl CompanionService {
             (None, true) => return Err(CompanionErrorV1::StepUpRequired.into()),
             (None, false) => {}
             (Some(step_up), _) => {
-                session.step_up_nonces.retain(|_, expires_at| *expires_at > now);
+                session
+                    .step_up_nonces
+                    .retain(|_, expires_at| *expires_at > now);
                 if session.step_up_nonces.remove(&step_up.host_nonce).is_none() {
                     return Err(CompanionErrorV1::StepUpExpired.into());
                 }
@@ -647,7 +789,8 @@ impl CompanionService {
                 session.attempts.remove(&oldest);
             }
         }
-        storage::touch_companion_grant(paths, &grant.grant_id, now).map_err(CompanionRefusalV1::storage)?;
+        storage::touch_companion_grant(paths, &grant.grant_id, now)
+            .map_err(CompanionRefusalV1::storage)?;
         Ok(AuthorizedRequestV1 {
             grant_id: grant.grant_id,
             phone_host_ref: link.phone_host_ref.clone(),

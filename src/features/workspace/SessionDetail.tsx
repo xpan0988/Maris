@@ -1,3 +1,4 @@
+import { QuotaReminder } from "../../lib/QuotaReminder";
 import { useEffect, useRef, useState } from "react";
 import type { BridgePeerSession } from "../../lib/bridgePeers";
 import {
@@ -148,7 +149,7 @@ export function SessionConversation({ roomId, agent, peers, members, target, ses
   // Codex runs only a model it lists (it would keep any other in the
   // thread); its Host refuses one before sending, and so does this view.
   const modelInvalid = optionsSupported && (turnOptions.invalid
-    || (view?.provider === "codex" && !!turnOptions.model && !catalogEntry(catalog.catalog, turnOptions.model)));
+    || (view?.provider !== "claude_code" && !!turnOptions.model && !catalogEntry(catalog.catalog, turnOptions.model)));
   const options = optionsSupported ? turnOptions.options : null;
 
   async function send() {
@@ -172,7 +173,7 @@ export function SessionConversation({ roomId, agent, peers, members, target, ses
   const blocked = !availability ? (busy ? "Reading the session…" : message ?? "")
     : !availability.allowed ? availability.reason
       : active ? `${providerLabel(session.provider)} is working on your last message. Wait for it, or stop it.`
-        : otherActive ? "Codex is working on another task in this Bridge. Wait for it, or stop it there." : null;
+        : otherActive ? "An Agent is working on another task in this Bridge. Wait for it, or stop it there." : null;
 
   return <section className="conversation" aria-label="Session">
     <ConversationHeader
@@ -196,6 +197,9 @@ export function SessionConversation({ roomId, agent, peers, members, target, ses
         <TaskTurn roomId={roomId} agent={agent} peers={peers} members={members} />
       </> : null}
     </ConversationThread>
+    {!active && (view?.status === "quota_exhausted" || (ours && agent.status?.code === "native_agent_quota_exhausted")) ?
+      <QuotaReminder reset={view?.lastTurn.resetAtMs ?? (ours ? agent.status?.result : null)}
+        draft={!blocked && !sending && !prompt ? () => setPrompt("Continue") : undefined} /> : null}
     <Composer
       label="Continue this session"
       value={prompt}
@@ -254,6 +258,7 @@ function SessionDetails({ snapshot, hostName }: { snapshot: SessionSnapshot; hos
       <dt>Live state</dt><dd><Dot tone={session.live.state === "running" ? "live" : "neutral"} /> {session.live.state.replace("_", " ")} · from {session.live.source}{session.live.detail ? ` · ${session.live.detail}` : ""}</dd>
       <dt>Last turn</dt><dd>{session.lastTurn.outcome.replace("_", " ")} ({session.lastTurn.source}{session.lastTurn.atMs ? `, ${relativeTime(session.lastTurn.atMs)}` : ""})</dd>
       <dt>Model</dt><dd>{agentConfigLine(session.agentConfig)} <span className="subtle">({presentAgentConfig(session.agentConfig, "Not reported.").detail})</span></dd>
+      <dt>Engine</dt><dd>{session.provider === "dsh" ? "DSH" : session.provider === "codex" ? "Codex" : "Claude Code"}</dd>
       <dt>Ids</dt><dd className="mono">{session.provider === "codex" ? "thread" : "session"} {session.sessionId}{session.lastTurn.marker ? ` · ends with ${session.lastTurn.marker}` : ""}</dd>
     </dl>
     <div className="evidence">

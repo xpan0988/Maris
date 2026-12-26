@@ -3,6 +3,7 @@
 // other devices share, handoffs and their recovery, and the computer itself.
 // Every action names the version the phone read; the computer checks it.
 
+import { QuotaReminder } from "../../src/lib/QuotaReminder";
 import { useEffect, useState } from "react";
 import {
   agentName,
@@ -51,10 +52,10 @@ import {
 } from "./core";
 import { ago, statusName } from "./words";
 
-export const AGENTS: Agent[] = ["codex", "claude_code"];
+export const AGENTS: Agent[] = ["codex", "dsh", "claude_code"];
 
 /** A session as a list shows it, here or on another device. */
-export type SessionLike = { provider: Agent; sessionId: string; title?: string | null; status: Session["status"] };
+export type SessionLike = { lastTurn?: { resetAtMs?: number | null }; provider: Agent; sessionId: string; title?: string | null; status: Session["status"] };
 
 /** A new conversation already set up: Continue with… made it, with its Agent and place. */
 export type Draft = { conversationId: string; agent: Agent; place: PlaceChoice };
@@ -106,7 +107,7 @@ export function TurnChoices({ hostRef, agent, value, onChange }: { hostRef: stri
       stopped = true;
     };
   }, [hostRef]);
-  const catalog = list?.find((item) => item.agent === agent && item.state !== "unavailable");
+  const catalog = list?.find((item) => item.agent === agent && item.state === "reported");
   if (!catalog) return null;
   const model = catalog.models.find((item) => item.id === value.model);
   const efforts = model?.efforts?.map((effort) => effort.id) ?? catalog.efforts;
@@ -217,7 +218,10 @@ export function SessionScreen({
   return (
     <>
       <Bar back={backLabel} onBack={onBack} middle={[agentName(current.provider), statusName[current.status]].filter(Boolean).join(" · ")} />
+      <p className="meta">Engine · {current.provider === "dsh" ? "DSH · interactive approvals unavailable" : current.provider === "codex" ? "Codex" : "Claude Code"}</p>
       {held || waiting ? <p className="hint">{waiting ? `${observed?.live?.detail}. ` : ""}Check {agentName(current.provider)} on its computer. Close the session there before continuing here. You can still use Continue with…</p> : null}
+      {current.status === "quota_exhausted" ? <QuotaReminder reset={current.lastTurn?.resetAtMs}
+        draft={history && !held && !busy && !text ? () => setText("Continue") : undefined} /> : null}
       <h2>{current.title || "Untitled session"}</h2>
       {!history ? <p className="hint">Reading…</p> : (
         <div className="thread">
@@ -311,7 +315,7 @@ function ContinueWithForm({
 }) {
   const [choices, setChoices] = useState<PlaceChoice[] | null>(null);
   const [chosen, setChosen] = useState(0);
-  const [agent, setAgent] = useState<Agent>(source.agent === "codex" ? "claude_code" : "codex");
+  const [agent, setAgent] = useState<Agent>(source.agent === "codex" ? "dsh" : "codex");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
 
@@ -664,7 +668,7 @@ export function MovementsScreen({ hostRef, changes, onBack, onHandoff, onTask }:
         return (
           <div key={`${recovery.bridgeId}:${task.taskId}`} className="card">
             <p>{agentName(task.agentId)} in {task.workspaceName}</p>
-            <p className="meta">{statusName[task.state] ?? task.state}{task.code ? ` (${task.code})` : ""}</p>
+            <p className="meta">{task.code === "native_agent_quota_exhausted" ? "Quota exhausted" : (statusName[task.state] ?? task.state) + (task.code ? ` (${task.code})` : "")}</p>
             {movement ? (
               <>
                 <p className="meta">{movementWords[movement.state] ?? movement.state}{movement.code ? ` (${movement.code})` : ""}</p>

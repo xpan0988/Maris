@@ -133,7 +133,11 @@ fn is_zero(count: &u32) -> bool {
 }
 
 fn bounded(text: &str) -> String {
-    let line = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("");
+    let line = text
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("");
     let mut out: String = line.chars().take(MAX_LABEL_CHARS).collect();
     if line.chars().count() > MAX_LABEL_CHARS || text.trim().lines().count() > 1 {
         out.push('…');
@@ -149,7 +153,11 @@ pub(crate) fn display_path(path: &Path, workspace: Option<&Path>) -> String {
             return relative.to_string_lossy().replace('\\', "/");
         }
     }
-    if path.is_relative() && !path.components().any(|part| part == std::path::Component::ParentDir) {
+    if path.is_relative()
+        && !path
+            .components()
+            .any(|part| part == std::path::Component::ParentDir)
+    {
         return path.to_string_lossy().replace('\\', "/");
     }
     path.file_name()
@@ -220,14 +228,18 @@ impl TaskActivityV1 {
             NativeActivityV1::Denied { label } => {
                 self.denied = self.denied.saturating_add(1);
                 let label = bounded(&label);
-                if self.denied_labels.len() < MAX_DENIED_LABELS && !self.denied_labels.contains(&label) {
+                if self.denied_labels.len() < MAX_DENIED_LABELS
+                    && !self.denied_labels.contains(&label)
+                {
                     self.denied_labels.push(label);
                 }
             }
             NativeActivityV1::FilesChanged(paths) => {
                 for path in paths {
                     let shown = display_path(&path, workspace);
-                    if self.seen_files.len() >= MAX_TRACKED_ACTIONS && !self.seen_files.contains(&shown) {
+                    if self.seen_files.len() >= MAX_TRACKED_ACTIONS
+                        && !self.seen_files.contains(&shown)
+                    {
                         continue;
                     }
                     if self.seen_files.insert(shown.clone()) {
@@ -263,7 +275,11 @@ impl TaskActivityV1 {
         self.plan
             .iter()
             .find(|step| step.state == PlanStepStateV1::InProgress)
-            .or_else(|| self.plan.iter().find(|step| step.state == PlanStepStateV1::Pending))
+            .or_else(|| {
+                self.plan
+                    .iter()
+                    .find(|step| step.state == PlanStepStateV1::Pending)
+            })
             .map(|step| step.text.as_str())
     }
 }
@@ -285,15 +301,44 @@ mod tests {
         let mut activity = TaskActivityV1::new(10);
         activity.apply(started("1", "npm test", true), None);
         activity.apply(started("1", "npm test", true), None);
-        activity.apply(NativeActivityV1::Finished { id: "1".into(), failed: true }, None);
-        activity.apply(NativeActivityV1::Finished { id: "1".into(), failed: true }, None);
+        activity.apply(
+            NativeActivityV1::Finished {
+                id: "1".into(),
+                failed: true,
+            },
+            None,
+        );
+        activity.apply(
+            NativeActivityV1::Finished {
+                id: "1".into(),
+                failed: true,
+            },
+            None,
+        );
         activity.apply(started("2", "Read web/a.js", false), None);
         activity.apply(started("3", "ls\nrm -rf x", true), None);
         activity.apply(started("4", &"x".repeat(400), false), None);
         // An end nobody started is ignored.
-        activity.apply(NativeActivityV1::Finished { id: "9".into(), failed: true }, None);
-        assert_eq!((activity.actions, activity.commands, activity.failed_commands), (4, 2, 1));
-        let labels: Vec<_> = activity.recent.iter().map(|action| action.label.clone()).collect();
+        activity.apply(
+            NativeActivityV1::Finished {
+                id: "9".into(),
+                failed: true,
+            },
+            None,
+        );
+        assert_eq!(
+            (
+                activity.actions,
+                activity.commands,
+                activity.failed_commands
+            ),
+            (4, 2, 1)
+        );
+        let labels: Vec<_> = activity
+            .recent
+            .iter()
+            .map(|action| action.label.clone())
+            .collect();
         assert_eq!(labels.len(), 3);
         assert_eq!(labels[0], "Read web/a.js");
         assert_eq!(labels[1], "ls…");
@@ -309,12 +354,29 @@ mod tests {
     #[test]
     fn refused_approvals_are_counted_and_a_few_labels_kept() {
         let mut activity = TaskActivityV1::new(0);
-        for label in ["git add work", "git add work", "git commit -qm x\nmore", "curl a", "curl b"] {
-            activity.apply(NativeActivityV1::Denied { label: label.into() }, None);
+        for label in [
+            "git add work",
+            "git add work",
+            "git commit -qm x\nmore",
+            "curl a",
+            "curl b",
+        ] {
+            activity.apply(
+                NativeActivityV1::Denied {
+                    label: label.into(),
+                },
+                None,
+            );
         }
         assert_eq!(activity.denied, 5);
-        assert_eq!(activity.denied_labels, vec!["git add work", "git commit -qm x…", "curl a"]);
-        assert_eq!(activity.actions, 0, "a refusal is reported, not counted as an action");
+        assert_eq!(
+            activity.denied_labels,
+            vec!["git add work", "git commit -qm x…", "curl a"]
+        );
+        assert_eq!(
+            activity.actions, 0,
+            "a refusal is reported, not counted as an action"
+        );
     }
 
     #[test]
@@ -331,8 +393,13 @@ mod tests {
             ]),
             Some(workspace),
         );
-        assert_eq!(activity.files, vec!["src/a.js", "src/b.js", "…/hosts", "…/x.py"]);
-        let many = (0..80).map(|index| PathBuf::from(format!("/w/web/f{index}"))).collect();
+        assert_eq!(
+            activity.files,
+            vec!["src/a.js", "src/b.js", "…/hosts", "…/x.py"]
+        );
+        let many = (0..80)
+            .map(|index| PathBuf::from(format!("/w/web/f{index}")))
+            .collect();
         activity.apply(NativeActivityV1::FilesChanged(many), Some(workspace));
         assert_eq!(activity.files.len(), MAX_TRACKED_FILES);
         assert_eq!(activity.files_changed, 84);
@@ -341,7 +408,10 @@ mod tests {
     #[test]
     fn the_current_step_is_the_one_in_progress() {
         let mut activity = TaskActivityV1::new(0);
-        let step = |text: &str, state| NativePlanStepV1 { text: text.into(), state };
+        let step = |text: &str, state| NativePlanStepV1 {
+            text: text.into(),
+            state,
+        };
         activity.apply(
             NativeActivityV1::Plan(vec![
                 step("read", PlanStepStateV1::Completed),
@@ -353,7 +423,10 @@ mod tests {
         assert_eq!(activity.plan.len(), 2);
         assert_eq!(activity.current_step(), Some("edit"));
         activity.apply(
-            NativeActivityV1::Plan(vec![step("read", PlanStepStateV1::Completed), step("test", PlanStepStateV1::InProgress)]),
+            NativeActivityV1::Plan(vec![
+                step("read", PlanStepStateV1::Completed),
+                step("test", PlanStepStateV1::InProgress),
+            ]),
             None,
         );
         assert_eq!(activity.current_step(), Some("test"));

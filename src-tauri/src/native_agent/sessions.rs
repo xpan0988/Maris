@@ -22,6 +22,7 @@ pub(crate) fn claude_transcript_marker(path: &Path) -> Option<String> {
     claude::transcript_end(path)?.1
 }
 mod codex;
+pub(crate) mod dsh;
 pub(crate) mod remote;
 
 use std::{
@@ -39,6 +40,7 @@ pub(crate) use claude::ClaudeSessionSourceV1;
 pub(crate) use codex::CodexSessionSourceV1;
 
 pub(crate) const PROVIDER_CLAUDE_CODE: &str = "claude_code";
+pub(crate) const PROVIDER_DSH: &str = "dsh";
 pub(crate) const PROVIDER_CODEX: &str = "codex";
 /// At most this many workspaces per query.
 const MAX_WORKSPACES: usize = 8;
@@ -113,6 +115,7 @@ pub(crate) struct LiveObservationV1 {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum LastTurnV1 {
+    QuotaExhausted,
     Completed,
     Interrupted,
     Failed,
@@ -125,6 +128,8 @@ pub(crate) enum LastTurnV1 {
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LastTurnObservationV1 {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) reset_at_ms: Option<u64>,
     pub(crate) outcome: LastTurnV1,
     pub(crate) at_ms: Option<u64>,
     pub(crate) source: String,
@@ -139,6 +144,7 @@ pub(crate) struct LastTurnObservationV1 {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum SessionStatusV1 {
+    QuotaExhausted,
     Running,
     Idle,
     /// Its last turn ended normally and nothing runs it. A completed turn is
@@ -320,11 +326,15 @@ pub(crate) fn derive_status(
     use EvidenceBasisV1::{Fact, Inference, Unknown};
     let (status, basis) = match live.state {
         LiveStateV1::Running => (SessionStatusV1::Running, Fact),
+        _ if last_turn.outcome == LastTurnV1::QuotaExhausted => {
+            (SessionStatusV1::QuotaExhausted, Fact)
+        }
         LiveStateV1::Attached => (SessionStatusV1::Idle, Fact),
         LiveStateV1::Unknown => (SessionStatusV1::Unknown, Unknown),
         LiveStateV1::NotRunning => match last_turn.outcome {
             LastTurnV1::Completed => (SessionStatusV1::Completed, Fact),
             LastTurnV1::Failed => (SessionStatusV1::Failed, Fact),
+            LastTurnV1::QuotaExhausted => (SessionStatusV1::QuotaExhausted, Fact),
             LastTurnV1::Interrupted => (SessionStatusV1::Interrupted, Fact),
             // Nothing runs it, yet its history stops mid-turn: the process
             // that ran it ended before the turn did.
@@ -389,6 +399,9 @@ pub(crate) fn continuation_problem(
         // Codex itself refuses a second writer when Pastey takes the thread,
         // so a lock this Host cannot read is no reason to refuse here, as
         // long as the history is readable and the folder exists.
+        (PROVIDER_DSH, ResumeVerdictV1::Unknown)
+            if expected_marker.is_some() && session.last_turn.outcome != LastTurnV1::Unreadable
+                && Path::new(&session.workspace).is_dir() => None,
         (PROVIDER_CODEX, ResumeVerdictV1::Unknown)
             if session.last_turn.outcome != LastTurnV1::Unreadable
                 && Path::new(&session.workspace).is_dir() =>
@@ -669,6 +682,7 @@ pub(crate) struct SourceTurnV1 {
 /// A whole session read for a Source, oldest turn first.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SourceHistoryV1 {
+    pub(crate) changes_unavailable: bool,
     pub(crate) workspace: PathBuf,
     pub(crate) turns: Vec<SourceTurnV1>,
     /// False when the history was larger than Maris reads: the oldest
@@ -698,7 +712,10 @@ impl SourceHistoryV1 {
     /// no prompt when the history starts with output.
     pub(crate) fn current(&mut self, at_ms: Option<u64>) -> &mut SourceTurnV1 {
         if self.turns.is_empty() {
-            self.turns.push(SourceTurnV1 { at_ms, ..SourceTurnV1::default() });
+            self.turns.push(SourceTurnV1 {
+                at_ms,
+                ..SourceTurnV1::default()
+            });
         }
         self.turns.last_mut().expect("a turn exists")
     }
@@ -717,7 +734,10 @@ impl SourceHistoryV1 {
     pub(crate) fn tool(&mut self, at_ms: Option<u64>, line: &str) {
         let turn = self.current(at_ms);
         if turn.tools.len() < MAX_SOURCE_TOOLS {
-            turn.tools.push(quote(&line.replace(['\n', '\r'], " "), MAX_SOURCE_TOOL_CHARS));
+            turn.tools.push(quote(
+                &line.replace(['\n', '\r'], " "),
+                MAX_SOURCE_TOOL_CHARS,
+            ));
         }
     }
 
@@ -764,8 +784,13 @@ pub(crate) fn source_history(
 ) -> AppResult<SourceHistoryV1> {
     let history = match provider {
         PROVIDER_CLAUDE_CODE => claude.source_history(workspaces, session_id)?,
+        PROVIDER_DSH => dsh::source_history(workspaces, session_id)?,
         PROVIDER_CODEX => codex.source_history(workspaces, session_id)?,
-        _ => return Err(AppError::InvalidInput("Unknown native Agent provider.".into())),
+        _ => {
+            return Err(AppError::InvalidInput(
+                "Unknown native Agent provider.".into(),
+            ))
+        }
     };
     history.ok_or_else(|| AppError::InvalidInput("No such session in that folder.".into()))
 }
@@ -778,6 +803,16 @@ pub(crate) fn discover(
     workspaces: &[PathBuf],
     query: &NativeSessionQueryV1,
 ) -> NativeSessionDiscoveryV1 {
+    discover_for_client(claude, codex, workspaces, query, true)
+}
+
+fn discover_for_client(
+    claude: &ClaudeSessionSourceV1,
+    codex: &CodexSessionSourceV1,
+    workspaces: &[PathBuf],
+    query: &NativeSessionQueryV1,
+    include_dsh: bool,
+) -> NativeSessionDiscoveryV1 {
     let observed_at_ms = now_ms();
     let wants = |provider: &str| {
         query
@@ -789,6 +824,11 @@ pub(crate) fn discover(
     let mut sessions = Vec::new();
     if wants(PROVIDER_CLAUDE_CODE) {
         let (found, observation) = claude.discover(workspaces);
+        providers.push(observation);
+        sessions.extend(found);
+    }
+    if include_dsh && wants(PROVIDER_DSH) {
+        let (found, observation) = dsh::discover(workspaces);
         providers.push(observation);
         sessions.extend(found);
     }
@@ -817,6 +857,7 @@ pub(crate) fn inspect(
 ) -> AppResult<NativeSessionSnapshotV1> {
     let snapshot = match provider {
         PROVIDER_CLAUDE_CODE => claude.inspect(workspaces, session_id)?,
+        PROVIDER_DSH => dsh::inspect(workspaces, session_id)?,
         PROVIDER_CODEX => codex.inspect(workspaces, session_id)?,
         _ => {
             return Err(AppError::InvalidInput(

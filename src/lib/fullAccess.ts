@@ -12,7 +12,8 @@ export function fullAccessAllows(controller: string): string[] {
   return [
     `Run Codex in any folder on this device, and continue Codex sessions here.`,
     `Run Claude Code, with this device's own Claude Code sign-in, settings and permission rules, in folders shared with ${controller} or opened by ${controller}, and continue the Claude Code sessions in them (only while no other Claude Code process here has a session open).`,
-    `Read the Claude Code and Codex sessions in folders shared with ${controller}, and open more folders here by their path.`,
+    `Run DeepSeek through DSH and continue its sessions in shared folders with the Host’s native settings. Maris cannot approve DSH requests.`,
+    `Read the Claude Code, DSH and Codex sessions in folders shared with ${controller}, and open more folders here by their path.`,
     `Open a terminal on this device (PowerShell on Windows, your shell on macOS) with exactly the rights Maris has here. Anything Maris's user account can do, ${controller} can do: read, change or delete your files, reach any folder, and run programs. Maris's folder rules decide only which folders are offered for sessions; they do not limit the terminal or Codex.`,
     `Send a folder here and run Codex on it.`,
   ];
@@ -34,7 +35,7 @@ export function fullAccessLimits(controller: string): string[] {
 export function processRightsWarning(rights: ProcessRights): string | null {
   switch (rights) {
     case "administrator":
-      return "Maris is running as administrator on this device, so its terminal, Codex and Claude Code runs would have administrator rights too, with no UAC prompt. Unless you mean that, quit Maris and start it normally (not \"Run as administrator\") before giving Full Access.";
+      return "Maris is running as administrator on this device, so its terminal, Codex, DSH and Claude Code runs would have administrator rights too, with no UAC prompt. Unless you mean that, quit Maris and start it normally (not \"Run as administrator\") before giving Full Access.";
     case "unknown":
       return "Maris could not tell whether it runs as administrator here. Whatever rights it has, the other device gets.";
     case "standard":

@@ -328,8 +328,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn a_released_lock_left_behind_is_not_waited_out() {
-        let home =
-            std::env::temp_dir().join(format!("pastey-own-lock-{}", uuid::Uuid::new_v4()));
+        let home = std::env::temp_dir().join(format!("pastey-own-lock-{}", uuid::Uuid::new_v4()));
         let locks = home.join("thread-writer-locks");
         std::fs::create_dir_all(&locks).unwrap();
         std::fs::write(locks.join("t-1.lock"), b"").unwrap();

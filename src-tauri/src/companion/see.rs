@@ -53,7 +53,9 @@ pub(crate) fn sessions(state: &AppState, place_id: Option<&str>) -> AppResult<Va
     for place in chosen {
         match sessions::authorized_workspaces(&state.paths, std::slice::from_ref(&place.folder)) {
             Ok(mut folders) => usable.push((place, folders.remove(0))),
-            Err(error) => unavailable.push(json!({ "placeId": place.place_id, "name": place.name, "reason": error.message() })),
+            Err(error) => unavailable.push(
+                json!({ "placeId": place.place_id, "name": place.name, "reason": error.message() }),
+            ),
         }
     }
     let runs: Vec<Value> = state
@@ -65,7 +67,9 @@ pub(crate) fn sessions(state: &AppState, place_id: Option<&str>) -> AppResult<Va
     let remote_runs = remote_runs(state);
     let hosted_runs = hosted_runs(state);
     if usable.is_empty() {
-        return Ok(json!({ "sessions": [], "unavailable": unavailable, "runs": runs, "hostedRuns": hosted_runs, "remoteRuns": remote_runs }));
+        return Ok(
+            json!({ "sessions": [], "unavailable": unavailable, "runs": runs, "hostedRuns": hosted_runs, "remoteRuns": remote_runs }),
+        );
     }
     let folders: Vec<PathBuf> = usable.iter().map(|(_, folder)| folder.clone()).collect();
     let query = NativeSessionQueryV1 {
@@ -80,7 +84,10 @@ pub(crate) fn sessions(state: &AppState, place_id: Option<&str>) -> AppResult<Va
         let canonical = PathBuf::from(workspace).canonicalize().ok();
         usable
             .iter()
-            .find(|(_, folder)| folder.as_path() == std::path::Path::new(workspace) || canonical.as_deref() == Some(folder.as_path()))
+            .find(|(_, folder)| {
+                folder.as_path() == std::path::Path::new(workspace)
+                    || canonical.as_deref() == Some(folder.as_path())
+            })
             .map(|(place, _)| place.place_id.clone())
     };
     let listed: Vec<Value> = discovery
@@ -119,7 +126,12 @@ fn hosted_runs(state: &AppState) -> Vec<Value> {
 fn going(state: &AppState, tasks: Vec<(String, String, NativeAgentTaskStatusV1)>) -> Vec<Value> {
     tasks
         .into_iter()
-        .filter(|(_, _, status)| matches!(status.state, NativeAgentTaskStateV1::Queued | NativeAgentTaskStateV1::Running))
+        .filter(|(_, _, status)| {
+            matches!(
+                status.state,
+                NativeAgentTaskStateV1::Queued | NativeAgentTaskStateV1::Running
+            )
+        })
         .map(|(bridge_id, host_ref, status)| {
             json!({
                 "taskId": status.task_id,
@@ -139,12 +151,20 @@ fn going(state: &AppState, tasks: Vec<(String, String, NativeAgentTaskStatusV1)>
 /// that is all of it), its status and evidence; the sessions it continues
 /// and that continue it; and the Sources of conversations whose turns ran
 /// in it here.
-pub(crate) fn session_history(state: &AppState, place_id: &str, agent: &str, session_id: &str) -> AppResult<Value> {
-    if agent != PROVIDER_CODEX && agent != PROVIDER_CLAUDE_CODE {
-        return Err(AppError::InvalidInput("Unknown native Agent provider.".into()));
+pub(crate) fn session_history(
+    state: &AppState,
+    place_id: &str,
+    agent: &str,
+    session_id: &str,
+) -> AppResult<Value> {
+    if agent != PROVIDER_CODEX && agent != PROVIDER_CLAUDE_CODE && agent != sessions::PROVIDER_DSH {
+        return Err(AppError::InvalidInput(
+            "Unknown native Agent provider.".into(),
+        ));
     }
     let place = places::resolve(&state.paths, place_id)?;
-    let folders = sessions::authorized_workspaces(&state.paths, std::slice::from_ref(&place.folder))?;
+    let folders =
+        sessions::authorized_workspaces(&state.paths, std::slice::from_ref(&place.folder))?;
     let (claude, codex) = state.native_agents.lock().session_sources();
     let snapshot = sessions::inspect(&claude, &codex, &folders, agent, session_id)?;
     let sources: Vec<Value> = state
@@ -176,7 +196,9 @@ pub(crate) fn movements(state: &AppState) -> AppResult<Value> {
         let projection = native.recovery_projection_for_bridge(&room.id)?;
         let version = super::movement::recovery_version(&room.id, &projection);
         if let Some(projection) = projection {
-            listed.push(json!({ "bridgeId": room.id, "projection": projection, "stateVersion": version }));
+            listed.push(
+                json!({ "bridgeId": room.id, "projection": projection, "stateVersion": version }),
+            );
         }
     }
     Ok(json!({ "movements": listed }))
@@ -238,7 +260,10 @@ pub(crate) fn devices_and_permissions(state: &AppState) -> AppResult<Value> {
 /// Across the internet, notifications, and the Agents and models available.
 pub(crate) fn configuration(state: &AppState) -> AppResult<Value> {
     let notifications = state.runs.notification_settings();
-    let program = notifications.command.first().map(|program| places::folder_name(program));
+    let program = notifications
+        .command
+        .first()
+        .map(|program| places::folder_name(program));
     let codex_network: Vec<Value> = state
         .runs
         .codex_network_folders()

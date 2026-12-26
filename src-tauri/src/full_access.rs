@@ -197,14 +197,22 @@ pub(crate) fn grant_full_access(
             "Confirm what Full Access allows before giving it.".into(),
         ));
     }
-    let pin = storage::bridge_peer_pin(paths, &request.room_id, request.peer_host_ref.as_deref())?.ok_or_else(|| {
-        AppError::InvalidInput(
-            "This Bridge is not paired with a device. Pair it first, then give Full Access.".into(),
-        )
-    })?;
+    let pin = storage::bridge_peer_pin(paths, &request.room_id, request.peer_host_ref.as_deref())?
+        .ok_or_else(|| {
+            AppError::InvalidInput(
+                "This Bridge is not paired with a device. Pair it first, then give Full Access."
+                    .into(),
+            )
+        })?;
     let fingerprint = fingerprint(&pin.peer_device_public_key);
-    if request.expected_fingerprint.as_deref().is_some_and(|expected| expected != display_fingerprint(&fingerprint)) {
-        return Err(AppError::InvalidInput("The paired device changed. Review its fingerprint before giving Full Access.".into()));
+    if request
+        .expected_fingerprint
+        .as_deref()
+        .is_some_and(|expected| expected != display_fingerprint(&fingerprint))
+    {
+        return Err(AppError::InvalidInput(
+            "The paired device changed. Review its fingerprint before giving Full Access.".into(),
+        ));
     }
     let label = device_label.trim();
     let label =
@@ -239,7 +247,11 @@ pub(crate) fn revoke_full_access(paths: &AppPaths, room_id: &str) -> AppResult<(
 
 /// Ends the Full Access of one paired device of a Bridge (`peer`), or of
 /// every device of it. Another device's stays.
-pub(crate) fn revoke_full_access_of(paths: &AppPaths, room_id: &str, peer: Option<&str>) -> AppResult<()> {
+pub(crate) fn revoke_full_access_of(
+    paths: &AppPaths,
+    room_id: &str,
+    peer: Option<&str>,
+) -> AppResult<()> {
     let revoked = match peer {
         Some(peer) => storage::revoke_bridge_peer_full_access(paths, room_id, peer)?,
         None => storage::revoke_bridge_full_access(paths, room_id)?,
@@ -278,7 +290,11 @@ pub(crate) fn bridge_full_access(paths: &AppPaths, room_id: &str) -> AppResult<B
         })
         .collect::<AppResult<Vec<_>>>()?;
     let pin = (pins.len() == 1).then(|| pins.into_iter().next()).flatten();
-    let grant = if let [device] = devices.as_slice() { device.grant.clone() } else { None };
+    let grant = if let [device] = devices.as_slice() {
+        device.grant.clone()
+    } else {
+        None
+    };
     Ok(BridgeFullAccessV1 {
         paired,
         process_rights: process_rights(),

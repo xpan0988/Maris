@@ -1,3 +1,4 @@
+import { QuotaReminder } from "../../src/lib/QuotaReminder";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   acceptRequest,
@@ -1060,6 +1061,7 @@ const endedWhy: Record<string, string> = {
   native_agent_cancel_delivery_uncertain: "Stop is unconfirmed. Check the workspace before sending another turn.",
   native_agent_reconciliation_required: "Outcome unknown. Open Handoffs and recovery to reconcile without rerunning.",
   native_agent_cancelled: "It was stopped before it finished.",
+  native_agent_quota_exhausted: "Quota exhausted. Continue this session after the reset.",
   native_agent_failed: "The Agent ended with an error.",
   native_agent_interrupted: "It was interrupted before it finished.",
   native_agent_interrupted_on_restart: "Maris restarted during the turn.",
@@ -1123,7 +1125,7 @@ function TaskScreen({ hostRef, taskId, changes, onBack, onApproval, onSession, o
     <>
       <div className="bar">
         <button type="button" className="link" onClick={onBack}>Back</button>
-        <span className="meta">{stopping ? "Stopping…" : current ? current.status.state === "running" && current.status.code === "native_agent_awaiting_native_decision" ? "Waiting" : statusName[current.status.state] ?? current.status.state : "Reading…"}</span>
+        <span className="meta">{stopping ? "Stopping…" : current ? current.status.code === "native_agent_quota_exhausted" ? "Quota exhausted" : current.status.state === "running" && current.status.code === "native_agent_awaiting_native_decision" ? "Waiting" : statusName[current.status.state] ?? current.status.state : "Reading…"}</span>
         <span />
       </div>
       {current ? (
@@ -1147,7 +1149,7 @@ function TaskScreen({ hostRef, taskId, changes, onBack, onApproval, onSession, o
               {!handoff.appliedHere && <button type="button" className="quiet" onClick={onRecovery}>Handoffs and recovery</button>}
             </>
           )}
-          {current.status.result ? <p className="result">{current.status.result}</p> : null}
+          {current.status.code === "native_agent_quota_exhausted" ? <QuotaReminder reset={current.status.result} /> : current.status.result ? <p className="result">{current.status.result}</p> : null}
           {!stopping && current.status.state === "queued" ? (
             <p className="hint">Start pending. Check Needs you on the receiving computer for a request.</p>
           ) : null}

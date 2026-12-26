@@ -922,7 +922,8 @@ impl DeveloperTerminalService {
     pub fn purge_room_peer(&self, room_id: &str, peer_host_ref: &str) {
         let of = |binding: &DeveloperTerminalBinding| {
             binding.room_id == room_id
-                && (binding.controller_host.0 == peer_host_ref || binding.target_host.0 == peer_host_ref)
+                && (binding.controller_host.0 == peer_host_ref
+                    || binding.target_host.0 == peer_host_ref)
         };
         let mut state = self.state.lock();
         state.pending.retain(|_, pending| !of(&pending.binding));

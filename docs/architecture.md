@@ -10,7 +10,7 @@ Maris is described at three levels:
 
 This document describes the architecture. Maris is not a remote-execution tool, a multi-agent collaboration framework, or a client for one AI vendor; running an agent on another Host is one way work continues. See [Agent Continuity](concepts/agent-continuity.md) for the product, and [Design direction](#design-direction-general-capability-agents) for the vision's architectural form.
 
-Maris has a capability-neutral Native Agent path for Codex and Claude Code (on this Host, or for a paired Host in a folder it shares), Runs, Places and Sources over it. Bridge traffic can use the LAN, an overlay address or the optional internet carrier (direct P2P with relay fallback). Source code, validators and tests are authoritative. See [development](development.md#automated-local-and-physical-evidence) for physical acceptance and its limits.
+Maris has a capability-neutral Native Agent path for Codex, DSH and Claude Code (on this Host, or for a paired Host in a folder it shares), Runs, Places and Sources over it. Bridge traffic can use the LAN, an overlay address or the optional internet carrier (direct P2P with relay fallback). Source code, validators and tests are authoritative. See [development](development.md#automated-local-and-physical-evidence) for physical acceptance and its limits.
 
 ## The governance plane
 
@@ -76,7 +76,7 @@ Dependencies point downward. Layer 5 decides semantic eligibility before Layer 3
 
 ## Native Host capabilities
 
-A mature runtime is a Host capability. Codex and Claude Code use the Native
+A mature runtime is a Host capability. Codex, DSH and Claude Code use the Native
 Agent lifecycle.
 The boundary is deliberately small:
 

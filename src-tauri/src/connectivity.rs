@@ -93,12 +93,12 @@ use crate::{
 
 // Cards, tickets and tunnel headers are shared with the phone (`maris-link`).
 pub(crate) use maris_link::wire::{CarrierCardV1, PairTicketV1, CARD_SCHEMA};
-#[cfg(test)]
-use maris_link::wire::{MAX_DIRECT_ADDRS, MAX_ENDPOINT_ID_CHARS};
 use maris_link::wire::{
     PairRequestV1, TunnelHeaderV1, TunnelKind, MAX_RECONNECT_MESSAGE_BYTES, TICKET_SCHEMA,
     TUNNEL_PROTOCOL,
 };
+#[cfg(test)]
+use maris_link::wire::{MAX_DIRECT_ADDRS, MAX_ENDPOINT_ID_CHARS};
 /// Opening a carrier connection: a relay handshake and hole punch can take
 /// several seconds; a reconnect gives up on this path after this long.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
@@ -581,13 +581,17 @@ pub(crate) fn forget_unpinned_carriers(state: &AppState, bridge_id: &str) {
     let pinned: Vec<String> = storage::bridge_carrier_pins(&state.paths, bridge_id)
         .map(|pins| pins.into_iter().map(|pin| pin.card.endpoint_id).collect())
         .unwrap_or_default();
-    state.connectivity.forwarders.lock().retain(|(bridge, endpoint), forwarder| {
-        let keep = bridge != bridge_id || pinned.contains(endpoint);
-        if !keep {
-            let _ = forwarder.stop.send(true);
-        }
-        keep
-    });
+    state
+        .connectivity
+        .forwarders
+        .lock()
+        .retain(|(bridge, endpoint), forwarder| {
+            let keep = bridge != bridge_id || pinned.contains(endpoint);
+            if !keep {
+                let _ = forwarder.stop.send(true);
+            }
+            keep
+        });
 }
 
 /// A connection to the peer a Bridge pins, reusing one that is up.
@@ -682,7 +686,14 @@ async fn serve_inbound_stream(
         return answer_pairing_stream(state, carrier, link, stream, &header.bridge_id).await;
     }
     if header.kind == TunnelKind::Companion {
-        return crate::companion::link::serve(state, carrier, link.remote_id(), stream, &header.bridge_id).await;
+        return crate::companion::link::serve(
+            state,
+            carrier,
+            link.remote_id(),
+            stream,
+            &header.bridge_id,
+        )
+        .await;
     }
     let pin = storage::bridge_carrier_pins(&state.paths, &header.bridge_id)?
         .into_iter()
@@ -692,7 +703,9 @@ async fn serve_inbound_stream(
         && pairing_card(state, &header.bridge_id, link.remote_id())
             .is_some_and(|card| card.carrier == carrier);
     if pin.is_none() && !pairing {
-        return Err(AppError::InvalidInput("This Bridge does not pin that carrier key.".into()));
+        return Err(AppError::InvalidInput(
+            "This Bridge does not pin that carrier key.".into(),
+        ));
     }
     match header.kind {
         TunnelKind::Pair | TunnelKind::Companion => unreachable!("answered above"),
@@ -725,7 +738,9 @@ async fn serve_inbound_stream(
         }
         TunnelKind::Reconnect => {
             let Some(pin) = pin else {
-                return Err(AppError::InvalidInput("This Bridge does not pin that carrier key.".into()));
+                return Err(AppError::InvalidInput(
+                    "This Bridge does not pin that carrier key.".into(),
+                ));
             };
             let bytes = read_message(stream.reader.as_mut()).await?;
             let query: ReconnectQuery = serde_json::from_slice(&bytes)
@@ -823,7 +838,10 @@ pub(crate) fn forwarder_now(
                 // pins it completes, the card the pairing named.
                 let Some(card) = storage::bridge_carrier_pins(&state.paths, &bridge_id)
                     .ok()
-                    .and_then(|pins| pins.into_iter().find(|pin| pin.card.endpoint_id == endpoint_id))
+                    .and_then(|pins| {
+                        pins.into_iter()
+                            .find(|pin| pin.card.endpoint_id == endpoint_id)
+                    })
                     .map(|pin| pin.card)
                     .or_else(|| pairing_card(&state, &bridge_id, &endpoint_id))
                 else {
@@ -859,11 +877,12 @@ pub(crate) async fn discover_reconnect(
     bridge_id: &str,
     attempt: &ReconnectAttempt,
 ) -> AppResult<(String, u16, VerifiedReconnectOffer)> {
-    let pin = storage::bridge_carrier_pin(&state.paths, bridge_id, attempt.peer_host_ref())?.ok_or_else(|| {
-        AppError::Network(
-            "The other device has not said how to reach it across the internet.".into(),
-        )
-    })?;
+    let pin = storage::bridge_carrier_pin(&state.paths, bridge_id, attempt.peer_host_ref())?
+        .ok_or_else(|| {
+            AppError::Network(
+                "The other device has not said how to reach it across the internet.".into(),
+            )
+        })?;
     let link = link_to(state, &pin.card).await?;
     let mut stream = link.open_stream().await?;
     write_header(
@@ -931,19 +950,24 @@ pub(crate) async fn tunnel_peer_endpoint(
         return Ok(None);
     };
     if tunnel.bridge_id != bridge_id {
-        return Err(AppError::InvalidInput("The tunnel does not lead to the device joining.".into()));
+        return Err(AppError::InvalidInput(
+            "The tunnel does not lead to the device joining.".into(),
+        ));
     }
-    let pinned = storage::bridge_carrier_pin(&state.paths, bridge_id, joining_host_ref)?.filter(|pin| {
-        pin.card.carrier == tunnel.carrier
-            && pin.card.endpoint_id == tunnel.remote_id
-            && pin.peer_host_ref == joining_host_ref
-    });
+    let pinned =
+        storage::bridge_carrier_pin(&state.paths, bridge_id, joining_host_ref)?.filter(|pin| {
+            pin.card.carrier == tunnel.carrier
+                && pin.card.endpoint_id == tunnel.remote_id
+                && pin.peer_host_ref == joining_host_ref
+        });
     let (card, pairing) = match pinned {
         Some(pin) => (pin.card, None),
         None => {
             let card = pairing_card(state, bridge_id, &tunnel.remote_id)
                 .filter(|card| card.carrier == tunnel.carrier)
-                .ok_or_else(|| AppError::InvalidInput("The tunnel does not lead to the device joining.".into()))?;
+                .ok_or_else(|| {
+                    AppError::InvalidInput("The tunnel does not lead to the device joining.".into())
+                })?;
             (card.clone(), Some(card))
         }
     };
@@ -968,8 +992,14 @@ pub(crate) fn open_internet_pairing(state: &AppState, bridge_id: &str) -> AppRes
     let card = local_card(state).ok_or_else(|| {
         AppError::InvalidInput("Turn on Connect across the internet on this device first.".into())
     })?;
-    if !storage::pairing_window_open(&state.paths, bridge_id, crate::bridge_auth::PAIRING_MAX_ANSWERS)? {
-        return Err(AppError::InvalidInput("Show a pairing code for this Bridge first.".into()));
+    if !storage::pairing_window_open(
+        &state.paths,
+        bridge_id,
+        crate::bridge_auth::PAIRING_MAX_ANSWERS,
+    )? {
+        return Err(AppError::InvalidInput(
+            "Show a pairing code for this Bridge first.".into(),
+        ));
     }
     let ticket = uuid::Uuid::new_v4().simple().to_string();
     let mut windows = state.connectivity.pairing_windows.lock();
@@ -983,18 +1013,27 @@ pub(crate) fn open_internet_pairing(state: &AppState, bridge_id: &str) -> AppRes
     );
     drop(windows);
     logging::write_transfer_line("[pastey connectivity] event=internet_pairing_opened");
-    encode_ticket(&PairTicketV1 { schema_version: TICKET_SCHEMA.into(), ticket, card })
+    encode_ticket(&PairTicketV1 {
+        schema_version: TICKET_SCHEMA.into(),
+        ticket,
+        card,
+    })
 }
 
 /// Closes a Bridge's internet pairing window and stops reaching the
 /// devices that asked through it and were not paired.
 pub(crate) fn close_internet_pairing(state: &AppState, bridge_id: &str) {
     let service = &state.connectivity;
-    service.pairing_windows.lock().retain(|_, window| window.bridge_id != bridge_id);
-    service.pairing_cards.lock().retain(|(bridge, _), _| bridge != bridge_id);
+    service
+        .pairing_windows
+        .lock()
+        .retain(|_, window| window.bridge_id != bridge_id);
+    service
+        .pairing_cards
+        .lock()
+        .retain(|(bridge, _), _| bridge != bridge_id);
     forget_unpinned_carriers(state, bridge_id);
 }
-
 
 fn encode_ticket(ticket: &PairTicketV1) -> AppResult<String> {
     Ok(maris_link::wire::encode_ticket(ticket)?)
@@ -1014,8 +1053,12 @@ fn pairing_window_open(state: &AppState) -> bool {
         let mut lapsed = Vec::new();
         windows.retain(|_, window| {
             let open = window.expires_at > now
-                && storage::pairing_window_open(&state.paths, &window.bridge_id, crate::bridge_auth::PAIRING_MAX_ANSWERS)
-                    .unwrap_or(false);
+                && storage::pairing_window_open(
+                    &state.paths,
+                    &window.bridge_id,
+                    crate::bridge_auth::PAIRING_MAX_ANSWERS,
+                )
+                .unwrap_or(false);
             if !open {
                 lapsed.push(window.bridge_id.clone());
             }
@@ -1052,13 +1095,26 @@ fn pairing_card(state: &AppState, bridge_id: &str, endpoint_id: &str) -> Option<
         .map(|(card, _)| card.clone())
 }
 
-fn remember_pairing_card(state: &AppState, bridge_id: &str, card: CarrierCardV1, until: i64) -> AppResult<()> {
+fn remember_pairing_card(
+    state: &AppState,
+    bridge_id: &str,
+    card: CarrierCardV1,
+    until: i64,
+) -> AppResult<()> {
     let now = storage::now_ts();
     let mut cards = state.connectivity.pairing_cards.lock();
     cards.retain(|_, (_, lapses)| *lapses > now);
     let key = (bridge_id.to_owned(), card.endpoint_id.clone());
-    if !cards.contains_key(&key) && cards.keys().filter(|(bridge, _)| bridge == bridge_id).count() >= MAX_PAIRING_CARDS {
-        return Err(AppError::InvalidInput("Too many devices are pairing with this Bridge.".into()));
+    if !cards.contains_key(&key)
+        && cards
+            .keys()
+            .filter(|(bridge, _)| bridge == bridge_id)
+            .count()
+            >= MAX_PAIRING_CARDS
+    {
+        return Err(AppError::InvalidInput(
+            "Too many devices are pairing with this Bridge.".into(),
+        ));
     }
     cards.insert(key, (card, until));
     Ok(())
@@ -1073,8 +1129,9 @@ async fn answer_pairing_stream(
     mut stream: CarrierStream,
     ticket: &str,
 ) -> AppResult<()> {
-    let (bridge_id, until) = window_bridge(state, ticket)
-        .ok_or_else(|| AppError::InvalidInput("No internet pairing window has that ticket.".into()))?;
+    let (bridge_id, until) = window_bridge(state, ticket).ok_or_else(|| {
+        AppError::InvalidInput("No internet pairing window has that ticket.".into())
+    })?;
     let local = local_card(state)
         .ok_or_else(|| AppError::Network("Internet connectivity is off on this device.".into()))?;
     let bytes = tokio::time::timeout(HEADER_TIMEOUT, read_message(stream.reader.as_mut()))
@@ -1084,11 +1141,18 @@ async fn answer_pairing_stream(
         .map_err(|_| AppError::InvalidInput("Invalid pairing query.".into()))?;
     validate_card(&request.card)?;
     if request.card.carrier != carrier || request.card.endpoint_id != link.remote_id() {
-        return Err(AppError::InvalidInput("The card is not the key that connected.".into()));
+        return Err(AppError::InvalidInput(
+            "The card is not the key that connected.".into(),
+        ));
     }
     remember_pairing_card(state, &bridge_id, request.card, until)?;
     let binding = format!("{}|{}", local.endpoint_id, link.remote_id());
-    let offer = crate::bridge_auth::answer_pair_query_over_carrier(state, &request.query, &bridge_id, &binding);
+    let offer = crate::bridge_auth::answer_pair_query_over_carrier(
+        state,
+        &request.query,
+        &bridge_id,
+        &binding,
+    );
     write_message(stream.writer.as_mut(), &serde_json::to_vec(&offer)?).await?;
     let _ = stream.writer.shutdown().await;
     logging::write_transfer_line(&format!(
@@ -1110,29 +1174,42 @@ pub(crate) async fn discover_pairing_across_internet(
         AppError::InvalidInput("Turn on Connect across the internet on this device first.".into())
     })?;
     if ticket.card.endpoint_id == local.endpoint_id {
-        return Err(AppError::InvalidInput("That ticket is this device's own.".into()));
+        return Err(AppError::InvalidInput(
+            "That ticket is this device's own.".into(),
+        ));
     }
     let link = link_to(state, &ticket.card).await?;
     let mut attempt = PairAttempt::over_carrier(code, &ticket.card.endpoint_id, &local.endpoint_id);
     let mut stream = link.open_stream().await?;
     write_header(
         &mut stream,
-        &TunnelHeaderV1 { protocol: TUNNEL_PROTOCOL.into(), kind: TunnelKind::Pair, bridge_id: ticket.ticket.clone() },
+        &TunnelHeaderV1 {
+            protocol: TUNNEL_PROTOCOL.into(),
+            kind: TunnelKind::Pair,
+            bridge_id: ticket.ticket.clone(),
+        },
     )
     .await?;
     write_message(
         stream.writer.as_mut(),
-        &serde_json::to_vec(&PairRequestV1 { query: attempt.query(), card: local })?,
+        &serde_json::to_vec(&PairRequestV1 {
+            query: attempt.query(),
+            card: local,
+        })?,
     )
     .await?;
     let answer = tokio::time::timeout(CONNECT_TIMEOUT, read_message(stream.reader.as_mut()))
         .await
-        .map_err(|_| AppError::Timeout("The other device did not answer across the internet.".into()))??;
+        .map_err(|_| {
+            AppError::Timeout("The other device did not answer across the internet.".into())
+        })??;
     let offer: Option<PairOffer> = serde_json::from_slice(&answer)
         .map_err(|_| AppError::Network("The other device's pairing window is closed.".into()))?;
     let verified = offer
         .and_then(|offer| attempt.verify_offer(&offer))
-        .ok_or_else(|| AppError::InvalidInput("That code or ticket is not the other device's.".into()))?;
+        .ok_or_else(|| {
+            AppError::InvalidInput("That code or ticket is not the other device's.".into())
+        })?;
     remember_pairing_card(
         state,
         &verified.offer.room_id,

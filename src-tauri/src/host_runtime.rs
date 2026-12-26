@@ -20,9 +20,7 @@ use crate::{
         HostExecutionFreshness, HostRef, HostSessionBinding, LocalExecutionFreshness,
         LocalRuntimeRef,
     },
-    logging,
-    managed_objects,
-    peer_capabilities, room_control, storage,
+    logging, managed_objects, peer_capabilities, room_control, storage,
     storage::AppPaths,
     transfer, transfer_orchestration,
 };
@@ -42,12 +40,16 @@ pub trait HostEventSink: Send + Sync {
 
     /// Puts text on this computer's clipboard, as the desk's Copy does.
     fn write_clipboard(&self, _text: &str) -> AppResult<()> {
-        Err(crate::error::AppError::InvalidInput("This computer's clipboard is not available.".into()))
+        Err(crate::error::AppError::InvalidInput(
+            "This computer's clipboard is not available.".into(),
+        ))
     }
 
     /// Puts an image (RGBA, row by row) on this computer's clipboard.
     fn write_clipboard_image(&self, _rgba: Vec<u8>, _width: u32, _height: u32) -> AppResult<()> {
-        Err(crate::error::AppError::InvalidInput("This computer's clipboard is not available.".into()))
+        Err(crate::error::AppError::InvalidInput(
+            "This computer's clipboard is not available.".into(),
+        ))
     }
 
     /// What tests' sinks were asked to put on the clipboard.
@@ -157,7 +159,12 @@ impl HostRuntime {
         self.event_sink.write_clipboard(text)
     }
 
-    pub(crate) fn write_clipboard_image(&self, rgba: Vec<u8>, width: u32, height: u32) -> AppResult<()> {
+    pub(crate) fn write_clipboard_image(
+        &self,
+        rgba: Vec<u8>,
+        width: u32,
+        height: u32,
+    ) -> AppResult<()> {
         self.event_sink.write_clipboard_image(rgba, width, height)
     }
 
@@ -225,7 +232,9 @@ impl HostRuntime {
             connectivity: Default::default(),
             bridge_pairing: Mutex::new(()),
             bridge_auth: Mutex::new(crate::bridge_auth::BridgeAuthState::default()),
-            companion: Mutex::new(crate::companion::CompanionService::new(local_host_ref.as_str())),
+            companion: Mutex::new(crate::companion::CompanionService::new(
+                local_host_ref.as_str(),
+            )),
             nearby_devices: Mutex::new(HashMap::new()),
             pending_join_requests: Mutex::new(HashMap::new()),
             seen_nearby_join_requests: Mutex::new(HashMap::new()),
@@ -298,7 +307,8 @@ impl HostRuntime {
             .lock()
             .revoke_bridge_session_for(room_id, Some(peer_host_ref));
         self.purge_room_managed(room_id);
-        self.developer_terminal.purge_room_peer(room_id, peer_host_ref);
+        self.developer_terminal
+            .purge_room_peer(room_id, peer_host_ref);
     }
 
     /// Ends the managed path's authority over one Bridge (it is Bridge-wide).
@@ -348,7 +358,6 @@ impl HostRuntime {
             }
         }
     }
-
 }
 
 pub struct ActiveRoomServer {

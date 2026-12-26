@@ -20,7 +20,10 @@
 use serde::Serialize;
 
 use super::dispatch::{review_version, task_version};
-use crate::{host_runtime::HostRuntime as AppState, native_agent::{NativeAgentTaskStateV1, NativeDecisionStateV1}};
+use crate::{
+    host_runtime::HostRuntime as AppState,
+    native_agent::{NativeAgentTaskStateV1, NativeDecisionStateV1},
+};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -70,9 +73,17 @@ pub(crate) fn attention(state: &AppState, now: i64) -> AttentionV1 {
     {
         let mut native = state.native_agents.lock();
         let mut reviews = native.invocation_reviews(now);
-        reviews.sort_by(|a, b| a.expires_at.cmp(&b.expires_at).then_with(|| a.task_id.cmp(&b.task_id)));
+        reviews.sort_by(|a, b| {
+            a.expires_at
+                .cmp(&b.expires_at)
+                .then_with(|| a.task_id.cmp(&b.task_id))
+        });
         for review in reviews {
-            askers.push((items.len(), review.bridge_id.clone(), review.peer_host_ref.clone()));
+            askers.push((
+                items.len(),
+                review.bridge_id.clone(),
+                review.peer_host_ref.clone(),
+            ));
             items.push(AttentionItemV1 {
                 id: format!("request:{}", review.task_id),
                 kind: "request",
@@ -97,45 +108,58 @@ pub(crate) fn attention(state: &AppState, now: i64) -> AttentionV1 {
                     .iter()
                     .any(|decision| decision.state == NativeDecisionStateV1::Pending);
                 let kind = if pending { "approval" } else { "waiting" };
-                (status.state == NativeAgentTaskStateV1::Running && (pending || status.code.as_deref() == Some(crate::native_agent::AWAITING_NATIVE_DECISION_CODE)))
+                (status.state == NativeAgentTaskStateV1::Running
+                    && (pending
+                        || status.code.as_deref()
+                            == Some(crate::native_agent::AWAITING_NATIVE_DECISION_CODE)))
+                .then(|| AttentionItemV1 {
+                    id: format!("{kind}:{task_id}"),
+                    kind,
+                    task_id,
+                    agent,
+                    place: Some(place),
+                    from_host_ref: None,
+                    from_device: None,
+                    expires_at: None,
+                    ended_at: None,
+                    leftover_commands: None,
+                    on_host_ref: None,
+                    state_version: task_version(&status),
+                })
+            })
+            .collect();
+        // A run this Host asked another device for, whose Agent there waits
+        // for this Host's user.
+        waiting.extend(
+            native
+                .remote_tasks()
+                .into_iter()
+                .filter_map(|(_, host_ref, status)| {
+                    let pending = status
+                        .native_decisions
+                        .iter()
+                        .any(|decision| decision.state == NativeDecisionStateV1::Pending);
+                    let kind = if pending { "approval" } else { "waiting" };
+                    (status.state == NativeAgentTaskStateV1::Running
+                        && (pending
+                            || status.code.as_deref()
+                                == Some(crate::native_agent::AWAITING_NATIVE_DECISION_CODE)))
                     .then(|| AttentionItemV1 {
-                        id: format!("{kind}:{task_id}"),
+                        id: format!("{kind}:{}", status.task_id),
                         kind,
-                        task_id,
-                        agent,
-                        place: Some(place),
+                        task_id: status.task_id.clone(),
+                        agent: crate::runs::family_name(&status.agent_id).to_owned(),
+                        place: Some(status.workspace_name.clone()),
                         from_host_ref: None,
                         from_device: None,
                         expires_at: None,
                         ended_at: None,
                         leftover_commands: None,
-                        on_host_ref: None,
+                        on_host_ref: Some(host_ref),
                         state_version: task_version(&status),
                     })
-            })
-            .collect();
-        // A run this Host asked another device for, whose Agent there waits
-        // for this Host's user.
-        waiting.extend(native.remote_tasks().into_iter().filter_map(|(_, host_ref, status)| {
-            let pending = status.native_decisions.iter().any(|decision| decision.state == NativeDecisionStateV1::Pending);
-            let kind = if pending { "approval" } else { "waiting" };
-            (status.state == NativeAgentTaskStateV1::Running &&
-                (pending || status.code.as_deref() == Some(crate::native_agent::AWAITING_NATIVE_DECISION_CODE)))
-            .then(|| AttentionItemV1 {
-                id: format!("{kind}:{}", status.task_id),
-                kind,
-                task_id: status.task_id.clone(),
-                agent: if status.agent_id.contains("claude") { "Claude Code" } else { "Codex" }.to_owned(),
-                place: Some(status.workspace_name.clone()),
-                from_host_ref: None,
-                from_device: None,
-                expires_at: None,
-                ended_at: None,
-                leftover_commands: None,
-                on_host_ref: Some(host_ref),
-                state_version: task_version(&status),
-            })
-        }));
+                }),
+        );
         waiting.sort_by(|a, b| a.task_id.cmp(&b.task_id));
         items.extend(waiting);
         // A run this Host no longer knows has nothing to open; it is left
@@ -169,5 +193,8 @@ pub(crate) fn attention(state: &AppState, now: i64) -> AttentionV1 {
         hasher.update(item.state_version.as_bytes());
         hasher.update(b"\0");
     }
-    AttentionV1 { version: format!("attention:{}", &hasher.finalize().to_hex()[..20]), items }
+    AttentionV1 {
+        version: format!("attention:{}", &hasher.finalize().to_hex()[..20]),
+        items,
+    }
 }

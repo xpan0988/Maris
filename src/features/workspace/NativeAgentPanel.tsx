@@ -1,3 +1,4 @@
+import { QuotaReminder } from "../../lib/QuotaReminder";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect } from "react";
 import type { BridgePeerSession } from "../../lib/bridgePeers";
@@ -6,6 +7,8 @@ import { conversationConfig } from "../../lib/nativeAgentConfig";
 import { codexRunReadiness, knownFullAccess, looksLikeFullPath, type CodexWorkspaceSource } from "../../lib/nativeAgentReadiness";
 import type { NativeAgentConfig } from "../../lib/tauri";
 import {
+  DSH_AGENT_ID,
+  AGENT_CHOICES,
   CLAUDE_CODE_AGENT_ID,
   CODEX_AGENT_ID,
   nativeAgentDisplayName,
@@ -20,7 +23,7 @@ import { AgentTurnOptionsChoice, catalogEntry, useAgentTurnOptions, useModelCata
 import { PastTurnView, TaskTurn } from "./AgentTaskTracker";
 import type { PeerShares } from "./BridgeWorkspaces";
 import { Composer, ConversationHeader, ConversationThread } from "./Conversation";
-import { SourcesStrip } from "./Sources";
+import { agentProvider, SourcesStrip } from "./Sources";
 import { Checklist, Dot, Icon, Segmented, type Tone } from "./ui";
 
 export type NativeAgentController = ReturnType<typeof useNativeAgentTask>;
@@ -52,11 +55,6 @@ export function folderLabel(path: string): string {
   const parts = path.trim().split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] ?? path.trim();
 }
-
-const AGENT_CHOICES: ReadonlyArray<{ value: ConversationAgentId; label: string }> = [
-  { value: CODEX_AGENT_ID, label: "Codex" },
-  { value: CLAUDE_CODE_AGENT_ID, label: "Claude Code" },
-];
 
 /** A new conversation with an Agent (Codex, or on this device Claude Code)
  * in one place on the chosen device, and its turns. The first message always
@@ -128,7 +126,9 @@ export function NewConversation({ roomId, agent, agentId, onChooseAgent, peers, 
   // Later messages continue this conversation, once it has a turn that ran.
   const conversationRan = current && agent.origin?.kind === "new"
     && (agent.status?.state === "completed" || agent.pastTurns.some((turn) => turn.status.state === "completed"));
-  const followUp = conversationRan && kind !== "send";
+  const quotaStopped = current && agent.origin?.kind === "new" && agent.status?.code === "native_agent_quota_exhausted";
+  const followUp = (conversationRan || ((agentId === DSH_AGENT_ID || quotaStopped) && current && agent.origin?.kind === "new" && !!agent.origin.nativeSession)) && kind !== "send";
+  const missingSession = quotaStopped && !followUp;
 
   const readiness = codexRunReadiness({
     target: targetHostRef ? { kind: "remote", name: targetName, connected: !!remote?.hostRef } : { kind: "local" },
@@ -150,15 +150,15 @@ export function NewConversation({ roomId, agent, agentId, onChooseAgent, peers, 
   // from what the Agent on the device that runs it lists. Not for a folder
   // sent from here (that run is reviewed as it is), nor for Claude Code in
   // a folder named by path, which it does not run in.
-  const provider = agentId === CLAUDE_CODE_AGENT_ID ? "claude_code" as const : "codex" as const;
+  const provider = agentProvider(agentId);
   const turnOptions = useAgentTurnOptions();
-  const optionsOffered = availability.state === "available" && kind !== "send" && (agentId !== CLAUDE_CODE_AGENT_ID || kind !== "path")
+  const optionsOffered = availability.state === "available" && kind !== "send" && (agentId === CODEX_AGENT_ID || kind !== "path")
     && (!targetHostRef || !!remote);
   const catalog = useModelCatalog(provider, targetHostRef && remote ? { kind: "remote", roomId, hostRef: targetHostRef, hostName: targetName } : { kind: "local" }, optionsOffered);
   // Codex runs only a model it lists; it would record any other in the
   // thread, so the Host refuses one before sending, and so does this view.
   const modelInvalid = optionsOffered && (turnOptions.invalid
-    || (provider === "codex" && !!turnOptions.model && !catalogEntry(catalog.catalog, turnOptions.model)));
+    || (provider !== "claude_code" && !!turnOptions.model && !catalogEntry(catalog.catalog, turnOptions.model)));
 
   async function chooseFolder() {
     const chosen = await open({ directory: true, multiple: false });
@@ -166,7 +166,7 @@ export function NewConversation({ roomId, agent, agentId, onChooseAgent, peers, 
   }
 
   function run(): Promise<unknown> | undefined {
-    if (!readiness.ready || taskActive || !place || modelInvalid) return;
+    if (!readiness.ready || taskActive || !place || modelInvalid || missingSession) return;
     if (place.kind !== "shared") rememberWorkspace(memoryKey, agent.workspace.trim());
     const options = optionsOffered ? turnOptions.options : null;
     // A choice is for one turn: cleared once that turn started.
@@ -181,7 +181,7 @@ export function NewConversation({ roomId, agent, agentId, onChooseAgent, peers, 
   // continues, or the draft it begins (a folder here, a folder the chosen
   // device shares, a full path there for Codex, or a folder sent from here
   // for one Codex run there). Keyed by that conversation alone.
-  const sourcesConversation = !place || (agentId === CLAUDE_CODE_AGENT_ID && place.kind === "path") ? null
+  const sourcesConversation = !place || (agentId !== CODEX_AGENT_ID && place.kind === "path") ? null
     : followUp && agent.origin?.kind === "new" ? agent.origin.conversationId : agent.draftConversationId;
   const hostLabel = targetHostRef ? targetName : "This device";
   // Reported with a folder's sessions: on another device, only for a
@@ -230,12 +230,14 @@ export function NewConversation({ roomId, agent, agentId, onChooseAgent, peers, 
         {readiness.blocker && readiness.requirements.some((requirement) => !requirement.met && requirement.id !== "task") ? <Checklist items={readiness.requirements} /> : null}
       </div>}
     </ConversationThread>
+    {quotaStopped ? <QuotaReminder reset={agent.status?.result} draft={followUp && !agent.taskText && !locked ? () => agent.setTaskText("Continue") : undefined} /> : null}
+    {missingSession ? <p role="status">Open the original session from the list to continue it.</p> : null}
     <Composer
       label={`Message ${agentName}`}
       value={agent.taskText}
       onChange={agent.setTaskText}
       onSend={run}
-      canSend={readiness.ready && !taskActive && !!place && !modelInvalid}
+      canSend={readiness.ready && !taskActive && !!place && !modelInvalid && !missingSession}
       sending={agent.busy}
       autoFocus
       placeholder={followUp ? "Reply to continue this conversation…" : `What should ${agentName} do?`}
@@ -247,7 +249,7 @@ export function NewConversation({ roomId, agent, agentId, onChooseAgent, peers, 
       bar={<><Icon name="agent" small />{agentName} · {label}{targetHostRef ? ` · ${targetName}` : ""}</>}
       hint={blocker && (agent.taskText.trim() || taskActive || readiness.requirements.some((requirement) => !requirement.met && requirement.id !== "task")) ? blocker
         : followUp ? `Continues this conversation in ${label}. ${targetHostRef ? remoteStartLine(targetName, fullAccess) : ""}`
-          : showTurns && current ? `Starts a new conversation in ${label}.` : readiness.next}
+          : missingSession ? null : showTurns && current ? `Starts a new conversation in ${label}.` : readiness.next}
       hintTone={blocker && (agent.taskText.trim() || taskActive) ? "warn" : undefined}
     />
   </section>;
@@ -310,6 +312,15 @@ export function claudeCodeUnavailableCopy(reason: string | null | undefined, whe
 
 export function availabilityCopy(availability: NativeAgentTargetAvailability, remoteName: string | null, sendFromHere: boolean, agentId: ConversationAgentId = CODEX_AGENT_ID): string {
   const where = remoteName ?? "this device";
+  if (agentId === DSH_AGENT_ID) {
+    switch (availability.state) {
+      case "checking": return `Checking DSH on ${where}…`;
+      case "unknown": return `Could not check DSH on ${where}. ${availability.message}`;
+      case "available": return `DeepSeek uses DSH on ${where} with its own authentication, tools and sandbox. Interactive approvals are unavailable here. DSH requests requiring approval are cancelled.`;
+      case "incompatible": return `Incompatible DSH on ${where}. Use 0.3.0-rc.2 or 0.3.0-rc.4 with ACP.`;
+      default: return availability.detail ?? `DSH is ${availability.state} on ${where}. Use 0.3.0-rc.2 or 0.3.0-rc.4 with ACP.`;
+    }
+  }
   if (agentId === CLAUDE_CODE_AGENT_ID) {
     switch (availability.state) {
       case "checking": return `Checking Claude Code on ${where}…`;

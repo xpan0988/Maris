@@ -6,19 +6,24 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
     name: Build ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    # Linux is experimental. Both supported desktop builds must succeed.
+    continue-on-error: ${{ matrix.os == 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: macOS Apple Silicon
-            # GitHub-hosted macos-14 currently maps to a macOS 14 arm64 image.
-            os: macos-14
+            os: macos-26
           - name: Windows
             os: windows-latest
           - name: Linux x86_64
@@ -26,7 +31,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install Linux Tauri dependencies
         if: runner.os == 'Linux'
@@ -44,9 +49,9 @@ jobs:
             wget
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Setup Rust
@@ -58,15 +63,19 @@ jobs:
       - name: Check release version
         run: npm run check:version
 
-      - name: Classify SemVer release tag
-        id: release_meta
-        run: node scripts/release-tag-metadata.mjs
+      - name: Test release tooling
+        if: runner.os == 'macOS'
+        run: node --test tests/releaseTooling.test.mjs
 
       - name: Build frontend
         run: npm run build
 
       - name: Check Rust
         run: cargo check --manifest-path src-tauri/Cargo.toml
+
+      - name: Check Windows test targets
+        if: runner.os == 'Windows'
+        run: cargo check --locked --tests --manifest-path src-tauri/Cargo.toml
 
       - name: Check and test Linux verification targets
         if: runner.os == 'Linux'
@@ -92,20 +101,51 @@ jobs:
           set -euo pipefail
           node scripts/normalize-release-artifacts.mjs
 
-      - name: Select release notes for the tag
-        id: release_notes
+      - name: Stage installers for this run
+        uses: actions/upload-artifact@v7
+        with:
+          name: installers-${{ runner.os }}
+          path: release-artifacts/*
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Classify SemVer release tag
+        id: release_meta
+        run: node scripts/release-tag-metadata.mjs
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installers-*
+          path: release-artifacts
+      - name: Verify the complete installer set
+        run: node scripts/check-release-assets.mjs
+      - name: Publish one release with all validated installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ steps.release_meta.outputs.prerelease }}
+          MAKE_LATEST: ${{ steps.release_meta.outputs.make_latest }}
         shell: bash
         run: |
+          set -euo pipefail
           notes=".github/release-notes/${GITHUB_REF_NAME}.md"
-          if [ -f "$notes" ]; then
-            echo "body_path=$notes" >> "$GITHUB_OUTPUT"
+          args=(--title "Maris ${GITHUB_REF_NAME#v}")
+          if [[ -f "$notes" ]]; then
+            args+=(--notes-file "$notes")
           fi
-
-      - name: Upload installers to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          body_path: ${{ steps.release_notes.outputs.body_path }}
-          files: release-artifacts/*
-          fail_on_unmatched_files: true
-          prerelease: ${{ steps.release_meta.outputs.prerelease }}
-          make_latest: ${{ steps.release_meta.outputs.make_latest }}
+          # With file arguments gh uploads to a draft before publishing.
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            "${args[@]}" \
+            --prerelease="$PRERELEASE" --latest="$MAKE_LATEST" \
+            release-artifacts/installers-*/*

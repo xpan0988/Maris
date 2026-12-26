@@ -236,7 +236,7 @@ impl CodexSessionSourceV1 {
             json!({"threadId": thread_id, "limit": 1, "itemsView": "notLoaded", "sortDirection": "desc"}),
         ) {
             Ok(page) => turn_observation(page.pointer("/data/0")),
-            Err(_) => LastTurnObservationV1 { outcome: LastTurnV1::Unreadable, at_ms: None, source: "codex thread/turns/list".into(), marker: None },
+            Err(_) => LastTurnObservationV1 { reset_at_ms: None, outcome: LastTurnV1::Unreadable, at_ms: None, source: "codex thread/turns/list".into(), marker: None },
         }
     }
 
@@ -570,12 +570,18 @@ impl CodexSessionSourceV1 {
     ) -> AppResult<Option<SourceHistoryV1>> {
         if thread_id.is_empty()
             || thread_id.len() > 64
-            || !thread_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            || !thread_id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-')
         {
             return Ok(None);
         }
-        let reader = self.open(workspaces).map_err(crate::error::AppError::InvalidInput)?;
-        let threads = self.threads(&reader, workspaces).map_err(crate::error::AppError::InvalidInput)?;
+        let reader = self
+            .open(workspaces)
+            .map_err(crate::error::AppError::InvalidInput)?;
+        let threads = self
+            .threads(&reader, workspaces)
+            .map_err(crate::error::AppError::InvalidInput)?;
         let Some(cwd) = threads
             .iter()
             .find(|thread| thread.get("id").and_then(Value::as_str) == Some(thread_id))
@@ -586,9 +592,14 @@ impl CodexSessionSourceV1 {
         };
         let (items, exhausted) = all_items(&reader, thread_id, MAX_SOURCE_ITEM_PAGES);
         let Some(items) = items else {
-            return Err(crate::error::AppError::InvalidInput("Codex could not read that thread's history just now.".into()));
+            return Err(crate::error::AppError::InvalidInput(
+                "Codex could not read that thread's history just now.".into(),
+            ));
         };
-        let mut history = SourceHistoryV1 { workspace: cwd, ..SourceHistoryV1::default() };
+        let mut history = SourceHistoryV1 {
+            workspace: cwd,
+            ..SourceHistoryV1::default()
+        };
         for (item, at) in &items {
             let at = *at;
             match item.get("type").and_then(Value::as_str) {
@@ -606,14 +617,22 @@ impl CodexSessionSourceV1 {
                     }
                 }
                 Some("agentMessage") => {
-                    if let Some(text) = item.get("text").and_then(Value::as_str).filter(|text| !text.trim().is_empty()) {
+                    if let Some(text) = item
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .filter(|text| !text.trim().is_empty())
+                    {
                         history.reply(at, text);
                     }
                 }
                 Some("commandExecution") => {
                     let command = match item.get("command") {
                         Some(Value::String(command)) => command.clone(),
-                        Some(Value::Array(parts)) => parts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "),
+                        Some(Value::Array(parts)) => parts
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(" "),
                         _ => "command".into(),
                     };
                     let exit = item
@@ -629,7 +648,12 @@ impl CodexSessionSourceV1 {
                         .and_then(Value::as_array)
                         .into_iter()
                         .flatten()
-                        .filter_map(|change| change.get("path").and_then(Value::as_str).map(str::to_owned))
+                        .filter_map(|change| {
+                            change
+                                .get("path")
+                                .and_then(Value::as_str)
+                                .map(str::to_owned)
+                        })
                         .collect();
                     history.tool(at, &format!("edit {} file(s)", paths.len()));
                     for path in &paths {
@@ -796,6 +820,7 @@ fn turn_observation(turn: Option<&Value>) -> LastTurnObservationV1 {
     let source = "codex thread/turns/list: newest turn".to_owned();
     let Some(turn) = turn else {
         return LastTurnObservationV1 {
+            reset_at_ms: None,
             outcome: LastTurnV1::None,
             at_ms: None,
             source,
@@ -814,8 +839,14 @@ fn turn_observation(turn: Option<&Value>) -> LastTurnObservationV1 {
         .or_else(|| turn.get("startedAt"))
         .and_then(Value::as_u64)
         .map(to_ms);
+    let quota = super::super::quota::codex(turn);
     LastTurnObservationV1 {
-        outcome,
+        reset_at_ms: quota.and_then(|q| q.0),
+        outcome: if quota.is_some() {
+            LastTurnV1::QuotaExhausted
+        } else {
+            outcome
+        },
         at_ms,
         source,
         marker: turn
@@ -973,4 +1004,14 @@ fn read_native_default(
         note: (!notes.is_empty()).then(|| notes.join(" ")),
         observed_at_ms: now_ms(),
     }
+}
+
+#[test]
+fn quota_error_overrides_completed_in_thread_history() {
+    let turn = serde_json::json!({"id":"turn-1","status":"completed",
+        "error":{"codexErrorInfo":"usageLimitExceeded","resetsAt":1900000000}});
+    let last = turn_observation(Some(&turn));
+    assert_eq!(last.outcome, LastTurnV1::QuotaExhausted);
+    assert_eq!(last.reset_at_ms, Some(1900000000000));
+    assert_eq!(last.marker.as_deref(), Some("turn-1"));
 }

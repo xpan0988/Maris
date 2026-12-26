@@ -47,7 +47,9 @@ use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
 use crate::host_runtime::HostRuntime;
-use crate::native_agent::sessions::{self, SourceHistoryV1, SourceTurnV1, PROVIDER_CLAUDE_CODE, PROVIDER_CODEX};
+use crate::native_agent::sessions::{
+    self, SourceHistoryV1, SourceTurnV1, PROVIDER_CLAUDE_CODE, PROVIDER_CODEX,
+};
 use crate::storage::{self, AppPaths};
 
 /// The MCP server's name, as the Agent sees it (`mcp__maris__read`).
@@ -146,8 +148,15 @@ struct ConversationSourcesV1 {
 /// conversation in the same place inherits nothing (Source authority).
 pub(crate) fn conversation_key(conversation_id: &str) -> AppResult<String> {
     let id = conversation_id.trim();
-    if id.is_empty() || id.len() > MAX_CONVERSATION_ID || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | '.')) {
-        return Err(AppError::InvalidInput("That conversation cannot read sessions.".into()));
+    if id.is_empty()
+        || id.len() > MAX_CONVERSATION_ID
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'))
+    {
+        return Err(AppError::InvalidInput(
+            "That conversation cannot read sessions.".into(),
+        ));
     }
     Ok(format!("{CONVERSATION_PREFIX}{id}"))
 }
@@ -165,20 +174,31 @@ pub(crate) enum ConversationPlaceV1 {
     /// A folder of a paired device: its share reference, or its full path
     /// there (Codex under Full Access).
     #[serde(rename_all = "camelCase")]
-    Remote { room_id: String, host_ref: String, workspace: String },
+    Remote {
+        room_id: String,
+        host_ref: String,
+        workspace: String,
+    },
     /// A folder of this device sent to a paired device for the turn
     /// (workspace Movement): the canonical path here.
     #[serde(rename_all = "camelCase")]
-    Moved { room_id: String, host_ref: String, folder: String },
+    Moved {
+        room_id: String,
+        host_ref: String,
+        folder: String,
+    },
 }
 
 impl ConversationPlaceV1 {
     fn on(&self, room: &str, host: Option<&str>) -> bool {
         match self {
             Self::Local { .. } => false,
-            Self::Remote { room_id, host_ref, .. } | Self::Moved { room_id, host_ref, .. } => {
-                room_id == room && host.is_none_or(|host| host == host_ref)
+            Self::Remote {
+                room_id, host_ref, ..
             }
+            | Self::Moved {
+                room_id, host_ref, ..
+            } => room_id == room && host.is_none_or(|host| host == host_ref),
         }
     }
 
@@ -186,7 +206,12 @@ impl ConversationPlaceV1 {
     fn host(&self) -> Option<(&str, &str)> {
         match self {
             Self::Local { .. } => None,
-            Self::Remote { room_id, host_ref, .. } | Self::Moved { room_id, host_ref, .. } => Some((room_id, host_ref)),
+            Self::Remote {
+                room_id, host_ref, ..
+            }
+            | Self::Moved {
+                room_id, host_ref, ..
+            } => Some((room_id, host_ref)),
         }
     }
 }
@@ -203,11 +228,15 @@ struct BoundConversationV1 {
 }
 
 fn valid_provider(provider: &str) -> bool {
-    provider == PROVIDER_CODEX || provider == PROVIDER_CLAUDE_CODE
+    provider == PROVIDER_CODEX
+        || provider == PROVIDER_CLAUDE_CODE
+        || provider == sessions::PROVIDER_DSH
 }
 
 fn provider_name(provider: &str) -> &'static str {
-    if provider == PROVIDER_CODEX {
+    if provider == sessions::PROVIDER_DSH {
+        "DeepSeek (DSH)"
+    } else if provider == PROVIDER_CODEX {
         "Codex"
     } else {
         "Claude Code"
@@ -215,7 +244,10 @@ fn provider_name(provider: &str) -> &'static str {
 }
 
 fn plain(text: &str, max: usize) -> String {
-    let text: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let text: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
     sessions::quote(text.trim(), max)
 }
 
@@ -234,7 +266,11 @@ enum TokenUseV1 {
     Conversation { key: String, task: Option<String> },
     /// A turn a paired device asked this device to run, with sources it
     /// holds: every call goes back to that device, which checks it.
-    Relay { room_id: String, requester: String, task_id: String },
+    Relay {
+        room_id: String,
+        requester: String,
+        task_id: String,
+    },
 }
 
 /// A turn this device's user started on a paired device, with sources.
@@ -323,10 +359,18 @@ impl SourcesV1 {
         let mut lineage: Vec<LineageV1> = storage::load_source_lineage(&paths)?
             .into_iter()
             .filter_map(|json| serde_json::from_str::<StoredLineageV1>(&json).ok())
-            .map(|stored| LineageV1 { conversation: stored.conversation, ..stored.lineage })
+            .map(|stored| LineageV1 {
+                conversation: stored.conversation,
+                ..stored.lineage
+            })
             .collect();
         lineage.sort_by_key(|entry| entry.at);
-        Ok(Self { paths: Some(paths), grants: Mutex::new(grants), lineage: Mutex::new(lineage), ..Self::default() })
+        Ok(Self {
+            paths: Some(paths),
+            grants: Mutex::new(grants),
+            lineage: Mutex::new(lineage),
+            ..Self::default()
+        })
     }
 
     fn save(&self, key: &str, sources: Option<&ConversationSourcesV1>) -> AppResult<()> {
@@ -344,18 +388,37 @@ impl SourcesV1 {
 
     /// The sources of a conversation.
     pub(crate) fn list(&self, key: &str) -> Vec<SourceV1> {
-        self.grants.lock().get(key).map(|sources| sources.sources.clone()).unwrap_or_default()
+        self.grants
+            .lock()
+            .get(key)
+            .map(|sources| sources.sources.clone())
+            .unwrap_or_default()
     }
 
     /// Attaches a session the user chose. A local one must be a session in
     /// a folder this user may name; a remote one is checked by that device
     /// on every read.
-    pub(crate) fn attach(&self, paths: &AppPaths, key: &str, input: SourceInputV1) -> AppResult<Vec<SourceV1>> {
+    pub(crate) fn attach(
+        &self,
+        paths: &AppPaths,
+        key: &str,
+        input: SourceInputV1,
+    ) -> AppResult<Vec<SourceV1>> {
         if !valid_provider(&input.provider) {
-            return Err(AppError::InvalidInput("Unknown native Agent provider.".into()));
+            return Err(AppError::InvalidInput(
+                "Unknown native Agent provider.".into(),
+            ));
         }
-        if input.session_id.is_empty() || input.session_id.len() > 64 || !input.session_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-            return Err(AppError::InvalidInput("That session cannot be attached.".into()));
+        if input.session_id.is_empty()
+            || input.session_id.len() > 64
+            || !input
+                .session_id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-')
+        {
+            return Err(AppError::InvalidInput(
+                "That session cannot be attached.".into(),
+            ));
         }
         let location = match input.location {
             SourceLocationV1::Local { folder } => {
@@ -363,11 +426,27 @@ impl SourcesV1 {
                     .into_iter()
                     .next()
                     .ok_or_else(|| AppError::InvalidInput("That folder cannot be read.".into()))?;
-                SourceLocationV1::Local { folder: folder.to_string_lossy().into_owned() }
+                SourceLocationV1::Local {
+                    folder: folder.to_string_lossy().into_owned(),
+                }
             }
-            SourceLocationV1::Remote { room_id, host_ref, device_label, scope_ref, folder_label } => {
-                if room_id.is_empty() || host_ref.is_empty() || scope_ref.is_empty() || room_id.len() > 128 || host_ref.len() > 256 || scope_ref.len() > 128 {
-                    return Err(AppError::InvalidInput("That session cannot be attached.".into()));
+            SourceLocationV1::Remote {
+                room_id,
+                host_ref,
+                device_label,
+                scope_ref,
+                folder_label,
+            } => {
+                if room_id.is_empty()
+                    || host_ref.is_empty()
+                    || scope_ref.is_empty()
+                    || room_id.len() > 128
+                    || host_ref.len() > 256
+                    || scope_ref.len() > 128
+                {
+                    return Err(AppError::InvalidInput(
+                        "That session cannot be attached.".into(),
+                    ));
                 }
                 SourceLocationV1::Remote {
                     room_id,
@@ -386,20 +465,43 @@ impl SourcesV1 {
         if !grants.contains_key(key) && grants.len() >= MAX_CONVERSATIONS {
             evicted = grants
                 .iter()
-                .min_by_key(|(_, entry)| (entry.bound.is_some(), entry.sources.iter().map(|source| source.attached_at).max().unwrap_or(0)))
+                .min_by_key(|(_, entry)| {
+                    (
+                        entry.bound.is_some(),
+                        entry
+                            .sources
+                            .iter()
+                            .map(|source| source.attached_at)
+                            .max()
+                            .unwrap_or(0),
+                    )
+                })
                 .map(|(key, _)| key.clone());
             if let Some(evicted) = &evicted {
                 grants.remove(evicted);
             }
         }
         let entry = grants.entry(key.to_owned()).or_default();
-        if entry.sources.iter().any(|source| source.provider == input.provider && source.session_id == input.session_id && source.location == location) {
+        if entry.sources.iter().any(|source| {
+            source.provider == input.provider
+                && source.session_id == input.session_id
+                && source.location == location
+        }) {
             return Ok(entry.sources.clone());
         }
         if entry.sources.len() >= MAX_SOURCES {
-            return Err(AppError::InvalidInput(format!("A conversation reads at most {MAX_SOURCES} sessions.")));
+            return Err(AppError::InvalidInput(format!(
+                "A conversation reads at most {MAX_SOURCES} sessions."
+            )));
         }
-        let number = (1..).find(|n| !entry.sources.iter().any(|source| source.id == format!("S{n}"))).unwrap_or(1);
+        let number = (1..)
+            .find(|n| {
+                !entry
+                    .sources
+                    .iter()
+                    .any(|source| source.id == format!("S{n}"))
+            })
+            .unwrap_or(1);
         entry.sources.push(SourceV1 {
             id: format!("S{number}"),
             provider: input.provider,
@@ -422,7 +524,9 @@ impl SourcesV1 {
         let mut grants = self.grants.lock();
         let remaining = match grants.get_mut(key) {
             Some(entry) => {
-                entry.sources.retain(|source| id.is_some_and(|id| source.id != id));
+                entry
+                    .sources
+                    .retain(|source| id.is_some_and(|id| source.id != id));
                 entry.clone()
             }
             None => ConversationSourcesV1::default(),
@@ -440,14 +544,21 @@ impl SourcesV1 {
     /// of sessions there.
     pub(crate) fn forget_remote(&self, room: &str, host: Option<&str>) -> AppResult<()> {
         let on_it = |source: &SourceV1| match &source.location {
-            SourceLocationV1::Remote { room_id, host_ref, .. } => room_id == room && host.is_none_or(|host| host == host_ref),
+            SourceLocationV1::Remote {
+                room_id, host_ref, ..
+            } => room_id == room && host.is_none_or(|host| host == host_ref),
             SourceLocationV1::Local { .. } => false,
         };
         let bound_there: Vec<String> = self
             .grants
             .lock()
             .iter()
-            .filter(|(_, entry)| entry.bound.as_ref().is_some_and(|bound| bound.place.on(room, host)))
+            .filter(|(_, entry)| {
+                entry
+                    .bound
+                    .as_ref()
+                    .is_some_and(|bound| bound.place.on(room, host))
+            })
             .map(|(key, _)| key.clone())
             .collect();
         let changed: Vec<(String, ConversationSourcesV1)> = {
@@ -473,7 +584,9 @@ impl SourcesV1 {
         for (key, entry) in changed {
             self.save(&key, Some(&entry))?;
         }
-        self.remote_runs.lock().retain(|_, run| !(run.room_id == room && host.is_none_or(|host| host == run.host_ref)));
+        self.remote_runs.lock().retain(|_, run| {
+            !(run.room_id == room && host.is_none_or(|host| host == run.host_ref))
+        });
         let gone: Vec<String> = self
             .lineage
             .lock()
@@ -481,12 +594,15 @@ impl SourcesV1 {
             .filter(|entry| {
                 on_it(&entry.source)
                     || bound_there.contains(&entry.conversation)
-                    || entry.session_room.as_deref() == Some(room) && host.is_none_or(|host| entry.session_host.as_deref() == Some(host))
+                    || entry.session_room.as_deref() == Some(room)
+                        && host.is_none_or(|host| entry.session_host.as_deref() == Some(host))
             })
             .map(|entry| entry.id.clone())
             .collect();
         if !gone.is_empty() {
-            self.lineage.lock().retain(|entry| !gone.contains(&entry.id));
+            self.lineage
+                .lock()
+                .retain(|entry| !gone.contains(&entry.id));
             if let Some(paths) = &self.paths {
                 for id in &gone {
                     storage::save_source_lineage(paths, id, None)?;
@@ -499,9 +615,21 @@ impl SourcesV1 {
     /// The pointer note for a turn of `key`, when its set of sources is new
     /// to the conversation (or the turn begins a new one), and the digest
     /// that marks the set as given.
-    fn note_for(&self, runtime: &Arc<HostRuntime>, key: &str, sources: &[SourceV1], new_conversation: bool, view: &NoteViewV1) -> AppResult<(Option<String>, String)> {
+    fn note_for(
+        &self,
+        runtime: &Arc<HostRuntime>,
+        key: &str,
+        sources: &[SourceV1],
+        new_conversation: bool,
+        view: &NoteViewV1,
+    ) -> AppResult<(Option<String>, String)> {
         let digest = hex::encode(sha2_digest(serde_json::to_string(sources)?.as_bytes()));
-        let noted = self.grants.lock().get(key).map(|entry| entry.noted.clone()).unwrap_or_default();
+        let noted = self
+            .grants
+            .lock()
+            .get(key)
+            .map(|entry| entry.noted.clone())
+            .unwrap_or_default();
         if !new_conversation && noted == digest {
             return Ok((None, digest));
         }
@@ -521,14 +649,25 @@ impl SourcesV1 {
 
     /// Writes the tools' configuration (the loopback address and `token`)
     /// for one binding, named by `name`.
-    fn bind(&self, runtime: &Arc<HostRuntime>, name: &str, token: &str) -> AppResult<SourceToolsV1> {
-        let paths = self.paths.as_ref().ok_or_else(|| AppError::InvalidInput("Sources are unavailable.".into()))?;
+    fn bind(
+        &self,
+        runtime: &Arc<HostRuntime>,
+        name: &str,
+        token: &str,
+    ) -> AppResult<SourceToolsV1> {
+        let paths = self
+            .paths
+            .as_ref()
+            .ok_or_else(|| AppError::InvalidInput("Sources are unavailable.".into()))?;
         let port = self.ensure_server(runtime)?;
         let folder = paths.app_data_dir.join("source-tools");
         std::fs::create_dir_all(&folder)?;
         let name = hex::encode(&sha2_digest(name.as_bytes())[..12]);
         let config = folder.join(format!("{name}.json"));
-        write_private(&config, &json!({"url": format!("http://127.0.0.1:{port}/call"), "token": token}).to_string())?;
+        write_private(
+            &config,
+            &json!({"url": format!("http://127.0.0.1:{port}/call"), "token": token}).to_string(),
+        )?;
         #[cfg(test)]
         let program = match self.tools_program.lock().clone() {
             Some(program) => program,
@@ -536,7 +675,11 @@ impl SourcesV1 {
         };
         #[cfg(not(test))]
         let program = std::env::current_exe()?;
-        let tools = SourceToolsV1 { program, config, claude_config: folder.join(format!("{name}.mcp.json")) };
+        let tools = SourceToolsV1 {
+            program,
+            config,
+            claude_config: folder.join(format!("{name}.mcp.json")),
+        };
         write_private(&tools.claude_config, &tools.claude_config_json())?;
         Ok(tools)
     }
@@ -560,16 +703,33 @@ impl SourcesV1 {
         self.bind_turn(key, provider, place, new_conversation)?;
         let token = hex::encode(rand::random::<[u8; 32]>());
         let tools = self.bind(runtime, key, &token)?;
-        self.tokens.lock().insert(token.clone(), TokenUseV1::Conversation { key: key.to_owned(), task: None });
-        let view = NoteViewV1 { provider, ..Default::default() };
+        self.tokens.lock().insert(
+            token.clone(),
+            TokenUseV1::Conversation {
+                key: key.to_owned(),
+                task: None,
+            },
+        );
+        let view = NoteViewV1 {
+            provider,
+            ..Default::default()
+        };
         let (note, digest) = self.note_for(runtime, key, &sources, new_conversation, &view)?;
-        Ok(Some(PreparedSourcesV1 { tools, token, note, digest, key: key.to_owned() }))
+        Ok(Some(PreparedSourcesV1 {
+            tools,
+            token,
+            note,
+            digest,
+            key: key.to_owned(),
+        }))
     }
 
     /// The turn started as `task_id`: its token lives until that task ends,
     /// and its pointer note counts as given.
     pub(crate) fn started(&self, prepared: &PreparedSourcesV1, task_id: &str) {
-        if let Some(TokenUseV1::Conversation { task, .. }) = self.tokens.lock().get_mut(&prepared.token) {
+        if let Some(TokenUseV1::Conversation { task, .. }) =
+            self.tokens.lock().get_mut(&prepared.token)
+        {
             *task = Some(task_id.to_owned());
         }
         if prepared.note.is_some() {
@@ -608,25 +768,47 @@ impl SourcesV1 {
         let host_ref = place
             .host()
             .map(|(_, host)| host.to_owned())
-            .ok_or_else(|| AppError::InvalidInput("That conversation is not on a paired device.".into()))?;
+            .ok_or_else(|| {
+                AppError::InvalidInput("That conversation is not on a paired device.".into())
+            })?;
         let host_ref = host_ref.as_str();
         self.bind_turn(key, provider, place, new_conversation)?;
         let this_device = crate::device_profile::device_name();
-        let view = NoteViewV1 { provider, reader_host_ref: Some(host_ref), this_device: &this_device };
+        let view = NoteViewV1 {
+            provider,
+            reader_host_ref: Some(host_ref),
+            this_device: &this_device,
+        };
         let (note, digest) = self.note_for(runtime, key, &sources, new_conversation, &view)?;
-        Ok(Some(RemoteTurnSourcesV1 { key: key.to_owned(), note, digest }))
+        Ok(Some(RemoteTurnSourcesV1 {
+            key: key.to_owned(),
+            note,
+            digest,
+        }))
     }
 
     /// A turn of conversation `key` was sent to `host_ref` as `task_id`:
     /// reads that device sends back for it are answered from `key`'s grant
     /// while the task runs, and the session it reports is the
     /// conversation's. `prepared`: what the turn carried from the grant.
-    pub(crate) fn remote_started(&self, key: &str, prepared: Option<&RemoteTurnSourcesV1>, task_id: &str, room_id: &str, host_ref: &str) {
+    pub(crate) fn remote_started(
+        &self,
+        key: &str,
+        prepared: Option<&RemoteTurnSourcesV1>,
+        task_id: &str,
+        room_id: &str,
+        host_ref: &str,
+    ) {
         let mut runs = self.remote_runs.lock();
         runs.retain(|_, run| run.at.elapsed() < REMOTE_RUN_TTL);
         runs.insert(
             task_id.to_owned(),
-            RemoteRunV1 { key: key.to_owned(), room_id: room_id.to_owned(), host_ref: host_ref.to_owned(), at: Instant::now() },
+            RemoteRunV1 {
+                key: key.to_owned(),
+                room_id: room_id.to_owned(),
+                host_ref: host_ref.to_owned(),
+                at: Instant::now(),
+            },
         );
         drop(runs);
         if let Some(prepared) = prepared.filter(|prepared| prepared.note.is_some()) {
@@ -636,7 +818,13 @@ impl SourcesV1 {
 
     /// The device that ran `task_id` (a turn sent from here) reported its
     /// native session: the conversation's grant and lineage are bound to it.
-    pub(crate) fn remote_session(&self, task_id: &str, room_id: &str, host_ref: &str, session_id: &str) {
+    pub(crate) fn remote_session(
+        &self,
+        task_id: &str,
+        room_id: &str,
+        host_ref: &str,
+        session_id: &str,
+    ) {
         if let Some(key) = self.remote_run(task_id, room_id, host_ref) {
             self.name_session(&key, session_id, Some((room_id, host_ref)));
         }
@@ -658,13 +846,23 @@ impl SourcesV1 {
     /// Fixes where a conversation with sources runs, at its first turn with
     /// them, and refuses a turn anywhere else, with another Agent, or a new
     /// conversation reusing a grant already bound to a session.
-    fn bind_turn(&self, key: &str, provider: &str, place: &ConversationPlaceV1, new_conversation: bool) -> AppResult<()> {
+    fn bind_turn(
+        &self,
+        key: &str,
+        provider: &str,
+        place: &ConversationPlaceV1,
+        new_conversation: bool,
+    ) -> AppResult<()> {
         if !valid_provider(provider) {
-            return Err(AppError::InvalidInput("Unknown native Agent provider.".into()));
+            return Err(AppError::InvalidInput(
+                "Unknown native Agent provider.".into(),
+            ));
         }
         let saved = {
             let mut grants = self.grants.lock();
-            let Some(entry) = grants.get_mut(key) else { return Ok(()) };
+            let Some(entry) = grants.get_mut(key) else {
+                return Ok(());
+            };
             match &entry.bound {
                 None => {
                     entry.bound = Some(BoundConversationV1 { provider: provider.to_owned(), place: place.clone(), session_id: None });
@@ -694,17 +892,39 @@ impl SourcesV1 {
     /// Whether `session_id` (on `host`, or this device) is the session the
     /// conversation's grant is bound to, or it is bound to none yet.
     pub(crate) fn session_matches(&self, key: &str, session_id: &str, host: Option<&str>) -> bool {
-        self.grants.lock().get(key).and_then(|entry| entry.bound.as_ref()).is_none_or(|bound| {
-            bound.session_id.as_deref().is_none_or(|bound_id| bound_id == session_id)
-                && bound.place.host().map(|(_, bound_host)| bound_host) == host
-        })
+        self.grants
+            .lock()
+            .get(key)
+            .and_then(|entry| entry.bound.as_ref())
+            .is_none_or(|bound| {
+                bound
+                    .session_id
+                    .as_deref()
+                    .is_none_or(|bound_id| bound_id == session_id)
+                    && bound.place.host().map(|(_, bound_host)| bound_host) == host
+            })
     }
 
     /// On the device asked to run a turn with sources: the tools' binding
     /// for exactly `task_id`, whose calls go back to `requester`.
-    pub(crate) fn prepare_relay(&self, runtime: &Arc<HostRuntime>, room_id: &str, requester: &str, task_id: &str) -> AppResult<SourceToolsV1> {
-        let wanted = TokenUseV1::Relay { room_id: room_id.to_owned(), requester: requester.to_owned(), task_id: task_id.to_owned() };
-        let existing = self.tokens.lock().iter().find(|(_, used)| **used == wanted).map(|(token, _)| token.clone());
+    pub(crate) fn prepare_relay(
+        &self,
+        runtime: &Arc<HostRuntime>,
+        room_id: &str,
+        requester: &str,
+        task_id: &str,
+    ) -> AppResult<SourceToolsV1> {
+        let wanted = TokenUseV1::Relay {
+            room_id: room_id.to_owned(),
+            requester: requester.to_owned(),
+            task_id: task_id.to_owned(),
+        };
+        let existing = self
+            .tokens
+            .lock()
+            .iter()
+            .find(|(_, used)| **used == wanted)
+            .map(|(token, _)| token.clone());
         let token = existing.unwrap_or_else(|| hex::encode(rand::random::<[u8; 32]>()));
         let tools = self.bind(runtime, &format!("relay:{task_id}"), &token)?;
         self.tokens.lock().insert(token, wanted);
@@ -725,12 +945,28 @@ impl SourcesV1 {
 
     /// Continue with…: attaches `input` to `key` and records that the
     /// conversation continues it.
-    pub(crate) fn continue_with(&self, paths: &AppPaths, key: &str, input: SourceInputV1, provider: &str, place: &str) -> AppResult<Vec<SourceV1>> {
-        if self.grants.lock().get(key).is_some_and(|entry| entry.bound.is_some()) {
-            return Err(AppError::InvalidInput("Continue with… begins a new conversation.".into()));
+    pub(crate) fn continue_with(
+        &self,
+        paths: &AppPaths,
+        key: &str,
+        input: SourceInputV1,
+        provider: &str,
+        place: &str,
+    ) -> AppResult<Vec<SourceV1>> {
+        if self
+            .grants
+            .lock()
+            .get(key)
+            .is_some_and(|entry| entry.bound.is_some())
+        {
+            return Err(AppError::InvalidInput(
+                "Continue with… begins a new conversation.".into(),
+            ));
         }
         if !valid_provider(provider) {
-            return Err(AppError::InvalidInput("Unknown native Agent provider.".into()));
+            return Err(AppError::InvalidInput(
+                "Unknown native Agent provider.".into(),
+            ));
         }
         let (session_provider, session_id) = (input.provider.clone(), input.session_id.clone());
         let sources = self.attach(paths, key, input)?;
@@ -754,10 +990,16 @@ impl SourcesV1 {
             let mut lineage = self.lineage.lock();
             lineage.push(entry.clone());
             let excess = lineage.len().saturating_sub(MAX_LINEAGE);
-            lineage.drain(..excess).map(|old| old.id).collect::<Vec<_>>()
+            lineage
+                .drain(..excess)
+                .map(|old| old.id)
+                .collect::<Vec<_>>()
         };
         if let Some(paths) = &self.paths {
-            let stored = StoredLineageV1 { conversation: entry.conversation.clone(), lineage: entry.clone() };
+            let stored = StoredLineageV1 {
+                conversation: entry.conversation.clone(),
+                lineage: entry.clone(),
+            };
             storage::save_source_lineage(paths, &entry.id, Some(&serde_json::to_string(&stored)?))?;
             for id in removed {
                 storage::save_source_lineage(paths, &id, None)?;
@@ -787,7 +1029,13 @@ impl SourcesV1 {
         }
         let named = {
             let mut lineage = self.lineage.lock();
-            let Some(entry) = lineage.iter_mut().rev().find(|entry| entry.conversation == key) else { return };
+            let Some(entry) = lineage
+                .iter_mut()
+                .rev()
+                .find(|entry| entry.conversation == key)
+            else {
+                return;
+            };
             if entry.session_id.is_some() {
                 return;
             }
@@ -797,7 +1045,10 @@ impl SourcesV1 {
             entry.clone()
         };
         if let Some(paths) = &self.paths {
-            let stored = StoredLineageV1 { conversation: named.conversation.clone(), lineage: named.clone() };
+            let stored = StoredLineageV1 {
+                conversation: named.conversation.clone(),
+                lineage: named.clone(),
+            };
             if let Ok(json) = serde_json::to_string(&stored) {
                 let _ = storage::save_source_lineage(paths, &named.id, Some(&json));
             }
@@ -808,7 +1059,11 @@ impl SourcesV1 {
     /// session on this device or (`host`) on that paired device.
     /// The Sources of the conversations here whose turns ran in this
     /// session on this device, by conversation id (as the desk named it).
-    pub(crate) fn session_sources(&self, provider: &str, session_id: &str) -> Vec<(String, Vec<SourceV1>)> {
+    pub(crate) fn session_sources(
+        &self,
+        provider: &str,
+        session_id: &str,
+    ) -> Vec<(String, Vec<SourceV1>)> {
         let mut found: Vec<(String, Vec<SourceV1>)> = self
             .grants
             .lock()
@@ -820,13 +1075,23 @@ impl SourcesV1 {
                         && matches!(bound.place, ConversationPlaceV1::Local { .. })
                 })
             })
-            .map(|(key, grant)| (key.trim_start_matches(CONVERSATION_PREFIX).to_owned(), grant.sources.clone()))
+            .map(|(key, grant)| {
+                (
+                    key.trim_start_matches(CONVERSATION_PREFIX).to_owned(),
+                    grant.sources.clone(),
+                )
+            })
             .collect();
         found.sort_by(|a, b| a.0.cmp(&b.0));
         found
     }
 
-    pub(crate) fn session_lineage(&self, provider: &str, session_id: &str, host: Option<&str>) -> SessionLineageV1 {
+    pub(crate) fn session_lineage(
+        &self,
+        provider: &str,
+        session_id: &str,
+        host: Option<&str>,
+    ) -> SessionLineageV1 {
         let lineage = self.lineage.lock();
         let source_host = |source: &SourceV1| match &source.location {
             SourceLocationV1::Local { .. } => None,
@@ -835,13 +1100,19 @@ impl SourcesV1 {
         SessionLineageV1 {
             continues: lineage
                 .iter()
-                .filter(|entry| entry.provider == provider && entry.session_id.as_deref() == Some(session_id) && entry.session_host.as_deref() == host)
+                .filter(|entry| {
+                    entry.provider == provider
+                        && entry.session_id.as_deref() == Some(session_id)
+                        && entry.session_host.as_deref() == host
+                })
                 .cloned()
                 .collect(),
             continued_in: lineage
                 .iter()
                 .filter(|entry| {
-                    entry.source.provider == provider && entry.source.session_id == session_id && source_host(&entry.source).as_deref() == host
+                    entry.source.provider == provider
+                        && entry.source.session_id == session_id
+                        && source_host(&entry.source).as_deref() == host
                 })
                 .cloned()
                 .collect(),
@@ -850,7 +1121,12 @@ impl SourcesV1 {
 
     /// The latest continuation recorded for a conversation.
     pub(crate) fn conversation_lineage(&self, key: &str) -> Option<LineageV1> {
-        self.lineage.lock().iter().rev().find(|entry| entry.conversation == key).cloned()
+        self.lineage
+            .lock()
+            .iter()
+            .rev()
+            .find(|entry| entry.conversation == key)
+            .cloned()
     }
 
     fn ensure_server(&self, runtime: &Arc<HostRuntime>) -> AppResult<u16> {
@@ -946,7 +1222,10 @@ pub(crate) struct NoteViewV1<'a> {
 /// Maris's facts about this device's sources, by source id: turns, the last
 /// turn's outcome, and whether something holds the session open.
 fn local_facts(runtime: &Arc<HostRuntime>, sources: &[SourceV1]) -> HashMap<String, String> {
-    let local: Vec<&SourceV1> = sources.iter().filter(|source| matches!(source.location, SourceLocationV1::Local { .. })).collect();
+    let local: Vec<&SourceV1> = sources
+        .iter()
+        .filter(|source| matches!(source.location, SourceLocationV1::Local { .. }))
+        .collect();
     if local.is_empty() {
         return HashMap::new();
     }
@@ -954,8 +1233,17 @@ fn local_facts(runtime: &Arc<HostRuntime>, sources: &[SourceV1]) -> HashMap<Stri
     local
         .into_iter()
         .filter_map(|source| {
-            let SourceLocationV1::Local { folder } = &source.location else { return None };
-            let snapshot = sessions::inspect(&claude, &codex, &[PathBuf::from(folder)], &source.provider, &source.session_id).ok()?;
+            let SourceLocationV1::Local { folder } = &source.location else {
+                return None;
+            };
+            let snapshot = sessions::inspect(
+                &claude,
+                &codex,
+                &[PathBuf::from(folder)],
+                &source.provider,
+                &source.session_id,
+            )
+            .ok()?;
             Some((source.id.clone(), facts_line(&snapshot)))
         })
         .collect()
@@ -969,7 +1257,11 @@ fn facts_line(snapshot: &sessions::NativeSessionSnapshotV1) -> String {
     format!(
         "{} prompt(s){}, last turn {} ({outcome}), {}",
         snapshot.activity.user_turns,
-        if snapshot.history_complete { "" } else { " or more" },
+        if snapshot.history_complete {
+            ""
+        } else {
+            " or more"
+        },
         date(snapshot.session.last_activity_at_ms),
         live_line(&snapshot.session.live.state),
     )
@@ -977,8 +1269,14 @@ fn facts_line(snapshot: &sessions::NativeSessionSnapshotV1) -> String {
 
 /// The note a turn carries when its conversation's sources are new to it:
 /// what it may read and how. Facts only; never a summary.
-pub(crate) fn pointer_note(sources: &[SourceV1], facts: &HashMap<String, String>, view: &NoteViewV1) -> String {
-    let Some(first) = sources.first() else { return String::new() };
+pub(crate) fn pointer_note(
+    sources: &[SourceV1],
+    facts: &HashMap<String, String>,
+    view: &NoteViewV1,
+) -> String {
+    let Some(first) = sources.first() else {
+        return String::new();
+    };
     let example = &first.id;
     let mut note = format!(
         "[Maris] Earlier sessions (read-only). Optional MCP calls include \
@@ -991,19 +1289,55 @@ pub(crate) fn pointer_note(sources: &[SourceV1], facts: &HashMap<String, String>
              in the same invocation.\n",
         );
     }
-    let folder_of = |folder: &str| Path::new(folder).file_name().map_or_else(|| folder.to_owned(), |name| name.to_string_lossy().into_owned());
+    let folder_of = |folder: &str| {
+        Path::new(folder).file_name().map_or_else(
+            || folder.to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        )
+    };
     for source in sources {
         let place = match (&source.location, view.reader_host_ref) {
-            (SourceLocationV1::Local { folder }, None) => format!("folder \"{}\" on this device", folder_of(folder)),
-            (SourceLocationV1::Local { folder }, Some(_)) => format!("folder \"{}\" on {}", folder_of(folder), plain(view.this_device, 80)),
-            (SourceLocationV1::Remote { host_ref, folder_label, .. }, Some(reader)) if reader == host_ref => {
+            (SourceLocationV1::Local { folder }, None) => {
+                format!("folder \"{}\" on this device", folder_of(folder))
+            }
+            (SourceLocationV1::Local { folder }, Some(_)) => format!(
+                "folder \"{}\" on {}",
+                folder_of(folder),
+                plain(view.this_device, 80)
+            ),
+            (
+                SourceLocationV1::Remote {
+                    host_ref,
+                    folder_label,
+                    ..
+                },
+                Some(reader),
+            ) if reader == host_ref => {
                 format!("folder \"{folder_label}\" on this device")
             }
-            (SourceLocationV1::Remote { device_label, folder_label, .. }, _) => format!("folder \"{folder_label}\" on {device_label}"),
+            (
+                SourceLocationV1::Remote {
+                    device_label,
+                    folder_label,
+                    ..
+                },
+                _,
+            ) => format!("folder \"{folder_label}\" on {device_label}"),
         };
-        let title = if source.title.is_empty() { String::new() } else { format!(" \"{}\"", source.title) };
-        let facts = facts.get(&source.id).map(|facts| format!(" {facts}.")).unwrap_or_default();
-        note.push_str(&format!("- {}: {} session{title}, {place}.{facts}\n", source.id, provider_name(&source.provider)));
+        let title = if source.title.is_empty() {
+            String::new()
+        } else {
+            format!(" \"{}\"", source.title)
+        };
+        let facts = facts
+            .get(&source.id)
+            .map(|facts| format!(" {facts}."))
+            .unwrap_or_default();
+        note.push_str(&format!(
+            "- {}: {} session{title}, {place}.{facts}\n",
+            source.id,
+            provider_name(&source.provider)
+        ));
     }
     note.push_str(&format!(
         "Read only what you need. Agent replies are not verified facts. \
@@ -1027,14 +1361,20 @@ pub(crate) struct SourceToolsV1 {
 }
 
 impl SourceToolsV1 {
-    fn server_args(&self) -> Vec<String> {
-        vec![SERVER_ARG.to_owned(), self.config.to_string_lossy().into_owned()]
+    pub(crate) fn server_args(&self) -> Vec<String> {
+        vec![
+            SERVER_ARG.to_owned(),
+            self.config.to_string_lossy().into_owned(),
+        ]
     }
 
     /// The environment an Agent's process gets with these tools, for the
     /// shell form of the same calls (`CLI_ARG`).
     pub(crate) fn env(&self) -> [(&'static str, std::ffi::OsString); 2] {
-        [(ENV_PROGRAM, self.program.clone().into_os_string()), (ENV_CONFIG, self.config.clone().into_os_string())]
+        [
+            (ENV_PROGRAM, self.program.clone().into_os_string()),
+            (ENV_CONFIG, self.config.clone().into_os_string()),
+        ]
     }
 
     pub(crate) fn claude_config_json(&self) -> String {
@@ -1045,7 +1385,11 @@ impl SourceToolsV1 {
     /// Claude Code's `--allowedTools`: the five tools only. `-p` denies a
     /// tool call that would prompt, so without this none would run.
     pub(crate) fn claude_allowed_tools() -> String {
-        TOOLS.iter().map(|tool| format!("mcp__{SERVER}__{tool}")).collect::<Vec<_>>().join(",")
+        TOOLS
+            .iter()
+            .map(|tool| format!("mcp__{SERVER}__{tool}"))
+            .collect::<Vec<_>>()
+            .join(",")
     }
 
     /// Codex `app-server -c` overrides: this process only, with `approve`,
@@ -1053,8 +1397,18 @@ impl SourceToolsV1 {
     pub(crate) fn codex_overrides(&self) -> Vec<String> {
         let quoted = |text: &str| serde_json::to_string(text).unwrap_or_default();
         vec![
-            format!("mcp_servers.{SERVER}.command={}", quoted(&self.program.to_string_lossy())),
-            format!("mcp_servers.{SERVER}.args=[{}]", self.server_args().iter().map(|arg| quoted(arg)).collect::<Vec<_>>().join(",")),
+            format!(
+                "mcp_servers.{SERVER}.command={}",
+                quoted(&self.program.to_string_lossy())
+            ),
+            format!(
+                "mcp_servers.{SERVER}.args=[{}]",
+                self.server_args()
+                    .iter()
+                    .map(|arg| quoted(arg))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ),
             format!("mcp_servers.{SERVER}.default_tools_approval_mode=\"approve\""),
         ]
     }
@@ -1115,7 +1469,10 @@ fn prompt_preview(text: &str, max: usize) -> String {
         // Fold only long runs with at least three numeric fields, so a pair
         // of corrections or a numbered list doesn't disappear.
         if numeric_shape(line).filter(|b| *b == b'0').nth(2).is_some() {
-            while lines.next_if(|other| numeric_shape(line).eq(numeric_shape(other))).is_some() {
+            while lines
+                .next_if(|other| numeric_shape(line).eq(numeric_shape(other)))
+                .is_some()
+            {
                 repeats += 1;
             }
         }
@@ -1150,7 +1507,11 @@ fn numeric_shape(line: &str) -> impl Iterator<Item = u8> + '_ {
     line.bytes().filter_map(move |b| {
         let previous = digit;
         digit = b.is_ascii_digit();
-        if digit { (!previous).then_some(b'0') } else { Some(b) }
+        if digit {
+            (!previous).then_some(b'0')
+        } else {
+            Some(b)
+        }
     })
 }
 
@@ -1170,18 +1531,21 @@ fn date(at_ms: Option<u64>) -> String {
         .unwrap_or_else(|| "time unknown".into())
 }
 
-fn turn_part(turn: &SourceTurnV1, part: &str) -> Result<String, String> {
+const NO_CHANGES: &str = "File attribution unavailable for DSH sessions.";
+
+fn turn_part(turn: &SourceTurnV1, part: &str, unavailable: bool) -> Result<String, String> {
     Ok(match part {
         "prompt" => turn.prompt.clone(),
         "reply" => turn.reply.clone(),
         "tools" => turn.tools.join("\n"),
+        "changes" if unavailable => return Err(NO_CHANGES.into()),
         "changes" => turn.changed.join("\n"),
         "all" => format!(
             "## Prompt (the user)\n{}\n\n## Reply (the Agent's own account)\n{}\n\n## Tool calls\n{}\n\n## Files its edits named\n{}",
             turn.prompt,
             turn.reply,
             turn.tools.join("\n"),
-            turn.changed.join("\n")
+            if unavailable { NO_CHANGES.to_owned() } else { turn.changed.join("\n") }
         ),
         _ => return Err("`part` is one of prompt, reply, tools, changes or all.".into()),
     })
@@ -1189,23 +1553,42 @@ fn turn_part(turn: &SourceTurnV1, part: &str) -> Result<String, String> {
 
 /// Answers `outline`, `read`, `search` or `changes` over one history. Used
 /// for local sources here and for remote ones by the device that has them.
-pub(crate) fn run_tool(history: &SourceHistoryV1, tool: &str, args: &ToolArgsV1) -> Result<String, String> {
+pub(crate) fn run_tool(
+    history: &SourceHistoryV1,
+    tool: &str,
+    args: &ToolArgsV1,
+) -> Result<String, String> {
     let count = history.turns.len();
     let turn_at = |turn: Option<usize>| -> Result<&SourceTurnV1, String> {
         let turn = turn.ok_or("Name a `turn` (1 is the oldest; see `outline`).")?;
-        history.turns.get(turn.wrapping_sub(1)).ok_or_else(|| format!("There is no turn {turn}; the session has {count}."))
+        history
+            .turns
+            .get(turn.wrapping_sub(1))
+            .ok_or_else(|| format!("There is no turn {turn}; the session has {count}."))
     };
-    let missing = if history.complete { "" } else { " (older turns are not available: the history is larger than Maris reads)" };
+    let missing = if history.complete {
+        ""
+    } else {
+        " (older turns are not available: the history is larger than Maris reads)"
+    };
     match tool {
         "outline" => {
             let from = args.from.unwrap_or(1).max(1);
-            let mut out = format!("{count} turn(s){missing}. Turn, time, prompt → reply, tool calls, files edited:\n");
+            let mut out = format!(
+                "{count} turn(s){missing}. Turn, time, prompt → reply, tool calls, files edited:\n"
+            );
             // Give short pages space for multi-line corrections, keeping long
             // histories compact. Reserve room for a continuation on UTF-8 pages.
             let rows = count.saturating_sub(from - 1).clamp(1, OUTLINE_PAGE);
             let prompt_limit = (4096 / rows).clamp(OUTLINE_TEXT, 768);
             let mut next = from;
-            for (index, turn) in history.turns.iter().enumerate().skip(from - 1).take(OUTLINE_PAGE) {
+            for (index, turn) in history
+                .turns
+                .iter()
+                .enumerate()
+                .skip(from - 1)
+                .take(OUTLINE_PAGE)
+            {
                 let row = format!(
                     "{}. {} · \"{}\" → \"{}\" · {} tool call(s) · {} file(s)\n",
                     index + 1,
@@ -1213,7 +1596,11 @@ pub(crate) fn run_tool(history: &SourceHistoryV1, tool: &str, args: &ToolArgsV1)
                     prompt_preview(&turn.prompt, prompt_limit),
                     preview(&turn.reply, OUTLINE_TEXT),
                     turn.tools.len(),
-                    turn.changed.len()
+                    if history.changes_unavailable {
+                        "unavailable".into()
+                    } else {
+                        turn.changed.len().to_string()
+                    }
                 );
                 if out.len() + row.len() > MAX_ANSWER_BYTES - 80 {
                     break;
@@ -1228,7 +1615,11 @@ pub(crate) fn run_tool(history: &SourceHistoryV1, tool: &str, args: &ToolArgsV1)
         }
         "read" => {
             let turn = turn_at(args.turn)?;
-            let text = turn_part(turn, args.part.as_deref().unwrap_or("all"))?;
+            let text = turn_part(
+                turn,
+                args.part.as_deref().unwrap_or("all"),
+                history.changes_unavailable,
+            )?;
             let offset = args.offset.unwrap_or(0).min(text.len());
             let mut start = offset;
             while !text.is_char_boundary(start) {
@@ -1238,28 +1629,49 @@ pub(crate) fn run_tool(history: &SourceHistoryV1, tool: &str, args: &ToolArgsV1)
             let end = start + page.len();
             let mut out = page.to_owned();
             if end < text.len() {
-                out.push_str(&format!("\n\n[{} of {} bytes; more with offset={end}]", end - start, text.len()));
+                out.push_str(&format!(
+                    "\n\n[{} of {} bytes; more with offset={end}]",
+                    end - start,
+                    text.len()
+                ));
             }
             Ok(out)
         }
         "search" => {
-            let query = args.query.as_deref().map(str::trim).filter(|query| !query.is_empty() && query.len() <= MAX_QUERY).ok_or("Give a `query` (at most 200 characters).")?;
+            let query = args
+                .query
+                .as_deref()
+                .map(str::trim)
+                .filter(|query| !query.is_empty() && query.len() <= MAX_QUERY)
+                .ok_or("Give a `query` (at most 200 characters).")?;
             let needle = query.to_lowercase();
             let mut hits = Vec::new();
             'turns: for (index, turn) in history.turns.iter().enumerate() {
-                for (part, text) in [("prompt", turn.prompt.clone()), ("reply", turn.reply.clone()), ("tools", turn.tools.join("\n")), ("changes", turn.changed.join("\n"))] {
+                for (part, text) in [
+                    ("prompt", turn.prompt.clone()),
+                    ("reply", turn.reply.clone()),
+                    ("tools", turn.tools.join("\n")),
+                    ("changes", turn.changed.join("\n")),
+                ] {
                     let lower = text.to_lowercase();
                     if let Some(at) = lower.find(&needle) {
                         // 'at' indexes lowercase bytes. A multi-byte character or
                         // expanding lowercase mapping can move the original boundary.
                         let mut folded = 0;
-                        let matched = text.chars().take_while(|c| {
-                            folded += c.to_lowercase().map(char::len_utf8).sum::<usize>();
-                            folded <= at
-                        }).count();
+                        let matched = text
+                            .chars()
+                            .take_while(|c| {
+                                folded += c.to_lowercase().map(char::len_utf8).sum::<usize>();
+                                folded <= at
+                            })
+                            .count();
                         let begin = matched.saturating_sub(SNIPPET / 2);
                         let snippet: String = text.chars().skip(begin).take(SNIPPET).collect();
-                        hits.push(format!("turn {}, {part}: …{}…", index + 1, plain(&snippet, SNIPPET)));
+                        hits.push(format!(
+                            "turn {}, {part}: …{}…",
+                            index + 1,
+                            plain(&snippet, SNIPPET)
+                        ));
                         if hits.len() == MAX_HITS {
                             break 'turns;
                         }
@@ -1269,16 +1681,34 @@ pub(crate) fn run_tool(history: &SourceHistoryV1, tool: &str, args: &ToolArgsV1)
             Ok(if hits.is_empty() {
                 format!("No turn mentions \"{query}\"{missing}.")
             } else {
-                format!("{} match(es){}:\n{}", hits.len(), if hits.len() == MAX_HITS { " (the first 20)" } else { "" }, hits.join("\n"))
+                format!(
+                    "{} match(es){}:\n{}",
+                    hits.len(),
+                    if hits.len() == MAX_HITS {
+                        " (the first 20)"
+                    } else {
+                        ""
+                    },
+                    hits.join("\n")
+                )
             })
         }
+        "changes" if history.changes_unavailable => Err(NO_CHANGES.into()),
         "changes" => {
             let mut out = String::new();
             let turns: Vec<(usize, &SourceTurnV1)> = match args.turn {
                 Some(_) => vec![(args.turn.unwrap_or(1), turn_at(args.turn)?)],
-                None => history.turns.iter().enumerate().map(|(index, turn)| (index + 1, turn)).collect(),
+                None => history
+                    .turns
+                    .iter()
+                    .enumerate()
+                    .map(|(index, turn)| (index + 1, turn))
+                    .collect(),
             };
-            for (number, turn) in turns.into_iter().filter(|(_, turn)| !turn.changed.is_empty()) {
+            for (number, turn) in turns
+                .into_iter()
+                .filter(|(_, turn)| !turn.changed.is_empty())
+            {
                 out.push_str(&format!("turn {number}: {}\n", turn.changed.join(", ")));
             }
             if out.is_empty() {
@@ -1319,11 +1749,25 @@ pub(crate) fn history(
     provider: &str,
     session_id: &str,
 ) -> AppResult<Arc<SourceHistoryV1>> {
-    let key = (provider.to_owned(), session_id.to_owned(), workspace.to_path_buf());
-    if let Some((_, _, history)) = CACHE.lock().iter().find(|(known, at, _)| *known == key && at.elapsed() < CACHE_TTL) {
+    let key = (
+        provider.to_owned(),
+        session_id.to_owned(),
+        workspace.to_path_buf(),
+    );
+    if let Some((_, _, history)) = CACHE
+        .lock()
+        .iter()
+        .find(|(known, at, _)| *known == key && at.elapsed() < CACHE_TTL)
+    {
         return Ok(history.clone());
     }
-    let history = Arc::new(sessions::source_history(claude, codex, &[workspace.to_path_buf()], provider, session_id)?);
+    let history = Arc::new(sessions::source_history(
+        claude,
+        codex,
+        &[workspace.to_path_buf()],
+        provider,
+        session_id,
+    )?);
     let mut cache = CACHE.lock();
     cache.retain(|(known, _, _)| *known != key);
     cache.push((key, Instant::now(), history.clone()));
@@ -1352,26 +1796,52 @@ async fn call(
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "))
         .unwrap_or("");
-    let ended = || axum::Json(json!({"error": "This conversation's turn has ended, or it may not read sources."}));
-    let Some(used) = (!token.is_empty()).then(|| state.sources.token_use(token)).flatten() else {
+    let ended = || {
+        axum::Json(
+            json!({"error": "This conversation's turn has ended, or it may not read sources."}),
+        )
+    };
+    let Some(used) = (!token.is_empty())
+        .then(|| state.sources.token_use(token))
+        .flatten()
+    else {
         return ended();
     };
     let answer = match used {
         TokenUseV1::Conversation { key, task } => {
             // A turn that runs in another session than the one its
             // conversation's grant is bound to reads nothing.
-            let session = task.and_then(|task| state.native_agents.lock().local_task_native_session(&task));
-            if session.is_some_and(|session| !state.sources.session_matches(&key, &session.session_id, None)) {
+            let session =
+                task.and_then(|task| state.native_agents.lock().local_task_native_session(&task));
+            if session.is_some_and(|session| {
+                !state
+                    .sources
+                    .session_matches(&key, &session.session_id, None)
+            }) {
                 return ended();
             }
             answer_call(&state, &key, &request.tool, request.arguments, false).await
         }
-        TokenUseV1::Relay { room_id, requester, task_id } => {
+        TokenUseV1::Relay {
+            room_id,
+            requester,
+            task_id,
+        } => {
             if !state.native_agents.lock().task_is_running(&task_id) {
                 return ended();
             }
             match args_of(request.arguments) {
-                Ok(args) => crate::commands::relay_source_read(&state, &room_id, &requester, &task_id, &request.tool, &args).await,
+                Ok(args) => {
+                    crate::commands::relay_source_read(
+                        &state,
+                        &room_id,
+                        &requester,
+                        &task_id,
+                        &request.tool,
+                        &args,
+                    )
+                    .await
+                }
                 Err(error) => Err(error),
             }
         }
@@ -1383,8 +1853,12 @@ async fn call(
 }
 
 fn args_of(arguments: Value) -> Result<ToolArgsV1, String> {
-    serde_json::from_value(if arguments.is_null() { json!({}) } else { arguments })
-        .map_err(|_| "Arguments are source, turn, from, part, offset and query.".to_string())
+    serde_json::from_value(if arguments.is_null() {
+        json!({})
+    } else {
+        arguments
+    })
+    .map_err(|_| "Arguments are source, turn, from, part, offset and query.".to_string())
 }
 
 /// A read a paired device sends back for a turn this device's user started
@@ -1399,7 +1873,10 @@ pub(crate) async fn answer_relay(
     tool: &str,
     args: ToolArgsV1,
 ) -> Result<String, RelayRefusalV1> {
-    let key = state.sources.remote_run(task_id, room_id, asking_host_ref).ok_or(RelayRefusalV1::NotAuthorized)?;
+    let key = state
+        .sources
+        .remote_run(task_id, room_id, asking_host_ref)
+        .ok_or(RelayRefusalV1::NotAuthorized)?;
     let reported = {
         let agents = state.native_agents.lock();
         if !agents.remote_task_in_flight(task_id, room_id, asking_host_ref) {
@@ -1407,7 +1884,11 @@ pub(crate) async fn answer_relay(
         }
         agents.remote_task_native_session(task_id)
     };
-    if reported.is_some_and(|session| !state.sources.session_matches(&key, &session.session_id, Some(asking_host_ref))) {
+    if reported.is_some_and(|session| {
+        !state
+            .sources
+            .session_matches(&key, &session.session_id, Some(asking_host_ref))
+    }) {
         return Err(RelayRefusalV1::NotAuthorized);
     }
     Ok(match answer_parsed(state, &key, tool, args, true).await {
@@ -1421,11 +1902,23 @@ pub(crate) enum RelayRefusalV1 {
     NotAuthorized,
 }
 
-async fn answer_call(state: &Arc<HostRuntime>, key: &str, tool: &str, arguments: Value, redact: bool) -> Result<String, String> {
+async fn answer_call(
+    state: &Arc<HostRuntime>,
+    key: &str,
+    tool: &str,
+    arguments: Value,
+    redact: bool,
+) -> Result<String, String> {
     answer_parsed(state, key, tool, args_of(arguments)?, redact).await
 }
 
-async fn answer_parsed(state: &Arc<HostRuntime>, key: &str, tool: &str, args: ToolArgsV1, redact: bool) -> Result<String, String> {
+async fn answer_parsed(
+    state: &Arc<HostRuntime>,
+    key: &str,
+    tool: &str,
+    args: ToolArgsV1,
+    redact: bool,
+) -> Result<String, String> {
     let sources = state.sources.list(key);
     if sources.is_empty() {
         return Err("No sessions are attached to this conversation any more.".into());
@@ -1435,7 +1928,9 @@ async fn answer_parsed(state: &Arc<HostRuntime>, key: &str, tool: &str, args: To
         for source in &sources {
             let line = describe(state, source).await;
             lines.push(match (&source.location, redact) {
-                (SourceLocationV1::Local { folder }, true) => redact_folder(&line, Path::new(folder)),
+                (SourceLocationV1::Local { folder }, true) => {
+                    redact_folder(&line, Path::new(folder))
+                }
                 _ => line,
             });
         }
@@ -1444,8 +1939,14 @@ async fn answer_parsed(state: &Arc<HostRuntime>, key: &str, tool: &str, args: To
     if !TOOLS.contains(&tool) {
         return Err(format!("Unknown tool `{tool}`."));
     }
-    let id = args.source.clone().ok_or("Name a `source` (S1, S2, …; see `sources`).")?;
-    let source = sources.iter().find(|source| source.id.eq_ignore_ascii_case(&id)).ok_or_else(|| format!("No source {id} is attached."))?;
+    let id = args
+        .source
+        .clone()
+        .ok_or("Name a `source` (S1, S2, …; see `sources`).")?;
+    let source = sources
+        .iter()
+        .find(|source| source.id.eq_ignore_ascii_case(&id))
+        .ok_or_else(|| format!("No source {id} is attached."))?;
     match &source.location {
         SourceLocationV1::Local { folder } => {
             let (claude, codex) = state.native_agents.lock().session_sources();
@@ -1454,10 +1955,13 @@ async fn answer_parsed(state: &Arc<HostRuntime>, key: &str, tool: &str, args: To
             let session = source.session_id.clone();
             let tool = tool.to_owned();
             tokio::task::spawn_blocking(move || {
-                let history = history(&claude, &codex, &folder, &provider, &session).map_err(|error| error.message())?;
+                let history = history(&claude, &codex, &folder, &provider, &session)
+                    .map_err(|error| error.message())?;
                 let answer = run_tool(&history, &tool, &args);
                 if redact {
-                    answer.map(|text| redact_folder(&text, &folder)).map_err(|text| redact_folder(&text, &folder))
+                    answer
+                        .map(|text| redact_folder(&text, &folder))
+                        .map_err(|text| redact_folder(&text, &folder))
                 } else {
                     answer
                 }
@@ -1465,22 +1969,45 @@ async fn answer_parsed(state: &Arc<HostRuntime>, key: &str, tool: &str, args: To
             .await
             .map_err(|_| "Reading the session stopped unexpectedly.".to_string())?
         }
-        SourceLocationV1::Remote { room_id, host_ref, scope_ref, .. } => {
-            crate::commands::remote_source_read(state, room_id, host_ref, scope_ref, &source.provider, &source.session_id, tool, &args).await
+        SourceLocationV1::Remote {
+            room_id,
+            host_ref,
+            scope_ref,
+            ..
+        } => {
+            crate::commands::remote_source_read(
+                state,
+                room_id,
+                host_ref,
+                scope_ref,
+                &source.provider,
+                &source.session_id,
+                tool,
+                &args,
+            )
+            .await
         }
     }
 }
 
 /// One line of `sources`: the session as it stands now.
 async fn describe(state: &Arc<HostRuntime>, source: &SourceV1) -> String {
-    let head = format!("{}: {} session \"{}\"", source.id, provider_name(&source.provider), source.title);
+    let head = format!(
+        "{}: {} session \"{}\"",
+        source.id,
+        provider_name(&source.provider),
+        source.title
+    );
     match &source.location {
         SourceLocationV1::Local { folder } => {
             let (claude, codex) = state.native_agents.lock().session_sources();
             let workspaces = vec![PathBuf::from(folder)];
             let provider = source.provider.clone();
             let session = source.session_id.clone();
-            let snapshot = tokio::task::spawn_blocking(move || sessions::inspect(&claude, &codex, &workspaces, &provider, &session)).await;
+            let snapshot = tokio::task::spawn_blocking(move || {
+                sessions::inspect(&claude, &codex, &workspaces, &provider, &session)
+            })
+            .await;
             match snapshot {
                 Ok(Ok(snapshot)) => format!(
                     "{head}, this device, folder \"{}\": {} prompt(s), {} repl(ies); {}; last turn: {}.",
@@ -1493,7 +2020,11 @@ async fn describe(state: &Arc<HostRuntime>, source: &SourceV1) -> String {
                 _ => format!("{head}, this device: it cannot be read now."),
             }
         }
-        SourceLocationV1::Remote { device_label, folder_label, .. } => {
+        SourceLocationV1::Remote {
+            device_label,
+            folder_label,
+            ..
+        } => {
             format!("{head}, on {device_label}, folder \"{folder_label}\": read it with outline; that device checks its share on every read.")
         }
     }
@@ -1549,7 +2080,9 @@ pub(crate) fn run_if_requested() -> bool {
     };
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
-    serve(stdin.lock(), stdout.lock(), &|tool, arguments| forward(&config, tool, arguments));
+    serve(stdin.lock(), stdout.lock(), &|tool, arguments| {
+        forward(&config, tool, arguments)
+    });
     true
 }
 
@@ -1570,7 +2103,11 @@ pub(crate) fn cli_call(words: &[String]) -> Result<(String, Value), String> {
         };
         let value = match name {
             "source" | "part" | "query" => Value::String(value.to_owned()),
-            "turn" | "from" | "offset" => Value::from(value.parse::<u64>().map_err(|_| format!("`{name}` is a number"))?),
+            "turn" | "from" | "offset" => Value::from(
+                value
+                    .parse::<u64>()
+                    .map_err(|_| format!("`{name}` is a number"))?,
+            ),
             _ => return Err(USAGE.into()),
         };
         if arguments.insert(name.to_owned(), value).is_some() {
@@ -1585,9 +2122,18 @@ fn forward(config: &Path, tool: &str, arguments: &Value) -> Result<String, Strin
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .ok_or("Maris is not reachable.")?;
-    let url = config.get("url").and_then(Value::as_str).ok_or("Maris is not reachable.")?;
-    let token = config.get("token").and_then(Value::as_str).ok_or("Maris is not reachable.")?;
-    let client = reqwest::blocking::Client::builder().timeout(CALL_TIMEOUT).build().map_err(|_| "Maris is not reachable.")?;
+    let url = config
+        .get("url")
+        .and_then(Value::as_str)
+        .ok_or("Maris is not reachable.")?;
+    let token = config
+        .get("token")
+        .and_then(Value::as_str)
+        .ok_or("Maris is not reachable.")?;
+    let client = reqwest::blocking::Client::builder()
+        .timeout(CALL_TIMEOUT)
+        .build()
+        .map_err(|_| "Maris is not reachable.")?;
     let answer: Value = client
         .post(url)
         .bearer_auth(token)
@@ -1595,7 +2141,10 @@ fn forward(config: &Path, tool: &str, arguments: &Value) -> Result<String, Strin
         .send()
         .and_then(|response| response.json())
         .map_err(|_| "Maris did not answer.".to_string())?;
-    match (answer.get("text").and_then(Value::as_str), answer.get("error").and_then(Value::as_str)) {
+    match (
+        answer.get("text").and_then(Value::as_str),
+        answer.get("error").and_then(Value::as_str),
+    ) {
         (Some(text), _) => Ok(text.to_owned()),
         (_, Some(error)) => Err(error.to_owned()),
         _ => Err("Maris did not answer.".into()),
@@ -1630,7 +2179,11 @@ fn tool_list() -> Value {
 }
 
 /// Serves MCP over stdio: `initialize`, `tools/list`, `tools/call`.
-pub(crate) fn serve(input: impl BufRead, mut output: impl Write, call: &dyn Fn(&str, &Value) -> Result<String, String>) {
+pub(crate) fn serve(
+    input: impl BufRead,
+    mut output: impl Write,
+    call: &dyn Fn(&str, &Value) -> Result<String, String>,
+) {
     for line in input.lines() {
         let Ok(line) = line else { break };
         if line.trim().is_empty() || line.len() > 64 * 1024 {
@@ -1650,21 +2203,37 @@ pub(crate) fn serve(input: impl BufRead, mut output: impl Write, call: &dyn Fn(&
             }),
             "tools/list" => json!({"tools": tool_list()}),
             "tools/call" => {
-                let name = request.pointer("/params/name").and_then(Value::as_str).unwrap_or("");
-                let arguments = request.pointer("/params/arguments").cloned().unwrap_or(json!({}));
+                let name = request
+                    .pointer("/params/name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let arguments = request
+                    .pointer("/params/arguments")
+                    .cloned()
+                    .unwrap_or(json!({}));
                 match call(name, &arguments) {
                     Ok(text) => json!({"content": [{"type": "text", "text": text}]}),
-                    Err(error) => json!({"content": [{"type": "text", "text": error}], "isError": true}),
+                    Err(error) => {
+                        json!({"content": [{"type": "text", "text": error}], "isError": true})
+                    }
                 }
             }
             "ping" => json!({}),
             _ => {
-                let _ = writeln!(output, "{}", json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "Method not found"}}));
+                let _ = writeln!(
+                    output,
+                    "{}",
+                    json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "Method not found"}})
+                );
                 let _ = output.flush();
                 continue;
             }
         };
-        let _ = writeln!(output, "{}", json!({"jsonrpc": "2.0", "id": id, "result": result}));
+        let _ = writeln!(
+            output,
+            "{}",
+            json!({"jsonrpc": "2.0", "id": id, "result": result})
+        );
         let _ = output.flush();
     }
 }

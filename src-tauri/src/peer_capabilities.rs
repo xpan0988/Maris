@@ -94,7 +94,11 @@ pub(crate) fn local_diagnostic_projection(
     peer_session_id: String,
     observed_at: i64,
 ) -> PeerCapabilityProjection {
-    let capabilities = state.native_agents.lock().capability_registry().native_capability_facts();
+    let capabilities = state
+        .native_agents
+        .lock()
+        .capability_registry()
+        .native_capability_facts();
     PeerCapabilityProjection {
         schema_version: PEER_CAPABILITY_SCHEMA.into(),
         peer_session_id,

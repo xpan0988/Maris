@@ -23,7 +23,7 @@ export function localSessionView(session: LocalNativeSession): SessionView {
 }
 
 export function providerLabel(provider: NativeSessionProvider): string {
-  return provider === "claude_code" ? "Claude Code" : "Codex";
+  return provider === "claude_code" ? "Claude" : provider === "dsh" ? "DeepSeek" : "GPT";
 }
 
 const ORIGINS: Record<string, string> = { desktop: "desktop app", cli: "terminal", pastey: "Maris", sdk: "SDK", other: "other", unknown: "unknown origin" };
@@ -45,6 +45,8 @@ export function sessionStatusPresentation(session: Pick<SessionView, "status" | 
     return { label: "Waiting", tone: "warning", explanation: `${session.live.detail}. Check Claude Code for the prompt. Session access alone cannot answer it.` };
   }
   switch (session.status) {
+    case "quota_exhausted":
+      return { label: "Quota exhausted", tone: "warning", explanation: `${name} stopped at its usage limit. Continue this session after the quota resets.` };
     case "running":
       return liveSourceKind(session.live.source) === "pastey"
         ? { label: "Running", tone: "live", explanation: "A Maris task is running a turn in it now." }
@@ -125,6 +127,7 @@ export function sessionHoldLine(session: Pick<SessionView, "provider" | "live">,
 /** Where a session lives and why it outlasts any app: it is the
  * provider's own saved history on that device, not a running program. */
 export function sessionPersistenceLine(session: Pick<SessionView, "provider" | "workspaceLabel">, hostName: string): string {
+  if (session.provider === "dsh") return `Saved by DSH on ${hostName} for ${session.workspaceLabel}. Maris reads it through the native Session query.`;
   return session.provider === "codex"
     ? `Saved by Codex on ${hostName}, for the folder ${session.workspaceLabel}. A thread is Codex's saved history, not a running program: it stays when the Codex app or a terminal quits, and Maris reads it through a read-only Codex of its own.`
     : `Saved by Claude Code on ${hostName}, for the folder ${session.workspaceLabel}. A session is Claude Code's saved transcript, not a running program: it stays when Claude Code quits, and Maris reads that transcript directly.`;
@@ -183,7 +186,7 @@ export const ACTIVITY_FILTERS: ReadonlyArray<{ seconds: number | null; label: st
 
 export function sessionFilters(form: { provider: string; text: string; activeWithinSecs: number | null; scopeRef: string }): NativeSessionFilters {
   return {
-    provider: form.provider === "claude_code" || form.provider === "codex" ? form.provider : null,
+    provider: form.provider === "dsh" || form.provider === "claude_code" || form.provider === "codex" ? form.provider : null,
     text: form.text.trim() ? form.text.trim() : null,
     activeWithinSecs: form.activeWithinSecs,
     scopeRef: form.scopeRef || null,
@@ -211,7 +214,7 @@ export function continuationAvailability(
   if (session.resume.verdict === "unsafe") {
     return {
       allowed: false,
-      reason: session.provider === "codex"
+      reason: session.provider === "dsh" ? `DSH on ${hostName} holds this session. Wait for it to finish before continuing.` : session.provider === "codex"
         ? liveSourceKind(session.live?.source ?? "") === "pastey"
           ? "A Maris task is running a turn in this thread now. Wait for it to finish, then look again."
           : `This Codex thread is open in another Codex client on ${hostName} (the Codex app or a terminal). Close it there, then look again.`
@@ -225,6 +228,11 @@ export function continuationAvailability(
       : share && !(share.readSessions && share.agentRequests) ? `${hostName} shares ${share.label} for its sessions, but not for agent requests, so a continuation would be refused. ${shareLocation(hostName)} → ${share.label}, and turn on “Agent requests”.`
         : !session.lastTurn.marker ? `${hostName} did not say which ${session.provider === "codex" ? "turn this thread" : "message this session"} ends with, so Maris cannot check that it is unchanged. Update Maris on ${hostName}.`
           : null;
+  if (session.provider === "dsh") {
+    if (remoteProblem) return { allowed: false, reason: remoteProblem };
+    if (!session.lastTurn.marker || session.lastTurn.outcome === "unreadable") return { allowed: false, reason: "Inspect this DSH session again before continuing." };
+    return { allowed: true, reason: "DSH checks the workspace and writer lock. Maris checks the history again before sending." };
+  }
   if (session.provider === "codex") {
     if (session.lastTurn.outcome === "unreadable") return { allowed: false, reason: "This thread's history cannot be read, so it cannot be continued safely." };
     if (remoteProblem) return { allowed: false, reason: remoteProblem };
@@ -252,7 +260,7 @@ export const CLAUDE_CODE_EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max
  * effort is the turn's) and Codex's `turn/start` `model` / `effort` (both
  * stay the thread's for its later turns). */
 export function sessionOptionsSupported(provider: NativeSessionProvider): boolean {
-  return provider === "claude_code" || provider === "codex";
+  return provider === "claude_code" || provider === "codex" || provider === "dsh";
 }
 
 /** A model the user typed, if it is an identifier the Host would accept

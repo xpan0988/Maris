@@ -147,9 +147,9 @@ export const decide = (hostRef: string, item: AttentionItem, review: DecisionRev
 
 // Conversations: the Agents' sessions in the computer's folders (Places).
 
-export type Agent = "codex" | "claude_code";
+export type Agent = "codex" | "claude_code" | "dsh";
 /** An Agent by its provider (`codex`) or its capability id (`agent.coding.codex`, …). */
-export const agentName = (agent: string) => (/(^|\.)codex($|_thread)/.test(agent) ? "Codex" : /claude_code/.test(agent) ? "Claude Code" : agent);
+export const agentName = (agent: string) => (/(^|\.)codex($|_thread)/.test(agent) ? "GPT" : /claude_code/.test(agent) ? "Claude" : /(^|\.)dsh($|_session)/.test(agent) ? "DeepSeek" : agent);
 
 export type Place = { placeId: string; name: string; folder: string; usedAt: number; stateVersion: string };
 
@@ -161,7 +161,7 @@ export type Session = {
   lastActivityAtMs?: number;
   live?: { state: string; detail?: string };
   resume?: { verdict: string };
-  status: "running" | "idle" | "completed" | "interrupted" | "failed" | "unknown";
+  status: "quota_exhausted" | "running" | "idle" | "completed" | "interrupted" | "failed" | "unknown";
 };
 
 export type SessionEntry = { placeId: string | null; session: Session; stateVersion: string };

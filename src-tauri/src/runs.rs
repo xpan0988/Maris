@@ -32,7 +32,9 @@ use crate::error::{AppError, AppResult};
 use crate::host_runtime::HostRuntime;
 use crate::native_agent::execution_profile::ExecutionProfileV1;
 use crate::native_agent::sessions::{PROVIDER_CLAUDE_CODE, PROVIDER_CODEX};
-use crate::native_agent::{NativeAgentTaskStateV1, NativeAgentTaskStatusV1, NativeSessionOptionsV1, TurnEndedV1};
+use crate::native_agent::{
+    NativeAgentTaskStateV1, NativeAgentTaskStatusV1, NativeSessionOptionsV1, TurnEndedV1,
+};
 use crate::storage::{self, AppPaths};
 
 const TICK: Duration = Duration::from_secs(15);
@@ -45,11 +47,13 @@ const UNSEEN_KEPT: usize = 20;
 pub(crate) enum ProviderV1 {
     Codex,
     ClaudeCode,
+    Dsh,
 }
 
 impl ProviderV1 {
     pub(crate) fn id(self) -> &'static str {
         match self {
+            Self::Dsh => crate::native_agent::sessions::PROVIDER_DSH,
             Self::Codex => PROVIDER_CODEX,
             Self::ClaudeCode => PROVIDER_CLAUDE_CODE,
         }
@@ -57,9 +61,22 @@ impl ProviderV1 {
 
     fn name(self) -> &'static str {
         match self {
-            Self::Codex => "Codex",
-            Self::ClaudeCode => "Claude Code",
+            Self::Dsh => "DeepSeek",
+            Self::Codex => "GPT",
+            Self::ClaudeCode => "Claude",
         }
+    }
+}
+
+pub(crate) fn family_name(agent_id: &str) -> &'static str {
+    use crate::native_agent::*;
+    match agent_id {
+        DSH_CAPABILITY | DSH_SESSION_CAPABILITY => ProviderV1::Dsh.name(),
+        CLAUDE_CODE_CONVERSATION_CAPABILITY | CLAUDE_CODE_SESSION_CAPABILITY => {
+            ProviderV1::ClaudeCode.name()
+        }
+        CODEX_CAPABILITY_ID | CODEX_THREAD_CAPABILITY => ProviderV1::Codex.name(),
+        _ => "Agent",
     }
 }
 
@@ -102,9 +119,14 @@ pub(crate) struct EndedRunV1 {
 /// How an end is named, and what it tells; nothing for a run its user
 /// stopped.
 fn end_kind(ended: &TurnEndedV1) -> Option<(&'static str, &'static str)> {
-    let unknown = matches!(ended.code.as_deref(), Some("native_agent_outcome_unknown") | Some("native_agent_reconciliation_required"));
+    let unknown = matches!(
+        ended.code.as_deref(),
+        Some("native_agent_outcome_unknown") | Some("native_agent_reconciliation_required")
+    );
     match ended.state {
         NativeAgentTaskStateV1::Completed => Some(("finished", "The turn finished.")),
+        NativeAgentTaskStateV1::Failed if ended.code.as_deref() == Some("native_agent_quota_exhausted") =>
+            Some(("failed", "Quota exhausted. This session can be continued after the reset.")),
         NativeAgentTaskStateV1::Failed => Some(("failed", "The turn failed.")),
         NativeAgentTaskStateV1::Interrupted if unknown => Some((
             "unknown",
@@ -136,9 +158,10 @@ fn now() -> i64 {
 }
 
 fn folder_name(workspace: &Path) -> String {
-    workspace
-        .file_name()
-        .map_or_else(|| workspace.to_string_lossy().into_owned(), |name| name.to_string_lossy().into_owned())
+    workspace.file_name().map_or_else(
+        || workspace.to_string_lossy().into_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }
 
 impl RunsV1 {
@@ -175,7 +198,11 @@ impl RunsV1 {
     /// Authorises (`Some`, after the user confirmed exactly what it passes)
     /// or revokes (`None`) the default every run this user starts here
     /// passes. It applies from the next turn.
-    pub(crate) fn set_execution_default(&self, profile: Option<ExecutionProfileV1>, confirmed: bool) -> AppResult<Option<ExecutionDefaultV1>> {
+    pub(crate) fn set_execution_default(
+        &self,
+        profile: Option<ExecutionProfileV1>,
+        confirmed: bool,
+    ) -> AppResult<Option<ExecutionDefaultV1>> {
         let default = match profile {
             Some(profile) => {
                 profile.validate()?;
@@ -184,7 +211,10 @@ impl RunsV1 {
                         "An execution profile is used only after you confirm what it lets the Agents do.".into(),
                     ));
                 }
-                Some(ExecutionDefaultV1 { profile, authorized_at: now() })
+                Some(ExecutionDefaultV1 {
+                    profile,
+                    authorized_at: now(),
+                })
             }
             None => None,
         };
@@ -198,9 +228,19 @@ impl RunsV1 {
 
     /// The profile a turn of `provider` in `workspace` passes: the default,
     /// with network for Codex where this user allowed it for that folder.
-    pub(crate) fn profile_for(&self, provider: ProviderV1, workspace: &Path) -> Option<ExecutionProfileV1> {
+    pub(crate) fn profile_for(
+        &self,
+        provider: ProviderV1,
+        workspace: &Path,
+    ) -> Option<ExecutionProfileV1> {
+        if provider == ProviderV1::Dsh {
+            return None;
+        }
         let mut profile = self.execution_default.lock().as_ref()?.profile.clone();
-        if provider == ProviderV1::Codex && profile.codex.sandbox.is_some() && self.codex_network_grant(workspace).is_some() {
+        if provider == ProviderV1::Codex
+            && profile.codex.sandbox.is_some()
+            && self.codex_network_grant(workspace).is_some()
+        {
             profile.codex.network_access = true;
         }
         Some(profile)
@@ -224,14 +264,24 @@ impl RunsV1 {
     /// Lets Codex runs in `folder` (or inside it) reach the network from
     /// inside their sandbox, after the user confirmed that this is all
     /// outbound traffic; or (`allow` false) withdraws it. From the next turn.
-    pub(crate) fn set_codex_network_folder(&self, folder: &str, allow: bool, confirmed: bool) -> AppResult<()> {
+    pub(crate) fn set_codex_network_folder(
+        &self,
+        folder: &str,
+        allow: bool,
+        confirmed: bool,
+    ) -> AppResult<()> {
         let path = Path::new(folder);
         let canonical = if allow {
             let canonical = path
                 .canonicalize()
                 .map_err(|_| AppError::InvalidInput("That folder is unavailable.".into()))?;
-            if !canonical.is_dir() || canonical.parent().is_none() || dirs::home_dir().is_some_and(|home| home == canonical) {
-                return Err(AppError::InvalidInput("Choose a project folder, not the root or your home folder.".into()));
+            if !canonical.is_dir()
+                || canonical.parent().is_none()
+                || dirs::home_dir().is_some_and(|home| home == canonical)
+            {
+                return Err(AppError::InvalidInput(
+                    "Choose a project folder, not the root or your home folder.".into(),
+                ));
             }
             if !confirmed {
                 return Err(AppError::InvalidInput(
@@ -260,7 +310,10 @@ impl RunsV1 {
         self.notification_settings.lock().clone()
     }
 
-    pub(crate) fn set_notification_settings(&self, settings: notify::NotificationSettingsV1) -> AppResult<()> {
+    pub(crate) fn set_notification_settings(
+        &self,
+        settings: notify::NotificationSettingsV1,
+    ) -> AppResult<()> {
         settings.validate()?;
         if let Some(paths) = self.paths.as_ref() {
             storage::save_notification_settings(paths, &serde_json::to_string(&settings)?)?;
@@ -277,13 +330,22 @@ impl RunsV1 {
         let settings = self.notification_settings();
         std::thread::spawn(move || {
             for problem in notify::send(&settings, &items) {
-                crate::logging::write_error_line(&format!("[pastey runs] event=notify problem={problem}"));
+                crate::logging::write_error_line(&format!(
+                    "[pastey runs] event=notify problem={problem}"
+                ));
             }
         });
     }
 
     pub(crate) fn track_session(&self, id: &str, workspace: PathBuf, provider: ProviderV1) {
-        self.local.lock().insert(id.to_owned(), LocalRunV1 { provider, workspace, conversation: None });
+        self.local.lock().insert(
+            id.to_owned(),
+            LocalRunV1 {
+                provider,
+                workspace,
+                conversation: None,
+            },
+        );
     }
 
     /// The local runs still going: task, folder name and Agent. For the
@@ -292,7 +354,13 @@ impl RunsV1 {
         self.local
             .lock()
             .iter()
-            .map(|(task_id, run)| (task_id.clone(), folder_name(&run.workspace), run.provider.name().to_owned()))
+            .map(|(task_id, run)| {
+                (
+                    task_id.clone(),
+                    folder_name(&run.workspace),
+                    run.provider.name().to_owned(),
+                )
+            })
             .collect()
     }
 
@@ -327,12 +395,13 @@ impl RunsV1 {
     /// in `place` there: it waits to be seen like a local one. The desk
     /// shows these runs itself and tells nothing more.
     fn remote_ended(&self, ended: &TurnEndedV1, place: String, agent_id: &str, host_ref: String) {
-        let Some((kind, _)) = end_kind(ended) else { return };
-        let agent = if agent_id.contains("claude") { ProviderV1::ClaudeCode } else { ProviderV1::Codex };
+        let Some((kind, _)) = end_kind(ended) else {
+            return;
+        };
         self.wait_to_be_seen(EndedRunV1 {
             task_id: ended.task_id.clone(),
             place,
-            agent: agent.name().to_owned(),
+            agent: family_name(agent_id).to_owned(),
             kind,
             ended_at: now(),
             leftover_commands: 0,
@@ -355,11 +424,25 @@ impl RunsV1 {
         };
         let place = folder_name(&run.workspace);
         let agent = Some(run.provider.name().to_owned());
-        let Some((kind, text)) = end_kind(ended) else { return Vec::new() };
-        let link = Some(notify::item_link(host_ref, &format!("{kind}:{}", ended.task_id)));
-        let mut items =
-            vec![notify::NeedsYouV1 { place: place.clone(), kind, agent: agent.clone(), text: text.to_owned(), link: link.clone() }];
-        let (open, labels) = ended.activity.as_ref().map(|activity| activity.unfinished_commands()).unwrap_or_default();
+        let Some((kind, text)) = end_kind(ended) else {
+            return Vec::new();
+        };
+        let link = Some(notify::item_link(
+            host_ref,
+            &format!("{kind}:{}", ended.task_id),
+        ));
+        let mut items = vec![notify::NeedsYouV1 {
+            place: place.clone(),
+            kind,
+            agent: agent.clone(),
+            text: text.to_owned(),
+            link: link.clone(),
+        }];
+        let (open, labels) = ended
+            .activity
+            .as_ref()
+            .map(|activity| activity.unfinished_commands())
+            .unwrap_or_default();
         self.wait_to_be_seen(EndedRunV1 {
             task_id: ended.task_id.clone(),
             place: place.clone(),
@@ -370,7 +453,11 @@ impl RunsV1 {
             host_ref: None,
         });
         if open > 0 {
-            let named = if labels.is_empty() { String::new() } else { format!(": {}", labels.join(", ")) };
+            let named = if labels.is_empty() {
+                String::new()
+            } else {
+                format!(": {}", labels.join(", "))
+            };
             items.push(notify::NeedsYouV1 {
                 place,
                 kind: "leftover",
@@ -400,13 +487,22 @@ pub(crate) fn start_local_turn(
         .map_err(|_| AppError::InvalidInput("Native Agent workspace is unavailable.".into()))?;
     // Only the grant of exactly this conversation: none when the view named
     // no conversation.
-    let key = conversation_id.map(crate::sources::conversation_key).transpose()?;
-    let place = crate::sources::ConversationPlaceV1::Local { folder: workspace.to_string_lossy().into_owned() };
+    let key = conversation_id
+        .map(crate::sources::conversation_key)
+        .transpose()?;
+    let place = crate::sources::ConversationPlaceV1::Local {
+        folder: workspace.to_string_lossy().into_owned(),
+    };
     let prepared = match &key {
-        Some(key) => runtime.sources.prepare_turn(runtime, key, provider.id(), &place, new)?,
+        Some(key) => runtime
+            .sources
+            .prepare_turn(runtime, key, provider.id(), &place, new)?,
         None => None,
     };
-    let task = match prepared.as_ref().and_then(|prepared| prepared.note.as_deref()) {
+    let task = match prepared
+        .as_ref()
+        .and_then(|prepared| prepared.note.as_deref())
+    {
         Some(note) => format!("{note}{task}"),
         None => task.to_owned(),
     };
@@ -414,8 +510,18 @@ pub(crate) fn start_local_turn(
     let tools = prepared.as_ref().map(|prepared| &prepared.tools);
     let mut natives = runtime.native_agents.lock();
     let started = match provider {
-        ProviderV1::Codex => natives.start_codex_turn(&workspace, &task, new, options, execution.as_ref(), tools),
-        ProviderV1::ClaudeCode => natives.start_claude_code_turn(&workspace, &task, new, options, execution.as_ref(), tools),
+        ProviderV1::Dsh => natives.start_dsh_turn(&workspace, &task, new, options, tools, None),
+        ProviderV1::Codex => {
+            natives.start_codex_turn(&workspace, &task, new, options, execution.as_ref(), tools)
+        }
+        ProviderV1::ClaudeCode => natives.start_claude_code_turn(
+            &workspace,
+            &task,
+            new,
+            options,
+            execution.as_ref(),
+            tools,
+        ),
     };
     match (&started, &prepared) {
         (Ok(status), Some(prepared)) => runtime.sources.started(prepared, &status.task_id),
@@ -423,7 +529,14 @@ pub(crate) fn start_local_turn(
         _ => {}
     }
     if let Ok(status) = &started {
-        runtime.runs.local.lock().insert(status.task_id.clone(), LocalRunV1 { provider, workspace, conversation: key });
+        runtime.runs.local.lock().insert(
+            status.task_id.clone(),
+            LocalRunV1 {
+                provider,
+                workspace,
+                conversation: key,
+            },
+        );
     }
     started
 }
@@ -444,7 +557,10 @@ pub(crate) fn start_listener(runtime: &Arc<HostRuntime>) {
         if let Some(ended) = ended {
             // A short turn may finish before its caller binds its Source token
             // and registers the run. Both starts hold this lock until then.
-            let session = runtime.native_agents.lock().local_task_native_session(&ended.task_id);
+            let session = runtime
+                .native_agents
+                .lock()
+                .local_task_native_session(&ended.task_id);
             runtime.sources.task_ended(&ended.task_id);
             // The session a turn of a continuing conversation ran in is that
             // continuation's (lineage).
@@ -456,8 +572,15 @@ pub(crate) fn start_listener(runtime: &Arc<HostRuntime>) {
             }
             let remote = runtime.native_agents.lock().remote_task(&ended.task_id);
             match remote {
-                Some((_, host_ref, status)) if !runtime.runs.local.lock().contains_key(&ended.task_id) => {
-                    runtime.runs.remote_ended(&ended, status.workspace_name, &status.agent_id, host_ref);
+                Some((_, host_ref, status))
+                    if !runtime.runs.local.lock().contains_key(&ended.task_id) =>
+                {
+                    runtime.runs.remote_ended(
+                        &ended,
+                        status.workspace_name,
+                        &status.agent_id,
+                        host_ref,
+                    );
                 }
                 _ => {
                     let items = runtime.runs.ended(&ended, runtime.local_host_ref.as_str());
@@ -479,9 +602,16 @@ pub(crate) fn start_listener(runtime: &Arc<HostRuntime>) {
                 .into_iter()
                 .filter_map(|(task_id, run)| {
                     let status = natives.task_status(&task_id).ok()?;
-                    if status.state != crate::native_agent::NativeAgentTaskStateV1::Running ||
-                       status.code.as_deref() != Some(crate::native_agent::AWAITING_NATIVE_DECISION_CODE) { return None; }
-                    let pending = status.native_decisions.iter().any(|d| d.state == crate::native_agent::NativeDecisionStateV1::Pending);
+                    if status.state != crate::native_agent::NativeAgentTaskStateV1::Running
+                        || status.code.as_deref()
+                            != Some(crate::native_agent::AWAITING_NATIVE_DECISION_CODE)
+                    {
+                        return None;
+                    }
+                    let pending = status
+                        .native_decisions
+                        .iter()
+                        .any(|d| d.state == crate::native_agent::NativeDecisionStateV1::Pending);
                     Some((task_id, run, if pending { "approval" } else { "waiting" }))
                 })
                 .collect()
@@ -495,8 +625,16 @@ pub(crate) fn start_listener(runtime: &Arc<HostRuntime>) {
                 place: folder_name(&run.workspace),
                 kind,
                 agent: Some(run.provider.name().to_owned()),
-                text: if kind == "approval" { "Review the request in Maris." } else { "Check the prompt in the Agent’s own client." }.into(),
-                link: Some(notify::item_link(runtime.local_host_ref.as_str(), &format!("{kind}:{task_id}"))),
+                text: if kind == "approval" {
+                    "Review the request in Maris."
+                } else {
+                    "Check the prompt in the Agent’s own client."
+                }
+                .into(),
+                link: Some(notify::item_link(
+                    runtime.local_host_ref.as_str(),
+                    &format!("{kind}:{task_id}"),
+                )),
             })
             .collect();
         drop(told);

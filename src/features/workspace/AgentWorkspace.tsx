@@ -6,6 +6,7 @@ import type { BridgePeerSession } from "../../lib/bridgePeers";
 import { getDeviceIdentity, getDeviceProfile, listPlaces, openRemoteFolder, presentDeviceIdentity, rememberPlace, type NativeAgentCapability, type NativeSessionProvider, type SharedWorkspace } from "../../lib/tauri";
 import type { RoomInfo } from "../../lib/types";
 import {
+  DSH_AGENT_ID,
   CLAUDE_CODE_AGENT_ID,
   CODEX_AGENT_ID,
   LOCAL_CONVERSATION_AGENTS,
@@ -289,7 +290,7 @@ export function AgentWorkspace({ room, agent, peers, members, onOpenDevice, onOp
   const main = shownView?.kind === "session"
     ? <SessionConversation key={`${target}:${openKey}`} roomId={room.id} agent={agent} peers={peers} members={members} target={target} session={shownView.session} folder={choice?.kind === "local" ? choice.path : ""} share={targetHostRef ? share : undefined} onBack={back} onContinueWith={(source, original) => setContinuing({ source, original })} />
     : choice || shownView?.kind === "current"
-      ? <NewConversation key={`${target}:${placeKey(choice)}:${shownView?.kind === "current"}`} nativeDefault={list.defaults[nativeSessionProvider(viewAgent)] ?? null} sessionConfig={currentSessionConfig} roomId={room.id} agent={agent} agentId={viewAgent} onChooseAgent={!agentChoosable || shownView?.kind === "current" ? undefined : chooseLocalAgent} peers={peers} members={members} target={target} choice={choice} shares={shares} availability={availability} onRecheck={() => void (remote ? remoteCapabilities.refresh() : agent.refreshCapabilities())} current={shownView?.kind === "current"} onNewDraft={() => setView({ kind: "new" })} onBack={back} localFolders={localFolders} />
+      ? <NewConversation key={`${target}:${viewAgent}:${placeKey(choice)}:${shownView?.kind === "current"}`} nativeDefault={list.defaults[nativeSessionProvider(viewAgent)] ?? null} sessionConfig={currentSessionConfig} roomId={room.id} agent={agent} agentId={viewAgent} onChooseAgent={!agentChoosable || shownView?.kind === "current" ? undefined : chooseLocalAgent} peers={peers} members={members} target={target} choice={choice} shares={shares} availability={availability} onRecheck={() => void (remote ? remoteCapabilities.refresh() : agent.refreshCapabilities())} current={shownView?.kind === "current"} onNewDraft={() => setView({ kind: "new" })} onBack={back} localFolders={localFolders} />
       : <div className="conversation conversation-empty"><EmptyState title={targetHostRef ? `Nothing to work in on ${targetName} yet` : "Choose a folder"}>{targetHostRef
         ? peerShareGuidance(targetName, shares.knowledge, "run") ?? `Choose a workspace ${targetName} shares, or a folder by path.`
         : "Add a folder on this device to see its sessions and start conversations there."}</EmptyState></div>;
@@ -506,7 +507,7 @@ function RemoteAccessSummary({ room, hostRef, name, connected, paired, sharing, 
 
 /** The session provider a conversation Agent's sessions are listed under. */
 function nativeSessionProvider(agentId: ConversationAgentId): NativeSessionProvider {
-  return agentId === CLAUDE_CODE_AGENT_ID ? "claude_code" : "codex";
+  return agentId === DSH_AGENT_ID ? "dsh" : agentId === CLAUDE_CODE_AGENT_ID ? "claude_code" : "codex";
 }
 
 function localAvailability(codex: NativeAgentCapability | undefined): NativeAgentTargetAvailability {

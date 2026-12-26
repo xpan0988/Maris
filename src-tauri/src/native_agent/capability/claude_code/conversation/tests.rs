@@ -276,7 +276,10 @@ fn wait_terminal(service: &NativeAgentServiceV1, task_id: &str) -> NativeAgentTa
 }
 
 fn wait_until(done: impl FnMut() -> bool, what: &str) {
-    assert!(crate::test_wait::until(done), "timed out waiting until {what}");
+    assert!(
+        crate::test_wait::until(done),
+        "timed out waiting until {what}"
+    );
 }
 
 /// A finished run lets go of its folder only once its observer is done.
@@ -401,8 +404,15 @@ fn a_long_turns_activity_shows_while_it_runs_and_reaches_the_listener_without_an
     assert_eq!(activity.current_step(), Some("Switch to cursors"));
     assert_eq!((activity.commands, activity.failed_commands), (1, 1));
     assert_eq!(activity.files, vec!["src/OrdersTable.js"]);
-    let recent: Vec<_> = activity.recent.iter().map(|action| action.label.as_str()).collect();
-    assert_eq!(recent, vec!["npm test", "Edit OrdersTable.js", "Write new.js"]);
+    let recent: Vec<_> = activity
+        .recent
+        .iter()
+        .map(|action| action.label.as_str())
+        .collect();
+    assert_eq!(
+        recent,
+        vec!["npm test", "Edit OrdersTable.js", "Write new.js"]
+    );
     fs::write(fixture.root.join("finish"), "").unwrap();
     let ended = receiver
         .recv_timeout(std::time::Duration::from_secs(30))
@@ -421,7 +431,8 @@ fn a_long_turns_activity_shows_while_it_runs_and_reaches_the_listener_without_an
 fn a_runs_execution_profile_reaches_claude_code_as_native_settings() {
     let fixture = FixtureV1::new("complete");
     let (mut service, _) = fixture.service();
-    let profile = crate::native_agent::execution_profile::ExecutionProfileV1::unattended_engineering();
+    let profile =
+        crate::native_agent::execution_profile::ExecutionProfileV1::unattended_engineering();
     let profiled_run = service
         .start_claude_code_turn(
             &fixture.workspace,
@@ -432,7 +443,10 @@ fn a_runs_execution_profile_reaches_claude_code_as_native_settings() {
             None,
         )
         .unwrap();
-    assert_eq!(wait_terminal(&service, &profiled_run.task_id).state, NativeAgentTaskStateV1::Completed);
+    assert_eq!(
+        wait_terminal(&service, &profiled_run.task_id).state,
+        NativeAgentTaskStateV1::Completed
+    );
     wait_released(&service, &fixture.workspace);
     let ordinary = service
         .start_claude_code_conversation_task(
@@ -445,10 +459,22 @@ fn a_runs_execution_profile_reaches_claude_code_as_native_settings() {
     wait_terminal(&service, &ordinary.task_id);
     let runs = fixture.runs();
     assert_eq!(runs.len(), 2, "{runs:?}");
-    assert!(runs[0].contains("--permission-mode acceptEdits"), "{}", runs[0]);
+    assert!(
+        runs[0].contains("--permission-mode acceptEdits"),
+        "{}",
+        runs[0]
+    );
     assert!(!runs[0].contains("crossSessionInbound"), "{}", runs[0]);
-    assert!(runs[0].contains(r#""deny":["Bash(git push)","Bash(git push *)""#), "{}", runs[0]);
-    assert!(runs[0].contains(r#""allowUnsandboxedCommands":false"#), "{}", runs[0]);
+    assert!(
+        runs[0].contains(r#""deny":["Bash(git push)","Bash(git push *)""#),
+        "{}",
+        runs[0]
+    );
+    assert!(
+        runs[0].contains(r#""allowUnsandboxedCommands":false"#),
+        "{}",
+        runs[0]
+    );
     assert!(!runs[0].contains("bypassPermissions"), "{}", runs[0]);
     assert!(!runs[1].contains("--permission-mode"), "{}", runs[1]);
     assert!(!runs[1].contains("--settings"), "{}", runs[1]);
@@ -857,7 +883,10 @@ fn a_worktree_of_a_trusted_checkout_counts_as_trusted() {
     fs::write(worktree.join(".claude/settings.json"), "{}").unwrap();
     fs::write(
         worktree.join(".git"),
-        format!("gitdir: {}\n", main.join(".git/worktrees/worktree").display()),
+        format!(
+            "gitdir: {}\n",
+            main.join(".git/worktrees/worktree").display()
+        ),
     )
     .unwrap();
     let start = |fixture: &FixtureV1| {
@@ -872,7 +901,10 @@ fn a_worktree_of_a_trusted_checkout_counts_as_trusted() {
             .unwrap();
         wait_terminal(&service, &started.task_id)
     };
-    assert_eq!(start(&fixture).code.as_deref(), Some("native_agent_start_failed"));
+    assert_eq!(
+        start(&fixture).code.as_deref(),
+        Some("native_agent_start_failed")
+    );
     fixture.trust(&main.canonicalize().unwrap());
     assert_eq!(start(&fixture).state, NativeAgentTaskStateV1::Completed);
 }
@@ -1028,7 +1060,9 @@ fn bridge_peers_see_it_and_name_its_folder_only_by_a_share_reference() {
         adapter.supported_protocols(),
         &crate::native_agent::CONVERSATION_INVOKE_PROTOCOLS
     );
-    assert!(adapter.supported_protocols().contains(&crate::native_agent::SOURCES_PROTOCOL));
+    assert!(adapter
+        .supported_protocols()
+        .contains(&crate::native_agent::SOURCES_PROTOCOL));
     assert_eq!(
         adapter.peer_folder_use(),
         Some(crate::native_agent::PeerFolderUseV1::Run)
@@ -1218,11 +1252,22 @@ fn an_existing_session_with_no_options_continues_in_the_background() {
     let transcript = fixture.existing_session();
     let (mut service, _) = fixture.session_service();
     let terminal = continue_existing(&mut service, &fixture, Some("a-1"), &options(None, None));
-    assert_eq!(terminal.state, NativeAgentTaskStateV1::Completed, "{terminal:?}");
+    assert_eq!(
+        terminal.state,
+        NativeAgentTaskStateV1::Completed,
+        "{terminal:?}"
+    );
     assert!(fixture.runs().is_empty(), "no -p run");
     let invocations = fixture.invocations();
-    assert!(invocations.iter().any(|line| line.starts_with(&format!("--bg --resume {EXISTING} --"))), "{invocations:?}");
-    assert!(fs::read_to_string(&transcript).unwrap().contains("Reply for Pastey"));
+    assert!(
+        invocations
+            .iter()
+            .any(|line| line.starts_with(&format!("--bg --resume {EXISTING} --"))),
+        "{invocations:?}"
+    );
+    assert!(fs::read_to_string(&transcript)
+        .unwrap()
+        .contains("Reply for Pastey"));
 }
 
 #[test]
@@ -2031,7 +2076,10 @@ fn a_compaction_of_the_sessions_context_is_reported() {
         "session_id": "s",
         "compact_metadata": {"trigger": "auto", "pre_tokens": 160000}
     });
-    assert_eq!(claude_activity(&boundary, &mut pending), vec![NativeActivityV1::Compacted]);
+    assert_eq!(
+        claude_activity(&boundary, &mut pending),
+        vec![NativeActivityV1::Compacted]
+    );
     let init = serde_json::json!({"type": "system", "subtype": "init", "session_id": "s"});
     assert!(claude_activity(&init, &mut pending).is_empty());
 }
@@ -2056,11 +2104,16 @@ fn actions_denied_for_want_of_an_approval_are_reported_from_the_result() {
     assert_eq!(
         claude_activity(&result, &mut pending),
         vec![
-            NativeActivityV1::Denied { label: "git add work results && git commit -qm \"keepY\"".into() },
-            NativeActivityV1::Denied { label: "Write pre-commit".into() },
+            NativeActivityV1::Denied {
+                label: "git add work results && git commit -qm \"keepY\"".into()
+            },
+            NativeActivityV1::Denied {
+                label: "Write pre-commit".into()
+            },
         ]
     );
-    let clean = serde_json::json!({"type": "result", "subtype": "success", "permission_denials": []});
+    let clean =
+        serde_json::json!({"type": "result", "subtype": "success", "permission_denials": []});
     assert!(claude_activity(&clean, &mut pending).is_empty());
 }
 
@@ -2074,24 +2127,49 @@ fn a_runs_source_tools_reach_claude_code_as_its_mcp_config_with_only_them_allowe
         claude_config: PathBuf::from("/data/source-tools/abc.mcp.json"),
     };
     let first = service
-        .start_claude_code_turn(&fixture.workspace, "Do the task", true, &NativeSessionOptionsV1::default(), None, Some(&tools))
+        .start_claude_code_turn(
+            &fixture.workspace,
+            "Do the task",
+            true,
+            &NativeSessionOptionsV1::default(),
+            None,
+            Some(&tools),
+        )
         .unwrap();
     wait_terminal(&service, &first.task_id);
     wait_released(&service, &fixture.workspace);
     // A turn with no sources attached gets none.
     let plain = service
-        .start_claude_code_turn(&fixture.workspace, "Next", false, &NativeSessionOptionsV1::default(), None, None)
+        .start_claude_code_turn(
+            &fixture.workspace,
+            "Next",
+            false,
+            &NativeSessionOptionsV1::default(),
+            None,
+            None,
+        )
         .unwrap();
     wait_terminal(&service, &plain.task_id);
     wait_released(&service, &fixture.workspace);
     let runs = fixture.runs();
     assert_eq!(runs.len(), 2, "{runs:?}");
-    assert!(runs[0].contains("--mcp-config /data/source-tools/abc.mcp.json"), "{}", runs[0]);
+    assert!(
+        runs[0].contains("--mcp-config /data/source-tools/abc.mcp.json"),
+        "{}",
+        runs[0]
+    );
     assert!(
         runs[0].contains("--allowedTools mcp__maris__sources,mcp__maris__outline,mcp__maris__read,mcp__maris__search,mcp__maris__changes"),
         "{}",
         runs[0]
     );
-    assert!(!runs[0].contains("--strict-mcp-config"), "the user's own servers still load");
-    assert!(!runs[1].contains("--mcp-config") && !runs[1].contains("--allowedTools"), "{}", runs[1]);
+    assert!(
+        !runs[0].contains("--strict-mcp-config"),
+        "the user's own servers still load"
+    );
+    assert!(
+        !runs[1].contains("--mcp-config") && !runs[1].contains("--allowedTools"),
+        "{}",
+        runs[1]
+    );
 }

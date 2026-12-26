@@ -58,7 +58,10 @@ pub(crate) fn seen_peer_devices(
             display_fingerprint: display_fingerprint(&device.fingerprint),
             bridge_id: device.binding.bridge_id.clone(),
             peer_host_ref: device.binding.peer_host_ref.as_str().into(),
-            peer_name: peer_name(&device.binding.bridge_id, Some(device.binding.peer_host_ref.as_str())),
+            peer_name: peer_name(
+                &device.binding.bridge_id,
+                Some(device.binding.peer_host_ref.as_str()),
+            ),
             trusted: trusted
                 .iter()
                 .any(|known| known.fingerprint == device.fingerprint && known.revoked_at.is_none()),

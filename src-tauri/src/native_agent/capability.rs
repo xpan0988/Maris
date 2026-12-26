@@ -23,12 +23,13 @@ use super::{
 use crate::error::{AppError, AppResult};
 
 // Registered only in product builds; its tests are Unix-only.
+pub(crate) mod activity;
 #[cfg_attr(all(test, not(unix)), allow(dead_code))]
 pub(super) mod claude_code;
 pub(super) mod codex;
+pub(super) mod dsh;
 #[cfg(test)]
 pub(super) mod fake_longjob;
-pub(crate) mod activity;
 
 /// Bound for one invocation input or terminal output. It keeps either well
 /// inside one Room Control event.
@@ -231,7 +232,9 @@ pub(crate) trait NativeInvocationProgressV1: Send + Sync {
     /// request (for example an approval) that Pastey does not answer.
     fn awaiting_native_decision(&self, waiting: bool);
     #[cfg(target_os = "macos")]
-    fn claude_prompts(&self) -> bool { false }
+    fn claude_prompts(&self) -> bool {
+        false
+    }
     /// A native request its requesting user may decide was raised or
     /// changed. Never an answer: only the user's explicit decision is.
     fn native_decision_updated(&self, review: NativeDecisionReviewV1);
@@ -264,7 +267,10 @@ pub(crate) trait NativeInvocationRunV1: Send {
     /// outcome if the exact turn's own terminal report arrives meanwhile,
     /// or `None` once observation is lost. Resolution is an observed native
     /// fact, never a deadline. By default: waits until observation is lost.
-    fn resolve_after_unknown(&mut self, _progress: &dyn NativeInvocationProgressV1) -> Option<NativeInvocationOutcomeV1> {
+    fn resolve_after_unknown(
+        &mut self,
+        _progress: &dyn NativeInvocationProgressV1,
+    ) -> Option<NativeInvocationOutcomeV1> {
         self.wait_until_observation_lost();
         None
     }
@@ -492,12 +498,26 @@ impl NativeSessionRefV1 {
     /// could name.
     pub(crate) fn named(provider: &str, session_id: &str) -> Option<Self> {
         let provider = match provider {
-            crate::native_agent::sessions::PROVIDER_CODEX => crate::native_agent::sessions::PROVIDER_CODEX,
-            crate::native_agent::sessions::PROVIDER_CLAUDE_CODE => crate::native_agent::sessions::PROVIDER_CLAUDE_CODE,
+            crate::native_agent::sessions::PROVIDER_DSH => {
+                crate::native_agent::sessions::PROVIDER_DSH
+            }
+            crate::native_agent::sessions::PROVIDER_CODEX => {
+                crate::native_agent::sessions::PROVIDER_CODEX
+            }
+            crate::native_agent::sessions::PROVIDER_CLAUDE_CODE => {
+                crate::native_agent::sessions::PROVIDER_CLAUDE_CODE
+            }
             _ => return None,
         };
-        (!session_id.is_empty() && session_id.len() <= 64 && session_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
-            .then(|| Self { provider, session_id: session_id.to_owned() })
+        (!session_id.is_empty()
+            && session_id.len() <= 64
+            && session_id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        .then(|| Self {
+            provider,
+            session_id: session_id.to_owned(),
+        })
     }
 
     /// The id under `field` of a continuation, when it is one an id can be.

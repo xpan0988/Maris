@@ -424,12 +424,20 @@ fn a_session_waiting_on_its_own_client_is_shown_waiting_and_can_be_stopped() {
 fn an_unrecognized_session_status_is_not_an_approval() {
     let fixture = FixtureV1::new("unfamiliar");
     let (mut service, _) = fixture.service();
-    let started = service.start_claude_session_task(
-        &fixture.workspace, SESSION, PROMPT, None,
-        &crate::native_agent::NativeSessionOptionsV1::default(),
-    ).unwrap();
+    let started = service
+        .start_claude_session_task(
+            &fixture.workspace,
+            SESSION,
+            PROMPT,
+            None,
+            &crate::native_agent::NativeSessionOptionsV1::default(),
+        )
+        .unwrap();
     let terminal = wait_terminal(&service, &started.task_id);
-    assert_eq!(terminal.code.as_deref(), Some("native_agent_outcome_unknown"));
+    assert_eq!(
+        terminal.code.as_deref(),
+        Some("native_agent_outcome_unknown")
+    );
     assert!(terminal.native_decisions.is_empty());
     assert_eq!(fixture.launches(), 1);
 }
@@ -517,7 +525,10 @@ fn a_background_continuation_refuses_a_session_that_changed_since_it_was_seen() 
     assert_eq!(terminal.code.as_deref(), Some("native_agent_start_failed"));
     assert_eq!(fixture.launches(), 0);
     // Its end shows before its observer lets go of the session.
-    wait_until(|| service.task_let_go(&started.task_id), "the refused run let go");
+    wait_until(
+        || service.task_let_go(&started.task_id),
+        "the refused run let go",
+    );
     let started = service
         .start_claude_session_task(
             &fixture.workspace,
@@ -812,7 +823,10 @@ fn installed_claude_code_continues_an_unheld_session_and_refuses_a_held_one() {
 }
 
 fn wait_until(done: impl FnMut() -> bool, what: &str) {
-    assert!(crate::test_wait::until(done), "timed out waiting until {what}");
+    assert!(
+        crate::test_wait::until(done),
+        "timed out waiting until {what}"
+    );
 }
 
 #[test]

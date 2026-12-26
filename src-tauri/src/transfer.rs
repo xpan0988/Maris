@@ -37,9 +37,10 @@ use crate::{
     host_runtime::{ActiveRoomServer, HostRuntime as AppState},
     link_benchmark, logging,
     models::{
-        BridgePeerLiveness, ChunkAckResponse, ChunkUploadRequest, FileTransferFinishRequest, FileTransferProgressEvent,
-        FileTransferStartRequest, JoinRoomRequest, JoinRoomResponse, PayloadType,
-        PipelineHandoffMetadata, RoomItemStatus, RoomItemUpload, RoomStatus, TransferErrorResponse,
+        BridgePeerLiveness, ChunkAckResponse, ChunkUploadRequest, FileTransferFinishRequest,
+        FileTransferProgressEvent, FileTransferStartRequest, JoinRoomRequest, JoinRoomResponse,
+        PayloadType, PipelineHandoffMetadata, RoomItemStatus, RoomItemUpload, RoomStatus,
+        TransferErrorResponse,
     },
     storage,
     transfer_tuning::{self, TransferTuning},
@@ -80,8 +81,16 @@ pub(crate) fn purge_resumable_partials(state: &AppState, room_id: &str) {
 }
 
 /// The partials one device of a Bridge sent, by its device key.
-pub(crate) fn purge_peer_resumable_partials(state: &AppState, room_id: &str, device_key: &[u8; 32]) {
-    resume::purge_room_peer(state, room_id, &format!("device:{}", hex::encode(device_key)));
+pub(crate) fn purge_peer_resumable_partials(
+    state: &AppState,
+    room_id: &str,
+    device_key: &[u8; 32],
+) {
+    resume::purge_room_peer(
+        state,
+        room_id,
+        &format!("device:{}", hex::encode(device_key)),
+    );
 }
 
 /// Tests: how many partial files this Host keeps for a resend.
@@ -3050,11 +3059,23 @@ pub async fn cancel_peer_transfers(
     message: &str,
     receiver_reason: Option<&str>,
 ) -> AppResult<()> {
-    cancel_transfers_of(state, room_id, Some(peer_host_ref), message, false, receiver_reason).await
+    cancel_transfers_of(
+        state,
+        room_id,
+        Some(peer_host_ref),
+        message,
+        false,
+        receiver_reason,
+    )
+    .await
 }
 
 /// The transfers of `room_id` (of `peer_host_ref` only, when given).
-pub(crate) fn transfers_of(state: &Arc<AppState>, room_id: &str, peer_host_ref: Option<&str>) -> Vec<String> {
+pub(crate) fn transfers_of(
+    state: &Arc<AppState>,
+    room_id: &str,
+    peer_host_ref: Option<&str>,
+) -> Vec<String> {
     state
         .active_file_transfers
         .lock()
@@ -3240,12 +3261,23 @@ async fn join_handler(
     )
     .await
     .map_err(|_| StatusCode::FORBIDDEN)?;
-    let tunnel_carrier = tunnel_endpoint.as_ref().map(|tunnel| tunnel.carrier.clone());
-    let mut tunnel_back = tunnel_endpoint.as_ref().map(|tunnel| tunnel.endpoint.clone());
+    let tunnel_carrier = tunnel_endpoint
+        .as_ref()
+        .map(|tunnel| tunnel.carrier.clone());
+    let mut tunnel_back = tunnel_endpoint
+        .as_ref()
+        .map(|tunnel| tunnel.endpoint.clone());
     // A device still pairing through an internet pairing window may only
     // complete that pairing.
-    let tunnel_pairing = tunnel_endpoint.as_ref().and_then(|tunnel| tunnel.pairing.clone());
-    if tunnel_pairing.is_some() && !matches!(request.auth, Some(crate::bridge_auth::JoinAuth::Pair { .. })) {
+    let tunnel_pairing = tunnel_endpoint
+        .as_ref()
+        .and_then(|tunnel| tunnel.pairing.clone());
+    if tunnel_pairing.is_some()
+        && !matches!(
+            request.auth,
+            Some(crate::bridge_auth::JoinAuth::Pair { .. })
+        )
+    {
         return Err(StatusCode::FORBIDDEN);
     }
     // How the joining peer's session is recorded: as a pairing window says,
@@ -3277,12 +3309,19 @@ async fn join_handler(
             let mode = storage::pending_pairing_mode(&ctx.state.paths, &room_id)
                 .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
                 .ok_or(StatusCode::FORBIDDEN)?;
-            if mode == storage::PinModeV1::Add && !cfg!(test) && !crate::bridge_auth::adding_bridge_devices() {
+            if mode == storage::PinModeV1::Add
+                && !cfg!(test)
+                && !crate::bridge_auth::adding_bridge_devices()
+            {
                 return Err(StatusCode::FORBIDDEN);
             }
             if mode == storage::PinModeV1::Add {
-                storage::check_bridge_peer_capacity(&ctx.state.paths, &room_id, request_host_ref.as_str())
-                    .map_err(|_| StatusCode::CONFLICT)?;
+                storage::check_bridge_peer_capacity(
+                    &ctx.state.paths,
+                    &room_id,
+                    request_host_ref.as_str(),
+                )
+                .map_err(|_| StatusCode::CONFLICT)?;
             }
             record_mode = mode;
             // One code admits one device. Consume it before changing trust.
@@ -3308,8 +3347,13 @@ async fn join_handler(
             // carrier key carried the pairing, so that key is pinned now,
             // and the window's other askers are no longer reached.
             if let Some(card) = &tunnel_pairing {
-                storage::pin_bridge_carrier(&ctx.state.paths, &room_id, request_host_ref.as_str(), card)
-                    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+                storage::pin_bridge_carrier(
+                    &ctx.state.paths,
+                    &room_id,
+                    request_host_ref.as_str(),
+                    card,
+                )
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
                 crate::connectivity::close_internet_pairing(&ctx.state, &room_id);
                 // Fresh trust stopped the Bridge's tunnels: reach the newly
                 // pinned device through a tunnel of its own.
@@ -3329,15 +3373,15 @@ async fn join_handler(
             pairing = Some(admitted);
             None
         }
-        Some(crate::bridge_auth::JoinAuth::Reconnect { .. }) => {
-            Some(crate::bridge_auth::accept_reconnect_join(
+        Some(crate::bridge_auth::JoinAuth::Reconnect { .. }) => Some(
+            crate::bridge_auth::accept_reconnect_join(
                 &ctx.state,
                 &room_id,
                 &snapshot.transport_public_key,
                 &request,
             )
-            .map_err(|_| StatusCode::FORBIDDEN)?)
-        }
+            .map_err(|_| StatusCode::FORBIDDEN)?,
+        ),
         None => return Err(StatusCode::FORBIDDEN),
     };
     // A new session's events start a fresh replay window, unless another
@@ -3349,8 +3393,10 @@ async fn join_handler(
     let previous_session = storage::list_bridge_peer_endpoints(&ctx.state.paths, &room_id)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .into_iter()
-        .find(|peer| peer.liveness == BridgePeerLiveness::Connected
-            && peer.logical_host_ref.as_deref() == Some(request_host_ref.as_str()));
+        .find(|peer| {
+            peer.liveness == BridgePeerLiveness::Connected
+                && peer.logical_host_ref.as_deref() == Some(request_host_ref.as_str())
+        });
     if !others_connected {
         crate::room_control::clear_room_control_state(&ctx.state, &room_id);
     }
@@ -3367,8 +3413,11 @@ async fn join_handler(
         record_mode,
     )
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    if others_connected && previous_session.is_some_and(|peer| peer.peer_session_id != current.peer_session_id) {
-        ctx.state.purge_room_peer(&room_id, request_host_ref.as_str());
+    if others_connected
+        && previous_session.is_some_and(|peer| peer.peer_session_id != current.peer_session_id)
+    {
+        ctx.state
+            .purge_room_peer(&room_id, request_host_ref.as_str());
     }
 
     Ok(Json(JoinRoomResponse {
@@ -3997,7 +4046,8 @@ async fn start_file_transfer_handler(
         }
         None => (0, 0, vec![false; start.total_chunks as usize], resume_state),
     };
-    let sender = storage::authenticated_item_sender(&ctx.state.paths, &room_id, &start.sender_public_key);
+    let sender =
+        storage::authenticated_item_sender(&ctx.state.paths, &room_id, &start.sender_public_key);
     let transfer = ActiveFileTransfer {
         room_id: room_id.clone(),
         peer_host_ref: sender.as_ref().map(|sender| sender.host_ref.clone()),
@@ -8028,7 +8078,10 @@ mod join_authentication {
         .unwrap();
         assert_eq!(host.info().room_code.as_deref(), Some(CODE));
         let third = Joiner::new("third-device");
-        third.pair(&host, ADD_CODE).await.expect("C pairs with the add code");
+        third
+            .pair(&host, ADD_CODE)
+            .await
+            .expect("C pairs with the add code");
         assert_eq!(host.info().room_code.as_deref(), Some(CODE));
 
         let pins = storage::bridge_peer_pins(&host.state.paths, ROOM_ID).unwrap();
@@ -8042,19 +8095,33 @@ mod join_authentication {
         assert_eq!(pinned(&third), Some(third.identity.public_key()));
         let peers = host.connected_peers();
         assert_eq!(peers.len(), 2, "{peers:?}");
-        assert!(peers.iter().any(|peer| peer.peer_session_id == second_session
-            && peer.logical_host_ref.as_deref() == Some(second.host_ref.as_str())));
-        assert!(peers.iter().any(|peer| peer.logical_host_ref.as_deref() == Some(third.host_ref.as_str())
+        assert!(peers
+            .iter()
+            .any(|peer| peer.peer_session_id == second_session
+                && peer.logical_host_ref.as_deref() == Some(second.host_ref.as_str())));
+        assert!(peers.iter().any(|peer| peer.logical_host_ref.as_deref()
+            == Some(third.host_ref.as_str())
             && peer.transport_public_key.as_deref() == Some(third.public_key().as_str())));
         // The search folder stays saved for B, and neither device can use
         // Bridge Search while both are paired.
-        assert!(storage::get_native_agent_conversation(&host.state.paths, "conversation-1")
-            .unwrap()
-            .is_some());
+        assert!(
+            storage::get_native_agent_conversation(&host.state.paths, "conversation-1")
+                .unwrap()
+                .is_some()
+        );
         assert_eq!(bridge_authority_count(&host), 2);
-        assert!(storage::bridge_search_folder_ids(&host.state.paths, ROOM_ID).unwrap().is_empty());
+        assert!(
+            storage::bridge_search_folder_ids(&host.state.paths, ROOM_ID)
+                .unwrap()
+                .is_empty()
+        );
         for joiner in [&second, &third] {
-            assert!(bridge_auth::is_current_peer_key(&host.state.paths, ROOM_ID, &joiner.public_key()).unwrap());
+            assert!(bridge_auth::is_current_peer_key(
+                &host.state.paths,
+                ROOM_ID,
+                &joiner.public_key()
+            )
+            .unwrap());
         }
         // Naming no device is refused once the Bridge pins two.
         assert!(storage::bridge_peer_pin(&host.state.paths, ROOM_ID, None).is_err());
@@ -8066,20 +8133,34 @@ mod join_authentication {
             .find(|peer| peer.logical_host_ref.as_deref() == Some(third.host_ref.as_str()))
             .unwrap()
             .peer_session_id;
-        assert!(storage::remove_departed_bridge_peer(&host.state.paths, ROOM_ID, &third_session).unwrap());
+        assert!(
+            storage::remove_departed_bridge_peer(&host.state.paths, ROOM_ID, &third_session)
+                .unwrap()
+        );
         assert_eq!(pinned(&second), Some(second.identity.public_key()));
         assert_eq!(pinned(&third), None);
-        assert!(bridge_auth::is_current_peer_key(&host.state.paths, ROOM_ID, &second.public_key()).unwrap());
+        assert!(
+            bridge_auth::is_current_peer_key(&host.state.paths, ROOM_ID, &second.public_key())
+                .unwrap()
+        );
 
         // A replacing pairing: D becomes the only peer, as with two Hosts.
         storage::open_pairing_window(&host.state.paths, ROOM_ID, storage::now_ts() + 600).unwrap();
         let fourth = Joiner::new("fourth-device");
-        fourth.pair(&host, CODE).await.expect("D pairs with a replacing code");
+        fourth
+            .pair(&host, CODE)
+            .await
+            .expect("D pairs with a replacing code");
         let pins = storage::bridge_peer_pins(&host.state.paths, ROOM_ID).unwrap();
         assert_eq!(pins.len(), 1);
         assert_eq!(pins[0].peer_host_ref, fourth.host_ref);
         assert_eq!(bridge_authority_count(&host), 0, "replacing is fresh trust");
-        assert!(!bridge_auth::is_current_peer_key(&host.state.paths, ROOM_ID, &second.public_key()).unwrap());
+        assert!(!bridge_auth::is_current_peer_key(
+            &host.state.paths,
+            ROOM_ID,
+            &second.public_key()
+        )
+        .unwrap());
         assert_eq!(host.connected_peers().len(), 1);
     }
 
@@ -8092,30 +8173,59 @@ mod join_authentication {
         let second = Joiner::new("second-device");
         second.pair(&host, CODE).await.expect("B pairs");
         const ADD_CODE: &str = "87654321";
-        storage::open_add_device_pairing_window(&host.state.paths, &[41u8; 32], ROOM_ID, storage::now_ts() + 600, ADD_CODE).unwrap();
+        storage::open_add_device_pairing_window(
+            &host.state.paths,
+            &[41u8; 32],
+            ROOM_ID,
+            storage::now_ts() + 600,
+            ADD_CODE,
+        )
+        .unwrap();
         let third = Joiner::new("third-device");
-        third.pair(&host, ADD_CODE).await.expect("C pairs with the add code");
+        third
+            .pair(&host, ADD_CODE)
+            .await
+            .expect("C pairs with the add code");
 
         let client = reqwest::Client::new();
         let mut sent = Vec::new();
         for joiner in [&second, &third] {
             let upload = item_upload(&joiner.secret, &host.server_public_key);
             sent.push((upload.item_id.clone(), joiner.host_ref.clone()));
-            let status = client.post(format!("{}/items", host.base_url)).json(&upload).send().await.unwrap().status();
+            let status = client
+                .post(format!("{}/items", host.base_url))
+                .json(&upload)
+                .send()
+                .await
+                .unwrap()
+                .status();
             assert_eq!(status, StatusCode::OK);
         }
         let key = start_small_transfer(&host, &second, "from-second").await;
         for (index, body) in [(0, b"AAAA"), (1, b"BBBB"), (2, b"CCCC")] {
-            assert_eq!(post_chunk(&host, "from-second", index, index, body, &key).await, StatusCode::OK);
+            assert_eq!(
+                post_chunk(&host, "from-second", index, index, body, &key).await,
+                StatusCode::OK
+            );
         }
         let digest = blake3::hash(b"AAAABBBBCCCC").to_hex().to_string();
-        assert_eq!(signed_finish(&host, &second, "from-second", &digest).await, StatusCode::OK);
+        assert_eq!(
+            signed_finish(&host, &second, "from-second", &digest).await,
+            StatusCode::OK
+        );
         sent.push(("item-from-second".into(), second.host_ref.clone()));
 
         let items = storage::list_room_items(&host.state.paths, ROOM_ID).unwrap();
         for (item_id, host_ref) in sent {
-            let item = items.iter().find(|item| item.id == item_id).expect("received");
-            assert_eq!(item.sender.as_ref().map(|sender| sender.host_ref.as_str()), Some(host_ref.as_str()), "{item_id}");
+            let item = items
+                .iter()
+                .find(|item| item.id == item_id)
+                .expect("received");
+            assert_eq!(
+                item.sender.as_ref().map(|sender| sender.host_ref.as_str()),
+                Some(host_ref.as_str()),
+                "{item_id}"
+            );
         }
     }
 
@@ -9185,33 +9295,99 @@ mod join_authentication {
     async fn a_remembered_device_joins_an_existing_bridge_by_signed_invitation() {
         let host = HostFixture::new("known-add").await;
         let first = Joiner::new("first-device");
-        first.pair(&host, CODE).await.expect("the first device pairs by code");
+        first
+            .pair(&host, CODE)
+            .await
+            .expect("the first device pairs by code");
         let invited = Joiner::new("invited-device");
         let invited_ref = crate::host_identity::HostRef::parse(invited.host_ref.clone()).unwrap();
         // As `add_known_device` does, under the pairing lock.
-        crate::commands::establish_fresh_peer_trust(&host.state, ROOM_ID, &invited.host_ref, &invited.identity.public_key(), storage::PinModeV1::Add).unwrap();
-        storage::pin_bridge_peer_as(&host.state.paths, ROOM_ID, &invited.host_ref, &invited.identity.public_key(), storage::PinModeV1::Add).unwrap();
-        assert_eq!(storage::bridge_peer_pins(&host.state.paths, ROOM_ID).unwrap().len(), 2, "the first device stays pinned");
-        let host_identity = crate::device_identity::load_or_create(&host.state.paths, &[41u8; 32]).unwrap();
-        let (proof, _) = bridge_auth::sign_known_connect_to(&host_identity, "add-1", &host.state.local_host_ref, &invited.host_ref, Some(ROOM_ID));
+        crate::commands::establish_fresh_peer_trust(
+            &host.state,
+            ROOM_ID,
+            &invited.host_ref,
+            &invited.identity.public_key(),
+            storage::PinModeV1::Add,
+        )
+        .unwrap();
+        storage::pin_bridge_peer_as(
+            &host.state.paths,
+            ROOM_ID,
+            &invited.host_ref,
+            &invited.identity.public_key(),
+            storage::PinModeV1::Add,
+        )
+        .unwrap();
+        assert_eq!(
+            storage::bridge_peer_pins(&host.state.paths, ROOM_ID)
+                .unwrap()
+                .len(),
+            2,
+            "the first device stays pinned"
+        );
+        let host_identity =
+            crate::device_identity::load_or_create(&host.state.paths, &[41u8; 32]).unwrap();
+        let (proof, _) = bridge_auth::sign_known_connect_to(
+            &host_identity,
+            "add-1",
+            &host.state.local_host_ref,
+            &invited.host_ref,
+            Some(ROOM_ID),
+        );
         let query = bridge_auth::known_connect_query("add-1", ROOM_ID, &invited.host_ref, &proof);
-        let offer = bridge_auth::answer_reconnect_query(&host.state, &query).expect("offered to the pinned device");
+        let offer = bridge_auth::answer_reconnect_query(&host.state, &query)
+            .expect("offered to the pinned device");
 
         // The invited device remembers the inviter and checks the invitation.
         let invitee = HostFixture::new("known-add-invitee").await;
-        storage::remember_known_device(&invitee.state.paths, &host_device_key(&host), host.state.local_host_ref.as_str(), "inviter").unwrap();
+        storage::remember_known_device(
+            &invitee.state.paths,
+            &host_device_key(&host),
+            host.state.local_host_ref.as_str(),
+            "inviter",
+        )
+        .unwrap();
         let mut aimed = proof.clone();
         aimed.target_host_ref = invitee.state.local_host_ref.as_str().into();
         // (Signed for the invited device's HostRef: verify as it would.)
-        let (for_invitee, _) = bridge_auth::sign_known_connect_to(&host_identity, "add-1", &host.state.local_host_ref, invitee.state.local_host_ref.as_str(), Some(ROOM_ID));
-        assert!(bridge_auth::verify_known_connect(&invitee.state, "add-1", "host-known-add", &for_invitee).is_some());
-        assert!(bridge_auth::verify_known_connect(&invitee.state, "add-1", "host-known-add", &aimed).is_none(), "not signed for it");
+        let (for_invitee, _) = bridge_auth::sign_known_connect_to(
+            &host_identity,
+            "add-1",
+            &host.state.local_host_ref,
+            invitee.state.local_host_ref.as_str(),
+            Some(ROOM_ID),
+        );
+        assert!(bridge_auth::verify_known_connect(
+            &invitee.state,
+            "add-1",
+            "host-known-add",
+            &for_invitee
+        )
+        .is_some());
+        assert!(
+            bridge_auth::verify_known_connect(&invitee.state, "add-1", "host-known-add", &aimed)
+                .is_none(),
+            "not signed for it"
+        );
         let mut other_bridge = for_invitee.clone();
         other_bridge.add_to = Some("another-bridge".into());
-        assert!(bridge_auth::verify_known_connect(&invitee.state, "add-1", "host-known-add", &other_bridge).is_none(), "bound to its Bridge");
+        assert!(
+            bridge_auth::verify_known_connect(
+                &invitee.state,
+                "add-1",
+                "host-known-add",
+                &other_bridge
+            )
+            .is_none(),
+            "bound to its Bridge"
+        );
         let mut plain = for_invitee.clone();
         plain.add_to = None;
-        assert!(bridge_auth::verify_known_connect(&invitee.state, "add-1", "host-known-add", &plain).is_none(), "an invitation is not a plain connect");
+        assert!(
+            bridge_auth::verify_known_connect(&invitee.state, "add-1", "host-known-add", &plain)
+                .is_none(),
+            "an invitation is not a plain connect"
+        );
 
         // It joins with its own key over the offer, as a reconnect.
         let nonce = bridge_auth::decode_nonce(&proof.nonce).unwrap();
@@ -9220,7 +9396,10 @@ mod join_authentication {
             ROOM_ID,
             nonce,
             &invited_ref,
-            storage::BridgePeerPin { peer_host_ref: host.state.local_host_ref.as_str().into(), peer_device_public_key: host_device_key(&host) },
+            storage::BridgePeerPin {
+                peer_host_ref: host.state.local_host_ref.as_str().into(),
+                peer_device_public_key: host_device_key(&host),
+            },
         );
         let offered = attempt.verify_offer(&offer).unwrap();
         let mut request = invited.request();
@@ -9229,17 +9408,43 @@ mod join_authentication {
         assert_eq!(response.status(), StatusCode::OK);
         let response: JoinRoomResponse = response.json().await.unwrap();
         attempt.verify_ack(&offered, &digest, &response).unwrap();
-        let mut connected: Vec<_> = host.connected_peers().into_iter().filter_map(|peer| peer.logical_host_ref).collect();
+        let mut connected: Vec<_> = host
+            .connected_peers()
+            .into_iter()
+            .filter_map(|peer| peer.logical_host_ref)
+            .collect();
         connected.sort();
         let mut expected = vec![first.host_ref.clone(), invited.host_ref.clone()];
         expected.sort();
         assert_eq!(connected, expected, "both devices have sessions");
         // Joined: not withdrawn. Never joined: withdrawn.
-        assert!(!storage::withdraw_unjoined_bridge_peer_pin(&host.state.paths, ROOM_ID, &invited.host_ref).unwrap());
+        assert!(!storage::withdraw_unjoined_bridge_peer_pin(
+            &host.state.paths,
+            ROOM_ID,
+            &invited.host_ref
+        )
+        .unwrap());
         let absent = Joiner::new("absent-device");
-        storage::pin_bridge_peer_as(&host.state.paths, ROOM_ID, &absent.host_ref, &absent.identity.public_key(), storage::PinModeV1::Add).unwrap();
-        assert!(storage::withdraw_unjoined_bridge_peer_pin(&host.state.paths, ROOM_ID, &absent.host_ref).unwrap());
-        assert_eq!(storage::bridge_peer_pins(&host.state.paths, ROOM_ID).unwrap().len(), 2);
+        storage::pin_bridge_peer_as(
+            &host.state.paths,
+            ROOM_ID,
+            &absent.host_ref,
+            &absent.identity.public_key(),
+            storage::PinModeV1::Add,
+        )
+        .unwrap();
+        assert!(storage::withdraw_unjoined_bridge_peer_pin(
+            &host.state.paths,
+            ROOM_ID,
+            &absent.host_ref
+        )
+        .unwrap());
+        assert_eq!(
+            storage::bridge_peer_pins(&host.state.paths, ROOM_ID)
+                .unwrap()
+                .len(),
+            2
+        );
     }
 
     /// When one of several devices leaves a Bridge, only its transfers end:
@@ -9275,19 +9480,35 @@ mod join_authentication {
             transfers.insert("to-c".into(), transfer(Some("host:c")));
             transfers.insert("unknown".into(), transfer(None));
         }
-        let to_b = host.state.active_file_transfers.lock()["to-b"].cancel_token.clone();
-        let to_c = host.state.active_file_transfers.lock()["to-c"].cancel_token.clone();
+        let to_b = host.state.active_file_transfers.lock()["to-b"]
+            .cancel_token
+            .clone();
+        let to_c = host.state.active_file_transfers.lock()["to-c"]
+            .cancel_token
+            .clone();
         assert_eq!(transfers_of(&host.state, ROOM_ID, Some("host:b")), ["to-b"]);
-        cancel_peer_transfers(host.state.clone(), ROOM_ID, "host:b", "Peer left the Bridge.", Some("peer_disconnected"))
-            .await
-            .unwrap();
+        cancel_peer_transfers(
+            host.state.clone(),
+            ROOM_ID,
+            "host:b",
+            "Peer left the Bridge.",
+            Some("peer_disconnected"),
+        )
+        .await
+        .unwrap();
         assert!(to_b.is_cancelled());
         assert!(!to_c.is_cancelled());
         let mut left = transfers_of(&host.state, ROOM_ID, None);
         left.sort();
-        assert_eq!(left, ["to-c", "unknown"], "a transfer of no known device is not another's to end");
+        assert_eq!(
+            left,
+            ["to-c", "unknown"],
+            "a transfer of no known device is not another's to end"
+        );
         // The whole Bridge ending ends them all.
-        cancel_room_transfers(host.state.clone(), ROOM_ID, "Room burned", false, None).await.unwrap();
+        cancel_room_transfers(host.state.clone(), ROOM_ID, "Room burned", false, None)
+            .await
+            .unwrap();
         assert!(to_c.is_cancelled());
         assert!(transfers_of(&host.state, ROOM_ID, None).is_empty());
     }

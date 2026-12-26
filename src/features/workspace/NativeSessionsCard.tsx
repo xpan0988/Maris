@@ -38,7 +38,7 @@ export interface SessionRef {
   sessionId: string;
 }
 
-/** The Claude Code and Codex sessions of one workspace on the chosen
+/** The GPT, DeepSeek and Claude sessions of one workspace on the chosen
  * device, read only. Another device answers only for a folder its own user
  * shares with this Bridge with “Sessions” on, and sends statuses and
  * evidence, not transcripts. Looking never starts, continues or stops a
@@ -183,7 +183,7 @@ export function SessionListView({ list, target, openKey, liveKey, current = null
     {list.unread.map((unread) => <p key={unread.provider} className="nav-note warn-text" role="status" title={unread.note ?? undefined}>
       {providerLabel(unread.provider)} history could not be read just now{unread.lastReadAt ? `; its sessions are as found ${relativeTime(unread.lastReadAt)}` : ""}. Nothing was removed.
     </p>)}
-    {!sessions.length && !current && !list.unread.length ? <p className="nav-note">No Claude Code or Codex session is saved for this folder on {list.hostName} yet.</p> : null}
+    {!sessions.length && !current && !list.unread.length ? <p className="nav-note">No GPT, DeepSeek or Claude session is saved for this folder on {list.hostName} yet.</p> : null}
     {sessions.length > 6 ? <input className="input input-sm nav-filter" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Find a session…" aria-label="Find a session" /> : null}
     {shown.length ? <ul className="nav-sessions" aria-label="Sessions">
       {shown.map((session) => {

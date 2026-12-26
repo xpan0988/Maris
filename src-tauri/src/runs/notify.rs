@@ -37,20 +37,30 @@ fn yes() -> bool {
 
 impl Default for NotificationSettingsV1 {
     fn default() -> Self {
-        Self { local: true, command: Vec::new(), include_details: false }
+        Self {
+            local: true,
+            command: Vec::new(),
+            include_details: false,
+        }
     }
 }
 
 impl NotificationSettingsV1 {
     pub(crate) fn validate(&self) -> AppResult<()> {
         if self.command.len() > 16
-            || self.command.iter().any(|part| part.is_empty() || part.len() > 1024 || part.chars().any(char::is_control))
+            || self.command.iter().any(|part| {
+                part.is_empty() || part.len() > 1024 || part.chars().any(char::is_control)
+            })
         {
-            return Err(AppError::InvalidInput("The notification program is not one program with a few plain arguments.".into()));
+            return Err(AppError::InvalidInput(
+                "The notification program is not one program with a few plain arguments.".into(),
+            ));
         }
         if let Some(program) = self.command.first() {
             if !std::path::Path::new(program).is_absolute() {
-                return Err(AppError::InvalidInput("Name the notification program by its full path.".into()));
+                return Err(AppError::InvalidInput(
+                    "Name the notification program by its full path.".into(),
+                ));
             }
         }
         Ok(())
@@ -140,7 +150,11 @@ pub(crate) fn send(settings: &NotificationSettingsV1, items: &[NeedsYouV1]) -> V
         let mut args: Vec<&str> = arguments.iter().map(String::as_str).collect();
         let json = payload(items, settings.include_details);
         args.push(&json);
-        match crate::native_agent::run_bounded(std::path::Path::new(program), &args, std::time::Duration::from_secs(15)) {
+        match crate::native_agent::run_bounded(
+            std::path::Path::new(program),
+            &args,
+            std::time::Duration::from_secs(15),
+        ) {
             Some((true, _)) => {}
             Some((false, _)) => problems.push("the notification program failed".into()),
             None => problems.push("the notification program did not run, or ran too long".into()),
@@ -201,15 +215,42 @@ mod tests {
         let bare = payload(&items, false);
         assert!(bare.contains("\"count\":1"));
         assert!(bare.contains("\"kind\":\"failed\""));
-        assert!(!bare.contains("The turn failed") && !bare.contains("mobile") && !bare.contains("Claude"));
+        assert!(
+            !bare.contains("The turn failed")
+                && !bare.contains("mobile")
+                && !bare.contains("Claude")
+        );
         assert!(bare.contains("grants nothing"));
-        assert!(bare.contains("\"link\":\"maris://host/host:mac/item/"), "where to open it, with or without details");
+        assert!(
+            bare.contains("\"link\":\"maris://host/host:mac/item/"),
+            "where to open it, with or without details"
+        );
         assert!(!bare.contains("native-agent:1"));
         let detailed = payload(&items, true);
-        assert!(detailed.contains("The turn failed.") && detailed.contains("\"agent\":\"Claude Code\""));
-        assert!(!detailed.contains("native-agent:1"), "internal ids stay local");
-        assert!(NotificationSettingsV1 { command: vec!["notify.sh".into()], ..Default::default() }.validate().is_err());
-        assert!(NotificationSettingsV1 { command: vec!["/usr/local/bin/notify".into(), "a\nb".into()], ..Default::default() }.validate().is_err());
-        NotificationSettingsV1 { command: vec!["/usr/local/bin/notify".into(), "--to".into(), "me".into()], ..Default::default() }.validate().unwrap();
+        assert!(
+            detailed.contains("The turn failed.") && detailed.contains("\"agent\":\"Claude Code\"")
+        );
+        assert!(
+            !detailed.contains("native-agent:1"),
+            "internal ids stay local"
+        );
+        assert!(NotificationSettingsV1 {
+            command: vec!["notify.sh".into()],
+            ..Default::default()
+        }
+        .validate()
+        .is_err());
+        assert!(NotificationSettingsV1 {
+            command: vec!["/usr/local/bin/notify".into(), "a\nb".into()],
+            ..Default::default()
+        }
+        .validate()
+        .is_err());
+        NotificationSettingsV1 {
+            command: vec!["/usr/local/bin/notify".into(), "--to".into(), "me".into()],
+            ..Default::default()
+        }
+        .validate()
+        .unwrap();
     }
 }

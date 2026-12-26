@@ -141,14 +141,23 @@ fn refused(message: &str) -> CompanionRefusalV1 {
 }
 
 fn transfer_gone() -> CompanionRefusalV1 {
-    CompanionRefusalV1::new("companion_transfer_unknown", "That transfer is not open on this link. Start it again.")
+    CompanionRefusalV1::new(
+        "companion_transfer_unknown",
+        "That transfer is not open on this link. Start it again.",
+    )
 }
 
 fn master_key(state: &AppState) -> AppResult<[u8; 32]> {
     config::master_key(&state.config.read())
 }
 
-fn new_item(phone_host_ref: &str, direction: &str, kind: &str, size: u64, blake3: String) -> StoredCompanionItem {
+fn new_item(
+    phone_host_ref: &str,
+    direction: &str,
+    kind: &str,
+    size: u64,
+    blake3: String,
+) -> StoredCompanionItem {
     StoredCompanionItem {
         item_id: uuid::Uuid::new_v4().to_string(),
         phone_host_ref: phone_host_ref.to_owned(),
@@ -167,9 +176,20 @@ fn new_item(phone_host_ref: &str, direction: &str, kind: &str, size: u64, blake3
 }
 
 /// Seals `text` as a new item.
-fn text_item(state: &AppState, phone_host_ref: &str, direction: &str, text: &str) -> AppResult<StoredCompanionItem> {
+fn text_item(
+    state: &AppState,
+    phone_host_ref: &str,
+    direction: &str,
+    text: &str,
+) -> AppResult<StoredCompanionItem> {
     let (sealed, nonce) = crypto::wrap_bytes(text.as_bytes(), &master_key(state)?)?;
-    let mut item = new_item(phone_host_ref, direction, "text", text.len() as u64, blake3::hash(text.as_bytes()).to_hex().to_string());
+    let mut item = new_item(
+        phone_host_ref,
+        direction,
+        "text",
+        text.len() as u64,
+        blake3::hash(text.as_bytes()).to_hex().to_string(),
+    );
     item.mime_type = Some("text/plain".to_owned());
     item.sealed = Some(sealed);
     item.sealed_nonce = Some(nonce);
@@ -179,16 +199,30 @@ fn text_item(state: &AppState, phone_host_ref: &str, direction: &str, text: &str
 
 fn opened_text(state: &AppState, item: &StoredCompanionItem) -> AppResult<String> {
     let (Some(sealed), Some(nonce)) = (&item.sealed, &item.sealed_nonce) else {
-        return Err(AppError::InvalidInput("That text is not stored here.".into()));
+        return Err(AppError::InvalidInput(
+            "That text is not stored here.".into(),
+        ));
     };
     String::from_utf8(crypto::unwrap_bytes(sealed, nonce, &master_key(state)?)?)
         .map_err(|_| AppError::InvalidInput("That text is not stored here.".into()))
 }
 
 /// Text from the phone; also on this computer's clipboard when asked.
-pub(crate) fn share_text(state: &AppState, phone_host_ref: &str, text: &str, copy: bool) -> AppResult<Value> {
+pub(crate) fn share_text(
+    state: &AppState,
+    phone_host_ref: &str,
+    text: &str,
+    copy: bool,
+) -> AppResult<Value> {
     let item = text_item(state, phone_host_ref, FROM_PHONE, text)?;
-    let copy_problem = copy.then(|| state.write_clipboard(text).err().map(|error| error.message())).flatten();
+    let copy_problem = copy
+        .then(|| {
+            state
+                .write_clipboard(text)
+                .err()
+                .map(|error| error.message())
+        })
+        .flatten();
     Ok(json!({
         "item": SharedItemV1::from(&item),
         "copied": copy && copy_problem.is_none(),
@@ -209,25 +243,40 @@ fn sweep(transfers: &mut HashMap<String, TransferV1>, session_pair: &str, now: i
             transfer.drop_part();
         }
     }
-    transfers.values().filter(|transfer| transfer.session_pair == session_pair).count()
+    transfers
+        .values()
+        .filter(|transfer| transfer.session_pair == session_pair)
+        .count()
 }
 
 fn open_transfer(session_pair: &str, kind: TransferKindV1) -> AppResult<String> {
     let now = storage::now_ts();
     let mut transfers = TRANSFERS.lock();
     if sweep(&mut transfers, session_pair, now) >= MAX_OPEN_TRANSFERS {
-        return Err(AppError::InvalidInput("Too many transfers are open. Finish one first.".into()));
+        return Err(AppError::InvalidInput(
+            "Too many transfers are open. Finish one first.".into(),
+        ));
     }
     let id = uuid::Uuid::new_v4().to_string();
-    transfers.insert(id.clone(), TransferV1 { session_pair: session_pair.to_owned(), touched_at: now, kind });
+    transfers.insert(
+        id.clone(),
+        TransferV1 {
+            session_pair: session_pair.to_owned(),
+            touched_at: now,
+            kind,
+        },
+    );
     Ok(id)
 }
 
 /// Ends every transfer of a link session that closed.
 pub(crate) fn link_closed(session_pair: &str) {
     let mut transfers = TRANSFERS.lock();
-    let ids: Vec<String> =
-        transfers.iter().filter(|(_, transfer)| transfer.session_pair == session_pair).map(|(id, _)| id.clone()).collect();
+    let ids: Vec<String> = transfers
+        .iter()
+        .filter(|(_, transfer)| transfer.session_pair == session_pair)
+        .map(|(id, _)| id.clone())
+        .collect();
     for id in ids {
         if let Some(transfer) = transfers.remove(&id) {
             transfer.drop_part();
@@ -254,7 +303,10 @@ pub(crate) fn announce(
         )));
     }
     fs::create_dir_all(&state.paths.temp_dir)?;
-    let part = state.paths.temp_dir.join(format!("companion-upload-{}.part", uuid::Uuid::new_v4()));
+    let part = state
+        .paths
+        .temp_dir
+        .join(format!("companion-upload-{}.part", uuid::Uuid::new_v4()));
     let file = fs::File::create(&part)?;
     let upload = UploadV1 {
         phone_host_ref: phone_host_ref.to_owned(),
@@ -269,7 +321,9 @@ pub(crate) fn announce(
         copy,
     };
     match open_transfer(session_pair, TransferKindV1::Upload(upload)) {
-        Ok(transfer_id) => Ok(json!({ "transferId": transfer_id, "chunkBytes": TRANSFER_CHUNK_BYTES })),
+        Ok(transfer_id) => {
+            Ok(json!({ "transferId": transfer_id, "chunkBytes": TRANSFER_CHUNK_BYTES }))
+        }
         Err(error) => {
             let _ = fs::remove_file(part);
             Err(error)
@@ -280,14 +334,23 @@ pub(crate) fn announce(
 /// The next bytes of an announced file. A chunk the Host already has is
 /// acknowledged again and ignored; the whole file is checked against the
 /// signed digest before it lands.
-pub(crate) fn upload(state: &AppState, session_pair: &str, chunk: &ChunkV1) -> Result<Value, CompanionRefusalV1> {
+pub(crate) fn upload(
+    state: &AppState,
+    session_pair: &str,
+    chunk: &ChunkV1,
+) -> Result<Value, CompanionRefusalV1> {
     let now = storage::now_ts();
     if !state.companion.lock().session_open(session_pair, now) {
         return Err(CompanionRefusalV1::no_session());
     }
-    let bytes = chunk.decoded().ok_or_else(|| refused("That part of the file is malformed."))?;
+    let bytes = chunk
+        .decoded()
+        .ok_or_else(|| refused("That part of the file is malformed."))?;
     let mut transfers = TRANSFERS.lock();
-    let Some(transfer) = transfers.get_mut(&chunk.transfer_id).filter(|transfer| transfer.session_pair == session_pair) else {
+    let Some(transfer) = transfers
+        .get_mut(&chunk.transfer_id)
+        .filter(|transfer| transfer.session_pair == session_pair)
+    else {
         return Err(transfer_gone());
     };
     let TransferKindV1::Upload(upload) = &mut transfer.kind else {
@@ -300,21 +363,29 @@ pub(crate) fn upload(state: &AppState, session_pair: &str, chunk: &ChunkV1) -> R
     }
     if chunk.offset != upload.received || end > upload.size {
         let received = upload.received;
-        return Err(refused(&format!("This computer has the first {received} bytes; send from there.")));
+        return Err(refused(&format!(
+            "This computer has the first {received} bytes; send from there."
+        )));
     }
     let written = upload.file.write_all(&bytes);
     if written.is_err() {
         if let Some(transfer) = transfers.remove(&chunk.transfer_id) {
             transfer.drop_part();
         }
-        return Err(refused("This computer could not keep the file. Send it again."));
+        return Err(refused(
+            "This computer could not keep the file. Send it again.",
+        ));
     }
     upload.hasher.update(&bytes);
     upload.received = end;
     if end < upload.size {
         return Ok(json!({ "received": end }));
     }
-    let Some(TransferV1 { kind: TransferKindV1::Upload(upload), .. }) = transfers.remove(&chunk.transfer_id) else {
+    let Some(TransferV1 {
+        kind: TransferKindV1::Upload(upload),
+        ..
+    }) = transfers.remove(&chunk.transfer_id)
+    else {
         return Err(transfer_gone());
     };
     drop(transfers);
@@ -323,12 +394,25 @@ pub(crate) fn upload(state: &AppState, session_pair: &str, chunk: &ChunkV1) -> R
 
 /// A whole upload: checked, then moved into the Inbox folder.
 fn land(state: &AppState, upload: UploadV1) -> AppResult<Value> {
-    let UploadV1 { phone_host_ref, name, mime_type, size, blake3, part, file, hasher, copy, .. } = upload;
+    let UploadV1 {
+        phone_host_ref,
+        name,
+        mime_type,
+        size,
+        blake3,
+        part,
+        file,
+        hasher,
+        copy,
+        ..
+    } = upload;
     file.sync_all()?;
     drop(file);
     if hasher.finalize().to_hex().as_str() != blake3 {
         let _ = fs::remove_file(&part);
-        return Err(AppError::InvalidInput("The file did not arrive intact. Send it again.".into()));
+        return Err(AppError::InvalidInput(
+            "The file did not arrive intact. Send it again.".into(),
+        ));
     }
     let inbox = config::effective_inbox_dir(&state.paths, &state.config.read());
     let landed = storage::next_inbox_path_excluding(&inbox, Some(&name), &[])?;
@@ -337,7 +421,10 @@ fn land(state: &AppState, upload: UploadV1) -> AppResult<Value> {
         let _ = fs::remove_file(&part);
     }
     let mut item = new_item(&phone_host_ref, FROM_PHONE, "file", size, blake3);
-    item.display_name = landed.file_name().and_then(|name| name.to_str()).map(str::to_owned);
+    item.display_name = landed
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map(str::to_owned);
     item.mime_type = Some(mime_type);
     item.file_path = Some(landed.display().to_string());
     storage::insert_companion_item(&state.paths, &item)?;
@@ -360,7 +447,10 @@ fn copy_image(state: &AppState, path: &std::path::Path) -> Result<(), String> {
     let mut reader = image::ImageReader::open(path)
         .and_then(|reader| reader.with_guessed_format())
         .map_err(|_| only_inbox.to_owned())?;
-    if !matches!(reader.format(), Some(image::ImageFormat::Png | image::ImageFormat::Jpeg)) {
+    if !matches!(
+        reader.format(),
+        Some(image::ImageFormat::Png | image::ImageFormat::Jpeg)
+    ) {
         return Err(only_inbox.into());
     }
     let mut limits = image::Limits::default();
@@ -369,10 +459,14 @@ fn copy_image(state: &AppState, path: &std::path::Path) -> Result<(), String> {
     reader.limits(limits);
     let decoded = reader
         .decode()
-        .map_err(|_| "The image could not be read for the clipboard; the file is in the Inbox.".to_owned())?
+        .map_err(|_| {
+            "The image could not be read for the clipboard; the file is in the Inbox.".to_owned()
+        })?
         .into_rgba8();
     let (width, height) = decoded.dimensions();
-    state.write_clipboard_image(decoded.into_raw(), width, height).map_err(|error| error.message())
+    state
+        .write_clipboard_image(decoded.into_raw(), width, height)
+        .map_err(|error| error.message())
 }
 
 /// The version of what this Host has from `phone_host_ref` and holds for it.
@@ -381,13 +475,19 @@ fn items_version(items: &[StoredCompanionItem]) -> String {
     hasher.update(b"maris-companion-shared-v1\0");
     for item in items {
         hasher.update(item.item_id.as_bytes());
-        hasher.update(if item.fetched_at.is_some() { b"\x01" } else { b"\x00" });
+        hasher.update(if item.fetched_at.is_some() {
+            b"\x01"
+        } else {
+            b"\x00"
+        });
     }
     format!("shared:{}", hasher.finalize().to_hex())
 }
 
 pub(crate) fn shared_version(state: &AppState, phone_host_ref: &str) -> Option<String> {
-    storage::list_companion_items(&state.paths, Some(phone_host_ref)).ok().map(|items| items_version(&items))
+    storage::list_companion_items(&state.paths, Some(phone_host_ref))
+        .ok()
+        .map(|items| items_version(&items))
 }
 
 /// `ListShared`: this phone's items both ways, newest first.
@@ -399,7 +499,11 @@ pub(crate) fn list(state: &AppState, phone_host_ref: &str) -> AppResult<Value> {
     }))
 }
 
-fn phone_item(state: &AppState, phone_host_ref: &str, item_id: &str) -> AppResult<StoredCompanionItem> {
+fn phone_item(
+    state: &AppState,
+    phone_host_ref: &str,
+    item_id: &str,
+) -> AppResult<StoredCompanionItem> {
     storage::companion_item(&state.paths, item_id)?
         .filter(|item| item.phone_host_ref == phone_host_ref)
         .ok_or_else(|| AppError::NotFound("That item is not on this computer any more.".into()))
@@ -413,31 +517,55 @@ fn fetched(state: &AppState, item: &StoredCompanionItem) -> AppResult<()> {
 }
 
 /// `FetchShared`: the text, or a download of the file.
-pub(crate) fn fetch(state: &AppState, session_pair: &str, phone_host_ref: &str, item_id: &str) -> AppResult<Value> {
+pub(crate) fn fetch(
+    state: &AppState,
+    session_pair: &str,
+    phone_host_ref: &str,
+    item_id: &str,
+) -> AppResult<Value> {
     let item = phone_item(state, phone_host_ref, item_id)?;
     if item.kind == "text" {
         let text = opened_text(state, &item)?;
         fetched(state, &item)?;
         return Ok(json!({ "item": SharedItemV1::from(&item), "text": text }));
     }
-    let path = item.file_path.as_deref().map(PathBuf::from).unwrap_or_default();
-    let size = fs::metadata(&path).map(|metadata| metadata.len()).ok().filter(|size| *size == item.size_bytes as u64);
+    let path = item
+        .file_path
+        .as_deref()
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let size = fs::metadata(&path)
+        .map(|metadata| metadata.len())
+        .ok()
+        .filter(|size| *size == item.size_bytes as u64);
     let Some(size) = size else {
-        return Err(AppError::NotFound("That file is no longer where this computer kept it.".into()));
+        return Err(AppError::NotFound(
+            "That file is no longer where this computer kept it.".into(),
+        ));
     };
     let view = SharedItemV1::from(&item);
-    let transfer_id = open_transfer(session_pair, TransferKindV1::Download(DownloadV1 { item, path, size }))?;
+    let transfer_id = open_transfer(
+        session_pair,
+        TransferKindV1::Download(DownloadV1 { item, path, size }),
+    )?;
     Ok(json!({ "item": view, "transferId": transfer_id, "chunkBytes": TRANSFER_CHUNK_BYTES }))
 }
 
 /// Bytes of an open download, from `offset`.
-pub(crate) fn download(state: &AppState, session_pair: &str, at: &ChunkAtV1) -> Result<Value, CompanionRefusalV1> {
+pub(crate) fn download(
+    state: &AppState,
+    session_pair: &str,
+    at: &ChunkAtV1,
+) -> Result<Value, CompanionRefusalV1> {
     let now = storage::now_ts();
     if !state.companion.lock().session_open(session_pair, now) {
         return Err(CompanionRefusalV1::no_session());
     }
     let mut transfers = TRANSFERS.lock();
-    let Some(transfer) = transfers.get_mut(&at.transfer_id).filter(|transfer| transfer.session_pair == session_pair) else {
+    let Some(transfer) = transfers
+        .get_mut(&at.transfer_id)
+        .filter(|transfer| transfer.session_pair == session_pair)
+    else {
         return Err(transfer_gone());
     };
     let TransferKindV1::Download(download) = &transfer.kind else {
@@ -449,15 +577,23 @@ pub(crate) fn download(state: &AppState, session_pair: &str, at: &ChunkAtV1) -> 
     }
     let length = (download.size - at.offset).min(TRANSFER_CHUNK_BYTES as u64) as usize;
     let mut bytes = vec![0u8; length];
-    let read = fs::File::open(&download.path)
-        .and_then(|mut file| file.seek(SeekFrom::Start(at.offset)).and_then(|_| file.read_exact(&mut bytes)));
+    let read = fs::File::open(&download.path).and_then(|mut file| {
+        file.seek(SeekFrom::Start(at.offset))
+            .and_then(|_| file.read_exact(&mut bytes))
+    });
     if read.is_err() {
         transfers.remove(&at.transfer_id);
-        return Err(refused("That file is no longer where this computer kept it."));
+        return Err(refused(
+            "That file is no longer where this computer kept it.",
+        ));
     }
     let done = at.offset + length as u64 == download.size;
     if done {
-        if let Some(TransferV1 { kind: TransferKindV1::Download(download), .. }) = transfers.remove(&at.transfer_id) {
+        if let Some(TransferV1 {
+            kind: TransferKindV1::Download(download),
+            ..
+        }) = transfers.remove(&at.transfer_id)
+        {
             drop(transfers);
             fetched(state, &download.item).map_err(CompanionRefusalV1::storage)?;
         }
@@ -476,10 +612,16 @@ fn paired_phone_name(state: &AppState, phone_host_ref: &str) -> AppResult<String
 }
 
 /// "Send to <phone>": text held until the phone fetches it.
-pub(crate) fn hold_text(state: &AppState, phone_host_ref: &str, text: &str) -> AppResult<DeskSharedItemV1> {
+pub(crate) fn hold_text(
+    state: &AppState,
+    phone_host_ref: &str,
+    text: &str,
+) -> AppResult<DeskSharedItemV1> {
     paired_phone_name(state, phone_host_ref)?;
     if text.trim().is_empty() || text.len() > maris_companion::MAX_TEXT_BYTES {
-        return Err(AppError::InvalidInput("Text sent to a phone holds 1 character to 64 KB.".into()));
+        return Err(AppError::InvalidInput(
+            "Text sent to a phone holds 1 character to 64 KB.".into(),
+        ));
     }
     let item = text_item(state, phone_host_ref, TO_PHONE, text)?;
     desk_item(state, item)
@@ -491,7 +633,11 @@ fn outbox(state: &AppState) -> PathBuf {
 
 /// "Send to <phone>": a copy of the file, held until the phone fetches it
 /// and the user removes it.
-pub(crate) fn hold_file(state: &AppState, phone_host_ref: &str, path: &Path) -> AppResult<DeskSharedItemV1> {
+pub(crate) fn hold_file(
+    state: &AppState,
+    phone_host_ref: &str,
+    path: &Path,
+) -> AppResult<DeskSharedItemV1> {
     paired_phone_name(state, phone_host_ref)?;
     let metadata = fs::metadata(path)?;
     if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_SHARED_FILE_BYTES {
@@ -500,8 +646,15 @@ pub(crate) fn hold_file(state: &AppState, phone_host_ref: &str, path: &Path) -> 
             MAX_SHARED_FILE_BYTES / (1024 * 1024)
         )));
     }
-    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("file").to_owned();
-    let mime_type = mime_guess::from_path(path).first_raw().unwrap_or("application/octet-stream").to_owned();
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("file")
+        .to_owned();
+    let mime_type = mime_guess::from_path(path)
+        .first_raw()
+        .unwrap_or("application/octet-stream")
+        .to_owned();
     let id = uuid::Uuid::new_v4().to_string();
     let folder = outbox(state).join(&id);
     fs::create_dir_all(&folder)?;
@@ -522,7 +675,13 @@ pub(crate) fn hold_file(state: &AppState, phone_host_ref: &str, path: &Path) -> 
         target.sync_all()?;
     }
     let size = fs::metadata(&copy)?.len();
-    let mut item = new_item(phone_host_ref, TO_PHONE, "file", size, hasher.finalize().to_hex().to_string());
+    let mut item = new_item(
+        phone_host_ref,
+        TO_PHONE,
+        "file",
+        size,
+        hasher.finalize().to_hex().to_string(),
+    );
     item.item_id = id;
     item.display_name = Some(name);
     item.mime_type = Some(mime_type);
@@ -535,8 +694,13 @@ pub(crate) fn hold_file(state: &AppState, phone_host_ref: &str, path: &Path) -> 
 }
 
 fn desk_item(state: &AppState, item: StoredCompanionItem) -> AppResult<DeskSharedItemV1> {
-    let phone_name = paired_phone_name(state, &item.phone_host_ref).unwrap_or_else(|_| "A phone no longer paired".to_owned());
-    let text = if item.kind == "text" { opened_text(state, &item).ok() } else { None };
+    let phone_name = paired_phone_name(state, &item.phone_host_ref)
+        .unwrap_or_else(|_| "A phone no longer paired".to_owned());
+    let text = if item.kind == "text" {
+        opened_text(state, &item).ok()
+    } else {
+        None
+    };
     Ok(DeskSharedItemV1 {
         item: SharedItemV1::from(&item),
         phone_host_ref: item.phone_host_ref.clone(),
@@ -548,7 +712,10 @@ fn desk_item(state: &AppState, item: StoredCompanionItem) -> AppResult<DeskShare
 
 /// Every phone's items, newest first, for the desk.
 pub(crate) fn desk_items(state: &AppState) -> AppResult<Vec<DeskSharedItemV1>> {
-    storage::list_companion_items(&state.paths, None)?.into_iter().map(|item| desk_item(state, item)).collect()
+    storage::list_companion_items(&state.paths, None)?
+        .into_iter()
+        .map(|item| desk_item(state, item))
+        .collect()
 }
 
 /// Removes an item. A held file's copy goes with it; a received file stays

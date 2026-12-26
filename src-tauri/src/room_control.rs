@@ -619,7 +619,10 @@ struct RoomControlRoomState {
 const MAX_RATE_WINDOWS: usize = 32;
 
 /// Drops windows with nothing in their last minute once there are many.
-fn prune_rate_windows<K: Eq + std::hash::Hash>(windows: &mut HashMap<K, VecDeque<i64>>, now_seconds: i64) {
+fn prune_rate_windows<K: Eq + std::hash::Hash>(
+    windows: &mut HashMap<K, VecDeque<i64>>,
+    now_seconds: i64,
+) {
     if windows.len() > MAX_RATE_WINDOWS {
         windows.retain(|_, window| window.back().is_some_and(|last| *last > now_seconds - 60));
     }
@@ -627,7 +630,12 @@ fn prune_rate_windows<K: Eq + std::hash::Hash>(windows: &mut HashMap<K, VecDeque
 
 /// Admits one event into a sliding one-minute window with a two-second
 /// burst bound.
-fn admit_into_window(window: &mut VecDeque<i64>, per_minute: usize, burst: usize, now_seconds: i64) -> bool {
+fn admit_into_window(
+    window: &mut VecDeque<i64>,
+    per_minute: usize,
+    burst: usize,
+    now_seconds: i64,
+) -> bool {
     while window
         .front()
         .is_some_and(|timestamp| *timestamp <= now_seconds - 60)
@@ -1215,7 +1223,9 @@ fn prepare_room_control_event(
         .is_some_and(|kind| kind.starts_with("bridge_plan."))
         && bridge_pins_several_peers(state, room_id)
     {
-        return Err(AppError::InvalidInput(BRIDGE_PLAN_SINGLE_PEER_MESSAGE.into()));
+        return Err(AppError::InvalidInput(
+            BRIDGE_PLAN_SINGLE_PEER_MESSAGE.into(),
+        ));
     }
     let _ = storage::sync_legacy_bridge_peer_endpoint(&state.paths, &room)?;
     let peers = storage::list_bridge_peer_endpoints(&state.paths, room_id)?;
@@ -1283,7 +1293,9 @@ pub(crate) fn prepare_bridge_departure_deliveries(
         .iter()
         .filter(|peer| routeable_room_control_peer(peer).is_ok())
         .filter_map(|peer| {
-            let context = room_control_session_context_for_peer(state, room_id, &peer.peer_session_id).ok()?;
+            let context =
+                room_control_session_context_for_peer(state, room_id, &peer.peer_session_id)
+                    .ok()?;
             let route = selected_peer_control_route(room_id, &context.peer_route_ref);
             let event = bridge_departure_event(kind, &context).ok()?;
             prepare_room_control_event(state, room_id, event, Some(route)).ok()
@@ -1480,7 +1492,9 @@ pub(crate) fn room_control_diagnostics(
                         .received_at_seconds
                         .iter()
                         .filter(|((_, window_class), _)| window_class == class)
-                        .map(|(_, window)| window.iter().filter(|at| **at > limiter_now - 60).count())
+                        .map(|(_, window)| {
+                            window.iter().filter(|at| **at > limiter_now - 60).count()
+                        })
                         .sum(),
                     per_minute,
                     burst,
@@ -1923,7 +1937,11 @@ pub async fn receive_room_control_event_handler(
                     "Room control event was already received.",
                 );
             }
-            if !accept_terminal_rate_limited_event(room_state, &validated.source_device_ref, limiter_now) {
+            if !accept_terminal_rate_limited_event(
+                room_state,
+                &validated.source_device_ref,
+                limiter_now,
+            ) {
                 return control_error(
                     StatusCode::TOO_MANY_REQUESTS,
                     "terminal_rate_limited",
@@ -2178,12 +2196,10 @@ pub async fn receive_room_control_event_handler(
                 // task, and every call goes back to that device, which
                 // checks its own grant. Nothing here grants anything more.
                 let relayed = if request.sources {
-                    if !ctx
-                        .state
-                        .native_agents
-                        .lock()
-                        .capability_speaks(&request.agent_capability, crate::native_agent::SOURCES_PROTOCOL)
-                    {
+                    if !ctx.state.native_agents.lock().capability_speaks(
+                        &request.agent_capability,
+                        crate::native_agent::SOURCES_PROTOCOL,
+                    ) {
                         return control_error(
                             StatusCode::BAD_REQUEST,
                             "native_agent_incompatible",
@@ -2228,7 +2244,8 @@ pub async fn receive_room_control_event_handler(
                             // Taken at its start; a task that is not waiting
                             // for its Review (a replay) keeps none.
                             if request.sources
-                                && status.state != crate::native_agent::NativeAgentTaskStateV1::Queued
+                                && status.state
+                                    != crate::native_agent::NativeAgentTaskStateV1::Queued
                             {
                                 agents.clear_task_tools(&request.task_id);
                             }
@@ -2236,7 +2253,12 @@ pub async fn receive_room_control_event_handler(
                         }
                         // As many Reviews from this Bridge as allowed are
                         // waiting: nothing was queued, and none was dropped.
-                        Err(_) if agents.review_capacity_reached(&binding.bridge_id, binding.peer_host_ref.as_str()) => {
+                        Err(_)
+                            if agents.review_capacity_reached(
+                                &binding.bridge_id,
+                                binding.peer_host_ref.as_str(),
+                            ) =>
+                        {
                             if request.sources && !agents.task_is_running(&request.task_id) {
                                 agents.clear_task_tools(&request.task_id);
                                 ctx.state.sources.task_ended(&request.task_id);
@@ -2245,7 +2267,7 @@ pub async fn receive_room_control_event_handler(
                                 StatusCode::TOO_MANY_REQUESTS,
                                 "native_agent_review_capacity",
                                 "Too many native capability invocations are awaiting Review.",
-                            )
+                            );
                         }
                         Err(_) => {
                             if request.sources && !agents.task_is_running(&request.task_id) {
@@ -2256,7 +2278,7 @@ pub async fn receive_room_control_event_handler(
                                 StatusCode::BAD_REQUEST,
                                 "native_agent_unavailable",
                                 "Native Agent invocation was rejected by this Host.",
-                            )
+                            );
                         }
                     }
                 };
@@ -2401,10 +2423,10 @@ pub async fn receive_room_control_event_handler(
                     .record_bridge_remote_status_from(
                         &room_id,
                         &peers
-                        .iter()
-                        .find(|peer| peer.peer_session_id == inbound_peer.peer_session_id)
-                        .and_then(|peer| peer.logical_host_ref.clone())
-                        .unwrap_or_default(),
+                            .iter()
+                            .find(|peer| peer.peer_session_id == inbound_peer.peer_session_id)
+                            .and_then(|peer| peer.logical_host_ref.clone())
+                            .unwrap_or_default(),
                         remote,
                     );
                 // Once that Host's Agent confirmed the conversation, this
@@ -2415,8 +2437,7 @@ pub async fn receive_room_control_event_handler(
                         let _ = crate::commands::learn_remote_task_session(&asking, &task_id).await;
                     });
                 }
-                if recorded.is_err()
-                {
+                if recorded.is_err() {
                     return control_error(
                         StatusCode::FORBIDDEN,
                         "host_mismatch",
@@ -2452,10 +2473,10 @@ pub async fn receive_room_control_event_handler(
                     .cancel_bridge_task_from(
                         &room_id,
                         &peers
-                        .iter()
-                        .find(|peer| peer.peer_session_id == inbound_peer.peer_session_id)
-                        .and_then(|peer| peer.logical_host_ref.clone())
-                        .unwrap_or_default(),
+                            .iter()
+                            .find(|peer| peer.peer_session_id == inbound_peer.peer_session_id)
+                            .and_then(|peer| peer.logical_host_ref.clone())
+                            .unwrap_or_default(),
                         &cancel.task_id,
                     )
                     .is_err()
@@ -2943,10 +2964,10 @@ pub async fn receive_room_control_event_handler(
                     .record_bridge_remote_reconciliation_from(
                         &room_id,
                         &peers
-                        .iter()
-                        .find(|peer| peer.peer_session_id == inbound_peer.peer_session_id)
-                        .and_then(|peer| peer.logical_host_ref.clone())
-                        .unwrap_or_default(),
+                            .iter()
+                            .find(|peer| peer.peer_session_id == inbound_peer.peer_session_id)
+                            .and_then(|peer| peer.logical_host_ref.clone())
+                            .unwrap_or_default(),
                         fact,
                     )
                     .is_err()
@@ -3021,12 +3042,10 @@ pub async fn receive_room_control_event_handler(
                 // Agent: tools bound to exactly this task, every call sent
                 // back to that device, which checks its own grant.
                 let relayed = if request.sources {
-                    if !ctx
-                        .state
-                        .native_agents
-                        .lock()
-                        .capability_speaks(&request.agent_capability, crate::native_agent::SOURCES_PROTOCOL)
-                    {
+                    if !ctx.state.native_agents.lock().capability_speaks(
+                        &request.agent_capability,
+                        crate::native_agent::SOURCES_PROTOCOL,
+                    ) {
                         return control_error(
                             StatusCode::BAD_REQUEST,
                             "native_agent_incompatible",
@@ -3117,8 +3136,14 @@ pub async fn receive_room_control_event_handler(
         room_id: room_id.clone(),
         class,
         event_id: scoped_replay_id(&validated, &validated.event_id),
-        envelope_id: validated.envelope_id.as_deref().map(|id| scoped_replay_id(&validated, id)),
-        request_id: validated.request_id.as_deref().map(|id| scoped_replay_id(&validated, id)),
+        envelope_id: validated
+            .envelope_id
+            .as_deref()
+            .map(|id| scoped_replay_id(&validated, id)),
+        request_id: validated
+            .request_id
+            .as_deref()
+            .map(|id| scoped_replay_id(&validated, id)),
         kept: false,
     };
     let mut protocol_action = crate::bridge_plan::InboundProtocolAction::None;
@@ -3290,8 +3315,15 @@ pub async fn receive_room_control_event_handler(
                                 &start.correlation_id,
                                 &start.attempt_id,
                             )?;
-                        let decision = crate::bridge_plan_v2::BridgePlanV2Store::new(&ctx.state.paths)
-                            .accept_attempt_start(&start, &captured_binding, &current_binding, &ctx.state.host_admission, now)?;
+                        let decision =
+                            crate::bridge_plan_v2::BridgePlanV2Store::new(&ctx.state.paths)
+                                .accept_attempt_start(
+                                    &start,
+                                    &captured_binding,
+                                    &current_binding,
+                                    &ctx.state.host_admission,
+                                    now,
+                                )?;
                         match decision {
                             crate::bridge_plan_v2::AttemptStartDecisionV2::Accepted(accepted) => {
                                 if coordinated {
@@ -3332,9 +3364,10 @@ pub async fn receive_room_control_event_handler(
                             // Pastey 2.0 filters "code" in Plan events. A receipt
                             // followed by a separate negative vote could leave the
                             // requester waiting forever. Refuse the request itself.
-                            Ok(result) if result.code.as_deref() == Some(
-                                crate::native_v2_orchestration::WORKER_UNAVAILABLE,
-                            ) => {
+                            Ok(result)
+                                if result.code.as_deref()
+                                    == Some(crate::native_v2_orchestration::WORKER_UNAVAILABLE) =>
+                            {
                                 return control_error(
                                     StatusCode::BAD_REQUEST,
                                     "review_payload_invalid",
@@ -4366,15 +4399,16 @@ fn scoped_replay_id(event: &ValidatedControlEvent, id: &str) -> String {
 }
 
 fn is_replayed(room: &RoomControlRoomState, event: &ValidatedControlEvent) -> bool {
-    room.seen_event_id_set.contains(&scoped_replay_id(event, &event.event_id))
-        || event
-            .envelope_id
-            .as_ref()
-            .is_some_and(|id| room.seen_envelope_id_set.contains(&scoped_replay_id(event, id)))
-        || event
-            .request_id
-            .as_ref()
-            .is_some_and(|id| room.seen_request_id_set.contains(&scoped_replay_id(event, id)))
+    room.seen_event_id_set
+        .contains(&scoped_replay_id(event, &event.event_id))
+        || event.envelope_id.as_ref().is_some_and(|id| {
+            room.seen_envelope_id_set
+                .contains(&scoped_replay_id(event, id))
+        })
+        || event.request_id.as_ref().is_some_and(|id| {
+            room.seen_request_id_set
+                .contains(&scoped_replay_id(event, id))
+        })
 }
 
 fn accept_rate_limited_event(
@@ -4385,7 +4419,10 @@ fn accept_rate_limited_event(
 ) -> bool {
     let (per_minute, burst) = class.budget();
     prune_rate_windows(&mut room.received_at_seconds, now_seconds);
-    let window = room.received_at_seconds.entry((source.to_owned(), class)).or_default();
+    let window = room
+        .received_at_seconds
+        .entry((source.to_owned(), class))
+        .or_default();
     admit_into_window(window, per_minute, burst, now_seconds)
 }
 
@@ -4569,10 +4606,22 @@ impl Drop for AdmittedEventV1 {
     }
 }
 
-fn accept_terminal_rate_limited_event(room: &mut RoomControlRoomState, source: &str, now_seconds: i64) -> bool {
+fn accept_terminal_rate_limited_event(
+    room: &mut RoomControlRoomState,
+    source: &str,
+    now_seconds: i64,
+) -> bool {
     prune_rate_windows(&mut room.terminal_received_at_seconds, now_seconds);
-    let window = room.terminal_received_at_seconds.entry(source.to_owned()).or_default();
-    admit_into_window(window, MAX_TERMINAL_EVENTS_PER_MINUTE, MAX_TERMINAL_BURST_EVENTS, now_seconds)
+    let window = room
+        .terminal_received_at_seconds
+        .entry(source.to_owned())
+        .or_default();
+    admit_into_window(
+        window,
+        MAX_TERMINAL_EVENTS_PER_MINUTE,
+        MAX_TERMINAL_BURST_EVENTS,
+        now_seconds,
+    )
 }
 
 fn require_exact_fields(object: &Map<String, Value>, fields: &[&str]) -> AppResult<()> {
@@ -5154,7 +5203,10 @@ mod tests {
             }
             assert!(!accept_rate_limited_event(&mut room, "peer-a", class, 100));
             // One peer's flood never spends another peer's budget.
-            assert!(accept_rate_limited_event(&mut room, "peer-b", class, 100), "{class:?}");
+            assert!(
+                accept_rate_limited_event(&mut room, "peer-b", class, 100),
+                "{class:?}"
+            );
             // Spread over one minute, below the burst: the minute's budget.
             let mut room = RoomControlRoomState::default();
             for index in 0..per_minute as i64 {
@@ -5164,7 +5216,9 @@ mod tests {
                     "{class:?} {index}"
                 );
             }
-            assert!(!accept_rate_limited_event(&mut room, "peer-a", class, 1_059));
+            assert!(!accept_rate_limited_event(
+                &mut room, "peer-a", class, 1_059
+            ));
             // A minute after the first, the budget is back.
             assert!(accept_rate_limited_event(&mut room, "peer-a", class, 1_061));
         }
@@ -5175,7 +5229,8 @@ mod tests {
     #[test]
     fn each_class_has_its_own_rate_budget() {
         let mut room = RoomControlRoomState::default();
-        while accept_rate_limited_event(&mut room, "peer-a", ControlClassV1::CapabilityQuery, 500) {}
+        while accept_rate_limited_event(&mut room, "peer-a", ControlClassV1::CapabilityQuery, 500) {
+        }
         assert!(!accept_rate_limited_event(
             &mut room,
             "peer-a",
@@ -6293,6 +6348,7 @@ mod tests {
                 detail: None,
             },
             last_turn: RemoteLastTurnV1 {
+                reset_at_ms: None,
                 outcome: LastTurnV1::Completed,
                 at_ms: Some(2),
                 source: "transcript".into(),

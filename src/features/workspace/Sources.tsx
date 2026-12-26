@@ -6,11 +6,11 @@ import {
   attachConversationSource, continueSessionWith, detachConversationSource, folderName as folderLabel, getConversationLineage, getSessionLineage, listConversationSources, MAX_SOURCES, newConversationId, providerLabel, sourcePlace,
   type AgentProvider, type Lineage, type SessionLineage, type Source, type SourceInput,
 } from "../../lib/runs";
-import { CLAUDE_CODE_AGENT_ID, CODEX_AGENT_ID, type ConversationAgentId } from "./AgentTaskLifecycle";
+import { AGENT_CHOICES, DSH_AGENT_ID, CLAUDE_CODE_AGENT_ID, CODEX_AGENT_ID, type ConversationAgentId } from "./AgentTaskLifecycle";
 import { Dialog, errorText, Icon, ListRow, Notice, Segmented } from "./ui";
 
 export function agentProvider(agentId: ConversationAgentId): AgentProvider {
-  return agentId === CLAUDE_CODE_AGENT_ID ? "claude_code" : "codex";
+  return agentId === DSH_AGENT_ID ? "dsh" : agentId === CLAUDE_CODE_AGENT_ID ? "claude_code" : "codex";
 }
 
 const SOURCE_NOTE = "The Agent gets a short note naming these sessions and five read-only tools, and reads what it decides to, turn by turn. Maris sends no summary and changes nothing in them. Detach to end its access at once.";
@@ -107,7 +107,7 @@ function AttachSessionDialog({ folders, attached, onClose, onAttach }: {
             meta={`${providerLabel(session.provider)} · ${folderLabel(session.workspace)}${session.lastActivityAtMs ? ` · ${relativeTime(session.lastActivityAtMs)}` : ""}${taken.has(key) ? " · attached" : ""}`} />;
         })}
       </div></div>
-        : <p className="small muted">{folders.length ? "No Claude Code or Codex session in the folders you added on this device." : "Add a folder on this device first."} To attach a session on another device, open it there and choose Continue with….</p>}
+        : <p className="small muted">{folders.length ? "No GPT, DeepSeek or Claude session in the folders you added on this device." : "Add a folder on this device first."} To attach a session on another device, open it there and choose Continue with….</p>}
   </Dialog>;
 }
 
@@ -145,7 +145,7 @@ export function ContinueWithDialog({ source, original, folders, defaultFolder, r
   /** `conversationId`: the new conversation the session was attached to. */
   onContinue: (destination: ContinueDestination, agentId: ConversationAgentId, conversationId: string) => void;
 }) {
-  const [agentId, setAgentId] = useState<ConversationAgentId>(source.provider === "claude_code" ? CLAUDE_CODE_AGENT_ID : CODEX_AGENT_ID);
+  const [agentId, setAgentId] = useState<ConversationAgentId>(source.provider === "codex" ? DSH_AGENT_ID : CODEX_AGENT_ID);
   const [where, setWhere] = useState<string>("local");
   const [folder, setFolder] = useState<string>(defaultFolder ?? folders[0] ?? "");
   const [shares, setShares] = useState<SharedWorkspace[] | null>(null);
@@ -207,7 +207,7 @@ export function ContinueWithDialog({ source, original, folders, defaultFolder, r
     footer={<><button type="button" className="btn btn-sm" onClick={onClose}>Cancel</button>
       <button type="button" className="btn btn-sm btn-primary" disabled={pending || !destination} onClick={() => void go()}>Continue</button></>}>
     <div className="stack-lg">
-      <Segmented label="Agent" value={agentId} options={[{ value: CODEX_AGENT_ID, label: "Codex" }, { value: CLAUDE_CODE_AGENT_ID, label: "Claude Code" }]} disabled={pending} onChange={setAgentId} />
+      <Segmented label="Agent" value={agentId} options={AGENT_CHOICES} disabled={pending} onChange={setAgentId} />
       {devices.length ? <Segmented label="Where" value={where} options={places} disabled={pending} onChange={setWhere} /> : null}
       {device && agentId === CODEX_AGENT_ID ? <Segmented label="Folder" value={carry} options={[{ value: "shared" as const, label: `Shared by ${device.name}` }, { value: "send" as const, label: "Sent from this device" }]} disabled={pending} onChange={setCarry} /> : null}
       {sending ? <p className="small muted">Maris shows you exactly what it sends to {device?.name} and sends nothing until you approve. Codex works on the copy there, reads this session through this device, and the result comes back to be applied here.</p> : null}

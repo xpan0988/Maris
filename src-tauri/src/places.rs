@@ -40,7 +40,12 @@ pub(crate) fn folder_name(folder: &str) -> String {
 pub(crate) fn list(paths: &AppPaths) -> AppResult<Vec<PlaceV1>> {
     Ok(storage::list_places(paths)?
         .into_iter()
-        .map(|(place_id, folder, used_at)| PlaceV1 { name: folder_name(&folder), place_id, folder, used_at })
+        .map(|(place_id, folder, used_at)| PlaceV1 {
+            name: folder_name(&folder),
+            place_id,
+            folder,
+            used_at,
+        })
         .collect())
 }
 
@@ -62,7 +67,9 @@ pub(crate) fn resolve(paths: &AppPaths, place_id: &str) -> AppResult<PlaceV1> {
     list(paths)?
         .into_iter()
         .find(|place| place.place_id == place_id)
-        .ok_or_else(|| AppError::NotFound("That folder is no longer among this computer's places.".into()))
+        .ok_or_else(|| {
+            AppError::NotFound("That folder is no longer among this computer's places.".into())
+        })
 }
 
 #[cfg(test)]
@@ -99,7 +106,11 @@ mod tests {
 
         // A ninth folder: the least recently used one stops being a Place.
         remember(&paths, folders[KEPT].to_str().unwrap()).unwrap();
-        let names: Vec<String> = list(&paths).unwrap().into_iter().map(|place| place.name).collect();
+        let names: Vec<String> = list(&paths)
+            .unwrap()
+            .into_iter()
+            .map(|place| place.name)
+            .collect();
         assert_eq!(names.len(), KEPT);
         assert_eq!(names[0], "project-8");
         assert!(!names.contains(&"project-1".to_owned()));

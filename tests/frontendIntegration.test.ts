@@ -1,3 +1,4 @@
+import { quotaReminder, watchQuotaReset } from "../src/lib/QuotaReminder";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
@@ -10,6 +11,7 @@ import { mergeTransferEvent } from "../src/lib/transferState";
 import { receivedFrom, uniqueNearbyDevices } from "../src/features/workspace/workspaceViewModel";
 import { describeProfile, folderName, sourcePlace, type ExecutionProfile, type Source } from "../src/lib/runs";
 import {
+  DSH_AGENT_ID,
   CLAUDE_CODE_AGENT_ID,
   CODEX_AGENT_ID,
   conversationAgent,
@@ -542,10 +544,10 @@ test("Native Agent responses are shown apart from lifecycle and only as escaped 
     assert.equal(nativeAgentResponse({ ...completed, state, output }), null);
   }
   assert.equal(nativeAgentResponse(null), null);
-  assert.equal(nativeAgentDisplayName("agent.coding.codex"), "Codex");
+  assert.equal(nativeAgentDisplayName("agent.coding.codex"), "GPT");
   assert.equal(nativeAgentDisplayName("fake.longjob.v1"), "fake.longjob.v1");
-  assert.equal(nativeAgentDisplayName("agent.coding.codex_thread"), "Codex");
-  assert.equal(nativeAgentDisplayName("agent.coding.claude_code"), "Claude Code");
+  assert.equal(nativeAgentDisplayName("agent.coding.codex_thread"), "GPT");
+  assert.equal(nativeAgentDisplayName("agent.coding.claude_code"), "Claude");
 
   const card = readFileSync("src/features/workspace/AgentTaskTracker.tsx", "utf8");
   const bindings = readFileSync("src/lib/tauri.ts", "utf8");
@@ -614,7 +616,7 @@ test("A selected remote Host shows its own advertised Codex availability", () =>
   assert.match(card, /const agentChoosable = !targetHostRef \|\| choice\?\.kind === "shared";/);
   assert.match(card, /agentChoosable \? localAgent : CODEX_AGENT_ID/);
   assert.match(card, /onChooseAgent=\{!agentChoosable \|\| shownView\?\.kind === "current" \? undefined : chooseLocalAgent\}/);
-  assert.match(composer, /canSend=\{readiness\.ready && !taskActive && !!place && !modelInvalid\}/);
+  assert.match(composer, /canSend=\{readiness\.ready && !taskActive && !!place && !modelInvalid && !missingSession\}/);
   assert.match(lifecycle, /listRemoteNativeAgentCapabilities\(roomId, hostRef\)/);
   assert.match(bindings, /invoke\("list_remote_native_agent_capabilities", \{ roomId, targetHostRef \}\)/);
   // A finished task stays visible (with its response) when recovery drains.
@@ -656,7 +658,7 @@ test("Continued and new Agent conversations are shown only once confirmed, and a
   // in the same view, after a turn of it ran, continues it; a folder sent
   // from this device never does.
   assert.match(card, /const conversationRan = current && agent\.origin\?\.kind === "new"/);
-  assert.match(card, /const followUp = conversationRan && kind !== "send";/);
+  assert.match(card, /const followUp = .*conversationRan.*DSH_AGENT_ID.*nativeSession.* && kind !== "send";/);
   assert.match(card, /agent\.start\(place, followUp, agentId, options\)/);
   assert.match(card, /agent\.startRemote\(roomId, remote\.peerSessionId, targetHostRef, place, followUp, agentId, options\)/);
   assert.match(lifecycle, /startNativeCodexTask\(workspace\.trim\(\), sent, !followUp, options, conversationId\)/);
@@ -878,7 +880,7 @@ test("Full Access is one informed, directional decision made only on the control
   assert.match(access, /without anyone at this device clicking Accept<\/strong>, even when you are away/);
   // Revoking is one confirmed step, and says what keeps running.
   assert.match(access, /revokeFullAccess\(room\.id\)/);
-  assert.match(access, /Codex and Claude Code tasks Full Access started here are asked to stop/);
+  assert.match(access, /Codex, DSH and Claude Code tasks Full Access started here are asked to stop/);
   assert.match(access, /cannot always confirm when an Agent stops/);
   // What it lets the other device run names every Agent it admits, not Codex alone.
   assert.doesNotMatch(access, /[Ee]very Codex run,|run Codex, continue sessions/);
@@ -1091,10 +1093,10 @@ test("every view that sends a turn to Codex or Claude Code offers the same model
   }
   assert.match(panel, /target="conversation"/);
   assert.match(detail, /target="session"/);
-  assert.match(sessions, /return provider === "claude_code" \|\| provider === "codex";/);
+  assert.match(sessions, /return provider === "claude_code" \|\| provider === "codex" \|\| provider === "dsh";/);
   // Offered wherever the Agent runs a turn itself; a folder sent from here
   // is reviewed as sent, and Claude Code never runs in a folder by path.
-  assert.match(panel, /const optionsOffered = availability\.state === "available" && kind !== "send" && \(agentId !== CLAUDE_CODE_AGENT_ID \|\| kind !== "path"\)/);
+  assert.match(panel, /const optionsOffered = availability\.state === "available" && kind !== "send" && \(agentId === CODEX_AGENT_ID \|\| kind !== "path"\)/);
   assert.match(panel, /const options = optionsOffered \? turnOptions\.options : null;/);
   // The catalog is asked of the device that runs the turn, never this one
   // on its behalf.
@@ -1105,8 +1107,8 @@ test("every view that sends a turn to Codex or Claude Code offers the same model
   assert.match(bindings, /invoke\("read_native_model_catalogs", \{ agent, refresh \}\)/);
   assert.match(bindings, /invoke\("read_remote_native_model_catalogs", \{ roomId, targetHostRef, agent, refresh \}\)/);
   // A Codex model it does not list is never sent (Codex would keep it).
-  assert.match(panel, /provider === "codex" && !!turnOptions\.model && !catalogEntry\(catalog\.catalog, turnOptions\.model\)/);
-  assert.match(detail, /view\?\.provider === "codex" && !!turnOptions\.model && !catalogEntry\(catalog\.catalog, turnOptions\.model\)/);
+  assert.match(panel, /provider !== "claude_code" && !!turnOptions\.model && !catalogEntry\(catalog\.catalog, turnOptions\.model\)/);
+  assert.match(detail, /view\?\.provider !== "claude_code" && !!turnOptions\.model && !catalogEntry\(catalog\.catalog, turnOptions\.model\)/);
   // The choice is for one turn: cleared once that turn started.
   assert.match(panel, /if \(started\) turnOptions\.clear\(\);/);
   assert.match(detail, /turnOptions\.clear\(\);/);
@@ -1136,6 +1138,21 @@ test("every view that sends a turn to Codex or Claude Code offers the same model
   assert.doesNotMatch(shared, /localStorage|sessionStorage/);
   // After a conversation's turn, the session's own record is read again.
   assert.match(workspace, /if \(ranTurn\.current\) \{ ranTurn\.current = false; void list\.look\(\); \}/);
+});
+
+test("DSH keeps provider routes distinct and never borrows another model's efforts", () => {
+  const catalog: NativeModelCatalog = {
+    agent: "dsh", state: "reported", customModels: false, efforts: [], source: "DSH", observedAtMs: 1,
+    models: [
+      { id: "deepseek-account/found", displayName: "Account", isDefault: true, efforts: [{ id: "low" }] },
+      { id: "deepseek-official/found", displayName: "Official", isDefault: false, efforts: [{ id: "high" }] },
+    ],
+  };
+  assert.equal(sessionOptionsSupported("dsh"), true);
+  assert.equal(validModelChoice(catalog.models[0].id), true);
+  assert.deepEqual(effortChoices(catalog, "", "found", "DeepSeek").efforts, [{ id: "low" }]);
+  assert.deepEqual(effortChoices(catalog, "", "deepseek-official/found", "DeepSeek").efforts, [{ id: "high" }]);
+  assert.deepEqual(effortChoices(catalog, "missing", "found", "DeepSeek").efforts, []);
 });
 
 test("effort choices follow the model the next turn would run with", () => {
@@ -1272,7 +1289,7 @@ test("Native execution readiness never depends on Session reading permissions", 
     assert.doesNotMatch(source, /SessionReadGrant|listSessionReadGrants|readGrant|discoverRemoteNativeSessions/);
   }
   // Send is enabled only by the readiness model, which says why not.
-  assert.match(panel, /canSend=\{readiness\.ready && !taskActive && !!place && !modelInvalid\}/);
+  assert.match(panel, /canSend=\{readiness\.ready && !taskActive && !!place && !modelInvalid && !missingSession\}/);
   assert.match(panel, /<Checklist items=\{readiness\.requirements\} \/>/);
   assert.match(panel, /readiness\.next/);
   assert.match(panel, /const blocker = taskActive \?/);
@@ -2079,7 +2096,7 @@ test("every composer shares one input: IME-safe keys, kept focus while sending, 
   // A running turn blocks sending, never writing the next message.
   assert.match(session, /disabled=\{!!availability && !availability\.allowed\}/);
   assert.doesNotMatch(run, /disabled=\{locked\}\s*\n\s*sending=/);
-  assert.match(run, /canSend=\{readiness\.ready && !taskActive && !!place && !modelInvalid\}/);
+  assert.match(run, /canSend=\{readiness\.ready && !taskActive && !!place && !modelInvalid && !missingSession\}/);
   // Each sender hands its promise to the guard.
   assert.match(session, /onSend=\{send\}/);
   assert.match(run, /if \(!remote \|\| !targetHostRef\) return agent\.start\(place, followUp, agentId, options\)\.then\(sent\);/);
@@ -2088,9 +2105,13 @@ test("every composer shares one input: IME-safe keys, kept focus while sending, 
   assert.doesNotMatch(session, /localStorage/);
 });
 
-test("Claude Code is a second Agent of the same conversation view, on this device only", () => {
-  assert.equal(nativeAgentDisplayName(CLAUDE_CODE_AGENT_ID), "Claude Code");
-  assert.equal(nativeAgentDisplayName(CODEX_AGENT_ID), "Codex");
+test("GPT, DeepSeek and Claude keep distinct native conversation identities", () => {
+  assert.equal(nativeAgentDisplayName(CLAUDE_CODE_AGENT_ID), "Claude");
+  assert.equal(nativeAgentDisplayName(DSH_AGENT_ID), "DeepSeek");
+  assert.equal(nativeAgentDisplayName("agent.coding.dsh_session"), "DeepSeek");
+  assert.equal(isConversationAgent("agent.coding.dsh_session"), false);
+  assert.equal(isConversationAgent(DSH_AGENT_ID), true);
+  assert.equal(nativeAgentDisplayName(CODEX_AGENT_ID), "GPT");
   // A conversation keeps its own Agent; one remembered from before Claude
   // Code could be chosen is Codex's.
   const place = { kind: "local" as const, path: "/Users/me/app", label: "app" };
@@ -2130,7 +2151,7 @@ test("Claude Code is a second Agent of the same conversation view, on this devic
   assert.match(card, /\{onChooseAgent \? <Segmented label="Agent" value=\{agentId\} options=\{AGENT_CHOICES\}/);
   assert.match(workspace, /const LOCAL_AGENT_KEY = "pastey:agents-local-agent-v1";/);
   const settings = readFileSync("src/features/workspace/SettingsScreens.tsx", "utf8");
-  assert.match(settings, /<strong>Claude Code<\/strong>/);
+  assert.match(settings, /<strong>Claude · Claude Code<\/strong>/);
 });
 
 // Session discovery for one real folder (HL_tech on macOS, 2026-11-05): one
@@ -2207,7 +2228,7 @@ test("a transient Codex discovery failure keeps its sessions, says so, and recov
   assert.equal(failed.sessions.length, 7, "a failed read is not a deletion");
   assert.deepEqual(failed.unread, [{ provider: "codex", note: "Codex history unavailable: a read timed out", lastReadAt: 1_000 }]);
   const markup = renderToStaticMarkup(createElement(SessionListView, { list: listOf(failed), target: "local", openKey: null, liveKey: null, current: null, onOpen: () => {} }));
-  assert.match(markup, /Codex history could not be read just now; its sessions are as found [^.]+\. Nothing was removed\./);
+  assert.match(markup, /GPT history could not be read just now; its sessions are as found [^.]+\. Nothing was removed\./);
   assert.equal(rows(markup), 7);
   // A whole read that fails keeps the list too, and says so.
   const unreachable = renderToStaticMarkup(createElement(SessionListView, { list: listOf(first, { message: "Session discovery stopped unexpectedly." }), target: "local", openKey: null, liveKey: null, current: null, onOpen: () => {} }));
@@ -2427,4 +2448,44 @@ test("a phone is added only after its fingerprint is compared and consent given"
 test("the Companions list says which actions ask for Face ID", () => {
   assert.equal(faceIdSummary({ share: false, decide: false, act: false, direct: true }), "Face ID for accepting requests from other devices");
   assert.equal(faceIdSummary({ share: false, decide: false, act: false, direct: false }), "No Face ID beyond signing in");
+});
+
+test("quota stops stay distinct from completion and only prompt at a reported reset", () => {
+  const at = Date.parse("2030-01-01T00:00:00Z");
+  const outcome = taskOutcome({ state: "failed", code: "native_agent_quota_exhausted", result: new Date(at).toISOString() },
+    { agentName: "GPT", remote: false, hostName: "here", continuing: false });
+  assert.equal(outcome.headline, "Quota exhausted");
+  assert.equal(quotaReminder(new Date(at).toISOString(), at - 1).due, false);
+  assert.equal(quotaReminder(at, at).due, true);
+  assert.match(quotaReminder(at, at + 1).message, /continuing this session/);
+  for (const missing of [null, undefined, "invalid"]) assert.equal(quotaReminder(missing, at).due, false);
+  const view = { ...hlSessions()[0], status: "quota_exhausted" as const };
+  assert.equal(sessionStatusPresentation(view).label, "Quota exhausted");
+});
+
+test("quota timer follows the current session, handles sleep and fires once", () => {
+  let now = 0;
+  let reminders = 0;
+  let timeout: (() => void) | undefined;
+  const clock = Object.assign(new EventTarget(), {
+    setTimeout: (fn: () => void) => { timeout = fn; return 1; },
+    clearTimeout: () => { timeout = undefined; },
+  }) as unknown as Window & typeof globalThis;
+  const page = new EventTarget() as Document;
+  const start = () => watchQuotaReset(5000, () => { reminders++; }, clock, page, () => now);
+  const leave = start();
+  const old = timeout;
+  leave();
+  start();
+  now = 5001;
+  old?.();
+  assert.equal(reminders, 0);
+  page.dispatchEvent(new Event("visibilitychange"));
+  clock.dispatchEvent(new Event("focus"));
+  assert.equal(reminders, 1);
+  now = 0;
+  start();
+  now = 5000;
+  timeout?.();
+  assert.equal(reminders, 2);
 });

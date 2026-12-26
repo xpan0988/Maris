@@ -17,6 +17,8 @@ import {
   revealNativeAgentConflictResult,
   reconcileRemoteNativeAgentTask,
   retryNativeAgentWorkspaceResultReturn,
+  startNativeDshTask,
+  startRemoteNativeDshTask,
   startNativeClaudeCodeTask,
   startRemoteNativeClaudeCodeTask,
   startNativeCodexTask,
@@ -144,6 +146,7 @@ export function nativeAgentAwaitingNativeDecision(status: NativeAgentTaskStatus 
 
 export function nativeAgentLifecycleLabel(status: NativeAgentTaskStatus): string {
   if (nativeAgentAwaitingNativeDecision(status)) return "running · waiting for a native decision";
+  if (status.state === "failed" && status.code === "native_agent_quota_exhausted") return "Quota exhausted";
   if (status.state === "failed" && status.code === "native_agent_start_failed") return "failed · did not start";
   if (nativeAgentConversationUnavailable(status)) return "failed · conversation unavailable";
   if (status.state === "queued" && status.code === "native_agent_review_required") return "waiting for the other device to accept (it has not given this device Full Access)";
@@ -170,12 +173,13 @@ export function nativeAgentConversationUnavailable(status: NativeAgentTaskStatus
 }
 
 export const CODEX_AGENT_ID = "agent.coding.codex";
+export const DSH_AGENT_ID = "agent.coding.dsh";
 export const CLAUDE_CODE_AGENT_ID = "agent.coding.claude_code_conversation";
 /** The Agents a new conversation can run with. On another device each is
- * offered only when that device advertises it, and Claude Code only in a
+ * offered only when that device advertises it, and DeepSeek and Claude only in a
  * folder it shares (named by reference): a typed path and a folder sent from
  * this device run Codex. */
-export const LOCAL_CONVERSATION_AGENTS = [CODEX_AGENT_ID, CLAUDE_CODE_AGENT_ID] as const;
+export const LOCAL_CONVERSATION_AGENTS = [CODEX_AGENT_ID, DSH_AGENT_ID, CLAUDE_CODE_AGENT_ID] as const;
 export type ConversationAgentId = typeof LOCAL_CONVERSATION_AGENTS[number];
 
 export function isConversationAgent(value: unknown): value is ConversationAgentId {
@@ -183,11 +187,15 @@ export function isConversationAgent(value: unknown): value is ConversationAgentI
 }
 
 const AGENT_NAMES: Record<string, string> = {
-  "agent.coding.codex": "Codex",
-  "agent.coding.codex_thread": "Codex",
-  "agent.coding.claude_code": "Claude Code",
-  "agent.coding.claude_code_conversation": "Claude Code",
+  "agent.coding.codex": "GPT",
+  "agent.coding.dsh": "DeepSeek",
+  "agent.coding.dsh_session": "DeepSeek",
+  "agent.coding.codex_thread": "GPT",
+  "agent.coding.claude_code": "Claude",
+  "agent.coding.claude_code_conversation": "Claude",
 };
+
+export const AGENT_CHOICES = LOCAL_CONVERSATION_AGENTS.map(value => ({ value, label: AGENT_NAMES[value] }));
 
 export function nativeAgentDisplayName(agentId: string | null | undefined): string {
   return (agentId && AGENT_NAMES[agentId]) || agentId || "Agent";
@@ -351,7 +359,7 @@ function savePastTurns(roomId: string, conversationId: string, turns: PastTurn[]
  * from discovery. Kept only in this renderer; the task's own status never
  * carries a native identifier. */
 export interface ContinuedSession {
-  provider: "claude_code" | "codex";
+  provider: "claude_code" | "codex" | "dsh";
   sessionId: string;
   title: string | null;
   workspaceLabel: string;
@@ -765,7 +773,9 @@ export function useNativeAgentTask(roomId: string) {
     const conversationId = turnConversation(followUp, agentId);
     setBusy(true); setMessage(null);
     try {
-      const started = agentId === CLAUDE_CODE_AGENT_ID
+      const started = agentId === DSH_AGENT_ID
+        ? await startNativeDshTask(workspace.trim(), sent, !followUp, options, conversationId)
+        : agentId === CLAUDE_CODE_AGENT_ID
         ? await startNativeClaudeCodeTask(workspace.trim(), sent, !followUp, options, conversationId)
         : await startNativeCodexTask(workspace.trim(), sent, !followUp, options, conversationId);
       setStatus(started); setTaskHostRef(null);
@@ -786,14 +796,16 @@ export function useNativeAgentTask(roomId: string) {
     const sent = taskText.trim();
     const agentId = followUp && origin?.kind === "new" ? conversationAgent(origin) : chosen;
     if (!roomId || !peerSessionId || !hostRef || !target || !sent || busy) return false;
-    if (agentId === CLAUDE_CODE_AGENT_ID && !shared) {
-      setMessage("Claude Code runs on another device only in a folder that device shares with this one.");
+    if (agentId !== CODEX_AGENT_ID && !shared) {
+      setMessage(`${nativeAgentDisplayName(agentId)} requires a shared folder on the other device.`);
       return false;
     }
     const conversationId = turnConversation(followUp, agentId);
     setBusy(true); setMessage(null);
     try {
-      const started = agentId === CLAUDE_CODE_AGENT_ID && shared
+      const started = agentId === DSH_AGENT_ID && shared
+        ? await startRemoteNativeDshTask(roomId, peerSessionId, hostRef, shared.scopeRef, sent, followUp, options, conversationId)
+        : agentId === CLAUDE_CODE_AGENT_ID && shared
         ? await startRemoteNativeClaudeCodeTask(roomId, peerSessionId, hostRef, shared.scopeRef, sent, followUp, options, conversationId)
         : await startRemoteNativeCodexTask(roomId, peerSessionId, hostRef, target, sent, followUp, shared?.label ?? null, options, conversationId);
       rememberStartedNativeTask(roomId, { taskId: started.taskId, hostRef });
@@ -861,7 +873,7 @@ export function useNativeAgentTask(roomId: string) {
       setStatus(await cancelRemoteNativeAgentTask(roomId, peerSessionId, hostRef, cancellableTaskId));
       if (movement) setMovement(await getNativeAgentWorkspaceMovementStatus(movement.movementId));
     }
-    catch (error) { setMessage(error instanceof Error ? error.message : "Maris could not cancel remote Codex."); }
+    catch (error) { setMessage(error instanceof Error ? error.message : "Maris could not stop the remote Agent."); }
     finally { setBusy(false); }
   }, [cancellableTaskId, movement]);
 

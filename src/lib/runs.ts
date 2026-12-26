@@ -6,10 +6,10 @@ import { invoke } from "@tauri-apps/api/core";
  * access to sessions the user attached; it approves nothing, summarises
  * nothing and coordinates nothing. */
 
-export type AgentProvider = "codex" | "claude_code";
+export type AgentProvider = "codex" | "claude_code" | "dsh";
 
 export function providerLabel(provider: AgentProvider | string): string {
-  return provider === "claude_code" ? "Claude Code" : provider === "codex" ? "Codex" : provider;
+  return provider === "claude_code" ? "Claude" : provider === "codex" ? "GPT" : provider === "dsh" ? "DeepSeek" : provider;
 }
 
 /** Native permission, sandbox and approval settings a run passes to its
@@ -43,6 +43,7 @@ export interface ExecutionDefault {
 /** What a profile passes to each Agent, in plain lines, for consent before
  * anything is stored. */
 export function describeProfile(profile: ExecutionProfile, provider: AgentProvider): string[] {
+  if (provider === "dsh") return ["DSH uses its own settings."];
   if (provider === "claude_code") {
     const claude = profile.claude;
     const lines: string[] = [];

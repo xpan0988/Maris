@@ -108,13 +108,18 @@ export interface EffortChoices {
  * generally, said as such. `current` is the model the session runs with
  * now (or would start with), for a turn that keeps it. */
 export function effortChoices(catalog: NativeModelCatalog | null, chosenModel: string, current: string | null | undefined, agentName: string): EffortChoices {
-  const entry = catalogEntry(catalog, chosenModel || current);
+  const entry = catalogEntry(catalog, chosenModel || current) ?? (
+    catalog?.agent === "dsh" && !chosenModel
+      ? catalog.models.find(option => option.isDefault && (!current || option.id.endsWith(`/${current}`)))
+      : null
+  );
   if (entry?.efforts) {
     return entry.efforts.length
       ? { efforts: entry.efforts, note: null }
       : { efforts: [], note: `${agentName} reports no effort setting for ${entry.displayName}.` };
   }
   if (!catalog) return { efforts: [], note: null };
+  if (catalog.agent === "dsh") return { efforts: [], note: "Choose a listed DSH model to see its reasoning settings." };
   const general = catalog.efforts.length ? catalog.efforts
     : [...new Set(catalog.models.flatMap((model) => (model.efforts ?? []).map((effort) => effort.id)))];
   const of = chosenModel ? "this model" : "the model it runs with now";
@@ -132,7 +137,8 @@ function matches(model: NativeModelOption, query: string): boolean {
 
 /** What a choice keeps, in the Agent's own measured behaviour. */
 function persistenceLine(agent: NativeSessionProvider, agentName: string, where: string): string {
-  return agent === "codex"
+  if (agent === "dsh") return "DSH confirms the choice for this turn. Check the session for its recorded configuration.";
+  return agent !== "claude_code"
     ? `${agentName} keeps a chosen model and effort for ${where}'s later turns.`
     : `${agentName} keeps a chosen model for ${where}'s later turns; an effort applies to this turn only.`;
 }
@@ -172,11 +178,13 @@ export function AgentTurnOptionsChoice({ agent, provider, hostName, choice, cata
   const [typed, setTyped] = useState(custom ? model : "");
   const chosenEntry = custom ? null : catalogEntry(list, model);
   const where = target === "session" ? "this session" : "this conversation";
-  const efforts = effortChoices(list, model.trim(), current, provider);
-  const shown = (list?.models ?? []).filter((entry) => matches(entry, query));
+  const route = agent === "dsh" && current && confirmed?.modelProvider
+    ? `${confirmed.modelProvider}/${current}` : current;
+  const efforts = effortChoices(list, model.trim(), route, provider);
+  const shown = (list?.state === "reported" ? list.models : []).filter((entry) => matches(entry, query));
   const customAllowed = !!list?.customModels || (!list && agent === "claude_code");
   const typedInvalid = custom && invalid;
-  const unlistedCodex = agent === "codex" && !!model && !chosenEntry;
+  const unlistedModel = agent !== "claude_code" && !!model && !chosenEntry;
 
   // An effort the newly chosen model does not offer is not kept.
   useEffect(() => {
@@ -236,10 +244,11 @@ export function AgentTurnOptionsChoice({ agent, provider, hostName, choice, cata
       <p className="xsmall subtle">
         {catalog.loading ? `Asking ${provider} on ${hostName} for its models…`
           : catalog.error ? `${catalog.error} You can still use the native configuration.`
-            : list ? `${list.state === "fallback" ? list.note ?? "" : `Listed by ${provider} on ${hostName} (${list.source}).`} A listed model is what ${provider} offers, not a promise that your account can use it.${list.state !== "fallback" && list.note ? ` ${list.note}` : ""}`
-              : null}
+            : list?.state === "reported" ? `Listed by ${provider} on ${hostName} (${list.source}). A listed model is what ${provider} offers, not a promise that your account can use it.${list.note ? ` ${list.note}` : ""}`
+              : list ? `${list.state === "unavailable" && list.note ? list.note : `${provider} did not report its model list on ${hostName}.`} You can still use the native configuration.`
+                : null}
       </p>
-      {unlistedCodex ? <p className="xsmall warn-text">{provider} on {hostName} does not list this model, so it would refuse the turn before anything is sent.</p> : null}
+      {unlistedModel ? <p className="xsmall warn-text">{provider} on {hostName} does not list this model, so it would refuse the turn before anything is sent.</p> : null}
       <p className="xsmall subtle">Applied by {provider} on {hostName} to {where}. {persistenceLine(agent, provider, where)} Maris keeps neither and changes no settings.</p>
     </div>
   </details>;

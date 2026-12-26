@@ -186,3 +186,127 @@ test("artifact matching requires the complete source version", () => {
   assert.equal(sourceMatchesTarget("/bundle/Maris_2.0.0_x86_64.AppImage", { version: "2.0.0", expectedSourceExtension: ".AppImage" }), true);
   assert.equal(artifactSourceVersion("Maris_2.0.0-beta.01_amd64.deb"), null);
 });
+
+function stagedInstallers(t, version = "2.1.0") {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "maris-installers-"));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(cwd, "package.json"), JSON.stringify({ version }));
+  const folder = (os) => path.join(cwd, "release-artifacts", `installers-${os}`);
+  const stage = (os) => {
+    fs.mkdirSync(folder(os), { recursive: true });
+    return targetArtifactsForRunner(os, version).map(({ outputName }) => {
+      const file = path.join(folder(os), outputName);
+      fs.writeFileSync(file, "installer fixture");
+      return file;
+    });
+  };
+  function check(tag = `v${version}`) {
+    const result = spawnSync(process.execPath, [path.join(repoRoot, "scripts/check-release-assets.mjs")], {
+      cwd, encoding: "utf8", env: { ...process.env, GITHUB_REF_NAME: tag },
+    });
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error(result.stderr);
+  }
+  return { cwd, stage, check };
+}
+
+test("stable release requires both supported platforms and both Windows formats", (t) => {
+  const { stage, check } = stagedInstallers(t);
+  const [dmg] = stage("macOS");
+  assert.throws(() => check(), /installers-Windows/);
+  const [exe, msi] = stage("Windows");
+  check();
+  for (const file of [dmg, exe, msi]) {
+    fs.renameSync(file, file + ".bak");
+    assert.throws(() => check(), /Unexpected or empty installer/);
+    fs.unlinkSync(file + ".bak");
+    assert.throws(() => check(), /Missing installer/);
+    fs.writeFileSync(file, "");
+    assert.throws(() => check(), /empty installer/);
+    fs.writeFileSync(file, "restored");
+  }
+  assert.throws(() => check("v2.1.1"), /does not match/);
+  check();
+});
+
+test("prerelease allows just DMG and NSIS, rejects stale assets and partial Linux sets", (t) => {
+  const { stage, check } = stagedInstallers(t, "2.1.0-rc.2");
+  const [exe] = stage("Windows");
+  assert.throws(() => check(), /installers-macOS/);
+  stage("macOS");
+  check();
+  const stale = exe.replace("rc.2", "rc.1");
+  fs.renameSync(exe, stale);
+  assert.throws(() => check(), /Unexpected or empty installer/);
+  fs.renameSync(stale, exe);
+  const [image] = stage("Linux");
+  check();
+  fs.unlinkSync(image);
+  assert.throws(() => check(), /Missing installer/);
+});
+
+test("only the dependent publish job can create a release after asset verification", () => {
+  const [build, publish] = read(".github/workflows/release.yml").split("\n  publish:\n");
+  assert.match(build, /os: macos-26\b/);
+  assert.match(build, /contents: read/);
+  assert.doesNotMatch(build, /contents: write|gh release create|action-gh-release/);
+  assert.match(build, /actions\/upload-artifact@/);
+  assert.match(publish, /needs: build\b[\s\S]*contents: write/);
+  assert.match(publish, /actions\/download-artifact@[\s\S]*check-release-assets\.mjs[\s\S]*gh release create .*--verify-tag/);
+  assert.equal(publish.match(/gh release create/g)?.length, 1);
+});
+
+test("a failed Rust formatting gate leaves version files untouched", { skip: process.platform === "win32" }, (t) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "maris-preflight-"));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const files = {
+    "scripts/release-version.mjs": read("scripts/release-version.mjs"),
+    "scripts/release-utils.mjs": read("scripts/release-utils.mjs"),
+    "src-tauri/Cargo.toml": '[package]\nname = "pastey"\nversion = "2.0.0"\n',
+    "package.json": '{"version":"2.0.0"}\n',
+    "CHANGELOG.md": "## Unreleased\n\n- A change.\n",
+  };
+  for (const [file, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
+    fs.writeFileSync(path.join(cwd, file), content);
+  }
+  fs.writeFileSync(path.join(cwd, "git"), '#!/bin/sh\ncase "$1" in rev-parse) exit 1;; status) exit 0;; *) exit 91;; esac\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(cwd, "cargo"), '#!/bin/sh\n[ "$*" = "fmt --check" ] && echo formatting-blocked >&2\nexit 1\n', { mode: 0o755 });
+  const run = spawnSync(process.execPath, ["scripts/release-version.mjs", "2.1.0"], {
+    cwd, encoding: "utf8", env: { ...process.env, PATH: cwd },
+  });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /formatting-blocked/);
+  for (const [file, content] of Object.entries(files)) {
+    assert.equal(fs.readFileSync(path.join(cwd, file), "utf8"), content, file);
+  }
+});
+
+test("release shell passes the complete set and tag policy to gh", { skip: process.platform === "win32" }, (t) => {
+  const workflow = read(".github/workflows/release.yml");
+  const body = workflow.split("      - name: Publish one release")[1].split("        run: |")[1];
+  for (const version of ["2.1.0", "2.1.0-rc.1"]) {
+    const { cwd, stage, check } = stagedInstallers(t, version);
+    const expected = [...stage("macOS"), ...stage("Windows")].map(file => path.relative(cwd, file));
+    const tag = `v${version}`;
+    const { prerelease, makeLatest } = releaseTagMetadata(tag, version);
+    const notes = `.github/release-notes/${tag}.md`;
+    if (!isPrerelease(version)) {
+      fs.mkdirSync(path.dirname(path.join(cwd, notes)), { recursive: true });
+      fs.writeFileSync(path.join(cwd, notes), "Release notes");
+    }
+    check();
+    // Replace gh with a shell function, with no credentials or external commands on PATH.
+    const run = spawnSync("/bin/bash", ["-c", 'gh() { printf "%s\\n" "$@"; }\n' + body], {
+      cwd, encoding: "utf8",
+      env: { PATH: cwd, GITHUB_REF_NAME: tag, PRERELEASE: prerelease, MAKE_LATEST: makeLatest },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    const args = run.stdout.trim().split("\n");
+    assert.deepEqual(args.slice(0, 4), ["release", "create", tag, "--verify-tag"]);
+    assert.ok(args.includes(`--latest=${makeLatest}`));
+    assert.ok(args.includes(`--prerelease=${prerelease}`));
+    assert.equal(args.includes(notes), !isPrerelease(version));
+    assert.deepEqual(args.filter(a => a.startsWith("release-artifacts/")).sort(), expected.sort());
+  }
+});

@@ -54,7 +54,9 @@ impl HostEventSink for PairEvents {
 
     fn write_clipboard_image(&self, rgba: Vec<u8>, width: u32, height: u32) -> AppResult<()> {
         assert_eq!(rgba.len(), (width * height * 4) as usize);
-        self.clipboard.lock().push(format!("image {width}x{height}"));
+        self.clipboard
+            .lock()
+            .push(format!("image {width}x{height}"));
         Ok(())
     }
 
@@ -144,7 +146,13 @@ pub(crate) async fn start_host(root: &Path, name: &'static str) -> PairHostV1 {
     storage::set_room_status(&paths, ROOM, crate::models::RoomStatus::Active).unwrap();
     let events = Arc::new(PairEvents::default());
     let runtime = Arc::new(
-        HostRuntime::new(paths, config(name), events.clone(), Arc::new(TokioSpawner(tokio::runtime::Handle::current()))).unwrap(),
+        HostRuntime::new(
+            paths,
+            config(name),
+            events.clone(),
+            Arc::new(TokioSpawner(tokio::runtime::Handle::current())),
+        )
+        .unwrap(),
     );
     let mut host = PairHostV1 {
         runtime,
@@ -849,7 +857,11 @@ async fn windows_claude_code_runs_and_continues_for_the_mac_only_after_accept() 
     let codex = install_windows_codex(&pair);
     // Capability discovery also probes Codex. Keep that probe on the
     // fixture here so this test needs no installed app-server.
-    pair.windows.runtime.native_agents.lock().use_codex_for_test(&codex.program);
+    pair.windows
+        .runtime
+        .native_agents
+        .lock()
+        .use_codex_for_test(&codex.program);
     let claude = crate::native_agent::PairClaudeFixtureV1::install(
         &mut pair.windows.runtime.native_agents.lock(),
         &codex.workspace,
@@ -1590,21 +1602,27 @@ async fn after_long_polling_a_continuation_still_runs() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_turn_on_windows_reads_a_mac_session_only_through_the_macs_grant() {
-    use crate::native_agent::NativeAgentTaskStateV1;
     use crate::native_agent::sessions::PROVIDER_CLAUDE_CODE;
+    use crate::native_agent::NativeAgentTaskStateV1;
     use crate::sources::{SourceInputV1, SourceLocationV1, ToolArgsV1};
     let pair = RuntimePairV1::new().await;
     // As the app does: each device follows the ends of the turns it runs.
     crate::runs::start_listener(&pair.mac.runtime);
     crate::runs::start_listener(&pair.windows.runtime);
     let codex = install_windows_codex(&pair);
-    pair.windows.runtime.native_agents.lock().use_codex_for_test(&codex.program);
+    pair.windows
+        .runtime
+        .native_agents
+        .lock()
+        .use_codex_for_test(&codex.program);
     let claude = crate::native_agent::PairClaudeFixtureV1::install(
         &mut pair.windows.runtime.native_agents.lock(),
         &codex.workspace,
     );
     pair.windows_shares(&codex, true, true).await;
-    let scope = pair.mac_lists_shares().await.unwrap().scopes[0].scope_ref.clone();
+    let scope = pair.mac_lists_shares().await.unwrap().scopes[0]
+        .scope_ref
+        .clone();
 
     // The Mac's own Claude Code session, in a folder of the Mac.
     let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -1629,7 +1647,11 @@ async fn a_turn_on_windows_reads_a_mac_session_only_through_the_macs_grant() {
         ),
     )
     .unwrap();
-    pair.mac.runtime.native_agents.lock().read_claude_sessions_at_for_test(&config);
+    pair.mac
+        .runtime
+        .native_agents
+        .lock()
+        .read_claude_sessions_at_for_test(&config);
     let mac_host = pair.mac.host_ref();
     let windows_host = pair.windows.host_ref();
     let key = crate::sources::conversation_key("continued-on-windows").unwrap();
@@ -1637,12 +1659,20 @@ async fn a_turn_on_windows_reads_a_mac_session_only_through_the_macs_grant() {
         provider: PROVIDER_CLAUDE_CODE.into(),
         session_id: session.into(),
         title: "Add a cron parser".into(),
-        location: SourceLocationV1::Local { folder: cwd.clone() },
+        location: SourceLocationV1::Local {
+            folder: cwd.clone(),
+        },
     };
     pair.mac
         .runtime
         .sources
-        .continue_with(&pair.mac.runtime.paths, &key, source.clone(), PROVIDER_CLAUDE_CODE, "folder \"PasteySessionTest\" on Windows")
+        .continue_with(
+            &pair.mac.runtime.paths,
+            &key,
+            source.clone(),
+            PROVIDER_CLAUDE_CODE,
+            "folder \"PasteySessionTest\" on Windows",
+        )
         .unwrap();
 
     let queued = crate::commands::start_remote_claude_code_turn(
@@ -1660,38 +1690,73 @@ async fn a_turn_on_windows_reads_a_mac_session_only_through_the_macs_grant() {
     .unwrap();
     assert_eq!(queued.state, NativeAgentTaskStateV1::Queued);
     pair.windows_review_appears(&queued.task_id).await;
-    assert_eq!(pair.windows.runtime.sources.relayed_tasks_for_test(), [queued.task_id.clone()]);
+    assert_eq!(
+        pair.windows.runtime.sources.relayed_tasks_for_test(),
+        [queued.task_id.clone()]
+    );
 
     let read = |task: String, tool: &'static str, source: Option<&'static str>| {
         let windows = pair.windows.runtime.clone();
         let mac_host = mac_host.as_str().to_owned();
         async move {
-            let args = ToolArgsV1 { source: source.map(str::to_owned), ..ToolArgsV1::default() };
+            let args = ToolArgsV1 {
+                source: source.map(str::to_owned),
+                ..ToolArgsV1::default()
+            };
             crate::commands::relay_source_read(&windows, ROOM, &mac_host, &task, tool, &args).await
         }
     };
     // Through the Mac, from the Mac's grant: the session's own turns, its
     // folder said as `.`.
-    let outline = read(queued.task_id.clone(), "outline", Some("S1")).await.unwrap();
-    assert!(outline.contains("1 turn(s)") && outline.contains("Add a cron parser"), "{outline}");
+    let outline = read(queued.task_id.clone(), "outline", Some("S1"))
+        .await
+        .unwrap();
+    assert!(
+        outline.contains("1 turn(s)") && outline.contains("Add a cron parser"),
+        "{outline}"
+    );
     let reply = read(queued.task_id.clone(), "read", None).await.unwrap();
     assert!(reply.contains("Name a `source`"), "{reply}");
     let listed = read(queued.task_id.clone(), "sources", None).await.unwrap();
-    assert!(listed.contains("S1: Claude Code session \"Add a cron parser\""), "{listed}");
-    let args = ToolArgsV1 { source: Some("S1".into()), turn: Some(1), part: Some("reply".into()), ..ToolArgsV1::default() };
-    let full = crate::commands::relay_source_read(&pair.windows.runtime, ROOM, mac_host.as_str(), &queued.task_id, "read", &args)
-        .await
-        .unwrap();
+    assert!(
+        listed.contains("S1: Claude Code session \"Add a cron parser\""),
+        "{listed}"
+    );
+    let args = ToolArgsV1 {
+        source: Some("S1".into()),
+        turn: Some(1),
+        part: Some("reply".into()),
+        ..ToolArgsV1::default()
+    };
+    let full = crate::commands::relay_source_read(
+        &pair.windows.runtime,
+        ROOM,
+        mac_host.as_str(),
+        &queued.task_id,
+        "read",
+        &args,
+    )
+    .await
+    .unwrap();
     assert!(full.contains("Parser half done in ./cron.rs"), "{full}");
-    assert!(!full.contains(&cwd), "the Mac's folder never leaves it: {full}");
+    assert!(
+        !full.contains(&cwd),
+        "the Mac's folder never leaves it: {full}"
+    );
     // Not a task the Mac sent there: nothing.
     let other = read("native-agent:not-sent".into(), "outline", Some("S1")).await;
     assert!(other.unwrap_err().contains("no longer lets it read"));
     // Detached on the Mac: reads stop at once.
     pair.mac.runtime.sources.detach(&key, Some("S1")).unwrap();
-    let detached = read(queued.task_id.clone(), "outline", Some("S1")).await.unwrap();
+    let detached = read(queued.task_id.clone(), "outline", Some("S1"))
+        .await
+        .unwrap();
     assert!(detached.contains("No sessions are attached"), "{detached}");
-    pair.mac.runtime.sources.attach(&pair.mac.runtime.paths, &key, source).unwrap();
+    pair.mac
+        .runtime
+        .sources
+        .attach(&pair.mac.runtime.paths, &key, source)
+        .unwrap();
 
     // Accepted: Claude Code runs once on Windows, with the Source tools.
     pair.windows_accepts(&queued.task_id).unwrap();
@@ -1699,36 +1764,107 @@ async fn a_turn_on_windows_reads_a_mac_session_only_through_the_macs_grant() {
     assert_eq!(ended.state, NativeAgentTaskStateV1::Completed, "{ended:?}");
     let runs = claude.runs();
     assert_eq!(runs.len(), 1);
-    assert!(runs[0].contains("--mcp-config") && runs[0].contains("mcp__maris__outline"), "{runs:?}");
+    assert!(
+        runs[0].contains("--mcp-config") && runs[0].contains("mcp__maris__outline"),
+        "{runs:?}"
+    );
 
     // Ended: neither device answers for it any more.
     for _ in 0..200 {
-        if pair.windows.runtime.sources.relayed_tasks_for_test().is_empty() {
+        if pair
+            .windows
+            .runtime
+            .sources
+            .relayed_tasks_for_test()
+            .is_empty()
+        {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
-    assert!(pair.windows.runtime.sources.relayed_tasks_for_test().is_empty());
+    assert!(pair
+        .windows
+        .runtime
+        .sources
+        .relayed_tasks_for_test()
+        .is_empty());
     let after = read(queued.task_id.clone(), "outline", Some("S1")).await;
     assert!(after.is_err(), "{after:?}");
     // The lineage stays on the Mac, for both sessions' views.
-    let lineage = pair.mac.runtime.sources.session_lineage(PROVIDER_CLAUDE_CODE, session, None);
+    let lineage = pair
+        .mac
+        .runtime
+        .sources
+        .session_lineage(PROVIDER_CLAUDE_CODE, session, None);
     assert_eq!(lineage.continued_in.len(), 1);
-    assert_eq!(lineage.continued_in[0].place, "folder \"PasteySessionTest\" on Windows");
+    assert_eq!(
+        lineage.continued_in[0].place,
+        "folder \"PasteySessionTest\" on Windows"
+    );
     // Windows tells the Mac, and only the Mac, which session it ran in.
-    let named = crate::commands::learn_remote_task_session(&pair.mac.runtime, &queued.task_id).await.expect("named");
+    let named = crate::commands::learn_remote_task_session(&pair.mac.runtime, &queued.task_id)
+        .await
+        .expect("named");
     assert_eq!(named.provider, PROVIDER_CLAUDE_CODE);
-    let windows_lineage = pair.mac.runtime.sources.session_lineage(PROVIDER_CLAUDE_CODE, &named.session_id, Some(windows_host.as_str()));
-    assert_eq!(windows_lineage.continues.len(), 1, "the conversation on Windows continues the Mac's session");
+    let windows_lineage = pair.mac.runtime.sources.session_lineage(
+        PROVIDER_CLAUDE_CODE,
+        &named.session_id,
+        Some(windows_host.as_str()),
+    );
+    assert_eq!(
+        windows_lineage.continues.len(),
+        1,
+        "the conversation on Windows continues the Mac's session"
+    );
     assert_eq!(windows_lineage.continues[0].source.session_id, session);
-    assert!(pair.mac.runtime.sources.session_lineage(PROVIDER_CLAUDE_CODE, &named.session_id, None).continues.is_empty());
-    assert!(pair.mac.runtime.sources.session_matches(&key, &named.session_id, Some(windows_host.as_str())));
-    assert!(!pair.mac.runtime.sources.session_matches(&key, "another-session", Some(windows_host.as_str())));
+    assert!(pair
+        .mac
+        .runtime
+        .sources
+        .session_lineage(PROVIDER_CLAUDE_CODE, &named.session_id, None)
+        .continues
+        .is_empty());
+    assert!(pair.mac.runtime.sources.session_matches(
+        &key,
+        &named.session_id,
+        Some(windows_host.as_str())
+    ));
+    assert!(!pair.mac.runtime.sources.session_matches(
+        &key,
+        "another-session",
+        Some(windows_host.as_str())
+    ));
     // Windows answers no other task, and no device for the Mac's task.
-    assert!(pair.windows.runtime.native_agents.lock().peer_task_native_session(&queued.task_id, ROOM, mac_host.as_str()).is_some());
-    assert!(pair.windows.runtime.native_agents.lock().peer_task_native_session(&queued.task_id, ROOM, "host:someone-else").is_none());
-    assert!(pair.windows.runtime.native_agents.lock().peer_task_native_session(&queued.task_id, "another-bridge", mac_host.as_str()).is_none());
-    assert!(pair.windows.runtime.native_agents.lock().local_task_native_session(&queued.task_id).is_none(), "not Windows's own renderer's");
+    assert!(pair
+        .windows
+        .runtime
+        .native_agents
+        .lock()
+        .peer_task_native_session(&queued.task_id, ROOM, mac_host.as_str())
+        .is_some());
+    assert!(pair
+        .windows
+        .runtime
+        .native_agents
+        .lock()
+        .peer_task_native_session(&queued.task_id, ROOM, "host:someone-else")
+        .is_none());
+    assert!(pair
+        .windows
+        .runtime
+        .native_agents
+        .lock()
+        .peer_task_native_session(&queued.task_id, "another-bridge", mac_host.as_str())
+        .is_none());
+    assert!(
+        pair.windows
+            .runtime
+            .native_agents
+            .lock()
+            .local_task_native_session(&queued.task_id)
+            .is_none(),
+        "not Windows's own renderer's"
+    );
 }
 
 /// A Source on another device: a turn on the Mac reads a Windows session
@@ -1741,25 +1877,52 @@ async fn a_mac_turn_reads_a_windows_session_only_while_windows_lets_agents_read(
     use crate::sources::ToolArgsV1;
     let pair = RuntimePairV1::new().await;
     let codex = install_windows_codex(&pair);
-    pair.windows.runtime.native_agents.lock().use_codex_for_test(&codex.program);
+    pair.windows
+        .runtime
+        .native_agents
+        .lock()
+        .use_codex_for_test(&codex.program);
     let claude = crate::native_agent::PairClaudeFixtureV1::install(
         &mut pair.windows.runtime.native_agents.lock(),
         &codex.workspace,
     );
     claude.existing_session();
-    pair.windows.runtime.native_agents.lock().read_claude_sessions_at_for_test(&claude.config());
+    pair.windows
+        .runtime
+        .native_agents
+        .lock()
+        .read_claude_sessions_at_for_test(&claude.config());
     let share = pair.windows_shares(&codex, true, false).await;
-    let scope = pair.mac_lists_shares().await.unwrap().scopes[0].scope_ref.clone();
+    let scope = pair.mac_lists_shares().await.unwrap().scopes[0]
+        .scope_ref
+        .clone();
     let windows_host = pair.windows.host_ref();
     let read = |part: Option<&'static str>| {
         let mac = pair.mac.runtime.clone();
         let (host, scope) = (windows_host.as_str().to_owned(), scope.clone());
         async move {
             let (tool, args) = match part {
-                Some(part) => ("read", ToolArgsV1 { turn: Some(1), part: Some(part.into()), ..ToolArgsV1::default() }),
+                Some(part) => (
+                    "read",
+                    ToolArgsV1 {
+                        turn: Some(1),
+                        part: Some(part.into()),
+                        ..ToolArgsV1::default()
+                    },
+                ),
                 None => ("outline", ToolArgsV1::default()),
             };
-            crate::commands::remote_source_read(&mac, ROOM, &host, &scope, PROVIDER_CLAUDE_CODE, crate::native_agent::PAIR_EXISTING_SESSION, tool, &args).await
+            crate::commands::remote_source_read(
+                &mac,
+                ROOM,
+                &host,
+                &scope,
+                PROVIDER_CLAUDE_CODE,
+                crate::native_agent::PAIR_EXISTING_SESSION,
+                tool,
+                &args,
+            )
+            .await
         }
     };
     let agents_may_read = |on: bool| {
@@ -1778,12 +1941,24 @@ async fn a_mac_turn_reads_a_windows_session_only_while_windows_lets_agents_read(
         .unwrap();
     };
 
-    assert!(read(None).await.unwrap_err().contains("no longer lets Agents"), "Sessions alone is not enough");
+    assert!(
+        read(None)
+            .await
+            .unwrap_err()
+            .contains("no longer lets Agents"),
+        "Sessions alone is not enough"
+    );
     agents_may_read(true);
     let outline = read(None).await.unwrap();
-    assert!(outline.contains("1 turn(s)") && outline.contains("Remember PELICAN"), "{outline}");
+    assert!(
+        outline.contains("1 turn(s)") && outline.contains("Remember PELICAN"),
+        "{outline}"
+    );
     let prompt = read(Some("all")).await.unwrap();
-    assert!(prompt.contains("Remember PELICAN") && prompt.contains("OK"), "{prompt}");
+    assert!(
+        prompt.contains("Remember PELICAN") && prompt.contains("OK"),
+        "{prompt}"
+    );
     agents_may_read(false);
     assert!(read(None).await.is_err(), "turned off: reads stop at once");
 }
@@ -1792,29 +1967,57 @@ async fn a_mac_turn_reads_a_windows_session_only_while_windows_lets_agents_read(
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "uses signed-in Agent quota and two synthetic native sessions"]
 async fn live_cross_provider_sources() {
-    use crate::sources::{conversation_key, ConversationPlaceV1, SourceInputV1, SourceLocationV1, SourceToolsV1};
+    use crate::sources::{
+        conversation_key, ConversationPlaceV1, SourceInputV1, SourceLocationV1, SourceToolsV1,
+    };
     use std::process::Command;
     let pair = RuntimePairV1::new().await;
     let host = &pair.mac.runtime;
     let folder = std::fs::canonicalize(std::env::var("MARIS_TEST_FOLDER").unwrap()).unwrap();
     let cwd = folder.to_string_lossy().to_string();
-    let program = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("pastey");
+    let program = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("pastey");
     assert!(program.is_file());
     host.sources.set_tools_program_for_test(program);
     for (from, to, id, expected) in [
-        ("claude_code", "codex", "MARIS_TEST_CLAUDE", "MARIS_CLAUDE_TOKEN"),
-        ("codex", "claude_code", "MARIS_TEST_CODEX", "MARIS_CODEX_TOKEN"),
+        (
+            "claude_code",
+            "codex",
+            "MARIS_TEST_CLAUDE",
+            "MARIS_CLAUDE_TOKEN",
+        ),
+        (
+            "codex",
+            "claude_code",
+            "MARIS_TEST_CODEX",
+            "MARIS_CODEX_TOKEN",
+        ),
     ] {
         let key = conversation_key(to).unwrap();
         let source = SourceInputV1 {
             provider: from.into(),
             session_id: std::env::var(id).unwrap(),
             title: "Synthetic continuity test".into(),
-            location: SourceLocationV1::Local { folder: cwd.clone() },
+            location: SourceLocationV1::Local {
+                folder: cwd.clone(),
+            },
         };
-        host.sources.continue_with(&host.paths, &key, source, to, "test folder").unwrap();
-        let place = ConversationPlaceV1::Local { folder: cwd.clone() };
-        let turn = host.sources.prepare_turn(host, &key, to, &place, true).unwrap().unwrap();
+        host.sources
+            .continue_with(&host.paths, &key, source, to, "test folder")
+            .unwrap();
+        let place = ConversationPlaceV1::Local {
+            folder: cwd.clone(),
+        };
+        let turn = host
+            .sources
+            .prepare_turn(host, &key, to, &place, true)
+            .unwrap()
+            .unwrap();
         host.sources.started(&turn, to);
         let receiver = |manual: bool| {
             let mut cmd = Command::new(if to == "codex" { "codex" } else { "claude" });
@@ -1826,21 +2029,35 @@ async fn live_cross_provider_sources() {
                     }
                 }
             } else {
-                cmd.args(["-p", "--verbose", "--output-format", "stream-json", "--strict-mcp-config"]);
+                cmd.args([
+                    "-p",
+                    "--verbose",
+                    "--output-format",
+                    "stream-json",
+                    "--strict-mcp-config",
+                ]);
                 if !manual {
-                    cmd.arg("--mcp-config").arg(&turn.tools.claude_config)
-                        .arg("--allowedTools").arg(SourceToolsV1::claude_allowed_tools());
+                    cmd.arg("--mcp-config")
+                        .arg(&turn.tools.claude_config)
+                        .arg("--allowedTools")
+                        .arg(SourceToolsV1::claude_allowed_tools());
                 }
                 cmd.arg("--");
             }
             for (name, _) in std::env::vars_os() {
-                if name.to_string_lossy().starts_with("MARIS_") { cmd.env_remove(name); }
+                if name.to_string_lossy().starts_with("MARIS_") {
+                    cmd.env_remove(name);
+                }
             }
             cmd
         };
         if let Ok(base) = std::env::var("MARIS_AB_TRANSCRIPTS") {
             let recover = std::env::var("MARIS_AB_RECOVERY").as_deref() == Ok("1");
-            let order = if recover { &[false, true][..] } else { &[false, true, true, false][..] };
+            let order = if recover {
+                &[false, true][..]
+            } else {
+                &[false, true, true, false][..]
+            };
             for &manual in order {
                 let dir = pair.root.join(uuid::Uuid::new_v4().to_string());
                 std::fs::create_dir(&dir).unwrap();
@@ -1863,14 +2080,23 @@ async fn live_cross_provider_sources() {
                     // accepting any final answer. Leave the grant in scope.
                     use std::io::{BufRead, BufReader};
                     let began = std::time::Instant::now();
-                    let mut child = receiver(manual).current_dir(&dir).arg(&prompt)
-                        .stdout(std::process::Stdio::piped()).spawn().unwrap();
+                    let mut child = receiver(manual)
+                        .current_dir(&dir)
+                        .arg(&prompt)
+                        .stdout(std::process::Stdio::piped())
+                        .spawn()
+                        .unwrap();
                     let stream = BufReader::new(child.stdout.take().unwrap());
                     let mut read = false;
                     for line in stream.lines().map_while(Result::ok) {
-                        let Ok(event) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
+                        let Ok(event) = serde_json::from_str::<serde_json::Value>(&line) else {
+                            continue;
+                        };
                         let result = event["type"] == "item.completed"
-                            && matches!(event["item"]["type"].as_str(), Some("command_execution" | "mcp_tool_call"))
+                            && matches!(
+                                event["item"]["type"].as_str(),
+                                Some("command_execution" | "mcp_tool_call")
+                            )
                             || event["type"] == "user" && line.contains("tool_result");
                         if result && line.to_lowercase().contains("lime") {
                             read = true;
@@ -1879,11 +2105,21 @@ async fn live_cross_provider_sources() {
                         }
                     }
                     let exit = child.wait().unwrap();
-                    assert!(read && !exit.success(), "no confirmed mid-read interruption for {from}");
-                    eprintln!("interrupted {from} manual={manual} ms={}", began.elapsed().as_millis());
+                    assert!(
+                        read && !exit.success(),
+                        "no confirmed mid-read interruption for {from}"
+                    );
+                    eprintln!(
+                        "interrupted {from} manual={manual} ms={}",
+                        began.elapsed().as_millis()
+                    );
                 }
                 let start = std::time::Instant::now();
-                let output = receiver(manual).current_dir(&dir).arg(prompt).output().unwrap();
+                let output = receiver(manual)
+                    .current_dir(&dir)
+                    .arg(prompt)
+                    .output()
+                    .unwrap();
                 let elapsed = start.elapsed().as_millis();
                 assert!(output.status.success());
                 let mut reply = String::new();
@@ -1904,7 +2140,9 @@ async fn live_cross_provider_sources() {
                     if e["type"] == "item.completed" {
                         let item = &e["item"];
                         if (manual && item["type"] == "command_execution")
-                            || (!manual && item["type"] == "mcp_tool_call" && item["server"] == "maris")
+                            || (!manual
+                                && item["type"] == "mcp_tool_call"
+                                && item["server"] == "maris")
                         {
                             calls += 1;
                         }
@@ -1912,12 +2150,16 @@ async fn live_cross_provider_sources() {
                     if e["type"] == "assistant" {
                         for block in e["message"]["content"].as_array().into_iter().flatten() {
                             let name = block["name"].as_str().unwrap_or_default();
-                            if name == "ToolSearch" { searches += 1; }
-                            if block["type"] == "tool_use" && if manual {
-                                matches!(name, "Read" | "Bash")
-                            } else {
-                                name.starts_with("mcp__maris__")
-                            } {
+                            if name == "ToolSearch" {
+                                searches += 1;
+                            }
+                            if block["type"] == "tool_use"
+                                && if manual {
+                                    matches!(name, "Read" | "Bash")
+                                } else {
+                                    name.starts_with("mcp__maris__")
+                                }
+                            {
                                 calls += 1;
                             }
                         }
@@ -1941,11 +2183,24 @@ async fn live_cross_provider_sources() {
         host.sources.task_ended(to);
         let log = String::from_utf8_lossy(&output.stdout);
         let token = std::env::var(expected).unwrap();
-        let called = log.lines().any(|line| line.contains("mcp_tool_call") && line.contains("maris") || line.contains("tool_use") && line.contains("mcp__maris__"));
-        let replied = log.lines().filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok()).any(|event| {
-            event.pointer("/item/text").or_else(|| event.get("result")).and_then(|s| s.as_str()).is_some_and(|s| s.trim() == token)
+        let called = log.lines().any(|line| {
+            line.contains("mcp_tool_call") && line.contains("maris")
+                || line.contains("tool_use") && line.contains("mcp__maris__")
         });
-        eprintln!("{from} to {to}, process {}, MCP {called}, reply {replied}", output.status);
+        let replied = log
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .any(|event| {
+                event
+                    .pointer("/item/text")
+                    .or_else(|| event.get("result"))
+                    .and_then(|s| s.as_str())
+                    .is_some_and(|s| s.trim() == token)
+            });
+        eprintln!(
+            "{from} to {to}, process {}, MCP {called}, reply {replied}",
+            output.status
+        );
         assert!(output.status.success() && called && replied);
     }
 }
@@ -1966,7 +2221,9 @@ async fn live_repository_handoff() {
 
 #[cfg(unix)]
 async fn live_handoff(script: &str, title: &str) {
-    use crate::sources::{conversation_key, ConversationPlaceV1, SourceInputV1, SourceLocationV1, SourceToolsV1};
+    use crate::sources::{
+        conversation_key, ConversationPlaceV1, SourceInputV1, SourceLocationV1, SourceToolsV1,
+    };
     use std::io::Write;
     use std::process::{Command, Stdio};
     let pair = RuntimePairV1::new().await;
@@ -1987,7 +2244,9 @@ async fn live_handoff(script: &str, title: &str) {
     assert!(matches!(order.as_str(), "AB" | "BA"));
     let mut missed = Vec::new();
     for (from, to) in [("claude_code", "codex"), ("codex", "claude_code")] {
-        let load = |path| serde_json::from_slice::<serde_json::Value>(&std::fs::read(path).unwrap()).unwrap();
+        let load = |path| {
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(path).unwrap()).unwrap()
+        };
         let saved = load(root.join(format!("{from}.json")));
         for arm in order.chars() {
             assert!(matches!(arm, 'A' | 'B'));
@@ -2038,7 +2297,11 @@ async fn live_handoff(script: &str, title: &str) {
                 }
                 let mut child = Command::new("python3")
                     .arg("-B")
-                    .arg(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tools/native-session-handoff").join(script))
+                    .arg(
+                        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                            .join("../tools/native-session-handoff")
+                            .join(script),
+                    )
                     .arg("receive")
                     .arg(&root)
                     .arg(from)
@@ -2062,10 +2325,14 @@ async fn live_handoff(script: &str, title: &str) {
                     missed.push(format!("{name} step {step}: {}", result["stats"]["failed"]));
                 }
                 if arm == 'A' && step == 1 {
-                    host.sources.name_session(&key, result["id"].as_str().unwrap(), None);
+                    host.sources
+                        .name_session(&key, result["id"].as_str().unwrap(), None);
                 }
             }
         }
     }
     assert!(missed.is_empty(), "Handoff mismatches: {missed:?}");
 }
+
+#[cfg(unix)]
+mod dsh_offline;

@@ -4,11 +4,25 @@
 
 These are the two ways work continues across agents, sessions, workspaces and devices. Both rest on one rule: **Maris writes no summary or handoff.** The next agent reads the earlier session itself, read-only, as much as it decides it needs. See [Agent Continuity](../concepts/agent-continuity.md) for why.
 
+## GPT ↔ DeepSeek demo
+
+[Watch the live desktop recording](../assets/maris-gpt-deepseek.gif) or inspect the [tide clock files and run evidence](../../artifacts/experiments/relay-live/README.md). The recording uses two original prompts, two handoffs in the same folder and a review code that appears only in the DeepSeek reply before GPT reads it.
+
+### Offline walkthrough
+
+Use a disposable project with a test for two files. The [offline runner](../../scripts/test-dsh-offline.py) sets up this example with scripted model replies and no account quota. A live prompt in the app uses the selected engine's account.
+
+1. Start GPT in the project. Ask it to put `sentinel pending` in both files and plan to replace `pending` with `red`. Leave the changes unfinished.
+2. Send a correction to GPT. “Use violet instead. Preserve sentinel. Leave the files for the next turn.”
+3. Open that session and choose **Continue with… → DeepSeek** in the same folder. Ask it to read both user turns from S1, finish both files and run the test. Check the two Source reads and the files. Each should contain `sentinel violet`.
+4. Ask DeepSeek to rerun the test. Verify that the session ID stays the same. Open the DeepSeek session and choose **Continue with… → GPT** for review. Check the lineage and the distinct native IDs.
+5. Detach S1. A new request for that Source must fail. Detach cannot erase a response already read.
+
 ## Continue with…
 
-Open any Codex or Claude Code session and choose **Continue with…**. Choose:
+Open a GPT, DeepSeek or Claude session and choose **Continue with…**. Select the agent and place.
 
-- **the agent** to continue with: the same one or the other;
+- **the agent** to continue with: GPT, DeepSeek or Claude;
 - **the place**: a folder on this device, or a folder another device shares with you for agent requests;
 - on another device, **the folder**: one that device shares, or **Send this folder** (Codex only), which moves your folder there through workspace movement.
 
@@ -18,7 +32,7 @@ On another device, the run waits for that device's Accept, or runs under the Ful
 
 ## Sources
 
-In a Codex or Claude Code conversation on this device, **Attach a session…** above the message box lets its agent read up to 8 of your earlier Codex or Claude Code sessions. A Codex conversation can read Claude Code sessions, and the reverse.
+In a conversation on this device, **Attach a session…** lets the agent read up to 8 earlier sessions across all three engines.
 
 - The agent gets five read-only tools from Maris: `sources`, `outline`, `read`, `search` and `changes`. It calls them through MCP, or from its shell as `"$MARIS" --maris-read outline S1`. Its activity shows each call.
 - Maris adds only a short note naming the attached sessions, when the set changes or the conversation is new. It writes no summary and changes nothing in the sessions.
@@ -31,6 +45,10 @@ In a Codex or Claude Code conversation on this device, **Attach a session…** a
 You can attach a session from another device only where that device shares its folder with **Agents may read sessions** on (Bridge details → Workspaces on that device). Full Access does not include this permission. That device answers from the shared folder only, without its path, and refuses once the share ends, the switch is off, the device is revoked or the Bridge is burned.
 
 ## Limits
+
+- DSH needs an installed, configured ACP profile on the executing Host. Maris checks the native writer lock and the inspected history before sending. Review pending input or an interactive approval directly in DSH.
+- DSH Sources provide user text, replies and tool names. The `changes` tool and per-turn file attribution are unavailable. Check the working tree and tests separately.
+- After a lost connection, check the original session. Use **Reconcile** on a remote task. If the outcome remains unknown, explicitly **Stop** before continuing. Maris never resends the original prompt automatically.
 
 - Send this folder is Codex only, because workspace movement is.
 - A device on an older version refuses Continue with… with Sources before anything is sent.

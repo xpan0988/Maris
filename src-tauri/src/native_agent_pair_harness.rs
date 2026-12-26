@@ -2810,7 +2810,7 @@ fn a_workspace_review_projects_like_a_direct_one() {
             "taskId",
         ]
     );
-    assert_eq!(review["capabilityDisplayName"], "Codex");
+    assert_eq!(review["capabilityDisplayName"], "GPT");
     assert_eq!(review["peerHostRef"], PAIR_SOURCE);
     let text = projected.to_string();
     for private in [

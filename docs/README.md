@@ -59,4 +59,13 @@ The authoritative status of each feature is the [feature inventory](feature-inve
 
 ## Demo
 
-The README's demo is not recorded yet. It is to be recorded during the physical acceptance of the Maris 2.1 release candidate, as the Sources checks 1, 3 and 7 and the desktop closure checks B and C in [development](development.md), and stored in `docs/assets/`. Planned scenes, from the [repository positioning](research/repository-positioning.md#5-demo-方案) plan: a session continued by another agent on another device; Detach and revocation; sending a folder with its Sources; recovery after a dropped connection. The desktop demo excludes multi-peer Bridges and the [iOS Companion](guides/across-devices.md#use-an-iphone-as-a-companion).
+The [Maris 2.1 demo](guides/continue-with.md#gpt--deepseek-demo) follows **GPT ↔ DeepSeek**. The [offline runner](../.github/release-notes/v2.1.0.md#acceptance-evidence) exercises both directions without account quota.
+
+The desktop recording is pending physical acceptance. Capture these scenes during Sources checks 1, 2, 3 and 7 and desktop checks B and C in [development](development.md), then save the recording in `docs/assets/`.
+
+1. GPT leaves two files unfinished. Show the original constraint and the later correction.
+2. Choose **Continue with… → DeepSeek** in the same folder. Show the S1 reads, both edits, tests and the next turn in the same DSH session.
+3. Hand the DeepSeek session to GPT on the paired computer. Include **Send this folder** only with GPT as the destination. Show Accept and the linked session IDs.
+4. Detach the Source and show a refused read. Drop the connection and use Reconcile to check the existing task.
+
+Keep the recording to two desktop Hosts. The iOS Companion has a separate acceptance checklist.

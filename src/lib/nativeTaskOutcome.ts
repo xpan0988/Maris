@@ -129,7 +129,7 @@ export function taskStages(status: Pick<NativeAgentTaskStatus, "state" | "code">
     running: { stopped: status.state === "failed" && taskNothingRan(status) ? "Did not start" : "Running" },
     result: {
       current: status.state === "cancelled" ? "Stopping" : undefined,
-      stopped: status.state === "interrupted" ? "Outcome unknown" : status.state === "cancelled" ? STOP_REQUESTED_ONLY.has(status.code ?? "") ? "Stop requested" : "Stopped" : "Failed",
+      stopped: status.code === "native_agent_quota_exhausted" ? "Quota exhausted" : status.state === "interrupted" ? "Outcome unknown" : status.state === "cancelled" ? STOP_REQUESTED_ONLY.has(status.code ?? "") ? "Stop requested" : "Stopped" : "Failed",
     },
   };
   for (const stage of stages) stage.label = words[stage.id][stage.state] ?? stage.label;
@@ -175,6 +175,8 @@ export function taskOutcome(status: Pick<NativeAgentTaskStatus, "state" | "code"
       return { tone: "neutral", headline: String(status.state).replace(/_/g, " "), detail: result, next: null, nothingRan: false };
   }
   switch (status.code) {
+    case "native_agent_quota_exhausted":
+      return { tone: "pending", headline: "Quota exhausted", detail: `${agentName}${there} stopped at its usage limit.`, next: null, nothingRan: false };
     case "native_agent_start_failed":
       return { tone: "danger", headline: "Did not start · nothing ran", detail: result ?? `${agentName}${there} refused before running anything.`, next: startFailedNext(result, hostName, continuing), nothingRan: true };
     case "native_agent_admission_denied":

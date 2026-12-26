@@ -70,6 +70,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::super::activity::{NativeActivityV1, NativePlanStepV1, PlanStepStateV1};
 use super::super::{
     CapabilityAvailabilityV1, NativeCapabilityAdapterV1, NativeConversationV1,
     NativeInvocationOutcomeV1, NativeInvocationProgressV1, NativeInvocationRunV1,
@@ -77,7 +78,6 @@ use super::super::{
     StartedInvocationV1,
 };
 use super::{claude_command, outcome, run_probe, ClaudeCodeNativeAdapterV1, RecoveryV1};
-use super::super::activity::{NativeActivityV1, NativePlanStepV1, PlanStepStateV1};
 use crate::error::{AppError, AppResult};
 use crate::native_agent::sessions::claude::{
     claude_config_dir, find_cli, live_status, project_dir,
@@ -87,7 +87,7 @@ use crate::native_agent::sessions::in_workspaces;
 use crate::native_agent::sessions::{now_ms, PROVIDER_CLAUDE_CODE};
 use crate::native_agent::{
     NativeAgentCapabilityStateV1, NativeConversationContinuityV1, NativeSessionOptionsV1,
-    NativeTurnOutcomeV1, MAX_TASK_BYTES, CONVERSATION_INVOKE_PROTOCOLS,
+    NativeTurnOutcomeV1, CONVERSATION_INVOKE_PROTOCOLS, MAX_TASK_BYTES,
 };
 
 pub(in crate::native_agent) const CLAUDE_CODE_CONVERSATION_ID: &str =
@@ -684,7 +684,10 @@ fn main_checkout(top: &Path) -> Option<PathBuf> {
         .take(4096)
         .read_to_string(&mut text)
         .ok()?;
-    let gitdir = text.lines().find_map(|line| line.strip_prefix("gitdir:"))?.trim();
+    let gitdir = text
+        .lines()
+        .find_map(|line| line.strip_prefix("gitdir:"))?
+        .trim();
     let gitdir = if Path::new(gitdir).is_absolute() {
         PathBuf::from(gitdir)
     } else {
@@ -909,13 +912,31 @@ impl NativeCapabilityAdapterV1 for ClaudeCodeConversationAdapterV1 {
     }
 
     #[cfg(target_os = "macos")]
-    fn respond_native_decision(&self, task_id: &str, id: &str, digest: &str, decision: crate::native_agent::NativeDecisionV1, now: i64) -> AppResult<()> {
-        let control = self.runs.lock().ok().and_then(|runs| runs.get(task_id).cloned());
-        if control.is_some_and(|c| !c.stop.load(Ordering::Acquire) &&
-            c.pending.lock().ok().is_some_and(|mut p| p.as_mut().is_some_and(|r| r.answer(id, digest, decision, now)))) {
+    fn respond_native_decision(
+        &self,
+        task_id: &str,
+        id: &str,
+        digest: &str,
+        decision: crate::native_agent::NativeDecisionV1,
+        now: i64,
+    ) -> AppResult<()> {
+        let control = self
+            .runs
+            .lock()
+            .ok()
+            .and_then(|runs| runs.get(task_id).cloned());
+        if control.is_some_and(|c| {
+            !c.stop.load(Ordering::Acquire)
+                && c.pending.lock().ok().is_some_and(|mut p| {
+                    p.as_mut()
+                        .is_some_and(|r| r.answer(id, digest, decision, now))
+                })
+        }) {
             return Ok(());
         }
-        Err(AppError::InvalidInput("Claude Code no longer waits for this command.".into()))
+        Err(AppError::InvalidInput(
+            "Claude Code no longer waits for this command.".into(),
+        ))
     }
 
     fn cancel(&self, task_id: &str) -> AppResult<()> {
@@ -1192,6 +1213,8 @@ struct ObservedV1 {
     /// Claude Code echoed exactly this prompt.
     accepted: bool,
     last_result: Option<ResultV1>,
+    quota: Option<crate::native_agent::quota::Quota>,
+    quota_rejection: bool,
     /// Edits Claude Code asked for, by tool call, until their result shows
     /// whether they happened.
     pending_edits: HashMap<String, Vec<PathBuf>>,
@@ -1201,21 +1224,27 @@ struct ObservedV1 {
 const MAX_PENDING_EDITS: usize = 256;
 
 fn file_name_of(path: &str) -> String {
-    Path::new(path)
-        .file_name()
-        .map_or_else(|| path.to_owned(), |name| name.to_string_lossy().into_owned())
+    Path::new(path).file_name().map_or_else(
+        || path.to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }
 
 /// The activity one stream-json event reports: each tool call as it is
 /// asked for and when its result comes back, the Agent's to-do list as its
 /// plan, an edit's file once its result shows it succeeded (a declined
 /// write changed nothing), and a compaction of the session's context.
-fn claude_activity(event: &Value, pending_edits: &mut HashMap<String, Vec<PathBuf>>) -> Vec<NativeActivityV1> {
+fn claude_activity(
+    event: &Value,
+    pending_edits: &mut HashMap<String, Vec<PathBuf>>,
+) -> Vec<NativeActivityV1> {
     let mut activity = Vec::new();
     let kind = event.get("type").and_then(Value::as_str);
     // `{"type":"system","subtype":"compact_boundary","compact_metadata":…}`
     // (Claude Code 2.1.332), automatic or asked for.
-    if kind == Some("system") && event.get("subtype").and_then(Value::as_str) == Some("compact_boundary") {
+    if kind == Some("system")
+        && event.get("subtype").and_then(Value::as_str) == Some("compact_boundary")
+    {
         activity.push(NativeActivityV1::Compacted);
         return activity;
     }
@@ -1223,15 +1252,26 @@ fn claude_activity(event: &Value, pending_edits: &mut HashMap<String, Vec<PathBu
     // told so, and the result lists it (`permission_denials`: `tool_name`,
     // `tool_use_id`, `tool_input`).
     if kind == Some("result") {
-        for denial in event.get("permission_denials").and_then(Value::as_array).into_iter().flatten() {
-            let tool = denial.get("tool_name").and_then(Value::as_str).unwrap_or("a tool");
+        for denial in event
+            .get("permission_denials")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let tool = denial
+                .get("tool_name")
+                .and_then(Value::as_str)
+                .unwrap_or("a tool");
             let input = denial.get("tool_input").unwrap_or(&Value::Null);
             let field = |key: &str| input.get(key).and_then(Value::as_str);
             let label = match tool {
                 "Bash" => field("command").unwrap_or("a command").to_owned(),
                 "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => format!(
                     "{tool} {}",
-                    field("file_path").or_else(|| field("notebook_path")).map(file_name_of).unwrap_or_default()
+                    field("file_path")
+                        .or_else(|| field("notebook_path"))
+                        .map(file_name_of)
+                        .unwrap_or_default()
                 ),
                 "WebFetch" => format!("WebFetch {}", field("url").unwrap_or("")),
                 other => other.to_owned(),
@@ -1274,7 +1314,10 @@ fn claude_activity(event: &Value, pending_edits: &mut HashMap<String, Vec<PathBu
                                 Some("in_progress") => PlanStepStateV1::InProgress,
                                 _ => PlanStepStateV1::Pending,
                             };
-                            Some(NativePlanStepV1 { text: text.to_owned(), state })
+                            Some(NativePlanStepV1 {
+                                text: text.to_owned(),
+                                state,
+                            })
                         })
                         .collect();
                     activity.push(NativeActivityV1::Plan(steps));
@@ -1286,7 +1329,10 @@ fn claude_activity(event: &Value, pending_edits: &mut HashMap<String, Vec<PathBu
                     "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => {
                         format!("{name} {}", edited.map(file_name_of).unwrap_or_default())
                     }
-                    "Read" => format!("Read {}", field("file_path").map(file_name_of).unwrap_or_default()),
+                    "Read" => format!(
+                        "Read {}",
+                        field("file_path").map(file_name_of).unwrap_or_default()
+                    ),
                     "Grep" | "Glob" => format!("Search {}", field("pattern").unwrap_or("")),
                     other => other.to_owned(),
                 };
@@ -1308,7 +1354,10 @@ fn claude_activity(event: &Value, pending_edits: &mut HashMap<String, Vec<PathBu
                     continue;
                 };
                 let failed = block.get("is_error").and_then(Value::as_bool) == Some(true);
-                activity.push(NativeActivityV1::Finished { id: id.to_owned(), failed });
+                activity.push(NativeActivityV1::Finished {
+                    id: id.to_owned(),
+                    failed,
+                });
                 if let Some(paths) = pending_edits.remove(id) {
                     if !failed {
                         activity.push(NativeActivityV1::FilesChanged(paths));
@@ -1356,13 +1405,21 @@ impl ConversationRunV1 {
             args.extend(["--effort", effort]);
         }
         // The profile's permission mode (never `bypassPermissions`).
-        if let Some(mode) = self.execution.as_ref().and_then(|execution| execution.permission_mode_arg()) {
+        if let Some(mode) = self
+            .execution
+            .as_ref()
+            .and_then(|execution| execution.permission_mode_arg())
+        {
             args.extend(["--permission-mode", mode]);
         }
         // Preserve profile permissions when adding the optional per-turn hook.
         let settings = match hook {
             Some(hooks) => {
-                let mut settings = self.execution.as_ref().map(|p| p.settings()).unwrap_or_else(|| json!({}));
+                let mut settings = self
+                    .execution
+                    .as_ref()
+                    .map(|p| p.settings())
+                    .unwrap_or_else(|| json!({}));
                 settings["hooks"] = hooks;
                 Some(settings.to_string())
             }
@@ -1374,7 +1431,10 @@ impl ConversationRunV1 {
         // Maris's Source tools (`--mcp-config` keeps the session on
         // `--resume`, and `-p` runs a server's tool only when allowed).
         // The user's own MCP servers still load (no `--strict-mcp-config`).
-        let config = self.tools.as_ref().map(|tools| tools.claude_config.to_string_lossy().into_owned());
+        let config = self
+            .tools
+            .as_ref()
+            .map(|tools| tools.claude_config.to_string_lossy().into_owned());
         let allowed = crate::sources::SourceToolsV1::claude_allowed_tools();
         if let Some(config) = config.as_deref() {
             args.extend(["--mcp-config", config, "--allowedTools", &allowed]);
@@ -1469,7 +1529,13 @@ impl ConversationRunV1 {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         // The Source tools' shell form, for its commands.
-        for (name, value) in self.tools.as_ref().map(|tools| tools.env()).into_iter().flatten() {
+        for (name, value) in self
+            .tools
+            .as_ref()
+            .map(|tools| tools.env())
+            .into_iter()
+            .flatten()
+        {
             command.env(name, value);
         }
     }
@@ -1520,7 +1586,10 @@ impl ConversationRunV1 {
             if let Some(prompts) = prompts {
                 if let Ok(mut slot) = self.control.pending.lock() {
                     if let Some(pending) = slot.as_ref() {
-                        if pending.review.expires_at <= crate::storage::now_ts() || pending.review.state != crate::native_agent::NativeDecisionStateV1::Pending {
+                        if pending.review.expires_at <= crate::storage::now_ts()
+                            || pending.review.state
+                                != crate::native_agent::NativeDecisionStateV1::Pending
+                        {
                             progress.native_decision_resolved(&pending.review.review_ref);
                             progress.awaiting_native_decision(false);
                             *slot = None;
@@ -1628,7 +1697,52 @@ impl ConversationRunV1 {
                     observed.accepted = true;
                 }
             }
+            Some("rate_limit_event") => {
+                let info = &event["rate_limit_info"];
+                let rejected = info["status"] == "rejected"
+                    && matches!(
+                        info["rateLimitType"].as_str(),
+                        Some(
+                            "five_hour"
+                                | "seven_day"
+                                | "seven_day_opus"
+                                | "seven_day_sonnet"
+                                | "overage"
+                        )
+                    );
+                if rejected {
+                    observed.quota = Some(crate::native_agent::quota::Quota(
+                        crate::native_agent::quota::reset(info),
+                    ));
+                } else if !observed.quota_rejection {
+                    observed.quota = None;
+                }
+            }
+            Some("assistant")
+                if event["error"].is_string() || event["isApiErrorMessage"] == true =>
+            {
+                let text = event
+                    .pointer("/message/content/0/text")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if let Some(quota) = crate::native_agent::quota::claude(&event, text) {
+                    observed.quota_rejection = true;
+                    observed.quota = Some(crate::native_agent::quota::Quota(
+                        quota.0.or(observed.quota.and_then(|q| q.0)),
+                    ));
+                }
+            }
+            Some("assistant") => {
+                observed.quota_rejection = false;
+                observed.quota = None;
+            }
             Some("result") => {
+                observed.quota = observed.quota.or_else(|| {
+                    crate::native_agent::quota::claude(
+                        &event,
+                        event["result"].as_str().unwrap_or(""),
+                    )
+                });
                 observed.last_result = Some(ResultV1 {
                     subtype: event
                         .get("subtype")
@@ -1727,6 +1841,16 @@ impl ConversationRunV1 {
                 "Claude Code ended without reporting how the turn ended.",
             );
         };
+        if (result.is_error || observed.quota_rejection)
+            && result.session_id.as_deref() == Some(self.session_id.as_str())
+        {
+            if let Some(quota) = observed.quota {
+                return outcome(
+                    NativeTurnOutcomeV1::QuotaExhausted(quota.0),
+                    "Claude quota exhausted.",
+                );
+            }
+        }
         if result.is_error {
             return outcome(
                 NativeTurnOutcomeV1::Failed,
@@ -1792,9 +1916,13 @@ impl ConversationRunV1 {
         }
         let launched_ms = now_ms();
         #[cfg(target_os = "macos")]
-        let prompts = (self.existing.is_none() && progress.claude_prompts()).then(crate::claude_prompt::Listener::new).and_then(Result::ok);
+        let prompts = (self.existing.is_none() && progress.claude_prompts())
+            .then(crate::claude_prompt::Listener::new)
+            .and_then(Result::ok);
         #[cfg(target_os = "macos")]
-        let hook = prompts.as_ref().and_then(|p| p.settings(&std::env::current_exe().ok()?));
+        let hook = prompts
+            .as_ref()
+            .and_then(|p| p.settings(&std::env::current_exe().ok()?));
         #[cfg(not(target_os = "macos"))]
         let hook = None;
         let mut process = match self.launch(hook) {
@@ -1856,8 +1984,12 @@ impl ConversationRunV1 {
                 stdin = None;
             }
         }
-        let (observed, status) = self.observe(progress, stdin, events,
-            #[cfg(target_os = "macos")] prompts.as_ref(),
+        let (observed, status) = self.observe(
+            progress,
+            stdin,
+            events,
+            #[cfg(target_os = "macos")]
+            prompts.as_ref(),
         );
         // Windows: whatever `claude` left running in its job is ended, and
         // must be shown gone, before anything is concluded.
@@ -1940,7 +2072,9 @@ impl ConversationRunV1 {
         let own = self
             .with_process(|process| process.job.process_ids())
             .transpose()
-            .map_err(|why| format!("Cannot identify session processes ({why}); nothing was sent."))?;
+            .map_err(|why| {
+                format!("Cannot identify session processes ({why}); nothing was sent.")
+            })?;
         #[cfg(not(windows))]
         let own: Option<Vec<u32>> = None;
         let holders = live_holders(&self.cli, &self.session_id).map_err(|why| {
@@ -1985,7 +2119,9 @@ impl ConversationRunV1 {
             // Nothing was sent, but the process cannot be shown gone.
             return outcome(
                 NativeTurnOutcomeV1::Unknown,
-                format!("{problem} The process Maris started could not be shown to have ended ({why})."),
+                format!(
+                    "{problem} The process Maris started could not be shown to have ended ({why})."
+                ),
             );
         }
         outcome(NativeTurnOutcomeV1::NotStarted, problem)

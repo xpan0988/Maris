@@ -1,9 +1,12 @@
+mod availability;
 mod bridge_auth;
 mod bridge_lifecycle;
 mod bridge_plan;
 mod bridge_plan_v2;
 mod capability_probe;
 mod chunk_frame;
+#[cfg(target_os = "macos")]
+mod claude_prompt;
 mod cleanup;
 mod commands;
 mod companion;
@@ -22,9 +25,6 @@ mod file_candidates;
 mod full_access;
 mod host_admission;
 mod host_identity;
-mod availability;
-#[cfg(target_os = "macos")]
-mod claude_prompt;
 mod host_runtime;
 mod link_benchmark;
 mod logging;
@@ -40,16 +40,16 @@ mod room_control;
 mod runs;
 mod safe_file_identity;
 mod session_read_access;
-mod sources;
 mod single_instance;
+mod sources;
 mod storage;
 #[cfg(test)]
 mod test_wait;
-#[cfg(test)]
-mod ui_bridge;
 mod transfer;
 mod transfer_orchestration;
 mod transfer_tuning;
+#[cfg(test)]
+mod ui_bridge;
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -63,55 +63,58 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 use crate::{
     commands::{
         accept_developer_terminal, accept_native_invocation_review, accept_nearby_join,
-        approve_bridge_plan,
-        approve_remote_native_codex_workspace_movement, authorize_search_folder,
-        bind_bridge_plan_to_session, burn_room, cancel_native_agent_task,
+        add_bridge_device, add_known_device_to_bridge, approve_bridge_plan,
+        approve_remote_native_codex_workspace_movement, attach_conversation_source,
+        authorize_search_folder, bind_bridge_plan_to_session, burn_room, cancel_native_agent_task,
         cancel_native_v2_plan_attempt, cancel_remote_native_agent_task, cancel_transfer,
-        check_for_updates, close_developer_terminal,
-        close_hosted_developer_terminal, complete_nearby_join,
-        continue_native_session,
-        continue_remote_native_session, copy_last_error, copy_text_to_clipboard,
-        create_composed_file_bridge_plan,
-        create_room,
-        delete_temp_file, deny_developer_terminal, deny_native_invocation_review,
+        check_for_updates, close_companion_pairing, close_developer_terminal,
+        close_hosted_developer_terminal, complete_nearby_join, continue_native_session,
+        continue_remote_native_session, continue_session_with, copy_last_error,
+        copy_text_to_clipboard, create_composed_file_bridge_plan, create_room, delete_temp_file,
+        deny_developer_terminal, deny_native_invocation_review, detach_conversation_source,
         discard_native_agent_conflict_result, discover_native_sessions,
-        discover_remote_native_sessions, enter_developer_mode, forget_known_device,
-        get_bridge_full_access, get_bridge_internet_status, get_bridge_node_list_projection,
-        get_bridge_peer_address, get_config, get_developer_terminal_workspace,
-        get_device_capabilities, get_device_identity, get_device_profile,
-        get_file_transfer_metadata, get_internet_connectivity, get_last_benchmark_results,
-        get_native_agent_recovery_projection,
-        get_native_agent_task_session, get_native_agent_task_status,
-        get_native_agent_workspace_movement_status, get_native_v2_plan_status, get_room,
-        get_room_control_diagnostics, grant_full_access,
-        inspect_native_session, inspect_remote_native_session, join_room, join_room_at,
-        list_authorized_search_folders, list_bridge_plan_workspace, list_bridge_workspace_shares,
-        list_full_access, list_known_devices,
-        list_companions, open_companion_pairing, close_companion_pairing, grant_companion,
-        revoke_companion, set_companion_step_up_policy, forget_companion_phone, list_companion_items, send_text_to_companion, send_file_to_companion, remove_companion_item, turn_off_companion_push, list_places, remember_place,
-        list_native_agent_capabilities, list_native_invocation_reviews, list_nearby_devices,
+        discover_remote_native_sessions, enter_developer_mode, forget_companion_phone,
+        forget_known_device, get_bridge_full_access, get_bridge_internet_status,
+        get_bridge_node_list_projection, get_bridge_peer_address, get_config,
+        get_conversation_lineage, get_developer_terminal_workspace, get_device_capabilities,
+        get_device_identity, get_device_profile, get_execution_default, get_file_transfer_metadata,
+        get_internet_connectivity, get_last_benchmark_results,
+        get_native_agent_recovery_projection, get_native_agent_task_session,
+        get_native_agent_task_status, get_native_agent_workspace_movement_status,
+        get_native_v2_plan_status, get_notification_settings, get_room,
+        get_room_control_diagnostics, get_session_lineage, grant_companion, grant_full_access,
+        inspect_native_session, inspect_remote_native_session, join_room,
+        join_room_across_internet, join_room_at, list_authorized_search_folders,
+        list_bridge_plan_workspace, list_bridge_workspace_shares, list_codex_network_folders,
+        list_companion_items, list_companions, list_conversation_sources, list_execution_presets,
+        list_full_access, list_known_devices, list_native_agent_capabilities,
+        list_native_invocation_reviews, list_nearby_devices, list_places,
         list_received_room_control_events, list_remote_native_agent_capabilities,
         list_remote_shared_workspaces, list_room_items, list_rooms, list_seen_peer_devices,
         list_session_read_grants, list_trusted_devices, log_frontend_diagnostic,
-        mark_join_prompt_rendered, open_bridge_pairing, open_bridge_device_pairing, add_bridge_device,
-        open_logs_folder, open_remote_folder, pending_join_requests,
-        present_device_identity, propose_remote_native_codex_workspace_movement,
-        read_native_agent_defaults, read_native_model_catalogs, read_remote_native_model_catalogs,
-        reconcile_remote_native_agent_task, reject_nearby_join,
-        remove_full_access_folder, repair_bridge, request_developer_terminal, request_nearby_join,
-        resize_developer_terminal, respond_local_native_decision, respond_remote_native_decision, list_execution_presets, get_execution_default, set_execution_default, get_notification_settings, set_notification_settings, test_notification, list_codex_network_folders, set_codex_network_folder,
+        mark_join_prompt_rendered, open_bridge_device_pairing, open_bridge_pairing,
+        open_companion_pairing, open_internet_pairing, open_logs_folder, open_remote_folder,
+        pending_join_requests, present_device_identity,
+        propose_remote_native_codex_workspace_movement, read_native_agent_defaults,
+        read_native_model_catalogs, read_remote_native_model_catalogs,
+        reconcile_remote_native_agent_task, reject_nearby_join, remember_place,
+        remove_companion_item, remove_full_access_folder, repair_bridge,
+        request_developer_terminal, request_nearby_join, resize_developer_terminal,
+        respond_local_native_decision, respond_remote_native_decision,
         retry_native_agent_workspace_result_return, reveal_in_folder,
-        reveal_native_agent_conflict_result, revoke_authorized_search_folder,
-        revoke_full_access, revoke_trusted_device,
-        rotate_device_identity, run_bridge_device_diagnostics,
-        run_loopback_benchmark, select_bridge_plan_search_candidate,
-        send_developer_terminal_input, send_file_to_room, send_text_to_room,
-        set_bridge_peer_address, set_internet_connectivity, share_bridge_workspace,
-        start_bridge_plan_attempt, start_native_claude_code_task, start_native_codex_task, list_conversation_sources, attach_conversation_source, detach_conversation_source, continue_session_with, get_session_lineage, get_conversation_lineage,
-        start_remote_native_claude_code_task, start_remote_native_codex_task, add_known_device_to_bridge, open_internet_pairing, join_room_across_internet,
-        stop_bridge_native_agent_task, stop_sharing_workspace, trust_peer_device, update_config,
-        update_transfer_window, update_workspace_share,
-        withdraw_bridge_plan_revision,
+        reveal_native_agent_conflict_result, revoke_authorized_search_folder, revoke_companion,
+        revoke_full_access, revoke_trusted_device, rotate_device_identity,
+        run_bridge_device_diagnostics, run_loopback_benchmark, select_bridge_plan_search_candidate,
+        send_developer_terminal_input, send_file_to_companion, send_file_to_room,
+        send_text_to_companion, send_text_to_room, set_bridge_peer_address,
+        set_codex_network_folder, set_companion_step_up_policy, set_execution_default,
+        set_internet_connectivity, set_notification_settings, share_bridge_workspace,
+        start_bridge_plan_attempt, start_native_claude_code_task, start_native_codex_task,
+        start_native_dsh_task, start_remote_native_claude_code_task,
+        start_remote_native_codex_task, start_remote_native_dsh_task,
+        stop_bridge_native_agent_task, stop_sharing_workspace, test_notification,
+        trust_peer_device, turn_off_companion_push, update_config, update_transfer_window,
+        update_workspace_share, withdraw_bridge_plan_revision,
     },
     error::{AppError, AppResult},
     host_runtime::{HostEvent, HostEventSink, HostRuntime, RuntimeTask, RuntimeTaskSpawner},
@@ -136,7 +139,9 @@ impl HostEventSink for TauriHostEventSink {
         self.app_handle
             .clipboard()
             .write_text(text.to_owned())
-            .map_err(|error| AppError::InvalidInput(format!("The clipboard could not be written: {error}")))
+            .map_err(|error| {
+                AppError::InvalidInput(format!("The clipboard could not be written: {error}"))
+            })
     }
 
     fn write_clipboard_image(&self, rgba: Vec<u8>, width: u32, height: u32) -> AppResult<()> {
@@ -144,7 +149,9 @@ impl HostEventSink for TauriHostEventSink {
         self.app_handle
             .clipboard()
             .write_image(&tauri::image::Image::new_owned(rgba, width, height))
-            .map_err(|error| AppError::InvalidInput(format!("The clipboard could not be written: {error}")))
+            .map_err(|error| {
+                AppError::InvalidInput(format!("The clipboard could not be written: {error}"))
+            })
     }
 }
 
@@ -158,7 +165,9 @@ impl RuntimeTaskSpawner for TauriRuntimeTaskSpawner {
 
 fn main() {
     #[cfg(target_os = "macos")]
-    if claude_prompt::helper() { return; }
+    if claude_prompt::helper() {
+        return;
+    }
     // A Claude Code run's lifeline: Pastey's own executable, started again.
     #[cfg(unix)]
     if native_agent::run_claude_code_lifeline_if_requested() {
@@ -272,7 +281,12 @@ fn main() {
             grant_companion,
             revoke_companion,
             set_companion_step_up_policy,
-            forget_companion_phone, list_companion_items, send_text_to_companion, send_file_to_companion, remove_companion_item, turn_off_companion_push,
+            forget_companion_phone,
+            list_companion_items,
+            send_text_to_companion,
+            send_file_to_companion,
+            remove_companion_item,
+            turn_off_companion_push,
             list_places,
             remember_place,
             forget_known_device,
@@ -333,6 +347,7 @@ fn main() {
             list_remote_native_agent_capabilities,
             start_native_codex_task,
             start_native_claude_code_task,
+            start_native_dsh_task,
             list_conversation_sources,
             attach_conversation_source,
             detach_conversation_source,
@@ -350,6 +365,7 @@ fn main() {
             open_internet_pairing,
             join_room_across_internet,
             start_remote_native_claude_code_task,
+            start_remote_native_dsh_task,
             cancel_remote_native_agent_task,
             respond_local_native_decision,
             list_execution_presets,

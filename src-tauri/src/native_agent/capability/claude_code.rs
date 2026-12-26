@@ -894,12 +894,22 @@ impl ClaudeSessionRunV1 {
         }
     }
 
-    fn turn_outcome(&self, turn: LastTurnV1, reply: Option<String>) -> NativeInvocationOutcomeV1 {
+    fn turn_outcome(
+        &self,
+        turn: LastTurnV1,
+        reply: Option<String>,
+        reset_at_ms: Option<u64>,
+    ) -> NativeInvocationOutcomeV1 {
         match turn {
             LastTurnV1::Completed => self.finish(
                 NativeTurnOutcomeV1::Completed,
                 "Claude Code completed the turn in its session.",
                 reply,
+            ),
+            LastTurnV1::QuotaExhausted => self.finish(
+                NativeTurnOutcomeV1::QuotaExhausted(reset_at_ms),
+                "Claude quota exhausted.",
+                None,
             ),
             LastTurnV1::Failed => self.finish(
                 NativeTurnOutcomeV1::Failed,
@@ -1036,12 +1046,12 @@ impl ClaudeSessionRunV1 {
                         progress.awaiting_native_decision(false);
                         awaiting = false;
                     }
-                    if let Some((turn, reply)) =
-                        turn.filter(|(turn, _)| *turn != LastTurnV1::InProgress)
+                    if let Some((turn, reply, reset_at_ms)) =
+                        turn.filter(|(turn, _, _)| *turn != LastTurnV1::InProgress)
                     {
                         // Free the session for its other clients.
                         self.stop_background(self.short());
-                        return self.turn_outcome(turn, reply);
+                        return self.turn_outcome(turn, reply, reset_at_ms);
                     }
                 }
                 Ok(Some(status)) if status == "waiting" => {
@@ -1067,8 +1077,8 @@ impl ClaudeSessionRunV1 {
                     // above, while the registry was being asked.
                     let turn = turn_after_prompt(&self.transcript, &self.prompt, self.since_ms);
                     return match turn {
-                        Some((turn, reply)) if turn != LastTurnV1::InProgress => {
-                            self.turn_outcome(turn, reply)
+                        Some((turn, reply, reset_at_ms)) if turn != LastTurnV1::InProgress => {
+                            self.turn_outcome(turn, reply, reset_at_ms)
                         }
                         Some(_) => outcome(
                             NativeTurnOutcomeV1::Interrupted,

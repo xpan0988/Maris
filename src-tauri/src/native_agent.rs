@@ -26,18 +26,19 @@ pub(crate) mod agent_config;
 mod capability;
 pub(crate) mod execution_profile;
 pub(crate) mod model_catalog;
+mod quota;
 pub(crate) mod sessions;
 pub(crate) use admission::NativeInvocationReviewV1;
 use admission::{
     NativeAdmissionDecisionV1, NativeInvocationContinuationV1, NativeInvocationPrincipalV1,
     PendingNativeInvocationV1,
 };
+pub(crate) use capability::activity::TaskActivityV1;
 #[cfg(test)]
 use capability::codex::codex_compatibility_at;
+pub(crate) use capability::run_bounded;
 pub(crate) use capability::NativeSessionRefV1 as LocalNativeSessionRefV1;
 pub(crate) use capability::OpaqueCapabilityPayloadV1;
-pub(crate) use capability::run_bounded;
-pub(crate) use capability::activity::TaskActivityV1;
 
 /// Tests: the development bridge (`ui_bridge`) is a test binary that drives
 /// the installed Agents, so it asks for the product's own native bounds
@@ -45,7 +46,8 @@ pub(crate) use capability::activity::TaskActivityV1;
 /// `turn/start` acknowledgement bound, a Codex turn that completed was
 /// recorded as `native_agent_outcome_unknown`.
 #[cfg(test)]
-pub(crate) static PRODUCT_BOUNDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(crate) static PRODUCT_BOUNDS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Whether native bounds are the product's (always outside tests).
 pub(crate) fn product_bounds() -> bool {
@@ -78,6 +80,10 @@ const CANCEL_REQUESTED_CODE: &str = "native_agent_cancel_requested";
 pub(crate) fn run_claude_code_lifeline_if_requested() -> bool {
     capability::claude_code::lifeline::run_if_requested()
 }
+
+pub(crate) use capability::dsh::{
+    input as dsh_input, CONVERSATION as DSH_CAPABILITY, SESSION as DSH_SESSION_CAPABILITY,
+};
 
 /// Continuing an existing Codex thread (`capability::codex::thread_continuation`).
 pub(crate) const CODEX_THREAD_CAPABILITY: &str =
@@ -175,6 +181,8 @@ impl PeerFolderContractV1 {
     #[cfg(test)]
     pub(crate) fn of_product_capability(capability_id: &str) -> Option<Self> {
         let adapter: Arc<dyn NativeCapabilityAdapterV1> = match capability_id {
+            DSH_CAPABILITY => Arc::new(capability::dsh::Adapter::default()),
+            DSH_SESSION_CAPABILITY => Arc::new(capability::dsh::Adapter::session()),
             CODEX_CAPABILITY_ID => Arc::new(CodexNativeAdapterV1::default()),
             CODEX_THREAD_CAPABILITY => {
                 Arc::new(capability::codex::thread_continuation::CodexThreadAdapterV1::default())
@@ -232,9 +240,23 @@ fn apply_native_outcome(
                 status.result = summary;
                 status.output = output;
             }
-            NativeTurnOutcomeV1::Failed => {
+            NativeTurnOutcomeV1::QuotaExhausted(reset) => {
+                status.state = NativeAgentTaskStateV1::Failed;
+                status.code = Some("native_agent_quota_exhausted".into());
+                status.result = reset.and_then(|ms| {
+                    time::OffsetDateTime::from_unix_timestamp((ms / 1000) as i64)
+                        .ok()?
+                        .format(&time::format_description::well_known::Rfc3339)
+                        .ok()
+                });
+                status.output = None;
+            }
+            NativeTurnOutcomeV1::Failed | NativeTurnOutcomeV1::FailedWithPublicSummary => {
                 status.state = NativeAgentTaskStateV1::Failed;
                 status.code = Some("native_agent_failed".into());
+                if outcome == NativeTurnOutcomeV1::FailedWithPublicSummary {
+                    status.result = summary;
+                }
             }
             NativeTurnOutcomeV1::Interrupted => {
                 status.state = NativeAgentTaskStateV1::Interrupted;
@@ -268,7 +290,11 @@ fn apply_native_outcome(
 fn unknown_reason_of(summary: Option<&str>) -> Option<String> {
     summary
         .and_then(|summary| summary.strip_prefix(capability::codex::UNKNOWN_REASON_PREFIX))
-        .filter(|code| !code.is_empty() && code.len() <= 40 && code.chars().all(|c| c.is_ascii_lowercase() || c == '_'))
+        .filter(|code| {
+            !code.is_empty()
+                && code.len() <= 40
+                && code.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+        })
         .map(str::to_owned)
 }
 
@@ -957,6 +983,10 @@ pub(crate) enum NativeAgentTaskStateV1 {
 pub(crate) enum NativeTurnOutcomeV1 {
     Completed,
     Failed,
+    /// The adapter provided a user-facing failure reason safe for a peer.
+    /// Ordinary failure summaries remain private.
+    FailedWithPublicSummary,
+    QuotaExhausted(Option<u64>),
     Interrupted,
     Cancelled,
     Unknown,
@@ -1294,7 +1324,11 @@ type LocalTaskSessionsV1 = Arc<Mutex<HashMap<String, NativeSessionRefV1>>>;
 impl NativeInvocationProgressV1 for ObservedTaskProgressV1 {
     #[cfg(target_os = "macos")]
     fn claude_prompts(&self) -> bool {
-        self.local_decisions && self.durable_paths.as_ref().is_some_and(|paths| paths.app_data_dir.join("claude-bash-prompts").is_file())
+        self.local_decisions
+            && self
+                .durable_paths
+                .as_ref()
+                .is_some_and(|paths| paths.app_data_dir.join("claude-bash-prompts").is_file())
     }
     fn activity(&self, activity: capability::activity::NativeActivityV1) {
         // Only a running task gathers activity, or one whose outcome is not
@@ -1653,6 +1687,11 @@ impl Default for NativeAgentServiceV1 {
                 codex.own_thread_holds(),
             ),
         ));
+        #[cfg(not(test))]
+        {
+            adapters.push(Arc::new(capability::dsh::Adapter::default()));
+            adapters.push(Arc::new(capability::dsh::Adapter::session()));
+        }
         Self::with_adapters(codex, adapters)
     }
 }
@@ -1764,13 +1803,20 @@ impl NativeAgentServiceV1 {
     /// with `helper` as its lifeline (the built `pastey`).
     #[cfg(test)]
     pub(crate) fn add_installed_claude_code_conversation_for_test(&mut self, _helper: &Path) {
-        let adapter = capability::claude_code::conversation::ClaudeCodeConversationAdapterV1::default();
+        let adapter =
+            capability::claude_code::conversation::ClaudeCodeConversationAdapterV1::default();
         #[cfg(unix)]
         adapter.use_lifeline_helper(_helper);
         self.adapters.push(Arc::new(adapter));
     }
 
     /// Tests: registers one more adapter, as the product registers its own.
+    #[cfg(test)]
+    pub(crate) fn add_dsh_for_test(&mut self) {
+        self.add_adapter_for_test(Arc::new(capability::dsh::Adapter::default()));
+        self.add_adapter_for_test(Arc::new(capability::dsh::Adapter::session()));
+    }
+
     #[cfg(test)]
     pub(crate) fn add_adapter_for_test(&mut self, adapter: Arc<dyn NativeCapabilityAdapterV1>) {
         self.adapters.push(adapter);
@@ -1869,12 +1915,19 @@ impl NativeAgentServiceV1 {
     /// owns here, recorded through the same owner path a Review's task takes,
     /// without any capability.
     #[cfg(test)]
-    pub(crate) fn hold_peer_task_for_test(&mut self, bridge_id: &str, peer: &str, task_id: &str) -> AppResult<()> {
+    pub(crate) fn hold_peer_task_for_test(
+        &mut self,
+        bridge_id: &str,
+        peer: &str,
+        task_id: &str,
+    ) -> AppResult<()> {
         self.with_bridge_task_owner(bridge_id, peer, task_id, |service| {
             service
                 .tasks
                 .lock()
-                .map_err(|_| AppError::InvalidInput("Native Agent task store is unavailable.".into()))?
+                .map_err(|_| {
+                    AppError::InvalidInput("Native Agent task store is unavailable.".into())
+                })?
                 .insert(
                     task_id.into(),
                     NativeAgentTaskStatusV1 {
@@ -1898,7 +1951,11 @@ impl NativeAgentServiceV1 {
     /// Tests: whether a task is still known here, and its state.
     #[cfg(test)]
     pub(crate) fn task_state_for_test(&self, task_id: &str) -> Option<NativeAgentTaskStateV1> {
-        self.tasks.lock().ok()?.get(task_id).map(|task| task.state.clone())
+        self.tasks
+            .lock()
+            .ok()?
+            .get(task_id)
+            .map(|task| task.state.clone())
     }
 
     /// The Bridge peer a Bridge task belongs to (Stage L3): the Host that
@@ -2311,10 +2368,11 @@ impl NativeAgentServiceV1 {
                 // peer can be added and make a later inference ambiguous.
                 if persisted.remote_target.is_none() {
                     if persisted.bridge_peer.is_none() {
-                        persisted.bridge_peer = crate::storage::bridge_peer_pin(&paths, &bridge_id, None)
-                            .ok()
-                            .flatten()
-                            .map(|pin| pin.peer_host_ref);
+                        persisted.bridge_peer =
+                            crate::storage::bridge_peer_pin(&paths, &bridge_id, None)
+                                .ok()
+                                .flatten()
+                                .map(|pin| pin.peer_host_ref);
                         changed |= persisted.bridge_peer.is_some();
                     }
                     if let Some(peer) = persisted.bridge_peer.clone() {
@@ -2512,19 +2570,31 @@ impl NativeAgentServiceV1 {
         self.tasks
             .lock()
             .ok()
-            .and_then(|tasks| tasks.get(task_id).map(|task| task.state == NativeAgentTaskStateV1::Running))
+            .and_then(|tasks| {
+                tasks
+                    .get(task_id)
+                    .map(|task| task.state == NativeAgentTaskStateV1::Running)
+            })
             .unwrap_or(false)
     }
 
     /// Whether `task_id` is a task this device sent to `target_host_ref` on
     /// `bridge_id` that has not ended, as far as this device knows.
-    pub(crate) fn remote_task_in_flight(&self, task_id: &str, bridge_id: &str, target_host_ref: &str) -> bool {
+    pub(crate) fn remote_task_in_flight(
+        &self,
+        task_id: &str,
+        bridge_id: &str,
+        target_host_ref: &str,
+    ) -> bool {
         self.remote_targets.get(task_id).map(String::as_str) == Some(target_host_ref)
             && self.task_bridges.get(task_id).map(String::as_str) == Some(bridge_id)
             && self.tasks.lock().ok().is_some_and(|tasks| {
-                tasks
-                    .get(task_id)
-                    .is_some_and(|task| matches!(task.state, NativeAgentTaskStateV1::Queued | NativeAgentTaskStateV1::Running))
+                tasks.get(task_id).is_some_and(|task| {
+                    matches!(
+                        task.state,
+                        NativeAgentTaskStateV1::Queued | NativeAgentTaskStateV1::Running
+                    )
+                })
             })
     }
 
@@ -2534,7 +2604,12 @@ impl NativeAgentServiceV1 {
 
     /// The session of a conversation task `peer_host_ref` on `bridge_id`
     /// asked this Host to run: for exactly that device, nothing else.
-    pub(crate) fn peer_task_native_session(&self, task_id: &str, bridge_id: &str, peer_host_ref: &str) -> Option<NativeSessionRefV1> {
+    pub(crate) fn peer_task_native_session(
+        &self,
+        task_id: &str,
+        bridge_id: &str,
+        peer_host_ref: &str,
+    ) -> Option<NativeSessionRefV1> {
         let requester = self.task_requesters.get(task_id)?;
         if requester.bridge_id != bridge_id || requester.peer_host_ref != peer_host_ref {
             return None;
@@ -2550,21 +2625,46 @@ impl NativeAgentServiceV1 {
 
     /// The Host a task this device sent runs on: (Bridge, HostRef).
     pub(crate) fn remote_task_host(&self, task_id: &str) -> Option<(String, String)> {
-        Some((self.task_bridges.get(task_id)?.clone(), self.remote_targets.get(task_id)?.clone()))
+        Some((
+            self.task_bridges.get(task_id)?.clone(),
+            self.remote_targets.get(task_id)?.clone(),
+        ))
     }
 
     /// Records what `target_host_ref` answered about the session of a task
     /// this device sent it; only for that task on that Host, and only once.
-    pub(crate) fn record_remote_task_session(&mut self, task_id: &str, bridge_id: &str, target_host_ref: &str, session: NativeSessionRefV1) -> bool {
-        if self.remote_task_host(task_id).as_ref().map(|(bridge, host)| (bridge.as_str(), host.as_str())) != Some((bridge_id, target_host_ref)) {
+    pub(crate) fn record_remote_task_session(
+        &mut self,
+        task_id: &str,
+        bridge_id: &str,
+        target_host_ref: &str,
+        session: NativeSessionRefV1,
+    ) -> bool {
+        if self
+            .remote_task_host(task_id)
+            .as_ref()
+            .map(|(bridge, host)| (bridge.as_str(), host.as_str()))
+            != Some((bridge_id, target_host_ref))
+        {
             return false;
         }
-        if self.remote_task_sessions.len() >= 512 && !self.remote_task_sessions.contains_key(task_id) {
+        if self.remote_task_sessions.len() >= 512
+            && !self.remote_task_sessions.contains_key(task_id)
+        {
             let tasks = self.tasks.lock().ok();
             let ended: Vec<String> = self
                 .remote_task_sessions
                 .keys()
-                .filter(|task| tasks.as_ref().is_none_or(|tasks| tasks.get(*task).is_none_or(|status| !matches!(status.state, NativeAgentTaskStateV1::Queued | NativeAgentTaskStateV1::Running))))
+                .filter(|task| {
+                    tasks.as_ref().is_none_or(|tasks| {
+                        tasks.get(*task).is_none_or(|status| {
+                            !matches!(
+                                status.state,
+                                NativeAgentTaskStateV1::Queued | NativeAgentTaskStateV1::Running
+                            )
+                        })
+                    })
+                })
                 .cloned()
                 .collect();
             drop(tasks);
@@ -2572,7 +2672,9 @@ impl NativeAgentServiceV1 {
                 self.remote_task_sessions.remove(&task);
             }
         }
-        self.remote_task_sessions.entry(task_id.to_owned()).or_insert(session);
+        self.remote_task_sessions
+            .entry(task_id.to_owned())
+            .or_insert(session);
         true
     }
 
@@ -2588,7 +2690,9 @@ impl NativeAgentServiceV1 {
     ) {
         #[cfg(all(test, unix))]
         let claude = match &self.claude_sessions_for_test {
-            Some(config) => sessions::ClaudeSessionSourceV1::at(config, self.claude_cli_for_test.as_deref()),
+            Some(config) => {
+                sessions::ClaudeSessionSourceV1::at(config, self.claude_cli_for_test.as_deref())
+            }
             None => sessions::ClaudeSessionSourceV1::installed(),
         };
         #[cfg(not(all(test, unix)))]
@@ -2639,7 +2743,8 @@ impl NativeAgentServiceV1 {
 
     /// Whether a peer's invocation of `capability_id` may carry `protocol`.
     pub(crate) fn capability_speaks(&self, capability_id: &str, protocol: &str) -> bool {
-        self.adapter(capability_id).is_ok_and(|adapter| adapter.supported_protocols().contains(&protocol))
+        self.adapter(capability_id)
+            .is_ok_and(|adapter| adapter.supported_protocols().contains(&protocol))
     }
 
     /// How a peer's invocation of `capability_id` names a folder this Host
@@ -2803,14 +2908,19 @@ impl NativeAgentServiceV1 {
     /// this device holds (`crate::sources`): its prepare says so, and the
     /// Host binds the relayed tools to exactly that task.
     pub(crate) fn mark_movement_sources(&mut self, movement_id: &str) -> AppResult<()> {
-        let record = self.workspace_movements.get_mut(movement_id).ok_or_else(|| {
-            AppError::InvalidInput("Native Agent workspace movement is unavailable.".into())
-        })?;
+        let record = self
+            .workspace_movements
+            .get_mut(movement_id)
+            .ok_or_else(|| {
+                AppError::InvalidInput("Native Agent workspace movement is unavailable.".into())
+            })?;
         if record.status.state != NativeAgentWorkspaceMovementStateV1::AwaitingApproval {
             return invalid("Native Agent workspace movement is not awaiting Review approval.");
         }
         let source = record.source.as_mut().ok_or_else(|| {
-            AppError::InvalidInput("Native Agent movement source is unavailable on this Host.".into())
+            AppError::InvalidInput(
+                "Native Agent movement source is unavailable on this Host.".into(),
+            )
         })?;
         source.sources = true;
         let task_id = record.status.task_id.clone();
@@ -3030,15 +3140,21 @@ impl NativeAgentServiceV1 {
         // Replay may acknowledge preparation, never add or replace a
         // requester. Admission and every later decision recheck authority.
         if first {
-            self.movement_bindings.insert(movement_id.clone(), binding.clone());
+            self.movement_bindings
+                .insert(movement_id.clone(), binding.clone());
             if let Some(device) = device.filter(|peer| {
-                peer.binding.validate_current(binding, crate::storage::now_ts()).is_ok()
+                peer.binding
+                    .validate_current(binding, crate::storage::now_ts())
+                    .is_ok()
             }) {
-                self.task_requesters.insert(task_id, NativeTaskRequesterV1 {
-                    bridge_id: binding.bridge_id.clone(),
-                    peer_host_ref: binding.peer_host_ref.as_str().to_owned(),
-                    fingerprint: device.fingerprint.clone(),
-                });
+                self.task_requesters.insert(
+                    task_id,
+                    NativeTaskRequesterV1 {
+                        bridge_id: binding.bridge_id.clone(),
+                        peer_host_ref: binding.peer_host_ref.as_str().to_owned(),
+                        fingerprint: device.fingerprint.clone(),
+                    },
+                );
                 self.movement_devices.insert(movement_id, device);
             }
         }
@@ -3059,13 +3175,18 @@ impl NativeAgentServiceV1 {
         }
         let task_id = request.task_id.clone();
         let movement_id = request.movement_id.clone();
-        self.with_bridge_task_owner(bridge_id, authenticated_source_host_ref, &task_id, |service| {
-            service.accept_workspace_prepare(request)?;
-            if let Some(record) = service.workspace_movements.get_mut(&movement_id) {
-                record.bridge_id = Some(bridge_id.to_owned());
-            }
-            service.persist_envelope(&task_id, None)
-        })
+        self.with_bridge_task_owner(
+            bridge_id,
+            authenticated_source_host_ref,
+            &task_id,
+            |service| {
+                service.accept_workspace_prepare(request)?;
+                if let Some(record) = service.workspace_movements.get_mut(&movement_id) {
+                    record.bridge_id = Some(bridge_id.to_owned());
+                }
+                service.persist_envelope(&task_id, None)
+            },
+        )
     }
 
     pub(crate) fn validate_workspace_transfer(
@@ -3226,11 +3347,7 @@ impl NativeAgentServiceV1 {
         task_workspace: &Path,
     ) -> AppResult<NativeAgentTaskStatusV1> {
         let executable = self.codex.executable();
-        self.start_received_workspace_task_with_executable(
-            &executable,
-            movement_id,
-            task_workspace,
-        )
+        self.start_received_workspace_task_with_executable(&executable, movement_id, task_workspace)
     }
 
     /// The landing of an approved outbound workspace. The requester's
@@ -3448,12 +3565,21 @@ impl NativeAgentServiceV1 {
 
     /// Only the source can attest that the returned tree was installed.
     /// Never expose source paths or snapshots in the phone task response.
-    pub(crate) fn task_handoff(&self, task_id: &str) -> Option<(&NativeAgentWorkspaceMovementV1, bool)> {
-        self.workspace_movements.values()
+    pub(crate) fn task_handoff(
+        &self,
+        task_id: &str,
+    ) -> Option<(&NativeAgentWorkspaceMovementV1, bool)> {
+        self.workspace_movements
+            .values()
             .find(|record| record.status.task_id == task_id)
-            .map(|record| (&record.status, record.source.is_some()
-                && record.apply_completed
-                && record.status.state == NativeAgentWorkspaceMovementStateV1::Completed))
+            .map(|record| {
+                (
+                    &record.status,
+                    record.source.is_some()
+                        && record.apply_completed
+                        && record.status.state == NativeAgentWorkspaceMovementStateV1::Completed,
+                )
+            })
     }
 
     pub(crate) fn movement_status(
@@ -4684,7 +4810,13 @@ impl NativeAgentServiceV1 {
         if let Some(tools) = tools {
             self.task_tools.insert(task_id.clone(), tools.clone());
         }
-        let started = self.start_codex_task_with_id_resume(&task_id, &workspace, task, !new_conversation, options);
+        let started = self.start_codex_task_with_id_resume(
+            &task_id,
+            &workspace,
+            task,
+            !new_conversation,
+            options,
+        );
         self.task_execution.remove(&task_id);
         self.task_tools.remove(&task_id);
         started
@@ -4699,7 +4831,8 @@ impl NativeAgentServiceV1 {
     ) -> AppResult<()> {
         if let Some(profile) = execution.filter(|profile| !profile.is_ask()) {
             profile.validate()?;
-            self.task_execution.insert(task_id.to_owned(), profile.clone());
+            self.task_execution
+                .insert(task_id.to_owned(), profile.clone());
         }
         Ok(())
     }
@@ -4910,6 +5043,36 @@ impl NativeAgentServiceV1 {
         )
     }
 
+    pub(crate) fn start_dsh_turn(
+        &mut self,
+        workspace: &Path,
+        task: &str,
+        new: bool,
+        options: &NativeSessionOptionsV1,
+        tools: Option<&crate::sources::SourceToolsV1>,
+        selection: Option<(&str, &str)>,
+    ) -> AppResult<NativeAgentTaskStatusV1> {
+        let input = dsh_input(
+            &workspace.to_string_lossy(),
+            task,
+            !new && selection.is_none(),
+            options,
+            selection,
+        )?;
+        let task_id = format!("native-agent:{}", Uuid::new_v4());
+        if let Some(tools) = tools {
+            self.task_tools.insert(task_id.clone(), tools.clone());
+        }
+        let id = if selection.is_some() {
+            DSH_SESSION_CAPABILITY
+        } else {
+            DSH_CAPABILITY
+        };
+        let started = self.start_local_invocation(id, &task_id, &input);
+        self.task_tools.remove(&task_id);
+        started
+    }
+
     /// Continues one existing Claude Code session that this Host's user
     /// chose, in its canonical workspace, with `prompt` (and Claude Code's
     /// own options, when the user chose them for this turn). The adapter
@@ -5026,24 +5189,29 @@ impl NativeAgentServiceV1 {
             }
             _ => false,
         };
-        let status = self.with_bridge_task_owner(&binding.bridge_id, binding.peer_host_ref.as_str(), &request.task_id, |service| {
-            if let Some(existing) = service.replayed_invocation(
-                &request.task_id,
-                &request.agent_capability,
-                &request.input,
-            )? {
-                return Ok(existing);
-            }
-            let principal = service.remote_principal(binding, verified_device, now);
-            service.admit_invocation(
-                principal,
-                &request.agent_capability,
-                &request.task_id,
-                &request.input,
-                NativeInvocationContinuationV1::Direct,
-                now,
-            )
-        });
+        let status = self.with_bridge_task_owner(
+            &binding.bridge_id,
+            binding.peer_host_ref.as_str(),
+            &request.task_id,
+            |service| {
+                if let Some(existing) = service.replayed_invocation(
+                    &request.task_id,
+                    &request.agent_capability,
+                    &request.input,
+                )? {
+                    return Ok(existing);
+                }
+                let principal = service.remote_principal(binding, verified_device, now);
+                service.admit_invocation(
+                    principal,
+                    &request.agent_capability,
+                    &request.task_id,
+                    &request.input,
+                    NativeInvocationContinuationV1::Direct,
+                    now,
+                )
+            },
+        );
         if recorded && status.is_err() && !self.task_bridges.contains_key(&request.task_id) {
             self.task_requesters.remove(&request.task_id);
         }
@@ -5484,7 +5652,18 @@ impl NativeAgentServiceV1 {
             .map(|pending| {
                 let display_name = self
                     .adapter(&pending.capability_id)
-                    .map(|adapter| adapter.display_name().to_owned())
+                    .map(
+                        |adapter| match crate::runs::family_name(adapter.capability_id()) {
+                            "Agent" => adapter.display_name().to_owned(),
+                            family
+                                if adapter.peer_folder_use()
+                                    == Some(capability::PeerFolderUseV1::ContinueSession) =>
+                            {
+                                format!("{family}, continuing an existing session")
+                            }
+                            family => family.to_owned(),
+                        },
+                    )
                     .unwrap_or_else(|_| pending.capability_id.clone());
                 let shared_folder = self
                     .review_share_requirements
@@ -5649,7 +5828,10 @@ impl NativeAgentServiceV1 {
     pub(crate) fn review_capacity_reached(&self, bridge_id: &str, peer_host_ref: &str) -> bool {
         self.pending_reviews
             .values()
-            .filter(|pending| pending.binding.bridge_id == bridge_id && pending.binding.peer_host_ref.as_str() == peer_host_ref)
+            .filter(|pending| {
+                pending.binding.bridge_id == bridge_id
+                    && pending.binding.peer_host_ref.as_str() == peer_host_ref
+            })
             .count()
             >= admission::MAX_PENDING_REVIEWS_PER_PEER
     }
@@ -5749,7 +5931,8 @@ impl NativeAgentServiceV1 {
             let _ = self.end_review(&task_id, code);
         }
         self.movement_bindings.retain(|_, binding| !of(binding));
-        self.movement_devices.retain(|_, device| !of(&device.binding));
+        self.movement_devices
+            .retain(|_, device| !of(&device.binding));
     }
 
     /// The capability-neutral start of an invocation that is already admitted.
@@ -5840,13 +6023,15 @@ impl NativeAgentServiceV1 {
             // but its run may still read the sessions its requester holds:
             // the run's own key, never saved, carries only those tools.
             None => match (movement_id, tools, prepared.conversation.as_ref()) {
-                (Some(movement_id), Some(tools), Some(prepared_conversation)) => Some(NativeConversationV1 {
-                    key: format!("movement\n{movement_id}"),
-                    continue_existing: prepared_conversation.continue_existing,
-                    continuation: None,
-                    execution: None,
-                    tools: Some(tools),
-                }),
+                (Some(movement_id), Some(tools), Some(prepared_conversation)) => {
+                    Some(NativeConversationV1 {
+                        key: format!("movement\n{movement_id}"),
+                        continue_existing: prepared_conversation.continue_existing,
+                        continuation: None,
+                        execution: None,
+                        tools: Some(tools),
+                    })
+                }
                 _ => None,
             },
         };
@@ -5958,7 +6143,9 @@ impl NativeAgentServiceV1 {
                 summary,
                 output,
             } = {
-                let _awake = durable_paths.as_ref().and_then(|paths| crate::availability::hold(&paths.app_data_dir));
+                let _awake = durable_paths
+                    .as_ref()
+                    .and_then(|paths| crate::availability::hold(&paths.app_data_dir));
                 run.run(&progress)
             };
             let summary_reason = unknown_reason_of(summary.as_deref());
@@ -6012,9 +6199,15 @@ impl NativeAgentServiceV1 {
                                 status.code = None;
                             }
                             apply_native_outcome(status, kind, resolved.summary, resolved.output);
-                            log_native_lifecycle("turn_resolved", &task_id, &format!("outcome={kind:?} {}", lifecycle_state(status)));
+                            log_native_lifecycle(
+                                "turn_resolved",
+                                &task_id,
+                                &format!("outcome={kind:?} {}", lifecycle_state(status)),
+                            );
                             if let Some(paths) = durable_paths.as_ref() {
-                                NativeAgentServiceV1::persist_turn_end(&shut_down, paths, &task_id, status);
+                                NativeAgentServiceV1::persist_turn_end(
+                                    &shut_down, paths, &task_id, status,
+                                );
                             }
                         }
                         // What the record says now (a Stop meanwhile, or the
@@ -6110,7 +6303,8 @@ impl NativeAgentServiceV1 {
                         status.state == NativeAgentTaskStateV1::Interrupted
                             && matches!(
                                 status.code.as_deref(),
-                                Some("native_agent_outcome_unknown") | Some("native_agent_reconciliation_required")
+                                Some("native_agent_outcome_unknown")
+                                    | Some("native_agent_reconciliation_required")
                             )
                     })
                     .map(|_| task_id.clone())
@@ -6459,8 +6653,10 @@ impl NativeAgentServiceV1 {
             self.persist_envelope(&remote.task_id, None)?;
             return Ok(status);
         }
-        let was_running =
-            matches!(current.state, NativeAgentTaskStateV1::Queued | NativeAgentTaskStateV1::Running);
+        let was_running = matches!(
+            current.state,
+            NativeAgentTaskStateV1::Queued | NativeAgentTaskStateV1::Running
+        );
         let accepted_status = if task_accepts_remote_fact(&current, &remote.status) {
             tasks.insert(remote.task_id.clone(), remote.status.clone());
             remote.status.clone()
@@ -6513,12 +6709,18 @@ impl NativeAgentServiceV1 {
     /// Tasks this Host asked another device to run: their Bridge, that
     /// device, and each task as this Host last heard of it.
     pub(crate) fn remote_tasks(&self) -> Vec<(String, String, NativeAgentTaskStatusV1)> {
-        let Ok(tasks) = self.tasks.lock() else { return Vec::new() };
+        let Ok(tasks) = self.tasks.lock() else {
+            return Vec::new();
+        };
         let mut found: Vec<_> = self
             .remote_targets
             .iter()
             .filter_map(|(task_id, host_ref)| {
-                Some((self.task_bridges.get(task_id)?.clone(), host_ref.clone(), tasks.get(task_id)?.clone()))
+                Some((
+                    self.task_bridges.get(task_id)?.clone(),
+                    host_ref.clone(),
+                    tasks.get(task_id)?.clone(),
+                ))
             })
             .collect();
         found.sort_by(|a, b| a.2.task_id.cmp(&b.2.task_id));
@@ -6528,13 +6730,19 @@ impl NativeAgentServiceV1 {
     /// Tasks this Host runs because a device of one of its Bridges asked:
     /// their Bridge, that device, and each task as it stands here.
     pub(crate) fn hosted_tasks(&self) -> Vec<(String, String, NativeAgentTaskStatusV1)> {
-        let Ok(tasks) = self.tasks.lock() else { return Vec::new() };
+        let Ok(tasks) = self.tasks.lock() else {
+            return Vec::new();
+        };
         let mut found: Vec<_> = self
             .task_bridges
             .iter()
             .filter(|(task_id, _)| !self.remote_targets.contains_key(*task_id))
             .filter_map(|(task_id, bridge_id)| {
-                Some((bridge_id.clone(), self.task_peer(task_id)?.to_owned(), tasks.get(task_id)?.clone()))
+                Some((
+                    bridge_id.clone(),
+                    self.task_peer(task_id)?.to_owned(),
+                    tasks.get(task_id)?.clone(),
+                ))
             })
             .collect();
         found.sort_by(|a, b| a.2.task_id.cmp(&b.2.task_id));
@@ -6542,7 +6750,10 @@ impl NativeAgentServiceV1 {
     }
 
     /// One task this Host asked another device to run.
-    pub(crate) fn remote_task(&self, task_id: &str) -> Option<(String, String, NativeAgentTaskStatusV1)> {
+    pub(crate) fn remote_task(
+        &self,
+        task_id: &str,
+    ) -> Option<(String, String, NativeAgentTaskStatusV1)> {
         let host_ref = self.remote_targets.get(task_id)?.clone();
         let bridge_id = self.task_bridges.get(task_id)?.clone();
         let status = self.tasks.lock().ok()?.get(task_id)?.clone();
@@ -6557,7 +6768,10 @@ impl NativeAgentServiceV1 {
         bridge_id: &str,
         remote: NativeAgentStatusV1,
     ) -> AppResult<NativeAgentTaskStatusV1> {
-        let peer = self.task_peer(&remote.task_id).unwrap_or_default().to_owned();
+        let peer = self
+            .task_peer(&remote.task_id)
+            .unwrap_or_default()
+            .to_owned();
         self.record_bridge_remote_status_from(bridge_id, &peer, remote)
     }
 
@@ -6959,7 +7173,11 @@ impl NativeAgentServiceV1 {
     /// `bridge_id` ended: its Reviews end and its unobserved tasks need
     /// reconciliation. The Bridge's other peers' sessions and tasks are
     /// untouched.
-    pub(crate) fn revoke_bridge_session_for(&mut self, bridge_id: &str, peer: Option<&str>) -> AppResult<()> {
+    pub(crate) fn revoke_bridge_session_for(
+        &mut self,
+        bridge_id: &str,
+        peer: Option<&str>,
+    ) -> AppResult<()> {
         // A Review is bound to the exact session that just ended; nothing it
         // held has started, so there is nothing to reconcile.
         self.end_bridge_reviews(bridge_id, peer, admission::ADMISSION_REVOKED_CODE);
@@ -6970,7 +7188,7 @@ impl NativeAgentServiceV1 {
                 (bound == bridge_id
                     && peer.is_none_or(|peer| self.task_peer(task_id) == Some(peer))
                     && !self.unstarted_review_tasks.contains(task_id))
-                    .then_some(task_id.clone())
+                .then_some(task_id.clone())
             })
             .collect::<Vec<_>>();
         let actively_observed_tasks = self
@@ -7161,7 +7379,11 @@ impl NativeAgentServiceV1 {
     /// Ends what `peer` (or, with none, every peer) of `bridge_id` holds
     /// here: its tasks, Reviews, movements, conversations and retained
     /// results. Another peer of the Bridge keeps all of its own.
-    pub(crate) fn purge_bridge_authority_for(&mut self, bridge_id: &str, peer: Option<&str>) -> AppResult<()> {
+    pub(crate) fn purge_bridge_authority_for(
+        &mut self,
+        bridge_id: &str,
+        peer: Option<&str>,
+    ) -> AppResult<()> {
         match peer {
             None => {
                 self.revoked_bridges.insert(bridge_id.to_owned());
@@ -7175,8 +7397,9 @@ impl NativeAgentServiceV1 {
             .task_bridges
             .iter()
             .filter_map(|(task_id, bound)| {
-                (bound == bridge_id && peer.is_none_or(|peer| self.task_peer(task_id) == Some(peer)))
-                    .then_some(task_id.clone())
+                (bound == bridge_id
+                    && peer.is_none_or(|peer| self.task_peer(task_id) == Some(peer)))
+                .then_some(task_id.clone())
             })
             .collect::<Vec<_>>();
         self.full_access_tasks
@@ -7188,7 +7411,8 @@ impl NativeAgentServiceV1 {
         self.pending_reviews
             .retain(|_, pending| !of(&pending.binding));
         self.movement_bindings.retain(|_, binding| !of(binding));
-        self.movement_devices.retain(|_, device| !of(&device.binding));
+        self.movement_devices
+            .retain(|_, device| !of(&device.binding));
         {
             let mut tasks = self.tasks.lock().map_err(|_| {
                 AppError::InvalidInput("Native Agent task store is unavailable.".into())
@@ -7219,9 +7443,9 @@ impl NativeAgentServiceV1 {
         if let Some(paths) = self.durable_paths.as_ref() {
             conversation_keys.extend(match peer {
                 None => crate::storage::delete_bridge_native_agent_conversations(paths, bridge_id)?,
-                Some(peer) => {
-                    crate::storage::delete_bridge_peer_native_agent_conversations(paths, bridge_id, peer)?
-                }
+                Some(peer) => crate::storage::delete_bridge_peer_native_agent_conversations(
+                    paths, bridge_id, peer,
+                )?,
             });
         }
         for adapter in &self.adapters {
@@ -8630,6 +8854,10 @@ pub(crate) fn remote_native_capabilities(
             let (display_name, required): (&str, &[&str]) = if capability_id == CODEX_CAPABILITY_ID
             {
                 ("Codex", &DIRECT_NATIVE_INVOKE_PROTOCOLS)
+            } else if capability_id == DSH_CAPABILITY {
+                ("DeepSeek", &CONVERSATION_INVOKE_PROTOCOLS)
+            } else if capability_id == DSH_SESSION_CAPABILITY {
+                ("DeepSeek", &OPTIONS_INVOKE_PROTOCOLS)
             } else {
                 (capability_id, &GENERIC_NATIVE_INVOKE_PROTOCOLS)
             };
@@ -10582,7 +10810,14 @@ done
             // the one later tasks continue.
             let _ = fs::remove_file(root.join("resume-mode"));
             let fresh = run_local(&mut restarted, &agent, &workspace, "fresh", false);
-            assert_eq!(fresh.state, NativeAgentTaskStateV1::Completed, "{mode} {:?} {:?} {:?}", fresh.code, fresh.result, native_log(&root));
+            assert_eq!(
+                fresh.state,
+                NativeAgentTaskStateV1::Completed,
+                "{mode} {:?} {:?} {:?}",
+                fresh.code,
+                fresh.result,
+                native_log(&root)
+            );
             assert_eq!(
                 fresh.conversation,
                 Some(NativeConversationContinuityV1::New)
@@ -10592,7 +10827,14 @@ done
             drop(restarted);
             let mut again = NativeAgentServiceV1::with_paths(paths).unwrap();
             let continued = run_local(&mut again, &agent, &workspace, "next", true);
-            assert_eq!(continued.state, NativeAgentTaskStateV1::Completed, "{mode} {:?} {:?} {:?}", continued.code, continued.result, native_log(&root));
+            assert_eq!(
+                continued.state,
+                NativeAgentTaskStateV1::Completed,
+                "{mode} {:?} {:?} {:?}",
+                continued.code,
+                continued.result,
+                native_log(&root)
+            );
             assert_eq!(text_output(&continued).unwrap().0, "next on thread-2");
             again.shutdown();
             let _ = fs::remove_dir_all(root);
@@ -10743,7 +10985,9 @@ done
         )
         .unwrap();
         assert!(
-            crate::test_wait::until(|| native_log(&root).iter().any(|line| line.starts_with("turn"))),
+            crate::test_wait::until(|| native_log(&root)
+                .iter()
+                .any(|line| line.starts_with("turn"))),
             "the first turn never reached Codex"
         );
         // While the observer is live, Stop never frees the workspace.
@@ -10772,7 +11016,9 @@ done
         .unwrap();
         // Only a turn Codex received is in flight when Pastey stops.
         assert!(
-            crate::test_wait::until(|| native_log(&root).iter().any(|line| line.ends_with("second"))),
+            crate::test_wait::until(|| native_log(&root)
+                .iter()
+                .any(|line| line.ends_with("second"))),
             "the second turn never reached Codex"
         );
         service.shutdown();
@@ -11685,12 +11931,22 @@ done
                 source_bytes: 1,
                 sources: false,
             };
-            h.service.accept_bridge_workspace_prepare(&binding, request.clone(), proof).unwrap();
-            h.service.accept_bridge_workspace_prepare(&later, request.clone(), Some(other.clone())).unwrap();
-            assert_eq!(h.service.movement_bindings[&request.movement_id].binding_ref, binding.binding_ref);
+            h.service
+                .accept_bridge_workspace_prepare(&binding, request.clone(), proof)
+                .unwrap();
+            h.service
+                .accept_bridge_workspace_prepare(&later, request.clone(), Some(other.clone()))
+                .unwrap();
+            assert_eq!(
+                h.service.movement_bindings[&request.movement_id].binding_ref,
+                binding.binding_ref
+            );
         }
         assert!(!h.service.task_requesters.contains_key("task-unproven"));
-        assert_eq!(h.service.task_requesters["task-proven"].fingerprint, device.fingerprint);
+        assert_eq!(
+            h.service.task_requesters["task-proven"].fingerprint,
+            device.fingerprint
+        );
     }
 
     #[test]
@@ -12563,7 +12819,9 @@ done
         ));
         let mut service = NativeAgentServiceV1::default();
         let profile = execution_profile::ExecutionProfileV1::unattended_engineering();
-        service.register_execution("task-local-run", Some(&profile)).unwrap();
+        service
+            .register_execution("task-local-run", Some(&profile))
+            .unwrap();
         let started = service
             .start_codex_task_with_executable_options(
                 &agent,
@@ -12574,7 +12832,10 @@ done
                 &NativeSessionOptionsV1::default(),
             )
             .unwrap();
-        assert_eq!(wait_for_terminal(&service, &started.task_id).state, NativeAgentTaskStateV1::Completed);
+        assert_eq!(
+            wait_for_terminal(&service, &started.task_id).state,
+            NativeAgentTaskStateV1::Completed
+        );
         assert!(service.task_execution.is_empty(), "taken at start");
         wait_for_workspace_release(&service, &workspace);
         // The next turn of the same conversation was not registered.
@@ -12605,7 +12866,10 @@ done
             json!(workspace.canonicalize().unwrap().to_string_lossy())
         );
         let second = &turns[1]["params"];
-        assert!(second.get("approvalPolicy").is_none() && second.get("sandboxPolicy").is_none(), "{second}");
+        assert!(
+            second.get("approvalPolicy").is_none() && second.get("sandboxPolicy").is_none(),
+            "{second}"
+        );
         let _ = fs::remove_dir_all(root);
     }
 
@@ -12623,9 +12887,19 @@ done
         };
         service.task_tools.insert("task-local-run".into(), tools);
         let started = service
-            .start_codex_task_with_executable_options(&agent, "task-local-run", &workspace, "work", false, &NativeSessionOptionsV1::default())
+            .start_codex_task_with_executable_options(
+                &agent,
+                "task-local-run",
+                &workspace,
+                "work",
+                false,
+                &NativeSessionOptionsV1::default(),
+            )
             .unwrap();
-        assert_eq!(wait_for_terminal(&service, &started.task_id).state, NativeAgentTaskStateV1::Completed);
+        assert_eq!(
+            wait_for_terminal(&service, &started.task_id).state,
+            NativeAgentTaskStateV1::Completed
+        );
         assert!(service.task_tools.is_empty(), "taken at start");
         let launches: Vec<String> = fs::read_to_string(root.join("invocations"))
             .unwrap()
@@ -12633,10 +12907,24 @@ done
             .filter(|line| line.starts_with("app-server") || line.contains(" app-server"))
             .map(str::to_owned)
             .collect();
-        let launch = launches.iter().find(|line| line.contains("--stdio")).expect("an app-server was launched");
-        assert!(launch.contains(r#"-c mcp_servers.maris.command="/opt/Maris""#), "{launch}");
-        assert!(launch.contains(r#"-c mcp_servers.maris.args=["--maris-sources","/data/source-tools/abc.json"]"#), "{launch}");
-        assert!(launch.contains(r#"-c mcp_servers.maris.default_tools_approval_mode="approve""#), "{launch}");
+        let launch = launches
+            .iter()
+            .find(|line| line.contains("--stdio"))
+            .expect("an app-server was launched");
+        assert!(
+            launch.contains(r#"-c mcp_servers.maris.command="/opt/Maris""#),
+            "{launch}"
+        );
+        assert!(
+            launch.contains(
+                r#"-c mcp_servers.maris.args=["--maris-sources","/data/source-tools/abc.json"]"#
+            ),
+            "{launch}"
+        );
+        assert!(
+            launch.contains(r#"-c mcp_servers.maris.default_tools_approval_mode="approve""#),
+            "{launch}"
+        );
         assert!(launch.ends_with("--stdio"), "{launch}");
         let _ = fs::remove_dir_all(root);
     }
@@ -12661,23 +12949,51 @@ done
         let (a, b) = (binding("device-a"), binding("device-b"));
         let root = std::env::temp_dir().join(format!("pastey-review-capacity-{}", Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
-        let input = capability::codex::codex_input(&root.canonicalize().unwrap(), "x", false).unwrap();
+        let input =
+            capability::codex::codex_input(&root.canonicalize().unwrap(), "x", false).unwrap();
         let now = crate::storage::now_ts();
         for n in 0..admission::MAX_PENDING_REVIEWS_PER_PEER {
             service
-                .hold_for_review(&a, CODEX_CAPABILITY_ID, &format!("task-a-{n}"), &input, NativeInvocationContinuationV1::Direct, now)
+                .hold_for_review(
+                    &a,
+                    CODEX_CAPABILITY_ID,
+                    &format!("task-a-{n}"),
+                    &input,
+                    NativeInvocationContinuationV1::Direct,
+                    now,
+                )
                 .unwrap();
         }
         assert!(service.review_capacity_reached("bridge-trio", a.peer_host_ref.as_str()));
         assert!(service
-            .hold_for_review(&a, CODEX_CAPABILITY_ID, "task-a-more", &input, NativeInvocationContinuationV1::Direct, now)
+            .hold_for_review(
+                &a,
+                CODEX_CAPABILITY_ID,
+                "task-a-more",
+                &input,
+                NativeInvocationContinuationV1::Direct,
+                now
+            )
             .is_err());
         assert!(!service.review_capacity_reached("bridge-trio", b.peer_host_ref.as_str()));
         service
-            .hold_for_review(&b, CODEX_CAPABILITY_ID, "task-b-0", &input, NativeInvocationContinuationV1::Direct, now)
+            .hold_for_review(
+                &b,
+                CODEX_CAPABILITY_ID,
+                "task-b-0",
+                &input,
+                NativeInvocationContinuationV1::Direct,
+                now,
+            )
             .unwrap();
         let counts = service.review_counts("bridge-trio");
-        assert_eq!((counts.pending, counts.limit), (admission::MAX_PENDING_REVIEWS_PER_PEER + 1, admission::MAX_PENDING_REVIEWS_PER_PEER));
+        assert_eq!(
+            (counts.pending, counts.limit),
+            (
+                admission::MAX_PENDING_REVIEWS_PER_PEER + 1,
+                admission::MAX_PENDING_REVIEWS_PER_PEER
+            )
+        );
         let _ = fs::remove_dir_all(root);
     }
 
@@ -12726,7 +13042,10 @@ done
                 );
             }
             let started = land_and_accept(&mut service, &agent, movement_id, &workspace).unwrap();
-            assert_eq!(wait_for_terminal(&service, &started.task_id).state, NativeAgentTaskStateV1::Completed);
+            assert_eq!(
+                wait_for_terminal(&service, &started.task_id).state,
+                NativeAgentTaskStateV1::Completed
+            );
             assert!(service.task_tools.is_empty(), "taken at start");
             let launch = fs::read_to_string(root.join("invocations"))
                 .unwrap()
@@ -12742,7 +13061,9 @@ done
             // Its session is the movement's own, never saved as anyone's
             // conversation.
             assert!(service.local_task_native_session(task_id).is_none());
-            assert!(service.peer_task_native_session(task_id, "room-sources", "host:source").is_none());
+            assert!(service
+                .peer_task_native_session(task_id, "room-sources", "host:source")
+                .is_none());
             let _ = fs::remove_dir_all(root);
         }
     }
@@ -12756,7 +13077,16 @@ done
         let paths = durable_paths(&root);
         let mut service = NativeAgentServiceV1::with_paths(paths.clone()).unwrap();
         service
-            .propose_bridge_workspace_movement("room", "movement-marked", "task-marked", &source, "host:remote", movement_object(), "edit", false)
+            .propose_bridge_workspace_movement(
+                "room",
+                "movement-marked",
+                "task-marked",
+                &source,
+                "host:remote",
+                movement_object(),
+                "edit",
+                false,
+            )
             .unwrap();
         assert!(service.mark_movement_sources("movement-unknown").is_err());
         service.mark_movement_sources("movement-marked").unwrap();
@@ -12766,19 +13096,37 @@ done
             .approve_workspace_movement("movement-marked", "room", "host:local", &paths.temp_dir)
             .unwrap();
         assert!(prepare.sources);
-        assert_eq!(serde_json::to_value(&prepare).unwrap()["sources"], json!(true));
-        assert!(service.mark_movement_sources("movement-marked").is_err(), "already sent");
+        assert_eq!(
+            serde_json::to_value(&prepare).unwrap()["sources"],
+            json!(true)
+        );
+        assert!(
+            service.mark_movement_sources("movement-marked").is_err(),
+            "already sent"
+        );
         // Unmarked: the field is not sent at all, as before.
         let other = root.join("other");
         fs::create_dir(&other).unwrap();
         fs::write(other.join("note.txt"), b"baseline").unwrap();
         service
-            .propose_bridge_workspace_movement("room", "movement-plain", "task-plain", &other, "host:remote", movement_object(), "edit", false)
+            .propose_bridge_workspace_movement(
+                "room",
+                "movement-plain",
+                "task-plain",
+                &other,
+                "host:remote",
+                movement_object(),
+                "edit",
+                false,
+            )
             .unwrap();
         let (plain, _, _) = service
             .approve_workspace_movement("movement-plain", "room", "host:local", &paths.temp_dir)
             .unwrap();
-        assert!(serde_json::to_value(&plain).unwrap().get("sources").is_none());
+        assert!(serde_json::to_value(&plain)
+            .unwrap()
+            .get("sources")
+            .is_none());
         let _ = fs::remove_dir_all(root);
     }
 
@@ -12788,12 +13136,17 @@ done
         let (mut h, script_root, binding, device) = approval_fixture(APPROVAL_TURN);
         let workspace = h.workspace.clone();
         let profile = execution_profile::ExecutionProfileV1::unattended_engineering();
-        h.service.register_execution("task-peer", Some(&profile)).unwrap();
-        h.invoke(&binding, Some(&device), "task-peer", &workspace, "work").unwrap();
+        h.service
+            .register_execution("task-peer", Some(&profile))
+            .unwrap();
+        h.invoke(&binding, Some(&device), "task-peer", &workspace, "work")
+            .unwrap();
         // Taken at start, and not applied: the conversation is the Bridge's.
         assert!(h.service.task_execution.is_empty());
         wait_for_reviews(&h.service, "task-peer", 2);
-        h.service.cancel_bridge_task(GRANT_BRIDGE, "task-peer").unwrap();
+        h.service
+            .cancel_bridge_task(GRANT_BRIDGE, "task-peer")
+            .unwrap();
         wait_for_workspace_release(&h.service, &workspace);
         let _ = fs::remove_dir_all(script_root);
     }
@@ -12822,28 +13175,43 @@ done
         assert_eq!(command.unavailable_reason, None);
         // A peer cannot decide this Host's own task.
         assert!(h
-            .decide(&binding, Some(&device), &task_id, &command, NativeDecisionV1::Accept)
+            .decide(
+                &binding,
+                Some(&device),
+                &task_id,
+                &command,
+                NativeDecisionV1::Accept
+            )
             .is_err());
-        let request = |review: &NativeDecisionReviewV1, task: &str, decision| NativeAgentDecisionV1 {
-            schema_version: NATIVE_AGENT_PROTOCOL_SCHEMA.into(),
-            decision_id: Uuid::new_v4().to_string(),
-            task_id: task.into(),
-            target_host_ref: "local".into(),
-            review_ref: review.review_ref.clone(),
-            content_digest: review.content_digest.clone(),
-            decision,
-        };
+        let request =
+            |review: &NativeDecisionReviewV1, task: &str, decision| NativeAgentDecisionV1 {
+                schema_version: NATIVE_AGENT_PROTOCOL_SCHEMA.into(),
+                decision_id: Uuid::new_v4().to_string(),
+                task_id: task.into(),
+                target_host_ref: "local".into(),
+                review_ref: review.review_ref.clone(),
+                content_digest: review.content_digest.clone(),
+                decision,
+            };
         // Content that changed since it was shown is refused.
         let mut stale = request(&command, &task_id, NativeDecisionV1::Accept);
         stale.content_digest = "0".repeat(64);
-        assert!(h.service.submit_local_native_decision(&stale, crate::storage::now_ts()).is_err());
+        assert!(h
+            .service
+            .submit_local_native_decision(&stale, crate::storage::now_ts())
+            .is_err());
         h.service
             .submit_local_native_decision(
                 &request(&command, &task_id, NativeDecisionV1::Decline),
                 crate::storage::now_ts(),
             )
             .unwrap();
-        wait_for_review_state(&h.service, &task_id, &command.review_ref, NativeDecisionStateV1::Resolved);
+        wait_for_review_state(
+            &h.service,
+            &task_id,
+            &command.review_ref,
+            NativeDecisionStateV1::Resolved,
+        );
         assert_eq!(
             answers(&workspace),
             [r#"{"id":"approval-cmd","result":{"decision":"decline"}}"#]
@@ -12861,7 +13229,8 @@ done
 
         // A task a Bridge owns is never decided locally.
         let remote = h.workspace.clone();
-        h.invoke(&binding, Some(&device), "task-a10", &remote, "work").unwrap();
+        h.invoke(&binding, Some(&device), "task-a10", &remote, "work")
+            .unwrap();
         let reviews = wait_for_reviews(&h.service, "task-a10", 2);
         let command = review_of_kind(&reviews, NativeDecisionKindV1::CommandExecution);
         assert!(h
@@ -12871,7 +13240,9 @@ done
                 crate::storage::now_ts(),
             )
             .is_err());
-        h.service.cancel_bridge_task(GRANT_BRIDGE, "task-a10").unwrap();
+        h.service
+            .cancel_bridge_task(GRANT_BRIDGE, "task-a10")
+            .unwrap();
         wait_for_workspace_release(&h.service, &remote);
         let _ = fs::remove_dir_all(script_root);
     }
@@ -13755,11 +14126,15 @@ done
         ] {
             let (root, workspace, agent) = fixture_with_terminal(terminal);
             let mut service = NativeAgentServiceV1::default();
-            let started = service.start_codex_task_with_executable(&agent, &workspace, "run").unwrap();
+            let started = service
+                .start_codex_task_with_executable(&agent, &workspace, "run")
+                .unwrap();
             thread::sleep(Duration::from_millis(400));
             let status = service.task_status(&started.task_id).unwrap();
             assert_eq!(status.state, NativeAgentTaskStateV1::Running, "{terminal}");
-            assert!(service.workspace_occupant(&workspace.canonicalize().unwrap()).is_some());
+            assert!(service
+                .workspace_occupant(&workspace.canonicalize().unwrap())
+                .is_some());
             service.shutdown();
             let _ = fs::remove_dir_all(root);
         }
@@ -13837,28 +14212,58 @@ done
 
     #[test]
     fn only_a_fixed_reason_code_of_an_unknown_outcome_reaches_the_lifecycle_log() {
-        assert_eq!(unknown_reason_of(Some("unknown:turn_start_unacknowledged")).as_deref(), Some("turn_start_unacknowledged"));
-        for summary in [None, Some("Claude Code completed the turn."), Some("unknown:"), Some("unknown:rm -rf /"), Some("unknown:Secret_Token")] {
+        assert_eq!(
+            unknown_reason_of(Some("unknown:turn_start_unacknowledged")).as_deref(),
+            Some("turn_start_unacknowledged")
+        );
+        for summary in [
+            None,
+            Some("Claude Code completed the turn."),
+            Some("unknown:"),
+            Some("unknown:rm -rf /"),
+            Some("unknown:Secret_Token"),
+        ] {
             assert_eq!(unknown_reason_of(summary), None, "{summary:?}");
         }
-        assert!(native_lifecycle_line("turn_resolved", "native-agent:t", "outcome=Completed").ends_with("outcome=Completed"));
+        assert!(
+            native_lifecycle_line("turn_resolved", "native-agent:t", "outcome=Completed")
+                .ends_with("outcome=Completed")
+        );
     }
 
     #[test]
     fn an_unresolved_turn_is_named_while_it_holds_its_folder_and_stop_ends_it() {
         let (root, workspace, agent) = fixture_with_turn_start_behavior("");
         let mut service = NativeAgentServiceV1::default();
-        let started = service.start_codex_task_with_executable(&agent, &workspace, "no ack").unwrap();
-        let unknown = wait_for_state(&service, &started.task_id, NativeAgentTaskStateV1::Interrupted);
-        assert_eq!(unknown.code.as_deref(), Some("native_agent_outcome_unknown"));
+        let started = service
+            .start_codex_task_with_executable(&agent, &workspace, "no ack")
+            .unwrap();
+        let unknown = wait_for_state(
+            &service,
+            &started.task_id,
+            NativeAgentTaskStateV1::Interrupted,
+        );
+        assert_eq!(
+            unknown.code.as_deref(),
+            Some("native_agent_outcome_unknown")
+        );
         let folder = workspace.canonicalize().unwrap();
-        assert_eq!(service.unresolved_turn(&folder).as_deref(), Some(started.task_id.as_str()));
-        assert!(service.running_turn(&folder).is_none(), "not running: unresolved");
+        assert_eq!(
+            service.unresolved_turn(&folder).as_deref(),
+            Some(started.task_id.as_str())
+        );
+        assert!(
+            service.running_turn(&folder).is_none(),
+            "not running: unresolved"
+        );
         service.cancel_task(&started.task_id).unwrap();
         wait_for_workspace_release(&service, &workspace);
         assert_eq!(service.unresolved_turn(&folder), None);
         // Its outcome was never inferred.
-        assert_eq!(service.task_status(&started.task_id).unwrap().state, NativeAgentTaskStateV1::Cancelled);
+        assert_eq!(
+            service.task_status(&started.task_id).unwrap().state,
+            NativeAgentTaskStateV1::Cancelled
+        );
         service.shutdown();
         let _ = fs::remove_dir_all(root);
     }
@@ -13904,7 +14309,11 @@ done
     }
 
     /// Waits until the task reaches `state` (it may pass through others).
-    fn wait_for_state(service: &NativeAgentServiceV1, task_id: &str, state: NativeAgentTaskStateV1) -> NativeAgentTaskStatusV1 {
+    fn wait_for_state(
+        service: &NativeAgentServiceV1,
+        task_id: &str,
+        state: NativeAgentTaskStateV1,
+    ) -> NativeAgentTaskStatusV1 {
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         loop {
             let status = service.task_status(task_id).unwrap();
@@ -13927,14 +14336,39 @@ done
             "sleep 1.5; echo '{{\"id\":3,\"result\":{{\"turn\":{{\"id\":\"native-turn\"}}}}}}'; sleep 0.3; echo '{completed}'"
         ));
         let mut service = NativeAgentServiceV1::default();
-        let started = service.start_codex_task_with_executable(&agent, &workspace, "slow ack").unwrap();
-        let unknown = wait_for_state(&service, &started.task_id, NativeAgentTaskStateV1::Interrupted);
-        assert_eq!(unknown.code.as_deref(), Some("native_agent_outcome_unknown"));
-        assert!(service.workspace_occupant(&workspace.canonicalize().unwrap()).is_some(), "held while unresolved");
-        let resolved = wait_for_state(&service, &started.task_id, NativeAgentTaskStateV1::Completed);
-        assert_eq!(resolved.state, NativeAgentTaskStateV1::Completed, "{resolved:?}");
+        let started = service
+            .start_codex_task_with_executable(&agent, &workspace, "slow ack")
+            .unwrap();
+        let unknown = wait_for_state(
+            &service,
+            &started.task_id,
+            NativeAgentTaskStateV1::Interrupted,
+        );
+        assert_eq!(
+            unknown.code.as_deref(),
+            Some("native_agent_outcome_unknown")
+        );
+        assert!(
+            service
+                .workspace_occupant(&workspace.canonicalize().unwrap())
+                .is_some(),
+            "held while unresolved"
+        );
+        let resolved = wait_for_state(
+            &service,
+            &started.task_id,
+            NativeAgentTaskStateV1::Completed,
+        );
+        assert_eq!(
+            resolved.state,
+            NativeAgentTaskStateV1::Completed,
+            "{resolved:?}"
+        );
         assert_eq!(resolved.code, None);
-        assert_eq!(text_output(&resolved).map(|(text, _)| text).as_deref(), Some("Done late."));
+        assert_eq!(
+            text_output(&resolved).map(|(text, _)| text).as_deref(),
+            Some("Done late.")
+        );
         wait_for_workspace_release(&service, &workspace);
         service.shutdown();
         let _ = fs::remove_dir_all(root);
@@ -13948,9 +14382,15 @@ done
             "echo '{{\"id\":3,\"result\":{{\"turn\":{{\"id\":\"native-turn\"}}}}}}'; echo '{other}'; sleep 0.2; echo '{ours}'"
         ));
         let mut service = NativeAgentServiceV1::default();
-        let started = service.start_codex_task_with_executable(&agent, &workspace, "own end").unwrap();
+        let started = service
+            .start_codex_task_with_executable(&agent, &workspace, "own end")
+            .unwrap();
         let terminal = wait_for_terminal(&service, &started.task_id);
-        assert_eq!(terminal.state, NativeAgentTaskStateV1::Completed, "{terminal:?}");
+        assert_eq!(
+            terminal.state,
+            NativeAgentTaskStateV1::Completed,
+            "{terminal:?}"
+        );
         service.shutdown();
         let _ = fs::remove_dir_all(root);
     }
@@ -13964,12 +14404,27 @@ done
             "sleep 1.5; echo '{\"id\":3,\"result\":{\"turn\":{\"id\":\"native-turn\"}}}'; sleep 0.5; exit 0",
         );
         let mut service = NativeAgentServiceV1::default();
-        let started = service.start_codex_task_with_executable(&agent, &workspace, "never ends").unwrap();
-        let unknown = wait_for_state(&service, &started.task_id, NativeAgentTaskStateV1::Interrupted);
-        assert_eq!(unknown.code.as_deref(), Some("native_agent_outcome_unknown"));
+        let started = service
+            .start_codex_task_with_executable(&agent, &workspace, "never ends")
+            .unwrap();
+        let unknown = wait_for_state(
+            &service,
+            &started.task_id,
+            NativeAgentTaskStateV1::Interrupted,
+        );
+        assert_eq!(
+            unknown.code.as_deref(),
+            Some("native_agent_outcome_unknown")
+        );
         wait_for_workspace_release(&service, &workspace);
         let after = service.task_status(&started.task_id).unwrap();
-        assert_eq!((after.state, after.code.as_deref()), (NativeAgentTaskStateV1::Interrupted, Some("native_agent_outcome_unknown")));
+        assert_eq!(
+            (after.state, after.code.as_deref()),
+            (
+                NativeAgentTaskStateV1::Interrupted,
+                Some("native_agent_outcome_unknown")
+            )
+        );
         let _ = fs::remove_dir_all(root);
     }
 
@@ -16086,24 +16541,41 @@ done
     #[test]
     fn a_legacy_task_keeps_its_original_peer_after_a_second_peer_joins_and_pastey_restarts() {
         use crate::storage;
-        let root = std::env::temp_dir().join(format!("pastey-task-peer-migration-{}", Uuid::new_v4()));
+        let root =
+            std::env::temp_dir().join(format!("pastey-task-peer-migration-{}", Uuid::new_v4()));
         let paths = durable_paths(&root);
         let room = storage::create_room(
-            &paths, &[31; 32], "12345678", 15, crate::models::LocalRole::Creator, None, None,
-        ).unwrap();
+            &paths,
+            &[31; 32],
+            "12345678",
+            15,
+            crate::models::LocalRole::Creator,
+            None,
+            None,
+        )
+        .unwrap();
         let task = "native-agent:legacy-owner";
         let first = "first-peer";
         let second = "second-peer";
         storage::pin_bridge_peer(&paths, &room.id, first, &[1; 32]).unwrap();
         {
             let mut original = NativeAgentServiceV1::with_paths(paths.clone()).unwrap();
-            original.hold_peer_task_for_test(&room.id, first, task).unwrap();
-            original.tasks.lock().unwrap().get_mut(task).unwrap().state = NativeAgentTaskStateV1::Completed;
+            original
+                .hold_peer_task_for_test(&room.id, first, task)
+                .unwrap();
+            original.tasks.lock().unwrap().get_mut(task).unwrap().state =
+                NativeAgentTaskStateV1::Completed;
             original.persist_envelope(task, None).unwrap();
         }
-        let mut legacy = storage::get_native_agent_envelope(&paths, task).unwrap().unwrap();
+        let mut legacy = storage::get_native_agent_envelope(&paths, task)
+            .unwrap()
+            .unwrap();
         let mut payload: serde_json::Value = serde_json::from_str(&legacy.record_json).unwrap();
-        assert!(payload.as_object_mut().unwrap().remove("bridge_peer").is_some());
+        assert!(payload
+            .as_object_mut()
+            .unwrap()
+            .remove("bridge_peer")
+            .is_some());
         legacy.record_json = payload.to_string();
         storage::save_native_agent_envelope(&paths, &legacy).unwrap();
 
@@ -16115,7 +16587,10 @@ done
         let restored = NativeAgentServiceV1::with_paths(paths).unwrap();
         assert!(restored.owned_by_bridge_peer(task, &room.id, first));
         assert!(!restored.owned_by_bridge_peer(task, &room.id, second));
-        assert_eq!(restored.task_state_for_test(task), Some(NativeAgentTaskStateV1::Completed));
+        assert_eq!(
+            restored.task_state_for_test(task),
+            Some(NativeAgentTaskStateV1::Completed)
+        );
         let _ = fs::remove_dir_all(root);
     }
 
@@ -17098,8 +17573,13 @@ done
         let original = crate::safe_file_identity::capture_regular_file_set_identity(
             &workspace,
             crate::storage::MAX_FILE_SIZE_BYTES,
-        ).unwrap();
-        before.workspace_movements.get_mut("movement-result").unwrap().result_identity = Some(original);
+        )
+        .unwrap();
+        before
+            .workspace_movements
+            .get_mut("movement-result")
+            .unwrap()
+            .result_identity = Some(original);
         before.persist_envelope("task-result", None).unwrap();
         fs::write(workspace.join("result.txt"), b"changed after snapshot").unwrap();
         let mut after = NativeAgentServiceV1::with_paths(paths.clone()).unwrap();
@@ -17109,12 +17589,21 @@ done
         assert_eq!(retried, snapshot);
         assert_eq!(retried_identity, identity);
         let package = crate::regular_file_set_transfer::prepare_package(
-            &retried, &retried, &retried_identity, &paths.temp_dir,
-        ).unwrap();
+            &retried,
+            &retried,
+            &retried_identity,
+            &paths.temp_dir,
+        )
+        .unwrap();
         crate::regular_file_set_transfer::cleanup_package(&package);
-        assert_eq!(fs::read(retried.join("result.txt")).unwrap(), b"stable result");
+        assert_eq!(
+            fs::read(retried.join("result.txt")).unwrap(),
+            b"stable result"
+        );
         fs::write(retried.join("result.txt"), b"changed retained copy").unwrap();
-        assert!(after.captured_result_snapshot_for_return("movement-result").is_err());
+        assert!(after
+            .captured_result_snapshot_for_return("movement-result")
+            .is_err());
         assert_eq!(
             after.movement_status("movement-result").unwrap().state,
             NativeAgentWorkspaceMovementStateV1::ReturningResult

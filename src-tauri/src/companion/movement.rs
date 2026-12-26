@@ -30,7 +30,10 @@ pub(crate) fn movement_version(movement: &NativeAgentWorkspaceMovementV1) -> Str
     version("movement", &[&movement.movement_id, &as_json(movement)])
 }
 
-pub(crate) fn recovery_version(bridge_id: &str, projection: &Option<NativeAgentRecoveryProjectionV1>) -> String {
+pub(crate) fn recovery_version(
+    bridge_id: &str,
+    projection: &Option<NativeAgentRecoveryProjectionV1>,
+) -> String {
     version("recovery", &[bridge_id, &as_json(projection)])
 }
 
@@ -43,9 +46,15 @@ pub(super) fn wait<T>(future: impl Future<Output = Result<T, String>>) -> AppRes
 }
 
 /// A Bridge's recovery card and its version.
-pub(crate) fn recovery(state: &AppState, bridge_id: &str) -> AppResult<(Option<NativeAgentRecoveryProjectionV1>, String)> {
+pub(crate) fn recovery(
+    state: &AppState,
+    bridge_id: &str,
+) -> AppResult<(Option<NativeAgentRecoveryProjectionV1>, String)> {
     crate::storage::get_room_by_id(&state.paths, bridge_id)?;
-    let projection = state.native_agents.lock().recovery_projection_for_bridge(bridge_id)?;
+    let projection = state
+        .native_agents
+        .lock()
+        .recovery_projection_for_bridge(bridge_id)?;
     let version = recovery_version(bridge_id, &projection);
     Ok((projection, version))
 }
@@ -65,19 +74,24 @@ pub(crate) fn propose(
     task: &str,
     conversation_id: Option<&str>,
 ) -> AppResult<Value> {
-    let movement = wait(crate::commands::propose_remote_native_codex_workspace_movement_for(
-        state.clone(),
-        target_host_ref.to_owned(),
-        folder.to_owned(),
-        task.to_owned(),
-        bridge_id.to_owned(),
-        conversation_id.map(str::to_owned),
-    ))?;
+    let movement = wait(
+        crate::commands::propose_remote_native_codex_workspace_movement_for(
+            state.clone(),
+            target_host_ref.to_owned(),
+            folder.to_owned(),
+            task.to_owned(),
+            bridge_id.to_owned(),
+            conversation_id.map(str::to_owned),
+        ),
+    )?;
     Ok(movement_answer(movement))
 }
 
 /// The movement as it stands, with its version.
-pub(crate) fn movement(state: &AppState, movement_id: &str) -> AppResult<(NativeAgentWorkspaceMovementV1, String)> {
+pub(crate) fn movement(
+    state: &AppState,
+    movement_id: &str,
+) -> AppResult<(NativeAgentWorkspaceMovementV1, String)> {
     let movement = state.native_agents.lock().movement_status(movement_id)?;
     let version = movement_version(&movement);
     Ok((movement, version))
@@ -85,7 +99,11 @@ pub(crate) fn movement(state: &AppState, movement_id: &str) -> AppResult<(Native
 
 /// `approve_remote_native_codex_workspace_movement`, over the Bridge's
 /// current session with the target (the desk passes the one it shows).
-pub(crate) fn approve(state: &Arc<AppState>, bridge_id: &str, movement: &NativeAgentWorkspaceMovementV1) -> AppResult<Value> {
+pub(crate) fn approve(
+    state: &Arc<AppState>,
+    bridge_id: &str,
+    movement: &NativeAgentWorkspaceMovementV1,
+) -> AppResult<Value> {
     let target = HostRef::parse_peer(movement.target_host_ref.clone(), &state.local_host_ref)?;
     let approved = wait(async {
         let session = state
@@ -106,28 +124,42 @@ pub(crate) fn approve(state: &Arc<AppState>, bridge_id: &str, movement: &NativeA
 
 /// `reconcile_remote_native_agent_task`, for the task on the Bridge's
 /// recovery card: a query to the device that ran it.
-pub(crate) fn reconcile(state: &Arc<AppState>, bridge_id: &str, projection: &NativeAgentRecoveryProjectionV1) -> AppResult<Value> {
-    let target = projection
-        .target_host_ref
-        .clone()
-        .ok_or_else(|| AppError::InvalidInput("That task ran on this computer: there is no other device to ask.".into()))?;
+pub(crate) fn reconcile(
+    state: &Arc<AppState>,
+    bridge_id: &str,
+    projection: &NativeAgentRecoveryProjectionV1,
+) -> AppResult<Value> {
+    let target = projection.target_host_ref.clone().ok_or_else(|| {
+        AppError::InvalidInput(
+            "That task ran on this computer: there is no other device to ask.".into(),
+        )
+    })?;
     let receipt = wait(crate::commands::reconcile_remote_native_agent_task_for(
         state.clone(),
         bridge_id.to_owned(),
         target,
         projection.task.task_id.clone(),
-        projection.movement.as_ref().map(|movement| movement.movement_id.clone()),
+        projection
+            .movement
+            .as_ref()
+            .map(|movement| movement.movement_id.clone()),
     ))?;
     Ok(json!({ "asked": receipt }))
 }
 
 /// `retry_native_agent_workspace_result_return`: the result is delivered
 /// again; the Agent does not run.
-pub(crate) fn retry_return(state: &Arc<AppState>, bridge_id: &str, movement_id: &str) -> AppResult<Value> {
-    let movement = wait(crate::commands::retry_native_agent_workspace_result_return_for(
-        state.clone(),
-        movement_id.to_owned(),
-        bridge_id.to_owned(),
-    ))?;
+pub(crate) fn retry_return(
+    state: &Arc<AppState>,
+    bridge_id: &str,
+    movement_id: &str,
+) -> AppResult<Value> {
+    let movement = wait(
+        crate::commands::retry_native_agent_workspace_result_return_for(
+            state.clone(),
+            movement_id.to_owned(),
+            bridge_id.to_owned(),
+        ),
+    )?;
     Ok(movement_answer(movement))
 }

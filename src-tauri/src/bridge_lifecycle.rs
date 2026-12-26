@@ -221,7 +221,11 @@ impl CurrentRemoteHostSession {
             ));
         }
         query.schema_version = crate::native_agent::sessions::remote::NATIVE_SESSION_SCHEMA.into();
-        query.request_id = uuid::Uuid::new_v4().to_string();
+        query.request_id = format!(
+            "{}{}",
+            crate::native_agent::sessions::remote::DSH_REQUEST_PREFIX,
+            uuid::Uuid::new_v4()
+        );
         query.target_host_ref = current.binding.peer_host_ref.as_str().to_owned();
         crate::native_agent::sessions::remote::validate_query(&query)?;
         state.native_session_queries.lock().register(
@@ -451,7 +455,10 @@ async fn invalidate_unreachable_sessions(state: Arc<AppState>) -> AppResult<()> 
                 // others keep their sessions, replay window and room-server
                 // key (Stage L4).
                 if let Some(host_ref) = peer.logical_host_ref.as_deref() {
-                    state.bridge_reconnect_attempts.lock().remove(&format!("{}\n{host_ref}", room.id));
+                    state
+                        .bridge_reconnect_attempts
+                        .lock()
+                        .remove(&format!("{}\n{host_ref}", room.id));
                 }
                 let others = peer.logical_host_ref.as_deref().filter(|host_ref| {
                     storage::other_peer_connected(&state.paths, &room.id, host_ref).unwrap_or(true)
@@ -723,17 +730,25 @@ async fn reconnect_preserved_bridges(
         if peers.is_empty() || pins.is_empty() {
             continue;
         }
-        let connected = |host_ref: &str| peers.iter().any(|peer| {
-            peer.liveness == BridgePeerLiveness::Connected
-                && peer.logical_host_ref.as_deref() == Some(host_ref)
-        });
-        if !peers.iter().any(|peer| peer.liveness == BridgePeerLiveness::Connected) {
+        let connected = |host_ref: &str| {
+            peers.iter().any(|peer| {
+                peer.liveness == BridgePeerLiveness::Connected
+                    && peer.logical_host_ref.as_deref() == Some(host_ref)
+            })
+        };
+        if !peers
+            .iter()
+            .any(|peer| peer.liveness == BridgePeerLiveness::Connected)
+        {
             if state.bridge_reconnect_rotations.lock().remove(&room.id) {
                 let _ = transfer::stop_room_server(state.clone(), &room.id).await;
             }
             transfer::start_room_server(state.clone(), &room.id).await?;
         }
-        for pin in pins.into_iter().filter(|pin| !connected(&pin.peer_host_ref)) {
+        for pin in pins
+            .into_iter()
+            .filter(|pin| !connected(&pin.peer_host_ref))
+        {
             let key = format!("{}\n{}", room.id, pin.peer_host_ref);
             match reconnect_room_peer(state.clone(), &room, pin.clone(), local_targets).await {
                 Ok(()) => {
@@ -783,10 +798,12 @@ async fn reconnect_room_peer(
     pin: storage::BridgePeerPin,
     local_targets: &discovery::DiscoveryTargets,
 ) -> AppResult<()> {
-    let attempt = crate::bridge_auth::ReconnectAttempt::new(&room.id, &state.local_host_ref, pin.clone());
+    let attempt =
+        crate::bridge_auth::ReconnectAttempt::new(&room.id, &state.local_host_ref, pin.clone());
     // A peer on another network is looked for where the user said it is;
     // the LAN broadcast still finds a peer that came back to this network.
-    let remembered = storage::get_bridge_peer_address(&state.paths, &room.id, Some(&pin.peer_host_ref))?;
+    let remembered =
+        storage::get_bridge_peer_address(&state.paths, &room.id, Some(&pin.peer_host_ref))?;
     let unicast = match remembered.as_deref() {
         Some(address) => match discovery::resolve_peer_targets(address).await {
             Ok(targets) => discovery::discover_reconnect(&attempt, &targets).await.ok(),
@@ -829,7 +846,9 @@ async fn reconnect_room_peer(
     attempt.verify_ack(&verified, &digest, &response)?;
     let _pairing = state.bridge_pairing.lock();
     if storage::bridge_peer_pin(&state.paths, &room.id, Some(&pin.peer_host_ref))? != Some(pin) {
-        return Err(AppError::InvalidInput("The Bridge's paired device changed during reconnect.".into()));
+        return Err(AppError::InvalidInput(
+            "The Bridge's paired device changed during reconnect.".into(),
+        ));
     }
     let peer_host_ref =
         HostRef::parse_peer(verified.offer.host_ref.clone(), &state.local_host_ref)?;
@@ -873,18 +892,30 @@ mod tests {
         trio.give_full_access(&trio.b);
         trio.give_full_access(&trio.c);
         let a = trio.a.runtime.clone();
-        let original_b = a.resolve_current_remote_host_session(ROOM, &trio.b.host_ref()).await.unwrap();
-        let original_c = a.resolve_current_remote_host_session(ROOM, &trio.c.host_ref()).await.unwrap();
+        let original_b = a
+            .resolve_current_remote_host_session(ROOM, &trio.b.host_ref())
+            .await
+            .unwrap();
+        let original_c = a
+            .resolve_current_remote_host_session(ROOM, &trio.c.host_ref())
+            .await
+            .unwrap();
         let a_key = a.active_servers.lock()[ROOM].transport_public_key();
 
         serve(&mut trio.c).await;
         for _ in 0..LIVENESS_FAILURES_BEFORE_INVALIDATION {
             invalidate_unreachable_sessions(a.clone()).await.unwrap();
         }
-        assert_eq!(trio.state(task_c), Some(NativeAgentTaskStateV1::Interrupted));
+        assert_eq!(
+            trio.state(task_c),
+            Some(NativeAgentTaskStateV1::Interrupted)
+        );
         assert_eq!(trio.state(task_b), Some(NativeAgentTaskStateV1::Queued));
         assert!(!a.active_servers.lock().is_empty());
-        assert!(a.resolve_current_remote_host_session(ROOM, &trio.c.host_ref()).await.is_err());
+        assert!(a
+            .resolve_current_remote_host_session(ROOM, &trio.c.host_ref())
+            .await
+            .is_err());
 
         // Let the production discovery exchange target C directly on this
         // machine. C still makes the real signed offer and serves /join.
@@ -896,21 +927,53 @@ mod tests {
             let (len, source) = socket.recv_from(&mut bytes).await.unwrap();
             let query = serde_json::from_slice(&bytes[..len]).unwrap();
             let offer = crate::bridge_auth::answer_reconnect_query(&c_runtime, &query).unwrap();
-            socket.send_to(&serde_json::to_vec(&offer).unwrap(), source).await.unwrap();
+            socket
+                .send_to(&serde_json::to_vec(&offer).unwrap(), source)
+                .await
+                .unwrap();
         });
-        reconnect_preserved_bridges(a.clone(), &targets).await.unwrap();
+        reconnect_preserved_bridges(a.clone(), &targets)
+            .await
+            .unwrap();
         responder.await.unwrap();
 
-        let current_c = a.resolve_current_remote_host_session(ROOM, &trio.c.host_ref()).await.unwrap();
-        let current_b = a.resolve_current_remote_host_session(ROOM, &trio.b.host_ref()).await.unwrap();
-        assert_ne!(current_c.binding().peer_route_ref, original_c.binding().peer_route_ref);
-        assert_eq!(current_b.binding().peer_route_ref, original_b.binding().peer_route_ref);
+        let current_c = a
+            .resolve_current_remote_host_session(ROOM, &trio.c.host_ref())
+            .await
+            .unwrap();
+        let current_b = a
+            .resolve_current_remote_host_session(ROOM, &trio.b.host_ref())
+            .await
+            .unwrap();
+        assert_ne!(
+            current_c.binding().peer_route_ref,
+            original_c.binding().peer_route_ref
+        );
+        assert_eq!(
+            current_b.binding().peer_route_ref,
+            original_b.binding().peer_route_ref
+        );
         assert_eq!(a.active_servers.lock()[ROOM].transport_public_key(), a_key);
         assert!(trio.holds_full_access(&trio.b));
         assert!(trio.holds_full_access(&trio.c));
 
-        assert!(trio.send_native(&trio.c, &trio.a, "native_agent.cancel", cancel(&trio.a, task_b)).await.is_err());
-        trio.send_native(&trio.b, &trio.a, "native_agent.cancel", cancel(&trio.a, task_b)).await.unwrap();
+        assert!(trio
+            .send_native(
+                &trio.c,
+                &trio.a,
+                "native_agent.cancel",
+                cancel(&trio.a, task_b)
+            )
+            .await
+            .is_err());
+        trio.send_native(
+            &trio.b,
+            &trio.a,
+            "native_agent.cancel",
+            cancel(&trio.a, task_b),
+        )
+        .await
+        .unwrap();
         assert_eq!(trio.state(task_b), Some(NativeAgentTaskStateV1::Cancelled));
     }
 

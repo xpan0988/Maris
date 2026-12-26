@@ -21,7 +21,8 @@ import {
 } from "../../lib/tauri";
 import { controlClassLabel, controlHealth, controlReasonLabel, refusalLine } from "../../lib/controlDiagnostics";
 import type { BridgeDeviceDiagnostics, BridgeNodeListProjectionV1, DiagnosticState, KnownDevice, LinkBenchmarkResult, RoomInfo } from "../../lib/types";
-import { codexUnavailableCopy } from "./NativeAgentPanel";
+import { LOCAL_CONVERSATION_AGENTS, nativeAgentDisplayName } from "./AgentTaskLifecycle";
+import { availabilityCopy } from "./NativeAgentPanel";
 import { Badge, Dialog, Icon, Notice, Tabs, type Tone } from "./ui";
 import { bridgeCode, roomMembers } from "./workspaceViewModel";
 
@@ -168,11 +169,15 @@ function AgentsSection({ room, hostRef, name, connected, capabilities }: { room:
     catch (nextError) { setError(nextError instanceof Error ? nextError.message : "No answer."); setNative([]); }
   }
   useEffect(() => { if (connected) void check(); }, [connected]); // eslint-disable-line react-hooks/exhaustive-deps
-  const codex = native?.find((capability) => capability.agentId === "agent.coding.codex");
   return <div className="stack-lg">
     <section className="card"><div className="list">
-      <div className="list-row"><span className="list-row-main"><span className="list-row-title">Codex</span><span className="list-row-meta">{!connected ? `${name} is not connected.` : native === null ? "Checking…" : error ? `Could not check: ${error}` : codex?.state === "available" ? `Available on ${name}.` : codexUnavailableCopy(codex?.reason ?? (codex?.state === "incompatible" ? "native_agent_incompatible" : null), name)}</span></span>
-        <span className="list-row-side"><Badge tone={codex?.state === "available" ? "ok" : native === null ? "neutral" : "warn"}>{codex?.state === "available" ? "Available" : native === null ? "…" : "Unavailable"}</Badge><button type="button" className="btn btn-sm" disabled={!connected || native === null} onClick={() => void check()}>Check again</button></span></div>
+      {LOCAL_CONVERSATION_AGENTS.map(id => {
+        const capability = native?.find(item => item.agentId === id);
+        return <div className="list-row" key={id}><span className="list-row-main"><span className="list-row-title">{nativeAgentDisplayName(id)}</span>
+          <span className="list-row-meta">{!connected ? `${name} is not connected.` : native === null ? "Checking…" : error || availabilityCopy(capability ?? { state: "unavailable" }, name, false, id)}</span></span>
+          <span className="list-row-side"><Badge tone={capability?.state === "available" ? "ok" : native === null ? "neutral" : "warn"}>{capability?.state ?? (native === null ? "…" : "unavailable")}</Badge></span></div>;
+      })}
+      <button type="button" className="btn btn-sm" disabled={!connected || native === null} onClick={() => void check()}>Check again</button>
     </div></section>
     {capabilities.length ? <section className="stack"><span className="subhead">Reported capabilities</span><div className="card"><div className="list">
       {capabilities.map((capability) => <div className="list-row" key={capability.capabilityId}><span className="list-row-main"><span className="list-row-title mono">{capability.capabilityId}</span>{capability.unavailableReason ? <span className="list-row-meta">{capability.unavailableReason}</span> : null}</span><span className="list-row-side"><Badge tone={capability.available ? "ok" : "neutral"}>{capability.available ? "Available" : "Unavailable"}</Badge></span></div>)}
@@ -213,7 +218,7 @@ function TrustSection({ name, seen, myFingerprint, onChanged, onOpenSettings }: 
     <section className="stack">
       <span className="subhead">On {name} · its user decides there</span>
       <div className="card"><div className="card-body">
-        <p className="small">Running Codex on {name} waits for someone there to click Accept, unless {name}'s user lets this device run in a folder without asking. Picking {name}'s folders by name, and reading its sessions, need {name} to share those folders with this Bridge, from this Bridge's Workspaces on {name}. None of this can be granted from here.</p>
+        <p className="small">Running an Agent on {name} waits for someone there to click Accept, unless {name}'s user lets this device run in a folder without asking. Picking {name}'s folders by name, and reading its sessions, need {name} to share those folders with this Bridge, from this Bridge's Workspaces on {name}. None of this can be granted from here.</p>
         <p className="small muted">This device's fingerprint, to compare on {name}: <span className="mono">{myFingerprint ?? "…"}</span></p>
       </div></div>
     </section>

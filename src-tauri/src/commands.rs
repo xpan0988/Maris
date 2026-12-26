@@ -19,8 +19,7 @@ use crate::{
     capability_probe::{self, CapabilityProbeMode},
     config, crypto,
     device_profile::{self, ProfileProbeMode},
-    diagnostics,
-    discovery,
+    diagnostics, discovery,
     error::{AppError, AppResult},
     file_candidates::{self, BridgePlanSearchRequest},
     host_runtime::HostRuntime as AppState,
@@ -277,7 +276,7 @@ pub fn list_native_agent_capabilities(
 
 /// What a new task with each native Agent on this Host would start with,
 /// outside any project folder, as the Agent itself reports it (Codex:
-/// `config/read`; Claude Code has no read-only query, so it is unknown).
+/// `config/read`, DSH ACP profile, or unknown for Claude Code).
 /// Read only: no session or task is started and no configuration is
 /// written or overridden. Local only.
 #[tauri::command]
@@ -289,6 +288,7 @@ pub async fn read_native_agent_defaults(
         vec![
             codex.native_default(None),
             crate::native_agent::sessions::claude::native_default(),
+            crate::native_agent::sessions::dsh::native_default(),
         ]
     })
     .await
@@ -304,11 +304,10 @@ pub async fn read_native_model_catalogs(
     refresh: Option<bool>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<crate::native_agent::model_catalog::NativeModelCatalogV1>, String> {
-    use crate::native_agent::sessions::{PROVIDER_CLAUDE_CODE, PROVIDER_CODEX};
-    if agent
-        .as_deref()
-        .is_some_and(|agent| agent != PROVIDER_CODEX && agent != PROVIDER_CLAUDE_CODE)
-    {
+    use crate::native_agent::sessions::{PROVIDER_CLAUDE_CODE, PROVIDER_CODEX, PROVIDER_DSH};
+    if agent.as_deref().is_some_and(|agent| {
+        agent != PROVIDER_CODEX && agent != PROVIDER_CLAUDE_CODE && agent != PROVIDER_DSH
+    }) {
         return Err("Unknown native Agent provider.".into());
     }
     let (claude, codex) = state.native_agents.lock().session_sources();
@@ -360,7 +359,7 @@ pub async fn read_remote_native_model_catalogs(
     .await
 }
 
-/// Finds the Claude Code and Codex sessions that already exist on this Host
+/// Finds the Claude Code, DSH and Codex sessions that already exist on this Host
 /// in the workspaces this Host's user names, with their live state and
 /// evidence. Read only: nothing is started, resumed, changed or stopped.
 /// Local only; no Bridge peer reaches it.
@@ -433,9 +432,10 @@ pub(crate) fn continue_native_session_for(
     state: &AppState,
     request: crate::native_agent::sessions::NativeSessionContinueV1,
 ) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
-    use crate::native_agent::sessions::{PROVIDER_CLAUDE_CODE, PROVIDER_CODEX};
+    use crate::native_agent::sessions::{PROVIDER_CLAUDE_CODE, PROVIDER_CODEX, PROVIDER_DSH};
     let provider = match request.provider.as_str() {
         PROVIDER_CLAUDE_CODE => PROVIDER_CLAUDE_CODE,
+        PROVIDER_DSH => PROVIDER_DSH,
         PROVIDER_CODEX => PROVIDER_CODEX,
         _ => return Err("Unknown native Agent provider.".into()),
     };
@@ -443,9 +443,14 @@ pub(crate) fn continue_native_session_for(
         crate::native_agent::sessions::authorized_workspaces(&state.paths, &request.workspaces)
             .map_err(|error| error.message())?;
     let (claude, codex) = state.native_agents.lock().session_sources();
-    let snapshot =
-        crate::native_agent::sessions::inspect(&claude, &codex, &workspaces, provider, &request.session_id)
-            .map_err(|error| error.message())?;
+    let snapshot = crate::native_agent::sessions::inspect(
+        &claude,
+        &codex,
+        &workspaces,
+        provider,
+        &request.session_id,
+    )
+    .map_err(|error| error.message())?;
     if let Some(problem) = crate::native_agent::sessions::continuation_problem(
         provider,
         &snapshot.session,
@@ -460,6 +465,17 @@ pub(crate) fn continue_native_session_for(
     let workspace = std::path::PathBuf::from(&snapshot.session.workspace);
     let mut native_agents = state.native_agents.lock();
     let started = match provider {
+        PROVIDER_DSH => native_agents.start_dsh_turn(
+            &workspace,
+            &request.prompt,
+            false,
+            &request.options,
+            None,
+            Some((
+                &request.session_id,
+                request.expected_marker.as_deref().unwrap_or_default(),
+            )),
+        ),
         PROVIDER_CODEX => native_agents.start_codex_thread_task(
             &workspace,
             &request.session_id,
@@ -476,7 +492,13 @@ pub(crate) fn continue_native_session_for(
         ),
     }
     .map_err(|error| error.message())?;
-    let agent = if provider == PROVIDER_CODEX { crate::runs::ProviderV1::Codex } else { crate::runs::ProviderV1::ClaudeCode };
+    let agent = if provider == PROVIDER_DSH {
+        crate::runs::ProviderV1::Dsh
+    } else if provider == PROVIDER_CODEX {
+        crate::runs::ProviderV1::Codex
+    } else {
+        crate::runs::ProviderV1::ClaudeCode
+    };
     state.runs.track_session(&started.task_id, workspace, agent);
     Ok(started)
 }
@@ -786,6 +808,27 @@ pub fn start_native_claude_code_task(
     .map_err(|error| error.message())
 }
 
+#[tauri::command]
+pub fn start_native_dsh_task(
+    workspace: String,
+    task: String,
+    new_conversation: Option<bool>,
+    options: Option<crate::native_agent::NativeSessionOptionsV1>,
+    conversation_id: Option<String>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
+    crate::runs::start_local_turn(
+        &state,
+        crate::runs::ProviderV1::Dsh,
+        std::path::Path::new(&workspace),
+        &task,
+        new_conversation.unwrap_or(true),
+        &options.unwrap_or_default(),
+        conversation_id.as_deref(),
+    )
+    .map_err(|error| error.message())
+}
+
 // --- Places (`crate::places`) -----------------------------------------------
 
 /// The folders this device's user works in with Agents, most recent first.
@@ -798,7 +841,10 @@ pub fn list_places(state: State<'_, Arc<AppState>>) -> Result<Vec<crate::places:
 /// dialog) or worked in. Local only: a phone names a Place by id and never
 /// adds one.
 #[tauri::command]
-pub fn remember_place(folder: String, state: State<'_, Arc<AppState>>) -> Result<Vec<crate::places::PlaceV1>, String> {
+pub fn remember_place(
+    folder: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<crate::places::PlaceV1>, String> {
     crate::places::remember(&state.paths, &folder).map_err(|error| error.message())
 }
 
@@ -815,7 +861,9 @@ pub fn list_execution_presets() -> Vec<crate::native_agent::execution_profile::E
 
 /// This device's user's authorised default execution profile, if any.
 #[tauri::command]
-pub fn get_execution_default(state: State<'_, Arc<AppState>>) -> Option<crate::runs::ExecutionDefaultV1> {
+pub fn get_execution_default(
+    state: State<'_, Arc<AppState>>,
+) -> Option<crate::runs::ExecutionDefaultV1> {
     state.runs.execution_default()
 }
 
@@ -829,7 +877,10 @@ pub fn set_execution_default(
     confirmed: bool,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<crate::runs::ExecutionDefaultV1>, String> {
-    state.runs.set_execution_default(profile, confirmed).map_err(|error| error.message())
+    state
+        .runs
+        .set_execution_default(profile, confirmed)
+        .map_err(|error| error.message())
 }
 
 /// Folders where this device's user let Codex reach the network from
@@ -853,12 +904,17 @@ pub fn set_codex_network_folder(
     confirmed: bool,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.runs.set_codex_network_folder(&folder, allow, confirmed).map_err(|error| error.message())
+    state
+        .runs
+        .set_codex_network_folder(&folder, allow, confirmed)
+        .map_err(|error| error.message())
 }
 
 /// How this device tells its user about the runs they started.
 #[tauri::command]
-pub fn get_notification_settings(state: State<'_, Arc<AppState>>) -> crate::runs::notify::NotificationSettingsV1 {
+pub fn get_notification_settings(
+    state: State<'_, Arc<AppState>>,
+) -> crate::runs::notify::NotificationSettingsV1 {
     state.runs.notification_settings()
 }
 
@@ -870,7 +926,10 @@ pub fn set_notification_settings(
     settings: crate::runs::notify::NotificationSettingsV1,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.runs.set_notification_settings(settings).map_err(|error| error.message())
+    state
+        .runs
+        .set_notification_settings(settings)
+        .map_err(|error| error.message())
 }
 
 /// Sends a test notification through the chosen channels; what failed.
@@ -897,7 +956,9 @@ pub async fn test_notification(state: State<'_, Arc<AppState>>) -> Result<Vec<St
 
 fn source_provider(provider: &str) -> Result<&str, String> {
     match provider {
-        crate::native_agent::sessions::PROVIDER_CODEX | crate::native_agent::sessions::PROVIDER_CLAUDE_CODE => Ok(provider),
+        crate::native_agent::sessions::PROVIDER_CODEX
+        | crate::native_agent::sessions::PROVIDER_CLAUDE_CODE
+        | crate::native_agent::sessions::PROVIDER_DSH => Ok(provider),
         _ => Err("Unknown native Agent provider.".into()),
     }
 }
@@ -930,7 +991,10 @@ pub fn attach_conversation_source(
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<crate::sources::SourceV1>, String> {
     let key = source_conversation(&conversation_id)?;
-    state.sources.attach(&state.paths, &key, source).map_err(|error| error.message())
+    state
+        .sources
+        .attach(&state.paths, &key, source)
+        .map_err(|error| error.message())
 }
 
 /// Detaches one source (`id`), or all of them. Reads stop at once, even in
@@ -942,7 +1006,10 @@ pub fn detach_conversation_source(
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<crate::sources::SourceV1>, String> {
     let key = source_conversation(&conversation_id)?;
-    state.sources.detach(&key, id.as_deref()).map_err(|error| error.message())
+    state
+        .sources
+        .detach(&key, id.as_deref())
+        .map_err(|error| error.message())
 }
 
 /// Continue with…: attaches `source` to the new conversation the user is
@@ -961,7 +1028,13 @@ pub fn continue_session_with(
     let key = source_conversation(&conversation_id)?;
     state
         .sources
-        .continue_with(&state.paths, &key, source, source_provider(&provider)?, &place)
+        .continue_with(
+            &state.paths,
+            &key,
+            source,
+            source_provider(&provider)?,
+            &place,
+        )
         .map_err(|error| error.message())
 }
 
@@ -975,7 +1048,11 @@ pub fn get_session_lineage(
     host_ref: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::sources::SessionLineageV1, String> {
-    Ok(state.sources.session_lineage(source_provider(&provider)?, &session_id, host_ref.as_deref()))
+    Ok(state.sources.session_lineage(
+        source_provider(&provider)?,
+        &session_id,
+        host_ref.as_deref(),
+    ))
 }
 
 /// The session a conversation continues, when Continue with… began it.
@@ -984,7 +1061,9 @@ pub fn get_conversation_lineage(
     conversation_id: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<crate::sources::LineageV1>, String> {
-    Ok(state.sources.conversation_lineage(&source_conversation(&conversation_id)?))
+    Ok(state
+        .sources
+        .conversation_lineage(&source_conversation(&conversation_id)?))
 }
 
 /// The conversation a turn of `conversation_id` belongs to, or none when the
@@ -1004,12 +1083,15 @@ pub(crate) async fn relay_source_read(
     tool: &str,
     arguments: &crate::sources::ToolArgsV1,
 ) -> Result<String, String> {
-    use crate::native_agent::sessions::remote::{RemoteSessionOperationV1, RemoteSessionOutcomeV1, RemoteSessionQueryV1};
+    use crate::native_agent::sessions::remote::{
+        RemoteSessionOperationV1, RemoteSessionOutcomeV1, RemoteSessionQueryV1,
+    };
     if !crate::sources::TOOLS.contains(&tool) {
         return Err(format!("Unknown tool `{tool}`."));
     }
-    let target = crate::host_identity::HostRef::parse_peer(requester.to_owned(), &state.local_host_ref)
-        .map_err(|_| "The device that asked for this run is not reachable now.".to_string())?;
+    let target =
+        crate::host_identity::HostRef::parse_peer(requester.to_owned(), &state.local_host_ref)
+            .map_err(|_| "The device that asked for this run is not reachable now.".to_string())?;
     let session = state
         .resolve_current_remote_host_session(room_id, &target)
         .await
@@ -1037,9 +1119,15 @@ pub(crate) async fn relay_source_read(
         .await
         .map_err(|_| "The device that asked for this run did not answer.".to_string())?;
     match answer.outcome {
-        RemoteSessionOutcomeV1::Ok => answer.text.ok_or_else(|| "The device that asked for this run did not answer.".to_string()),
-        RemoteSessionOutcomeV1::NotAuthorized => Err("The device that asked for this run no longer lets it read sessions.".into()),
-        RemoteSessionOutcomeV1::Busy => Err("That device is answering another request; try again shortly.".into()),
+        RemoteSessionOutcomeV1::Ok => answer
+            .text
+            .ok_or_else(|| "The device that asked for this run did not answer.".to_string()),
+        RemoteSessionOutcomeV1::NotAuthorized => {
+            Err("The device that asked for this run no longer lets it read sessions.".into())
+        }
+        RemoteSessionOutcomeV1::Busy => {
+            Err("That device is answering another request; try again shortly.".into())
+        }
         _ => Err("That device could not read the session now.".into()),
     }
 }
@@ -1057,9 +1145,12 @@ pub(crate) async fn remote_source_read(
     tool: &str,
     arguments: &crate::sources::ToolArgsV1,
 ) -> Result<String, String> {
-    use crate::native_agent::sessions::remote::{RemoteSessionOperationV1, RemoteSessionOutcomeV1, RemoteSessionQueryV1};
-    let target = crate::host_identity::HostRef::parse_peer(host_ref.to_owned(), &state.local_host_ref)
-        .map_err(|_| "That device is not reachable now.".to_string())?;
+    use crate::native_agent::sessions::remote::{
+        RemoteSessionOperationV1, RemoteSessionOutcomeV1, RemoteSessionQueryV1,
+    };
+    let target =
+        crate::host_identity::HostRef::parse_peer(host_ref.to_owned(), &state.local_host_ref)
+            .map_err(|_| "That device is not reachable now.".to_string())?;
     let session = state
         .resolve_current_remote_host_session(room_id, &target)
         .await
@@ -1090,12 +1181,16 @@ pub(crate) async fn remote_source_read(
         .await
         .map_err(|_| "That device did not answer.".to_string())?;
     match answer.outcome {
-        RemoteSessionOutcomeV1::Ok => answer.text.ok_or_else(|| "That device did not answer.".to_string()),
+        RemoteSessionOutcomeV1::Ok => answer
+            .text
+            .ok_or_else(|| "That device did not answer.".to_string()),
         RemoteSessionOutcomeV1::NotAuthorized => {
             Err("That device no longer lets Agents here read this folder's sessions.".into())
         }
         RemoteSessionOutcomeV1::NotFound => Err("That session is no longer there.".into()),
-        RemoteSessionOutcomeV1::Busy => Err("That device is answering another request; try again shortly.".into()),
+        RemoteSessionOutcomeV1::Busy => {
+            Err("That device is answering another request; try again shortly.".into())
+        }
         _ => Err("That device could not read the session now.".into()),
     }
 }
@@ -1111,7 +1206,10 @@ pub async fn get_native_agent_task_session(
     task_id: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<crate::native_agent::LocalNativeSessionRefV1>, String> {
-    let local = state.native_agents.lock().local_task_native_session(&task_id);
+    let local = state
+        .native_agents
+        .lock()
+        .local_task_native_session(&task_id);
     if local.is_some() {
         return Ok(local);
     }
@@ -1124,22 +1222,33 @@ pub(crate) async fn learn_remote_task_session(
     state: &Arc<AppState>,
     task_id: &str,
 ) -> Option<crate::native_agent::LocalNativeSessionRefV1> {
-    use crate::native_agent::sessions::remote::{RemoteSessionOperationV1, RemoteSessionOutcomeV1, RemoteSessionQueryV1};
+    use crate::native_agent::sessions::remote::{
+        RemoteSessionOperationV1, RemoteSessionOutcomeV1, RemoteSessionQueryV1,
+    };
     let (known, host) = {
         let native = state.native_agents.lock();
-        (native.remote_task_native_session(task_id), native.remote_task_host(task_id))
+        (
+            native.remote_task_native_session(task_id),
+            native.remote_task_host(task_id),
+        )
     };
     if let Some(known) = known {
         // Another caller may have named it and not yet recorded what it
         // continues; recording it again changes nothing once done.
         if let Some((room_id, host_ref)) = &host {
-            state.sources.remote_session(task_id, room_id, host_ref, &known.session_id);
+            state
+                .sources
+                .remote_session(task_id, room_id, host_ref, &known.session_id);
         }
         return Some(known);
     }
     let (room_id, host_ref) = host?;
-    let target = crate::host_identity::HostRef::parse_peer(host_ref.clone(), &state.local_host_ref).ok()?;
-    let session = state.resolve_current_remote_host_session(&room_id, &target).await.ok()?;
+    let target =
+        crate::host_identity::HostRef::parse_peer(host_ref.clone(), &state.local_host_ref).ok()?;
+    let session = state
+        .resolve_current_remote_host_session(&room_id, &target)
+        .await
+        .ok()?;
     let answer = session
         .request_native_sessions(
             state.clone(),
@@ -1165,13 +1274,20 @@ pub(crate) async fn learn_remote_task_session(
     if answer.outcome != RemoteSessionOutcomeV1::Ok {
         return None;
     }
-    let named = answer
-        .task_session
-        .and_then(|session| crate::native_agent::LocalNativeSessionRefV1::named(&session.provider, &session.session_id))?;
-    if !state.native_agents.lock().record_remote_task_session(task_id, &room_id, &host_ref, named.clone()) {
+    let named = answer.task_session.and_then(|session| {
+        crate::native_agent::LocalNativeSessionRefV1::named(&session.provider, &session.session_id)
+    })?;
+    if !state.native_agents.lock().record_remote_task_session(
+        task_id,
+        &room_id,
+        &host_ref,
+        named.clone(),
+    ) {
         return None;
     }
-    state.sources.remote_session(task_id, &room_id, &host_ref, &named.session_id);
+    state
+        .sources
+        .remote_session(task_id, &room_id, &host_ref, &named.session_id);
     Some(named)
 }
 
@@ -1274,7 +1390,12 @@ pub fn trust_peer_device(
     let label = current
         .iter()
         .find(|device| device.fingerprint == fingerprint)
-        .map(|device| peer_name_for(&state)(&device.binding.bridge_id, Some(device.binding.peer_host_ref.as_str())))
+        .map(|device| {
+            peer_name_for(&state)(
+                &device.binding.bridge_id,
+                Some(device.binding.peer_host_ref.as_str()),
+            )
+        })
         .unwrap_or_default();
     crate::device_trust::trust_seen_device(&state.paths, &current, &fingerprint, &label)
         .and_then(|()| crate::device_trust::trusted_devices(&state.paths))
@@ -1386,8 +1507,7 @@ pub fn revoke_full_access(
 ) -> Result<crate::full_access::BridgeFullAccessV1, String> {
     let _pairing = state.bridge_pairing.lock();
     if peer_host_ref.is_none() {
-        storage::bridge_peer_pin(&state.paths, &room_id, None)
-            .map_err(|error| error.message())?;
+        storage::bridge_peer_pin(&state.paths, &room_id, None).map_err(|error| error.message())?;
     }
     let peer = peer_host_ref.as_deref();
     crate::full_access::revoke_full_access_of(&state.paths, &room_id, peer)
@@ -1411,11 +1531,16 @@ pub(crate) fn end_full_access_operations(state: &AppState, room_id: &str) {
 pub(crate) fn end_full_access_operations_of(state: &AppState, room_id: &str, peer: Option<&str>) {
     match peer {
         Some(peer) => {
-            state.developer_terminal.end_hosted_sessions_of(room_id, peer);
+            state
+                .developer_terminal
+                .end_hosted_sessions_of(room_id, peer);
         }
         None => state.developer_terminal.end_hosted_sessions(room_id),
     }
-    let stopped = state.native_agents.lock().stop_full_access_tasks_of(room_id, peer);
+    let stopped = state
+        .native_agents
+        .lock()
+        .stop_full_access_tasks_of(room_id, peer);
     crate::logging::write_transfer_line(&format!(
         "[pastey full-access] event=revoked room={} tasks_asked_to_stop={}",
         &room_id[..room_id.len().min(8)],
@@ -1535,7 +1660,15 @@ pub async fn respond_remote_native_decision(
     decision: crate::native_agent::NativeDecisionV1,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    respond_remote_native_decision_for(state.inner().clone(), room_id, task_id, review_ref, content_digest, decision).await
+    respond_remote_native_decision_for(
+        state.inner().clone(),
+        room_id,
+        task_id,
+        review_ref,
+        content_digest,
+        decision,
+    )
+    .await
 }
 
 /// `respond_remote_native_decision`, for the desk and for a Companion.
@@ -1722,7 +1855,11 @@ pub fn get_native_agent_task_status(
     task_id: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
-    let status = state.native_agents.lock().task_status(&task_id).map_err(|error| error.message())?;
+    let status = state
+        .native_agents
+        .lock()
+        .task_status(&task_id)
+        .map_err(|error| error.message())?;
     // What the desk shows while Maris is in front, the user has seen.
     if state.runs.focused() {
         state.runs.seen(&task_id);
@@ -1810,7 +1947,19 @@ pub async fn start_remote_native_codex_task(
     conversation_id: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
-    start_remote_native_codex_task_for(state.inner().clone(), room_id, peer_session_id, target_host_ref, workspace, task, resume, workspace_label, options, conversation_id).await
+    start_remote_native_codex_task_for(
+        state.inner().clone(),
+        room_id,
+        peer_session_id,
+        target_host_ref,
+        workspace,
+        task,
+        resume,
+        workspace_label,
+        options,
+        conversation_id,
+    )
+    .await
 }
 
 /// `start_remote_native_codex_task`, for the desk and for a Companion.
@@ -1843,7 +1992,13 @@ pub(crate) async fn start_remote_native_codex_task_for(
     let sources = match &key {
         Some(key) => state
             .sources
-            .prepare_remote_turn(&state, key, crate::native_agent::sessions::PROVIDER_CODEX, &place, !resume)
+            .prepare_remote_turn(
+                &state,
+                key,
+                crate::native_agent::sessions::PROVIDER_CODEX,
+                &place,
+                !resume,
+            )
             .map_err(|error| error.message())?,
         None => None,
     };
@@ -1907,7 +2062,14 @@ pub(crate) async fn start_remote_native_codex_task_for(
         queued,
     )
     .await;
-    remote_turn_sent(&state, key.as_deref(), sources.as_ref(), &sent, &room_id, target.as_str());
+    remote_turn_sent(
+        &state,
+        key.as_deref(),
+        sources.as_ref(),
+        &sent,
+        &room_id,
+        target.as_str(),
+    );
     sent
 }
 
@@ -1941,7 +2103,9 @@ fn remote_turn_sent(
 ) {
     if let (Some(key), Ok(status)) = (key, sent) {
         if status.state != crate::native_agent::NativeAgentTaskStateV1::Failed {
-            state.sources.remote_started(key, sources, &status.task_id, room_id, host_ref);
+            state
+                .sources
+                .remote_started(key, sources, &status.task_id, room_id, host_ref);
         }
     }
 }
@@ -1966,7 +2130,19 @@ pub async fn continue_remote_native_session(
     options: Option<crate::native_agent::NativeSessionOptionsV1>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
-    continue_remote_native_session_for(state.inner().clone(), room_id, peer_session_id, target_host_ref, provider, session_id, scope_ref, prompt, expected_marker, options).await
+    continue_remote_native_session_for(
+        state.inner().clone(),
+        room_id,
+        peer_session_id,
+        target_host_ref,
+        provider,
+        session_id,
+        scope_ref,
+        prompt,
+        expected_marker,
+        options,
+    )
+    .await
 }
 
 /// `continue_remote_native_session`, for the desk and for a Companion.
@@ -1985,6 +2161,16 @@ pub(crate) async fn continue_remote_native_session_for(
 ) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
     let options = options.unwrap_or_default();
     let (capability, input) = match provider.as_str() {
+        crate::native_agent::sessions::PROVIDER_DSH => (
+            crate::native_agent::DSH_SESSION_CAPABILITY,
+            crate::native_agent::dsh_input(
+                &scope_ref,
+                &prompt,
+                false,
+                &options,
+                Some((&session_id, expected_marker.as_deref().unwrap_or_default())),
+            ),
+        ),
         crate::native_agent::sessions::PROVIDER_CODEX => (
             crate::native_agent::CODEX_THREAD_CAPABILITY,
             crate::native_agent::codex_thread_peer_input(
@@ -2036,13 +2222,80 @@ pub async fn start_remote_native_claude_code_task(
     conversation_id: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
-    start_remote_claude_code_turn(state.inner().clone(), room_id, peer_session_id, target_host_ref, scope_ref, task, resume, options, conversation_id).await
+    start_remote_claude_code_turn(
+        state.inner().clone(),
+        room_id,
+        peer_session_id,
+        target_host_ref,
+        scope_ref,
+        task,
+        resume,
+        options,
+        conversation_id,
+    )
+    .await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn start_remote_native_dsh_task(
+    room_id: String,
+    peer_session_id: String,
+    target_host_ref: String,
+    scope_ref: String,
+    task: String,
+    resume: bool,
+    options: Option<crate::native_agent::NativeSessionOptionsV1>,
+    conversation_id: Option<String>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
+    start_remote_shared_turn(
+        crate::runs::ProviderV1::Dsh,
+        state.inner().clone(),
+        room_id,
+        peer_session_id,
+        target_host_ref,
+        scope_ref,
+        task,
+        resume,
+        options,
+        conversation_id,
+    )
+    .await
 }
 
 /// `start_remote_native_claude_code_task`, with the sessions this device's
 /// user attached to that conversation.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn start_remote_claude_code_turn(
+    state: Arc<AppState>,
+    room_id: String,
+    peer_session_id: String,
+    target_host_ref: String,
+    scope_ref: String,
+    task: String,
+    resume: bool,
+    options: Option<crate::native_agent::NativeSessionOptionsV1>,
+    conversation_id: Option<String>,
+) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
+    start_remote_shared_turn(
+        crate::runs::ProviderV1::ClaudeCode,
+        state,
+        room_id,
+        peer_session_id,
+        target_host_ref,
+        scope_ref,
+        task,
+        resume,
+        options,
+        conversation_id,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn start_remote_shared_turn(
+    provider: crate::runs::ProviderV1,
     state: Arc<AppState>,
     room_id: String,
     peer_session_id: String,
@@ -2062,29 +2315,45 @@ pub(crate) async fn start_remote_claude_code_turn(
     let sources = match &key {
         Some(key) => state
             .sources
-            .prepare_remote_turn(&state, key, crate::native_agent::sessions::PROVIDER_CLAUDE_CODE, &place, !resume)
+            .prepare_remote_turn(&state, key, provider.id(), &place, !resume)
             .map_err(|error| error.message())?,
         None => None,
     };
-    let input = crate::native_agent::claude_code_conversation_peer_input(
-        &scope_ref,
-        &with_note(&task, sources.as_ref()),
-        resume,
-        &options.unwrap_or_default(),
-    )
-    .map_err(|error| error.message())?;
+    let task = with_note(&task, sources.as_ref());
+    let options = options.unwrap_or_default();
+    let (capability, input) = match provider {
+        crate::runs::ProviderV1::Dsh => (
+            crate::native_agent::DSH_CAPABILITY,
+            crate::native_agent::dsh_input(&scope_ref, &task, resume, &options, None),
+        ),
+        crate::runs::ProviderV1::ClaudeCode => (
+            crate::native_agent::CLAUDE_CODE_CONVERSATION_CAPABILITY,
+            crate::native_agent::claude_code_conversation_peer_input(
+                &scope_ref, &task, resume, &options,
+            ),
+        ),
+        _ => return Err("Unsupported shared Agent.".into()),
+    };
+    let input = input.map_err(|error| error.message())?;
     let (room, host) = (room_id.clone(), target_host_ref.clone());
     let sent = invoke_remote_native_capability_with(
         state.clone(),
         room_id,
         peer_session_id,
         target_host_ref,
-        crate::native_agent::CLAUDE_CODE_CONVERSATION_CAPABILITY.into(),
+        capability.into(),
         input,
         sources.is_some(),
     )
     .await;
-    remote_turn_sent(&state, key.as_deref(), sources.as_ref(), &sent, &room, &host);
+    remote_turn_sent(
+        &state,
+        key.as_deref(),
+        sources.as_ref(),
+        &sent,
+        &room,
+        &host,
+    );
     sent
 }
 
@@ -2096,7 +2365,16 @@ pub(crate) async fn invoke_remote_native_capability(
     agent_capability: String,
     input: crate::native_agent::OpaqueCapabilityPayloadV1,
 ) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
-    invoke_remote_native_capability_with(state, room_id, peer_session_id, target_host_ref, agent_capability, input, false).await
+    invoke_remote_native_capability_with(
+        state,
+        room_id,
+        peer_session_id,
+        target_host_ref,
+        agent_capability,
+        input,
+        false,
+    )
+    .await
 }
 
 /// As `invoke_remote_native_capability`; `sources` says the turn's Agent
@@ -2258,7 +2536,14 @@ pub async fn cancel_remote_native_agent_task(
     task_id: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentTaskStatusV1, String> {
-    cancel_remote_native_agent_task_for(state.inner().clone(), room_id, peer_session_id, target_host_ref, task_id).await
+    cancel_remote_native_agent_task_for(
+        state.inner().clone(),
+        room_id,
+        peer_session_id,
+        target_host_ref,
+        task_id,
+    )
+    .await
 }
 
 /// `cancel_remote_native_agent_task`, for the desk and for a Companion.
@@ -2292,11 +2577,13 @@ pub(crate) async fn cancel_remote_native_agent_task_for(
         crate::room_control::send_room_control_event_with_backpressure(
             state.clone(),
             &room_id,
-            || crate::room_control::native_agent_event(
-                "native_agent.cancel",
-                serde_json::to_value(&cancel)?,
-                &context,
-            ),
+            || {
+                crate::room_control::native_agent_event(
+                    "native_agent.cancel",
+                    serde_json::to_value(&cancel)?,
+                    &context,
+                )
+            },
             Some(crate::room_control::selected_peer_route(
                 &room_id,
                 &peer_session_id,
@@ -2407,7 +2694,15 @@ pub async fn propose_remote_native_codex_workspace_movement(
     conversation_id: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentWorkspaceMovementV1, String> {
-    propose_remote_native_codex_workspace_movement_for(state.inner().clone(), target_host_ref, source_workspace, task, room_id, conversation_id).await
+    propose_remote_native_codex_workspace_movement_for(
+        state.inner().clone(),
+        target_host_ref,
+        source_workspace,
+        task,
+        room_id,
+        conversation_id,
+    )
+    .await
 }
 
 /// `propose_remote_native_codex_workspace_movement`, for the desk and for a Companion.
@@ -2435,7 +2730,13 @@ pub(crate) async fn propose_remote_native_codex_workspace_movement_for(
     let sources = match &key {
         Some(key) => state
             .sources
-            .prepare_remote_turn(&state, key, crate::native_agent::sessions::PROVIDER_CODEX, &place, true)
+            .prepare_remote_turn(
+                &state,
+                key,
+                crate::native_agent::sessions::PROVIDER_CODEX,
+                &place,
+                true,
+            )
             .map_err(|error| error.message())?,
         None => None,
     };
@@ -2501,14 +2802,23 @@ pub(crate) async fn propose_remote_native_codex_workspace_movement_for(
         );
     let proposed = proposed.and_then(|movement| {
         if sources.is_some() {
-            state.native_agents.lock().mark_movement_sources(&movement.movement_id)?;
+            state
+                .native_agents
+                .lock()
+                .mark_movement_sources(&movement.movement_id)?;
         }
         Ok(movement)
     });
     match proposed {
         Ok(movement) => {
             if let Some(key) = &key {
-                state.sources.remote_started(key, sources.as_ref(), &movement.task_id, &room_id, target.as_str());
+                state.sources.remote_started(
+                    key,
+                    sources.as_ref(),
+                    &movement.task_id,
+                    &room_id,
+                    target.as_str(),
+                );
             }
             Ok(movement)
         }
@@ -2529,7 +2839,13 @@ pub async fn approve_remote_native_codex_workspace_movement(
     peer_session_id: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentWorkspaceMovementV1, String> {
-    approve_remote_native_codex_workspace_movement_for(state.inner().clone(), movement_id, room_id, peer_session_id).await
+    approve_remote_native_codex_workspace_movement_for(
+        state.inner().clone(),
+        movement_id,
+        room_id,
+        peer_session_id,
+    )
+    .await
 }
 
 /// `approve_remote_native_codex_workspace_movement`, for the desk and for a Companion.
@@ -2793,7 +3109,8 @@ pub async fn retry_native_agent_workspace_result_return(
     room_id: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentWorkspaceMovementV1, String> {
-    retry_native_agent_workspace_result_return_for(state.inner().clone(), movement_id, room_id).await
+    retry_native_agent_workspace_result_return_for(state.inner().clone(), movement_id, room_id)
+        .await
 }
 
 /// `retry_native_agent_workspace_result_return`, for the desk and for a Companion.
@@ -2889,13 +3206,9 @@ pub(crate) async fn retry_native_agent_workspace_result_return_for(
             .map_err(|error| error.message());
     }
 
-    crate::native_agent::retry_workspace_result_return(
-        state.clone(),
-        &room_id,
-        &movement_id,
-    )
-    .await
-    .map_err(|error| error.message())?;
+    crate::native_agent::retry_workspace_result_return(state.clone(), &room_id, &movement_id)
+        .await
+        .map_err(|error| error.message())?;
     state
         .native_agents
         .lock()
@@ -2913,7 +3226,14 @@ pub async fn reconcile_remote_native_agent_task(
     movement_id: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<RoomControlDeliveryReceipt, String> {
-    reconcile_remote_native_agent_task_for(state.inner().clone(), room_id, target_host_ref, task_id, movement_id).await
+    reconcile_remote_native_agent_task_for(
+        state.inner().clone(),
+        room_id,
+        target_host_ref,
+        task_id,
+        movement_id,
+    )
+    .await
 }
 
 /// `reconcile_remote_native_agent_task`, for the desk and for a Companion.
@@ -3737,7 +4057,10 @@ pub async fn join_room_at(
 /// the code. The ticket names this device's carrier key and is not secret;
 /// the code is still what pairs. Needs Connect across the internet on.
 #[tauri::command]
-pub fn open_internet_pairing(room_id: String, state: State<'_, Arc<AppState>>) -> Result<String, String> {
+pub fn open_internet_pairing(
+    room_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<String, String> {
     crate::connectivity::open_internet_pairing(&state, &room_id).map_err(|error| error.message())
 }
 
@@ -3751,10 +4074,15 @@ pub async fn join_room_across_internet(
     code: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<RoomInfo, String> {
-    run_async(async move { join_across_internet(state.inner().clone(), &ticket, &code).await }).await
+    run_async(async move { join_across_internet(state.inner().clone(), &ticket, &code).await })
+        .await
 }
 
-pub(crate) async fn join_across_internet(state: Arc<AppState>, ticket: &str, code: &str) -> AppResult<RoomInfo> {
+pub(crate) async fn join_across_internet(
+    state: Arc<AppState>,
+    ticket: &str,
+    code: &str,
+) -> AppResult<RoomInfo> {
     let compact = normalize_code(code)?;
     let ticket = crate::connectivity::parse_pair_ticket(ticket)?;
     let (port, verified) =
@@ -3825,7 +4153,11 @@ async fn join_discovered_room(
     let identity = crate::device_identity::load_or_create(&state.paths, &master_key)?;
     let mut request = transfer::local_join_request(&state, &room.id)?;
     let digest = verified.authenticate_join(&identity, &mut request);
-    let peer_port = if tunnel.is_some() { source.port() } else { offer.port };
+    let peer_port = if tunnel.is_some() {
+        source.port()
+    } else {
+        offer.port
+    };
     let response =
         transfer::post_join(&source.ip().to_string(), peer_port, &room.id, &request).await?;
     verified.verify_ack(&digest, &response)?;
@@ -3872,7 +4204,12 @@ async fn join_discovered_room(
         mode,
     )?;
     if let Some(address) = peer_address.as_deref() {
-        storage::set_bridge_peer_address(&state.paths, &room.id, Some(peer_host_ref.as_str()), Some(address))?;
+        storage::set_bridge_peer_address(
+            &state.paths,
+            &room.id,
+            Some(peer_host_ref.as_str()),
+            Some(address),
+        )?;
     }
 
     let updated = storage::get_room_by_id(&state.paths, &room.id)?;
@@ -3929,7 +4266,9 @@ pub(crate) fn establish_fresh_peer_trust(
     // With no other device pinned, adding is the same as replacing.
     let others = pins.iter().any(|pin| pin.peer_host_ref != peer_host_ref);
     match mode {
-        storage::PinModeV1::Replace | storage::PinModeV1::Add if pins.len() == 1 && same(&pins[0]) => {
+        storage::PinModeV1::Replace | storage::PinModeV1::Add
+            if pins.len() == 1 && same(&pins[0]) =>
+        {
             return Ok(())
         }
         storage::PinModeV1::Add if others => {
@@ -3940,9 +4279,18 @@ pub(crate) fn establish_fresh_peer_trust(
                 // changes. Device-specific grants stay with their holders.
                 None => {
                     state.purge_room_managed(room_id);
-                    state.bridge_plan_candidate_store.lock().purge_room(room_id)?;
-                    state.bridge_plan_protocol_authority.lock().purge_bridge(room_id);
-                    state.native_agents.lock().readmit_bridge_peer(room_id, peer_host_ref);
+                    state
+                        .bridge_plan_candidate_store
+                        .lock()
+                        .purge_room(room_id)?;
+                    state
+                        .bridge_plan_protocol_authority
+                        .lock()
+                        .purge_bridge(room_id);
+                    state
+                        .native_agents
+                        .lock()
+                        .readmit_bridge_peer(room_id, peer_host_ref);
                     return Ok(());
                 }
                 // A paired device with another key: fresh trust for that
@@ -3950,8 +4298,16 @@ pub(crate) fn establish_fresh_peer_trust(
                 Some(pin) => {
                     let old_key = pin.peer_device_public_key;
                     storage::end_bridge_peer_session_of(&state.paths, room_id, peer_host_ref)?;
-                    let purged = purge_bridge_peer_runtime_authority(state, room_id, peer_host_ref, Some(&old_key));
-                    state.native_agents.lock().readmit_bridge_peer(room_id, peer_host_ref);
+                    let purged = purge_bridge_peer_runtime_authority(
+                        state,
+                        room_id,
+                        peer_host_ref,
+                        Some(&old_key),
+                    );
+                    state
+                        .native_agents
+                        .lock()
+                        .readmit_bridge_peer(room_id, peer_host_ref);
                     return purged;
                 }
             }
@@ -3977,7 +4333,9 @@ fn adding_bridge_devices() -> AppResult<()> {
     if crate::bridge_auth::adding_bridge_devices() {
         Ok(())
     } else {
-        Err(AppError::InvalidInput("Adding another device to a Bridge is not available yet.".into()))
+        Err(AppError::InvalidInput(
+            "Adding another device to a Bridge is not available yet.".into(),
+        ))
     }
 }
 
@@ -4117,7 +4475,8 @@ pub fn get_bridge_peer_address(
     peer_host_ref: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<String>, String> {
-    storage::get_bridge_peer_address(&state.paths, &room_id, peer_host_ref.as_deref()).map_err(|error| error.message())
+    storage::get_bridge_peer_address(&state.paths, &room_id, peer_host_ref.as_deref())
+        .map_err(|error| error.message())
 }
 
 /// Remembers (or with `None` forgets) where to reach a Bridge's peer when it
@@ -4134,8 +4493,13 @@ pub fn set_bridge_peer_address(
         .map(|value| discovery::validate_peer_address(&value))
         .transpose()
         .map_err(|error| error.message())?;
-    storage::set_bridge_peer_address(&state.paths, &room_id, peer_host_ref.as_deref(), address.as_deref())
-        .map_err(|error| error.message())?;
+    storage::set_bridge_peer_address(
+        &state.paths,
+        &room_id,
+        peer_host_ref.as_deref(),
+        address.as_deref(),
+    )
+    .map_err(|error| error.message())?;
     Ok(address)
 }
 
@@ -4324,27 +4688,49 @@ pub async fn add_known_device_to_bridge(
     room_id: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<RoomInfo, String> {
-    run_async(async move { add_known_device(state.inner().clone(), &device_id, &room_id).await }).await
+    run_async(async move { add_known_device(state.inner().clone(), &device_id, &room_id).await })
+        .await
 }
 
-pub(crate) async fn add_known_device(state: Arc<AppState>, device_id: &str, room_id: &str) -> AppResult<RoomInfo> {
+pub(crate) async fn add_known_device(
+    state: Arc<AppState>,
+    device_id: &str,
+    room_id: &str,
+) -> AppResult<RoomInfo> {
     if !crate::bridge_auth::adding_bridge_devices() {
-        return Err(AppError::InvalidInput("Adding a device to a Bridge is not available in this version.".into()));
+        return Err(AppError::InvalidInput(
+            "Adding a device to a Bridge is not available in this version.".into(),
+        ));
     }
     let target_host_ref = crate::host_identity::HostRef::from_device_id(device_id)?;
     let known = storage::known_device_for_host_ref(&state.paths, target_host_ref.as_str())?
         .ok_or_else(|| AppError::InvalidInput("Pair with that device by code first.".into()))?;
     if storage::bridge_peer_pin(&state.paths, room_id, Some(&known.peer_host_ref))?.is_some() {
-        return Err(AppError::InvalidInput("That device is already in this Bridge.".into()));
+        return Err(AppError::InvalidInput(
+            "That device is already in this Bridge.".into(),
+        ));
     }
     storage::check_bridge_peer_capacity(&state.paths, room_id, &known.peer_host_ref)?;
     {
         let _pairing = state.bridge_pairing.lock();
-        establish_fresh_peer_trust(&state, room_id, &known.peer_host_ref, &known.device_public_key, storage::PinModeV1::Add)?;
-        storage::pin_bridge_peer_as(&state.paths, room_id, &known.peer_host_ref, &known.device_public_key, storage::PinModeV1::Add)?;
+        establish_fresh_peer_trust(
+            &state,
+            room_id,
+            &known.peer_host_ref,
+            &known.device_public_key,
+            storage::PinModeV1::Add,
+        )?;
+        storage::pin_bridge_peer_as(
+            &state.paths,
+            room_id,
+            &known.peer_host_ref,
+            &known.device_public_key,
+            storage::PinModeV1::Add,
+        )?;
     }
     let withdraw = |state: &Arc<AppState>| {
-        let _ = storage::withdraw_unjoined_bridge_peer_pin(&state.paths, room_id, &known.peer_host_ref);
+        let _ =
+            storage::withdraw_unjoined_bridge_peer_pin(&state.paths, room_id, &known.peer_host_ref);
     };
     let request_id = uuid::Uuid::new_v4().to_string();
     let identity = local_device_identity(&state)?;
@@ -4355,17 +4741,31 @@ pub(crate) async fn add_known_device(state: Arc<AppState>, device_id: &str, room
         target_host_ref.as_str(),
         Some(room_id),
     );
-    let query = crate::bridge_auth::known_connect_query(&request_id, room_id, &known.peer_host_ref, &proof);
+    let query =
+        crate::bridge_auth::known_connect_query(&request_id, room_id, &known.peer_host_ref, &proof);
     let Some(offer) = crate::bridge_auth::answer_reconnect_query(&state, &query) else {
         withdraw(&state);
-        return Err(AppError::InvalidInput("This Bridge cannot take a device now. Open it on this device first.".into()));
+        return Err(AppError::InvalidInput(
+            "This Bridge cannot take a device now. Open it on this device first.".into(),
+        ));
     };
-    let answered = discovery::request_nearby_join(state.clone(), device_id, request_id, Some(proof), Some(offer)).await;
+    let answered = discovery::request_nearby_join(
+        state.clone(),
+        device_id,
+        request_id,
+        Some(proof),
+        Some(offer),
+    )
+    .await;
     match answered {
         Ok((_, response)) if response.accepted => {}
         Ok((_, response)) => {
             withdraw(&state);
-            return Err(AppError::InvalidInput(response.message.unwrap_or_else(|| "The other device did not join.".into())));
+            return Err(AppError::InvalidInput(
+                response
+                    .message
+                    .unwrap_or_else(|| "The other device did not join.".into()),
+            ));
         }
         Err(error) => {
             withdraw(&state);
@@ -4374,7 +4774,11 @@ pub(crate) async fn add_known_device(state: Arc<AppState>, device_id: &str, room
     }
     // The other device joins over the offer; an invitation it never
     // completes does not stay pinned.
-    let (cleanup, room, peer) = (state.clone(), room_id.to_owned(), known.peer_host_ref.clone());
+    let (cleanup, room, peer) = (
+        state.clone(),
+        room_id.to_owned(),
+        known.peer_host_ref.clone(),
+    );
     state.spawn(async move {
         tokio::time::sleep(KNOWN_CONNECT_JOIN_WAIT).await;
         let _ = storage::withdraw_unjoined_bridge_peer_pin(&cleanup.paths, &room, &peer);
@@ -4384,7 +4788,11 @@ pub(crate) async fn add_known_device(state: Arc<AppState>, device_id: &str, room
         let config = state.config.read();
         config::master_key(&config)?
     };
-    storage::room_to_info_with_bridge_peers(&state.paths, storage::get_room_by_id(&state.paths, room_id)?, &master_key)
+    storage::room_to_info_with_bridge_peers(
+        &state.paths,
+        storage::get_room_by_id(&state.paths, room_id)?,
+        &master_key,
+    )
 }
 
 /// The invited device's half: it joins the inviter's existing Bridge over
@@ -4404,7 +4812,9 @@ async fn join_known_device_bridge(
         .filter(|offer| offer.room_id == bridge_id)
         .ok_or_else(|| AppError::InvalidInput("The invitation named no Bridge offer.".into()))?;
     if storage::get_room_by_id(&state.paths, bridge_id).is_ok() {
-        return Err(AppError::InvalidInput("This device already holds that Bridge.".into()));
+        return Err(AppError::InvalidInput(
+            "This device already holds that Bridge.".into(),
+        ));
     }
     let nonce = crate::bridge_auth::decode_nonce(&proof.nonce)
         .ok_or_else(|| AppError::InvalidInput("The invitation is invalid.".into()))?;
@@ -4419,7 +4829,16 @@ async fn join_known_device_bridge(
     };
     discovery::send_join_response_to(source, &response).await?;
     let label = known.label.clone();
-    let room = complete_known_connect(state.clone(), &request.request_id, nonce, known, offer, None, source).await?;
+    let room = complete_known_connect(
+        state.clone(),
+        &request.request_id,
+        nonce,
+        known,
+        offer,
+        None,
+        source,
+    )
+    .await?;
     let _ = state.emit(
         "pastey://known-device-connect",
         &serde_json::json!({ "roomId": room.id, "deviceName": label }),
@@ -4459,8 +4878,7 @@ pub(crate) async fn accept_known_device_connect(
         Some(_) => join_known_device_bridge(state.clone(), request, proof, known, source).await,
         None => open_known_device_bridge(state.clone(), request, proof, &known, source).await,
     };
-    if let Err(error) = joined
-    {
+    if let Err(error) = joined {
         logging::write_error_line(&format!(
             "[pastey antenna] event=known_connect_failed error={:?}",
             error.message()
@@ -4543,18 +4961,24 @@ async fn open_known_device_bridge(
 /// Paired phones, their grants, phones waiting to be added, and the pairing
 /// code if one is shown.
 #[tauri::command]
-pub fn list_companions(state: State<'_, Arc<AppState>>) -> Result<crate::companion::local::CompanionsV1, String> {
+pub fn list_companions(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::companion::local::CompanionsV1, String> {
     crate::companion::local::companions(&state).map_err(|error| error.message())
 }
 
 /// Shows a pairing code and QR code for a phone (10 minutes, one phone).
 #[tauri::command]
-pub fn open_companion_pairing(state: State<'_, Arc<AppState>>) -> Result<crate::companion::local::CompanionsV1, String> {
+pub fn open_companion_pairing(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::companion::local::CompanionsV1, String> {
     crate::companion::local::open_pairing(&state).map_err(|error| error.message())
 }
 
 #[tauri::command]
-pub fn close_companion_pairing(state: State<'_, Arc<AppState>>) -> Result<crate::companion::local::CompanionsV1, String> {
+pub fn close_companion_pairing(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::companion::local::CompanionsV1, String> {
     crate::companion::local::close_pairing(&state).map_err(|error| error.message())
 }
 
@@ -4569,7 +4993,10 @@ pub fn grant_companion(
 }
 
 #[tauri::command]
-pub fn revoke_companion(grant_id: String, state: State<'_, Arc<AppState>>) -> Result<crate::companion::local::CompanionsV1, String> {
+pub fn revoke_companion(
+    grant_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::companion::local::CompanionsV1, String> {
     crate::companion::local::revoke(&state, &grant_id).map_err(|error| error.message())
 }
 
@@ -4580,7 +5007,8 @@ pub fn set_companion_step_up_policy(
     policy: maris_companion::StepUpPolicyV1,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::companion::local::CompanionsV1, String> {
-    crate::companion::local::set_step_up_policy(&state, &grant_id, policy).map_err(|error| error.message())
+    crate::companion::local::set_step_up_policy(&state, &grant_id, policy)
+        .map_err(|error| error.message())
 }
 
 /// Turns a phone's notifications from this computer off.
@@ -4608,7 +5036,8 @@ pub fn send_text_to_companion(
     text: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::companion::items::DeskSharedItemV1, String> {
-    crate::companion::items::hold_text(&state, &phone_host_ref, &text).map_err(|error| error.message())
+    crate::companion::items::hold_text(&state, &phone_host_ref, &text)
+        .map_err(|error| error.message())
 }
 
 /// "Send to <phone>": a copy of a file the user picked, held here until
@@ -4632,7 +5061,10 @@ pub async fn send_file_to_companion(
 /// Removes a shared item: a held copy goes with it; a received file stays
 /// in the Inbox folder.
 #[tauri::command]
-pub fn remove_companion_item(item_id: String, state: State<'_, Arc<AppState>>) -> Result<bool, String> {
+pub fn remove_companion_item(
+    item_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<bool, String> {
     crate::companion::items::remove(&state, &item_id).map_err(|error| error.message())
 }
 
@@ -7375,9 +7807,17 @@ pub(crate) fn purge_bridge_peer_runtime_authority(
     state.purge_room_peer(room_id, peer_host_ref);
     // Only that device's transfers end; the others' continue.
     {
-        let (cancelling, room, peer) = (state.clone(), room_id.to_owned(), peer_host_ref.to_owned());
+        let (cancelling, room, peer) =
+            (state.clone(), room_id.to_owned(), peer_host_ref.to_owned());
         state.spawn(async move {
-            let _ = crate::transfer::cancel_peer_transfers(cancelling, &room, &peer, "That device left the Bridge.", Some("peer_disconnected")).await;
+            let _ = crate::transfer::cancel_peer_transfers(
+                cancelling,
+                &room,
+                &peer,
+                "That device left the Bridge.",
+                Some("peer_disconnected"),
+            )
+            .await;
         });
     }
     crate::connectivity::forget_unpinned_carriers(state, room_id);
@@ -7396,7 +7836,10 @@ pub(crate) fn purge_bridge_peer_runtime_authority(
     if let Err(error) = state.bridge_plan_candidate_store.lock().purge_room(room_id) {
         first_error.get_or_insert(error);
     }
-    state.bridge_plan_protocol_authority.lock().purge_bridge(room_id);
+    state
+        .bridge_plan_protocol_authority
+        .lock()
+        .purge_bridge(room_id);
     first_error.map_or(Ok(()), Err)
 }
 

@@ -50,9 +50,16 @@ pub(super) fn as_json<T: serde::Serialize>(value: &T) -> String {
 pub(crate) fn task_version(status: &NativeAgentTaskStatusV1) -> String {
     let mut fields = vec![status.task_id.clone(), as_json(&status.state)];
     for review in &status.native_decisions {
-        fields.extend([review.review_ref.clone(), as_json(&review.state), review.content_digest.clone()]);
+        fields.extend([
+            review.review_ref.clone(),
+            as_json(&review.state),
+            review.content_digest.clone(),
+        ]);
     }
-    version("task", &fields.iter().map(String::as_str).collect::<Vec<_>>())
+    version(
+        "task",
+        &fields.iter().map(String::as_str).collect::<Vec<_>>(),
+    )
 }
 
 /// A Review's version: who asks, on which session, until when.
@@ -70,7 +77,10 @@ pub(crate) fn review_version(review: &NativeInvocationReviewV1) -> String {
 }
 
 fn refused(error: AppError) -> CompanionRefusalV1 {
-    CompanionRefusalV1 { code: "companion_command_refused", message: error.message() }
+    CompanionRefusalV1 {
+        code: "companion_command_refused",
+        message: error.message(),
+    }
 }
 
 fn moved() -> CompanionRefusalV1 {
@@ -96,7 +106,11 @@ fn task_answer(status: NativeAgentTaskStatusV1) -> Value {
     json!({ "status": status, "stateVersion": state_version })
 }
 
-fn pending_review(state: &AppState, review_id: &str, now: i64) -> Result<NativeInvocationReviewV1, CompanionRefusalV1> {
+fn pending_review(
+    state: &AppState,
+    review_id: &str,
+    now: i64,
+) -> Result<NativeInvocationReviewV1, CompanionRefusalV1> {
     state
         .native_agents
         .lock()
@@ -108,7 +122,10 @@ fn pending_review(state: &AppState, review_id: &str, now: i64) -> Result<NativeI
 
 /// Runs an authorised request as the existing command it names. Commands not
 /// wired yet are refused plainly; none is answered by guessing.
-pub(crate) fn dispatch(state: &Arc<AppState>, request: AuthorizedRequestV1) -> Result<Value, CompanionRefusalV1> {
+pub(crate) fn dispatch(
+    state: &Arc<AppState>,
+    request: AuthorizedRequestV1,
+) -> Result<Value, CompanionRefusalV1> {
     let now = storage::now_ts();
     match &request.command {
         CompanionCommandV1::HostStatus => Ok(json!({
@@ -118,13 +135,17 @@ pub(crate) fn dispatch(state: &Arc<AppState>, request: AuthorizedRequestV1) -> R
         })),
         CompanionCommandV1::Attention => Ok(json!(super::attention::attention(state, now))),
         CompanionCommandV1::ListPlaces => super::see::places(state).map_err(refused),
-        CompanionCommandV1::ListSessions { place_id } => super::see::sessions(state, place_id.as_deref()).map_err(refused),
-        CompanionCommandV1::SharedWith { bridge_id, host_ref } => {
-            super::shared::shared_with(state, bridge_id, host_ref).map_err(refused)
+        CompanionCommandV1::ListSessions { place_id } => {
+            super::see::sessions(state, place_id.as_deref()).map_err(refused)
         }
+        CompanionCommandV1::SharedWith {
+            bridge_id,
+            host_ref,
+        } => super::shared::shared_with(state, bridge_id, host_ref).map_err(refused),
         CompanionCommandV1::SessionHistory { session } => match &session.place {
             PlaceRefV1::Here { place_id } => {
-                super::see::session_history(state, place_id, &session.agent, &session.session_id).map_err(refused)
+                super::see::session_history(state, place_id, &session.agent, &session.session_id)
+                    .map_err(refused)
             }
             PlaceRefV1::Shared { .. } => {
                 let resolved = act::session(state, session).map_err(refused)?;
@@ -135,11 +156,17 @@ pub(crate) fn dispatch(state: &Arc<AppState>, request: AuthorizedRequestV1) -> R
             super::act::conversation_sources(state, conversation_id).map_err(refused)
         }
         CompanionCommandV1::ListMovements => super::see::movements(state).map_err(refused),
-        CompanionCommandV1::DevicesAndPermissions => super::see::devices_and_permissions(state).map_err(refused),
+        CompanionCommandV1::DevicesAndPermissions => {
+            super::see::devices_and_permissions(state).map_err(refused)
+        }
         CompanionCommandV1::HostConfiguration => super::see::configuration(state).map_err(refused),
         // get_native_agent_task_status. Opening an ended run marks it seen.
         CompanionCommandV1::TaskStatus { task_id } => {
-            let status = state.native_agents.lock().task_status(task_id).map_err(refused)?;
+            let status = state
+                .native_agents
+                .lock()
+                .task_status(task_id)
+                .map_err(refused)?;
             state.runs.seen(task_id);
             let mut answer = task_answer(status);
             let native = state.native_agents.lock();
@@ -151,14 +178,23 @@ pub(crate) fn dispatch(state: &Arc<AppState>, request: AuthorizedRequestV1) -> R
                 });
             }
             if let Some(session) = native.local_task_native_session(task_id) {
-                answer["localSession"] = json!({"provider": session.provider, "sessionId": session.session_id});
+                answer["localSession"] =
+                    json!({"provider": session.provider, "sessionId": session.session_id});
             }
             Ok(answer)
         }
         // respond_local_native_decision: a task this Host's user started here.
-        CompanionCommandV1::DecideNative { task_id, review_ref, content_digest, decision } => {
+        CompanionCommandV1::DecideNative {
+            task_id,
+            review_ref,
+            content_digest,
+            decision,
+        } => {
             let mut native = state.native_agents.lock();
-            expect(&request, &task_version(&native.task_status(task_id).map_err(refused)?))?;
+            expect(
+                &request,
+                &task_version(&native.task_status(task_id).map_err(refused)?),
+            )?;
             // respond_remote_native_decision, for a run this Host asked
             // another device for: that device checks it again before its
             // Agent sees it. Delivery is not application; the task's status
@@ -178,7 +214,12 @@ pub(crate) fn dispatch(state: &Arc<AppState>, request: AuthorizedRequestV1) -> R
                     decision,
                 ))
                 .map_err(refused)?;
-                return state.native_agents.lock().task_status(task_id).map(task_answer).map_err(refused);
+                return state
+                    .native_agents
+                    .lock()
+                    .task_status(task_id)
+                    .map(task_answer)
+                    .map_err(refused);
             }
             let decision = NativeAgentDecisionV1 {
                 schema_version: NATIVE_AGENT_PROTOCOL_SCHEMA.into(),
@@ -192,88 +233,178 @@ pub(crate) fn dispatch(state: &Arc<AppState>, request: AuthorizedRequestV1) -> R
                     CompanionDecisionV1::Deny => NativeDecisionV1::Decline,
                 },
             };
-            native.submit_local_native_decision(&decision, now).map(task_answer).map_err(refused)
+            native
+                .submit_local_native_decision(&decision, now)
+                .map(task_answer)
+                .map_err(refused)
         }
         // cancel_native_agent_task, or cancel_remote_native_agent_task for a
         // run this Host asked another device for.
         CompanionCommandV1::Stop { task_id } => {
             let (bridge_id, host_ref) = {
                 let mut native = state.native_agents.lock();
-                expect(&request, &task_version(&native.task_status(task_id).map_err(refused)?))?;
+                expect(
+                    &request,
+                    &task_version(&native.task_status(task_id).map_err(refused)?),
+                )?;
                 match native.remote_task(task_id) {
                     Some((bridge_id, host_ref, _)) => (bridge_id, host_ref),
-                    None => return native.cancel_task(task_id).map(task_answer).map_err(refused),
+                    None => {
+                        return native
+                            .cancel_task(task_id)
+                            .map(task_answer)
+                            .map_err(refused)
+                    }
                 }
             };
-            super::shared::stop(state, &bridge_id, &host_ref, task_id).map(task_answer).map_err(refused)
+            super::shared::stop(state, &bridge_id, &host_ref, task_id)
+                .map(task_answer)
+                .map_err(refused)
         }
         // deny_native_invocation_review
         CompanionCommandV1::DenyRequest { review_id } => {
-            expect(&request, &review_version(&pending_review(state, review_id, now)?))?;
-            state.native_agents.lock().deny_invocation_review(review_id, now).map(task_answer).map_err(refused)
+            expect(
+                &request,
+                &review_version(&pending_review(state, review_id, now)?),
+            )?;
+            state
+                .native_agents
+                .lock()
+                .deny_invocation_review(review_id, now)
+                .map(task_answer)
+                .map_err(refused)
         }
         // accept_native_invocation_review: the Review's exact session,
         // Bridge, ownership, capability and share are checked again there.
         CompanionCommandV1::AcceptRequest { review_id } => {
-            expect(&request, &review_version(&pending_review(state, review_id, now)?))?;
-            crate::commands::accept_native_invocation_review_for(state, review_id).map(task_answer).map_err(refused)
-        }
-        // start_native_codex_task / start_native_claude_code_task, or their
-        // remote counterparts in a folder another device shares.
-        CompanionCommandV1::SendTurn { place, agent, text, model, effort, conversation_id }
-        | CompanionCommandV1::NewConversation { place, agent, text, model, effort, conversation_id } => {
-            let new = matches!(request.command, CompanionCommandV1::NewConversation { .. });
-            let (place, current) = act::place(state, place).map_err(refused)?;
-            expect(&request, &current)?;
-            act::turn(state, &place, agent, text, new, model, effort, conversation_id.as_deref())
+            expect(
+                &request,
+                &review_version(&pending_review(state, review_id, now)?),
+            )?;
+            crate::commands::accept_native_invocation_review_for(state, review_id)
                 .map(task_answer)
                 .map_err(refused)
         }
+        // start_native_codex_task / start_native_claude_code_task, or their
+        // remote counterparts in a folder another device shares.
+        CompanionCommandV1::SendTurn {
+            place,
+            agent,
+            text,
+            model,
+            effort,
+            conversation_id,
+        }
+        | CompanionCommandV1::NewConversation {
+            place,
+            agent,
+            text,
+            model,
+            effort,
+            conversation_id,
+        } => {
+            let new = matches!(request.command, CompanionCommandV1::NewConversation { .. });
+            let (place, current) = act::place(state, place).map_err(refused)?;
+            expect(&request, &current)?;
+            act::turn(
+                state,
+                &place,
+                agent,
+                text,
+                new,
+                model,
+                effort,
+                conversation_id.as_deref(),
+            )
+            .map(task_answer)
+            .map_err(refused)
+        }
         // continue_native_session (or continue_remote_native_session), only
         // while the session ends where the phone saw it.
-        CompanionCommandV1::ContinueSession { session, text, model, effort } => {
+        CompanionCommandV1::ContinueSession {
+            session,
+            text,
+            model,
+            effort,
+        } => {
             let resolved = act::session(state, session).map_err(refused)?;
             expect(&request, &resolved.version())?;
-            act::continue_session(state, session, &resolved, text, model, effort).map(task_answer).map_err(refused)
+            act::continue_session(state, session, &resolved, text, model, effort)
+                .map(task_answer)
+                .map_err(refused)
         }
         // attach_conversation_source / detach_conversation_source /
         // continue_session_with.
-        CompanionCommandV1::AttachSource { conversation_id, .. }
-        | CompanionCommandV1::DetachSource { conversation_id, .. }
-        | CompanionCommandV1::ContinueWith { conversation_id, .. } => {
+        CompanionCommandV1::AttachSource {
+            conversation_id, ..
+        }
+        | CompanionCommandV1::DetachSource {
+            conversation_id, ..
+        }
+        | CompanionCommandV1::ContinueWith {
+            conversation_id, ..
+        } => {
             let (key, _, current) = act::conversation(state, conversation_id).map_err(refused)?;
             expect(&request, &current)?;
             match &request.command {
                 CompanionCommandV1::AttachSource { source, .. } => act::attach(state, &key, source),
-                CompanionCommandV1::DetachSource { source_id, .. } => act::detach(state, &key, source_id.as_deref()),
-                CompanionCommandV1::ContinueWith { agent, place, source, .. } => {
-                    act::continue_with(state, &key, agent, place, source)
+                CompanionCommandV1::DetachSource { source_id, .. } => {
+                    act::detach(state, &key, source_id.as_deref())
                 }
+                CompanionCommandV1::ContinueWith {
+                    agent,
+                    place,
+                    source,
+                    ..
+                } => act::continue_with(state, &key, agent, place, source),
                 _ => unreachable!("matched above"),
             }
             .map_err(refused)
         }
         // The phone gives up its own grant (revoke_companion, for itself).
-        CompanionCommandV1::SetPush { push } => super::push::set(state, &request.grant_id, push.as_ref()).map_err(refused),
+        CompanionCommandV1::SetPush { push } => {
+            super::push::set(state, &request.grant_id, push.as_ref()).map_err(refused)
+        }
         CompanionCommandV1::GiveUpGrant => {
-            state.companion.lock().revoke(&state.paths, &request.grant_id, now)?;
+            state
+                .companion
+                .lock()
+                .revoke(&state.paths, &request.grant_id, now)?;
             Ok(json!({ "givenUp": true }))
         }
         // propose_remote_native_codex_workspace_movement, from a Place.
-        CompanionCommandV1::ProposeMovement { place_id, bridge_id, target_host_ref, task, conversation_id } => {
+        CompanionCommandV1::ProposeMovement {
+            place_id,
+            bridge_id,
+            target_host_ref,
+            task,
+            conversation_id,
+        } => {
             let place = crate::places::resolve(&state.paths, place_id).map_err(refused)?;
             expect(&request, &act::place_version(state, &place))?;
-            movement::propose(state, &place.folder, bridge_id, target_host_ref, task, conversation_id.as_deref()).map_err(refused)
+            movement::propose(
+                state,
+                &place.folder,
+                bridge_id,
+                target_host_ref,
+                task,
+                conversation_id.as_deref(),
+            )
+            .map_err(refused)
         }
         // approve_remote_native_codex_workspace_movement.
-        CompanionCommandV1::ApproveMovement { bridge_id, movement_id } => {
+        CompanionCommandV1::ApproveMovement {
+            bridge_id,
+            movement_id,
+        } => {
             let (current, version) = movement::movement(state, movement_id).map_err(refused)?;
             expect(&request, &version)?;
             movement::approve(state, bridge_id, &current).map_err(refused)
         }
         // reconcile_remote_native_agent_task / retry_native_agent_workspace_result_return,
         // for what the Bridge's recovery card shows.
-        CompanionCommandV1::Reconcile { bridge_id, .. } | CompanionCommandV1::RetryReturn { bridge_id, .. } => {
+        CompanionCommandV1::Reconcile { bridge_id, .. }
+        | CompanionCommandV1::RetryReturn { bridge_id, .. } => {
             let (projection, version) = movement::recovery(state, bridge_id).map_err(refused)?;
             expect(&request, &version)?;
             let nothing = || CompanionRefusalV1 {
@@ -282,7 +413,9 @@ pub(crate) fn dispatch(state: &Arc<AppState>, request: AuthorizedRequestV1) -> R
             };
             match &request.command {
                 CompanionCommandV1::Reconcile { task_id, .. } => {
-                    let projection = projection.filter(|projection| &projection.task.task_id == task_id).ok_or_else(nothing)?;
+                    let projection = projection
+                        .filter(|projection| &projection.task.task_id == task_id)
+                        .ok_or_else(nothing)?;
                     movement::reconcile(state, bridge_id, &projection)
                 }
                 CompanionCommandV1::RetryReturn { movement_id, .. } => {
@@ -297,16 +430,30 @@ pub(crate) fn dispatch(state: &Arc<AppState>, request: AuthorizedRequestV1) -> R
             .map_err(refused)
         }
         // Sharing on the link (`items`).
-        CompanionCommandV1::ListShared => super::items::list(state, &request.phone_host_ref).map_err(refused),
-        CompanionCommandV1::FetchShared { item_id } => {
-            super::items::fetch(state, &request.session_pair, &request.phone_host_ref, item_id).map_err(refused)
+        CompanionCommandV1::ListShared => {
+            super::items::list(state, &request.phone_host_ref).map_err(refused)
         }
-        CompanionCommandV1::ShareText { text, copy_to_clipboard } => {
-            super::items::share_text(state, &request.phone_host_ref, text, *copy_to_clipboard).map_err(refused)
-        }
+        CompanionCommandV1::FetchShared { item_id } => super::items::fetch(
+            state,
+            &request.session_pair,
+            &request.phone_host_ref,
+            item_id,
+        )
+        .map_err(refused),
+        CompanionCommandV1::ShareText {
+            text,
+            copy_to_clipboard,
+        } => super::items::share_text(state, &request.phone_host_ref, text, *copy_to_clipboard)
+            .map_err(refused),
         // Files land only whole; an image asked for also goes on this
         // computer's clipboard then.
-        CompanionCommandV1::ShareFile { name, mime_type, size, blake3, copy_to_clipboard } => super::items::announce(
+        CompanionCommandV1::ShareFile {
+            name,
+            mime_type,
+            size,
+            blake3,
+            copy_to_clipboard,
+        } => super::items::announce(
             state,
             &request.session_pair,
             &request.phone_host_ref,

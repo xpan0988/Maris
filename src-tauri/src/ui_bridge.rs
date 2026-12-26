@@ -32,7 +32,11 @@ struct BridgeV1 {
 }
 
 async fn ipc(AxumState(bridge): AxumState<BridgeV1>, Json(request): Json<Value>) -> Json<Value> {
-    let cmd = request.get("cmd").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let cmd = request
+        .get("cmd")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
     let args = request.get("args").cloned().unwrap_or(json!({}));
     // The frontend's plugins: events are not delivered (screens poll), the
     // folder dialog answers what /pick set.
@@ -65,7 +69,10 @@ async fn ipc(AxumState(bridge): AxumState<BridgeV1>, Json(request): Json<Value>)
 }
 
 async fn pick(AxumState(bridge): AxumState<BridgeV1>, Json(request): Json<Value>) -> Json<Value> {
-    *bridge.pick.lock() = request.get("path").and_then(Value::as_str).map(str::to_owned);
+    *bridge.pick.lock() = request
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     Json(json!({ "ok": true }))
 }
 
@@ -148,6 +155,7 @@ fn mock_app(runtime: Arc<HostRuntime>) -> tauri::App<tauri::test::MockRuntime> {
             crate::commands::list_remote_native_agent_capabilities,
             crate::commands::start_native_codex_task,
             crate::commands::start_native_claude_code_task,
+            crate::commands::start_native_dsh_task,
             crate::commands::list_conversation_sources,
             crate::commands::attach_conversation_source,
             crate::commands::detach_conversation_source,
@@ -165,6 +173,7 @@ fn mock_app(runtime: Arc<HostRuntime>) -> tauri::App<tauri::test::MockRuntime> {
             crate::commands::open_internet_pairing,
             crate::commands::join_room_across_internet,
             crate::commands::start_remote_native_claude_code_task,
+            crate::commands::start_remote_native_dsh_task,
             crate::commands::cancel_remote_native_agent_task,
             crate::commands::respond_local_native_decision,
             crate::commands::list_execution_presets,
@@ -220,9 +229,14 @@ fn mock_app(runtime: Arc<HostRuntime>) -> tauri::App<tauri::test::MockRuntime> {
         .unwrap()
 }
 
-pub(crate) async fn serve(runtime: Arc<HostRuntime>, port: u16) -> tauri::App<tauri::test::MockRuntime> {
+pub(crate) async fn serve(
+    runtime: Arc<HostRuntime>,
+    port: u16,
+) -> tauri::App<tauri::test::MockRuntime> {
     let app = mock_app(runtime);
-    let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+    let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
     let bridge = BridgeV1 {
         webview,
         pick: Arc::default(),
@@ -232,14 +246,19 @@ pub(crate) async fn serve(runtime: Arc<HostRuntime>, port: u16) -> tauri::App<ta
         .route("/pick", post(pick))
         .with_state(bridge)
         .layer(axum::middleware::from_fn(cors));
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+        .await
+        .unwrap();
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
     app
 }
 
-async fn cors(request: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+async fn cors(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
     let preflight = request.method() == axum::http::Method::OPTIONS;
     let mut response = if preflight {
         axum::response::Response::new(axum::body::Body::empty())
@@ -248,13 +267,21 @@ async fn cors(request: axum::extract::Request, next: axum::middleware::Next) -> 
     };
     let headers = response.headers_mut();
     headers.insert("access-control-allow-origin", "*".parse().unwrap());
-    headers.insert("access-control-allow-headers", "content-type".parse().unwrap());
-    headers.insert("access-control-allow-methods", "POST, OPTIONS".parse().unwrap());
+    headers.insert(
+        "access-control-allow-headers",
+        "content-type".parse().unwrap(),
+    );
+    headers.insert(
+        "access-control-allow-methods",
+        "POST, OPTIONS".parse().unwrap(),
+    );
     response
 }
 
 fn folder(name: &str) -> PathBuf {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/ui-bridge").join(name);
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target/ui-bridge")
+        .join(name);
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).unwrap();
     path.canonicalize().unwrap()
@@ -267,8 +294,14 @@ async fn screens_over_a_browser_bridge() {
         use crate::room_control::multi_peer_tests::RuntimeTrioV1;
         let trio = RuntimeTrioV1::new().await;
         for peer in [&trio.b, &trio.c] {
-            let session = peer.runtime.resolve_current_remote_host_session(ROOM, &trio.a.host_ref()).await.unwrap();
-            crate::commands::present_device_identity_over(peer.runtime.clone(), session.binding()).await.unwrap();
+            let session = peer
+                .runtime
+                .resolve_current_remote_host_session(ROOM, &trio.a.host_ref())
+                .await
+                .unwrap();
+            crate::commands::present_device_identity_over(peer.runtime.clone(), session.binding())
+                .await
+                .unwrap();
         }
         let _a = serve(trio.a.runtime.clone(), 17431).await;
         let _b = serve(trio.b.runtime.clone(), 17432).await;
@@ -282,27 +315,59 @@ async fn screens_over_a_browser_bridge() {
     let pair = RuntimePairV1::new().await;
     let key = |runtime: &HostRuntime| {
         let master_key = crate::config::master_key(&runtime.config.read()).unwrap();
-        crate::device_identity::load_or_create(&runtime.paths, &master_key).unwrap().public_key()
+        crate::device_identity::load_or_create(&runtime.paths, &master_key)
+            .unwrap()
+            .public_key()
     };
-    storage::pin_bridge_peer(&pair.windows.runtime.paths, ROOM, pair.mac.host_ref().as_str(), &key(&pair.mac.runtime)).unwrap();
-    storage::pin_bridge_peer(&pair.mac.runtime.paths, ROOM, pair.windows.host_ref().as_str(), &key(&pair.windows.runtime)).unwrap();
+    storage::pin_bridge_peer(
+        &pair.windows.runtime.paths,
+        ROOM,
+        pair.mac.host_ref().as_str(),
+        &key(&pair.mac.runtime),
+    )
+    .unwrap();
+    storage::pin_bridge_peer(
+        &pair.mac.runtime.paths,
+        ROOM,
+        pair.windows.host_ref().as_str(),
+        &key(&pair.windows.runtime),
+    )
+    .unwrap();
     let api = folder("mac-api");
     std::fs::write(api.join("orders.py"), "# GET /v2/orders now takes ?cursor= and returns nextCursor; ?offset= gets 400.\ndef list_orders(cursor=None, limit=50):\n    ...\n").unwrap();
     let docs = folder("mac-docs");
-    std::fs::write(docs.join("orders.md"), "# GET /v2/orders\n\nPaginate with `offset`.\n").unwrap();
+    std::fs::write(
+        docs.join("orders.md"),
+        "# GET /v2/orders\n\nPaginate with `offset`.\n",
+    )
+    .unwrap();
     let web = folder("windows-web");
     std::fs::write(web.join("OrdersTable.js"), "export async function loadPage(page) {\n  return fetch(`/v2/orders?offset=${page * 50}`);\n}\n").unwrap();
     // Windows shares web with the Mac: Sessions, Agent requests and Agents
     // may read sessions on.
     crate::commands::present_device_identity_over(
         pair.mac.runtime.clone(),
-        pair.mac.runtime.resolve_current_remote_host_session(ROOM, &pair.windows.host_ref()).await.unwrap().binding(),
+        pair.mac
+            .runtime
+            .resolve_current_remote_host_session(ROOM, &pair.windows.host_ref())
+            .await
+            .unwrap()
+            .binding(),
     )
     .await
     .unwrap();
     let seen = crate::host_runtime::current_verified_peer_devices(&pair.windows.runtime);
-    let mac = seen.iter().find(|device| device.binding.bridge_id == ROOM).unwrap();
-    crate::device_trust::trust_seen_device(&pair.windows.runtime.paths, &seen, &mac.fingerprint, "Mac-Studio").unwrap();
+    let mac = seen
+        .iter()
+        .find(|device| device.binding.bridge_id == ROOM)
+        .unwrap();
+    crate::device_trust::trust_seen_device(
+        &pair.windows.runtime.paths,
+        &seen,
+        &mac.fingerprint,
+        "Mac-Studio",
+    )
+    .unwrap();
     crate::session_read_access::share_with_bridge(
         &pair.windows.runtime.paths,
         &pair.windows.host_ref(),
@@ -324,7 +389,10 @@ async fn screens_over_a_browser_bridge() {
     let helper = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/debug/pastey");
     assert!(helper.is_file(), "build `pastey` first: cargo build");
     for runtime in [&pair.mac.runtime, &pair.windows.runtime] {
-        runtime.native_agents.lock().add_installed_claude_code_conversation_for_test(&helper);
+        runtime
+            .native_agents
+            .lock()
+            .add_installed_claude_code_conversation_for_test(&helper);
         // The same binary serves Maris's Source tools.
         runtime.sources.set_tools_program_for_test(helper.clone());
     }
@@ -332,7 +400,12 @@ async fn screens_over_a_browser_bridge() {
     crate::runs::start_listener(&pair.windows.runtime);
     let _mac_app = serve(pair.mac.runtime.clone(), 17431).await;
     let _windows_app = serve(pair.windows.runtime.clone(), 17432).await;
-    eprintln!("bridge: mac 17431, windows 17432; folders {} {} {}", api.display(), docs.display(), web.display());
+    eprintln!(
+        "bridge: mac 17431, windows 17432; folders {} {} {}",
+        api.display(),
+        docs.display(),
+        web.display()
+    );
     wait_for_stop().await;
 }
 

@@ -22,7 +22,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::sessions::{PROVIDER_CLAUDE_CODE, PROVIDER_CODEX};
+use super::sessions::{PROVIDER_CLAUDE_CODE, PROVIDER_CODEX, PROVIDER_DSH};
 
 /// Longest model, provider or effort identifier carried.
 const MAX_VALUE_CHARS: usize = 96;
@@ -61,7 +61,7 @@ pub(crate) enum ConfigOriginV1 {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct NativeAgentConfigV1 {
-    /// `codex` or `claude_code`.
+    /// Native provider id.
     pub(crate) agent: String,
     pub(crate) scope: AgentConfigScopeV1,
     /// The model provider the Agent reported (Codex: `openai`, …).
@@ -118,8 +118,10 @@ impl NativeAgentConfigV1 {
         let text = |value: &str, limit: usize| {
             value.chars().count() <= limit && !value.chars().any(char::is_control)
         };
-        matches!(self.agent.as_str(), PROVIDER_CODEX | PROVIDER_CLAUDE_CODE)
-            && identifier(&self.model_provider)
+        matches!(
+            self.agent.as_str(),
+            PROVIDER_CODEX | PROVIDER_CLAUDE_CODE | PROVIDER_DSH
+        ) && identifier(&self.model_provider)
             && identifier(&self.model)
             && identifier(&self.reasoning_effort)
             && text(&self.source, MAX_SOURCE_CHARS)
