@@ -983,6 +983,14 @@ mod tests {
         let identity = capture_source_identity(&path, &scope, 1024).unwrap();
         let opened = open_source_if_identity_matches(&path, &scope, &identity).unwrap();
         assert!(source_still_matches(&opened, &identity));
+        // FILE_SHARE_READ excludes a concurrent writer on Windows. Check
+        // that exclusion, then change the file after releasing the handle.
+        #[cfg(windows)]
+        {
+            let error = fs::OpenOptions::new().append(true).open(&path).unwrap_err();
+            assert_eq!(error.raw_os_error(), Some(32)); // ERROR_SHARING_VIOLATION
+            drop(opened);
+        }
         std::thread::sleep(std::time::Duration::from_millis(20));
         fs::OpenOptions::new()
             .append(true)
@@ -990,6 +998,7 @@ mod tests {
             .unwrap()
             .write_all(b" and more")
             .unwrap();
+        #[cfg(not(windows))]
         assert!(!source_still_matches(&opened, &identity));
         // A stale identity is refused at open as well.
         assert!(open_source_if_identity_matches(&path, &scope, &identity).is_err());

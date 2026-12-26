@@ -323,10 +323,23 @@ fn availability_requires_windows_minimum_version_and_sign_in() {
 }
 
 #[test]
-fn background_session_continuation_is_unavailable_on_windows() {
-    let report = super::super::ClaudeCodeNativeAdapterV1::default().availability_report();
+fn windows_session_continuation_requires_headless_authentication() {
+    let fixture = FixtureV1::new("complete");
+    let adapter = super::super::ClaudeCodeNativeAdapterV1::default();
+    adapter.use_fixture(&fixture.cli, &fixture.config);
+    assert_eq!(
+        adapter.availability_report().state,
+        NativeAgentCapabilityStateV1::Available
+    );
+    fs::write(
+        fixture.root.join("auth"),
+        r#"{"loggedIn":false,"authMethod":"none"}"#,
+    )
+    .unwrap();
+    adapter.use_fixture(&fixture.cli, &fixture.config);
+    let report = adapter.availability_report();
     assert_eq!(report.state, NativeAgentCapabilityStateV1::Unavailable);
-    assert_eq!(report.reason, Some("native_agent_platform_unverified"));
+    assert_eq!(report.reason, Some("native_agent_signed_out"));
 }
 
 #[test]

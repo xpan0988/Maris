@@ -240,14 +240,15 @@ mod tests {
         }
         .validate()
         .is_err());
+        let program = std::env::current_exe().unwrap().display().to_string();
         assert!(NotificationSettingsV1 {
-            command: vec!["/usr/local/bin/notify".into(), "a\nb".into()],
+            command: vec![program.clone(), "a\nb".into()],
             ..Default::default()
         }
         .validate()
         .is_err());
         NotificationSettingsV1 {
-            command: vec!["/usr/local/bin/notify".into(), "--to".into(), "me".into()],
+            command: vec![program, "--to".into(), "me".into()],
             ..Default::default()
         }
         .validate()

@@ -256,38 +256,63 @@ test("only the dependent publish job can create a release after asset verificati
   assert.equal(publish.match(/gh release create/g)?.length, 1);
 });
 
-test("a failed Rust formatting gate leaves version files untouched", { skip: process.platform === "win32" }, (t) => {
+test("release preflight stops on formatting errors and checks the edited version before staging", (t) => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "maris-preflight-"));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   const files = {
     "scripts/release-version.mjs": read("scripts/release-version.mjs"),
     "scripts/release-utils.mjs": read("scripts/release-utils.mjs"),
     "src-tauri/Cargo.toml": '[package]\nname = "pastey"\nversion = "2.0.0"\n',
-    "package.json": '{"version":"2.0.0"}\n',
+    "package.json": '{"version":"2.0.0","scripts":{"check:version":"node scripts/check-version-consistency.mjs"}}\n',
+    "scripts/check-version-consistency.mjs": 'import fs from "node:fs"; console.log("checked", JSON.parse(fs.readFileSync("package.json")).version); process.exit(1);',
     "CHANGELOG.md": "## Unreleased\n\n- A change.\n",
   };
   for (const [file, content] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
     fs.writeFileSync(path.join(cwd, file), content);
   }
-  fs.writeFileSync(path.join(cwd, "git"), '#!/bin/sh\ncase "$1" in rev-parse) exit 1;; status) exit 0;; *) exit 91;; esac\n', { mode: 0o755 });
-  fs.writeFileSync(path.join(cwd, "cargo"), '#!/bin/sh\n[ "$*" = "fmt --check" ] && echo formatting-blocked >&2\nexit 1\n', { mode: 0o755 });
-  const run = spawnSync(process.execPath, ["scripts/release-version.mjs", "2.1.0"], {
-    cwd, encoding: "utf8", env: { ...process.env, PATH: cwd },
+  // Simulate only Git and Cargo. The version checker runs in a real Node child.
+  fs.writeFileSync(path.join(cwd, "preload.mjs"), `
+    import child from "node:child_process";
+    import { syncBuiltinESMExports } from "node:module";
+    const spawn = child.spawnSync;
+    child.spawnSync = (cmd, args, options) => {
+      if (cmd === "git" && args[0] === "rev-parse") return {status: 1};
+      if (cmd === "git" && args[0] === "status") return {status: 0, stdout: ""};
+      if (cmd === "cargo" && args.join(" ") === "fmt --check") {
+        if (process.env.FAIL_FMT === "1") throw new Error("formatting-blocked");
+        return {status: 0};
+      }
+      if (cmd === "cargo" && args[0] === "check") return {status: 0};
+      if (cmd === process.execPath) return spawn(cmd, args, options);
+      throw new Error("Unexpected invocation: " + cmd);
+    };
+    syncBuiltinESMExports();
+  `);
+  const attempt = (failFmt) => spawnSync(process.execPath, ["--import", "./preload.mjs", "scripts/release-version.mjs", "2.1.0"], {
+    cwd, encoding: "utf8", env: { ...process.env, FAIL_FMT: failFmt },
   });
+  const run = attempt("1");
   assert.equal(run.status, 1);
   assert.match(run.stderr, /formatting-blocked/);
   for (const [file, content] of Object.entries(files)) {
     assert.equal(fs.readFileSync(path.join(cwd, file), "utf8"), content, file);
   }
+  const checked = attempt("0");
+  assert.equal(checked.status, 1);
+  assert.match(checked.stdout, /checked 2\.1\.0/);
+  assert.match(checked.stderr, /Command failed: .*check-version-consistency\.mjs/);
 });
 
-test("release shell passes the complete set and tag policy to gh", { skip: process.platform === "win32" }, (t) => {
-  const workflow = read(".github/workflows/release.yml");
+const bash = process.platform === "win32"
+  ? path.join(process.env.ProgramFiles || "C:\\Program Files", "Git", "bin", "bash.exe")
+  : "/bin/bash";
+test("release shell passes the complete set and tag policy to gh", { skip: !fs.existsSync(bash) }, (t) => {
+  const workflow = read(".github/workflows/release.yml").replaceAll("\r\n", "\n");
   const body = workflow.split("      - name: Publish one release")[1].split("        run: |")[1];
   for (const version of ["2.1.0", "2.1.0-rc.1"]) {
     const { cwd, stage, check } = stagedInstallers(t, version);
-    const expected = [...stage("macOS"), ...stage("Windows")].map(file => path.relative(cwd, file));
+    const expected = [...stage("macOS"), ...stage("Windows")].map(file => path.relative(cwd, file).split(path.sep).join("/"));
     const tag = `v${version}`;
     const { prerelease, makeLatest } = releaseTagMetadata(tag, version);
     const notes = `.github/release-notes/${tag}.md`;
@@ -297,7 +322,7 @@ test("release shell passes the complete set and tag policy to gh", { skip: proce
     }
     check();
     // Replace gh with a shell function, with no credentials or external commands on PATH.
-    const run = spawnSync("/bin/bash", ["-c", 'gh() { printf "%s\\n" "$@"; }\n' + body], {
+    const run = spawnSync(bash, ["-c", 'gh() { printf "%s\\n" "$@"; }\n' + body], {
       cwd, encoding: "utf8",
       env: { PATH: cwd, GITHUB_REF_NAME: tag, PRERELEASE: prerelease, MAKE_LATEST: makeLatest },
     });

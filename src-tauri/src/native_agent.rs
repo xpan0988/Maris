@@ -9249,6 +9249,8 @@ done
             permissions.set_mode(0o700);
             fs::set_permissions(&agent, permissions).unwrap();
         }
+        #[cfg(windows)]
+        let agent = windows_shell_fixture(&agent);
         (root, workspace, agent)
     }
 
@@ -9271,6 +9273,8 @@ exit 1
             permissions.set_mode(0o700);
             fs::set_permissions(&executable, permissions).unwrap();
         }
+        #[cfg(windows)]
+        let executable = windows_shell_fixture(&executable);
         executable
     }
 
@@ -17605,7 +17609,13 @@ done
         let (_, snapshot, _, identity) = before
             .captured_result_snapshot_for_return("movement-result")
             .unwrap();
-        assert!(snapshot.starts_with(paths.app_data_dir.join("native-agent-results")));
+        assert!(snapshot.starts_with(
+            paths
+                .app_data_dir
+                .canonicalize()
+                .unwrap()
+                .join("native-agent-results")
+        ));
         // Simulate a pre-fix envelope. Its digest belongs to the result,
         // but its local file fingerprints describe the original workspace.
         let original = crate::safe_file_identity::capture_regular_file_set_identity(
@@ -19147,7 +19157,7 @@ done
     #[test]
     fn unrepresentable_completed_result_reaches_requester_for_explicit_abandonment() {
         let (root, source, agent) = fixture_with_turn_start_behavior(
-            r#"echo run >> "$PWD/agent-runs"; touch "$PWD/result.sh"; chmod +x "$PWD/result.sh"; echo '{"id":3,"result":{"turn":{"id":"native-turn"}}}'; echo '{"method":"turn/completed","params":{"threadId":"native-thread","turn":{"id":"native-turn","items":[],"status":"completed","error":null}}}'"#,
+            r#"echo run >> "$PWD/agent-runs"; mkdir "$PWD/empty"; echo '{"id":3,"result":{"turn":{"id":"native-turn"}}}'; echo '{"method":"turn/completed","params":{"threadId":"native-thread","turn":{"id":"native-turn","items":[],"status":"completed","error":null}}}'"#,
         );
         fs::write(source.join("baseline.txt"), b"baseline").unwrap();
         let requester_paths = durable_paths(&root.join("requester"));

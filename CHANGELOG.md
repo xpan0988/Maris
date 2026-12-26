@@ -24,7 +24,7 @@ The current development changes belong in `Unreleased`. Each release archives th
 - **Upgrading on macOS:** the new app is `Maris.app` and does not replace `pastey.app`. Quit Pastey, install Maris, then move `/Applications/pastey.app` to the Trash. The shared identifier does not stop macOS from starting both.
 - **Upgrading on Windows with the `.msi`:** the Maris MSI keeps Pastey's upgrade code, so it replaces an MSI-installed Pastey in place.
 - **Upgrading on Windows with the `.exe`:** the installer registers Maris under its new name, so it installs beside Pastey (in `%LOCALAPPDATA%\Maris` instead of `%LOCALAPPDATA%\pastey`) and leaves Pastey in Settings → Apps. Quit Pastey, install Maris, then uninstall "pastey" there. In the uninstaller, leave **Delete the application data** unticked: Maris uses the same data, and ticking it deletes your Bridges, pairings and settings. If Pastey started at sign-in from a shortcut in `shell:startup`, replace that shortcut with one to Maris; while Pastey still starts at sign-in, Maris refuses to start.
-- Not verified yet: installing these packages over an existing Pastey on a physical Mac or Windows PC. The upgrade behavior above follows from how the installers are built.
+- Windows 11 upgrade checks passed for both installers on isolated profiles. When replacing the official Pastey 2.0.0 x64 MSI, Maris removes the old desktop, Start menu and uninstall shortcuts. The paired macOS upgrade and physical cross-version checks are still pending.
 
 ### Added
 
@@ -65,6 +65,8 @@ The current development changes belong in `Unreleased`. Each release archives th
 
 ### Fixed
 
+- Activity shows only the file name for changes outside the workspace, including Windows paths that omit a drive or use a drive-relative path. Shared Source excerpts now replace the full Windows workspace path even when it has a verbatim prefix.
+- The Windows release preflight runs the version checker directly with Node so it can validate package versions before staging files.
 - Windows can compile the Companion test target without importing Unix-only fixtures. The cross-platform refusal test remains enabled.
 - Release builds use an Apple Silicon macOS 26 runner and stage installers before one publishing job checks the complete set. Stable releases require the DMG, NSIS and MSI. Prereleases require the DMG and NSIS. Linux remains optional.
 

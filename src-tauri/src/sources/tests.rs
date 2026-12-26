@@ -17,7 +17,12 @@ const SESSION: &str = "0b5c3f1e-2a4d-4c6b-9e8f-1a2b3c4d5e6f";
 
 impl FixtureV1 {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!("pastey-sources-{}", uuid::Uuid::new_v4()));
+        // Windows normally puts TEMP inside the forbidden LocalAppData tree.
+        #[cfg(windows)]
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+        #[cfg(not(windows))]
+        let base = std::env::temp_dir();
+        let root = base.join(format!("pastey-sources-{}", uuid::Uuid::new_v4()));
         let workspace = root.join("work").join("api");
         std::fs::create_dir_all(&workspace).unwrap();
         let workspace = workspace.canonicalize().unwrap();
@@ -53,7 +58,7 @@ impl FixtureV1 {
             lines.push(json!({"type": "assistant", "uuid": format!("a{turn}"), "timestamp": at,
                 "message": {"role": "assistant", "model": "claude", "content": [
                     {"type": "text", "text": format!("Reply {turn}: moved {} to cursors.", cwd)},
-                    {"type": "tool_use", "id": format!("t{turn}"), "name": "Edit", "input": {"file_path": format!("{cwd}/orders.py")}},
+                    {"type": "tool_use", "id": format!("t{turn}"), "name": "Edit", "input": {"file_path": self.workspace.join("orders.py")}},
                     {"type": "tool_use", "id": format!("b{turn}"), "name": "Bash", "input": {"command": "pytest -q"}},
                 ]}}));
             // A sub-agent's side chain is not the session's own.
@@ -101,7 +106,7 @@ fn a_claude_code_transcript_reads_turn_by_turn_without_side_chains() {
     assert_eq!(
         turn.tools,
         vec![
-            format!("Edit: {}/orders.py", fixture.workspace.display()),
+            format!("Edit: {}", fixture.workspace.join("orders.py").display()),
             "Bash: pytest -q".to_owned()
         ]
     );

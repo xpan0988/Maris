@@ -148,17 +148,18 @@ fn bounded(text: &str) -> String {
 /// `path` relative to `workspace` when inside it; otherwise its file name
 /// only, so nothing outside the folder is named.
 pub(crate) fn display_path(path: &Path, workspace: Option<&Path>) -> String {
-    if let Some(relative) = workspace.and_then(|workspace| path.strip_prefix(workspace).ok()) {
-        if !relative.as_os_str().is_empty() {
-            return relative.to_string_lossy().replace('\\', "/");
-        }
-    }
-    if path.is_relative()
-        && !path
+    use std::path::Component;
+    let relative = workspace
+        .and_then(|workspace| path.strip_prefix(workspace).ok())
+        .unwrap_or(path);
+    // Windows considers both rooted paths without a drive and drive-relative
+    // paths relative. Neither identifies a file within the task's folder.
+    if !relative.as_os_str().is_empty()
+        && relative
             .components()
-            .any(|part| part == std::path::Component::ParentDir)
+            .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
     {
-        return path.to_string_lossy().replace('\\', "/");
+        return relative.to_string_lossy().replace('\\', "/");
     }
     path.file_name()
         .map(|name| format!("…/{}", name.to_string_lossy()))
@@ -377,6 +378,16 @@ mod tests {
             activity.actions, 0,
             "a refusal is reported, not counted as an action"
         );
+    }
+
+    #[test]
+    fn activity_hides_paths_that_escape_the_workspace() {
+        let root = Some(Path::new("/work"));
+        assert_eq!(display_path(Path::new("/work/../other/a"), root), "…/a");
+        #[cfg(windows)]
+        for outside in [r"\other\a", r"D:other\a", r"D:\other\a"] {
+            assert_eq!(display_path(Path::new(outside), root), "…/a");
+        }
     }
 
     #[test]

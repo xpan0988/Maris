@@ -271,6 +271,17 @@ fn paths(root: &Path) -> crate::storage::AppPaths {
 
 #[test]
 fn discovery_scopes_are_specific_folders_the_host_user_names() {
+    // Windows TEMP normally lives under LocalAppData, which is deliberately
+    // excluded from sharing. Use the build directory for this project.
+    #[cfg(windows)]
+    let root = {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("pastey-sessions-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        dir.canonicalize().unwrap()
+    };
+    #[cfg(not(windows))]
     let root = temp_root();
     let paths = paths(&root);
     let workspace = root.join("project");

@@ -9057,7 +9057,7 @@ mod tests {
 
     #[test]
     fn bridge_device_check_keeps_its_existing_layer4_diagnostic_path() {
-        let source = include_str!("commands.rs");
+        let source = include_str!("commands.rs").replace("\r\n", "\n");
         let start = source
             .find("pub(crate) async fn bridge_device_diagnostics_for_host")
             .unwrap();

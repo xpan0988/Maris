@@ -123,7 +123,7 @@ On main, open **Settings → Devices & trust → Companions → Pair a phone…*
 
 **In the frozen 2.1 candidate:** Sources; Continue with… across agents and devices, with lineage; DeepSeek and Claude as native agents here and on a paired device; one handoff that moves a folder together with its Sources; first pairing across the internet; choosing the model and effort for a turn; resuming interrupted transfers; settings and notifications for the runs you start.
 
-**Preview pending physical acceptance.** First pairing across the internet, cross-device Sources and Continue with…, remote DeepSeek and Claude, sending folders with Sources, and Companion controls and push for these handoffs are still under test. The [upgrade gate](docs/development.md#release-gate-the-rename-from-pastey-to-maris) and [P1 hardware checklist](docs/development.md#p1-physical-acceptance) track separate requirements.
+**Preview pending physical acceptance.** First pairing across the internet, cross-device Sources and Continue with…, remote DeepSeek and Claude, sending folders with Sources, Companion controls and push for these handoffs, and usage-limit reset reminders are still under test. The [upgrade gate](docs/development.md#release-gate-the-rename-from-pastey-to-maris) and [P1 hardware checklist](docs/development.md#p1-physical-acceptance) track separate requirements.
 
 **Built but off in the product:** Bridges with more than two devices await physical acceptance.
 
@@ -137,7 +137,8 @@ On main, open **Settings → Devices & trust → Companions → Pair a phone…*
 
 What was verified, and how, is recorded in [development](docs/development.md#automated-local-and-physical-evidence).
 
-- **Physically verified** with packaged builds on a Mac and a Windows PC: a Bridge across separate networks; Codex on another device; identity and the secure session; Full Access, including while Windows is locked; connection and agent recovery; workspace movement, Return and Apply.
+- **Maris 2.1 on Windows 11.** EXE and MSI upgrades passed on isolated profiles. Two instances on one PC verified reconnect, transfer and Codex session continuity. Paired macOS upgrade and physical interoperability checks remain open.
+- **Earlier packaged builds** on a Mac and a Windows PC verified a Bridge across separate networks, Codex on another device, identity and the secure session, Full Access including while Windows is locked, connection and agent recovery, workspace movement, Return and Apply.
 - **Live desktop checks** on one Mac verified both directions of GPT ↔ DeepSeek through Continue with…, including on-demand reads and two recorded handoffs ([run evidence](artifacts/experiments/relay-live/README.md)).
 - **Offline CLI checks** on one Mac used real Codex and DSH with scripted model responses. See [acceptance evidence](.github/release-notes/v2.1.0.md).
 - **Live CLI checks** on one Mac exercised handoffs in both directions with Codex and Claude Code ([results](docs/development.md#repeatable-continuity-comparison)).

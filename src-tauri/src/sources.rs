@@ -1725,7 +1725,12 @@ pub(crate) fn run_tool(
 /// leaves this device (a remote source's answer), so its paths say `.` and
 /// `~` instead. The rest of the text is the transcript as it is.
 pub(crate) fn redact_folder(text: &str, workspace: &Path) -> String {
-    let mut text = text.replace(&*dunce::simplified(workspace).to_string_lossy(), ".");
+    // Match the full verbatim Windows path before its shorter display form.
+    let mut text = text.replace(&*workspace.to_string_lossy(), ".");
+    let simplified = dunce::simplified(workspace);
+    if simplified != workspace {
+        text = text.replace(&*simplified.to_string_lossy(), ".");
+    }
     if let Some(home) = dirs::home_dir() {
         let home = home.to_string_lossy();
         if home.len() > 1 {

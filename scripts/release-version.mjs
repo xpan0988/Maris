@@ -63,7 +63,7 @@ function main() {
     console.log("- cargo fmt --check");
     console.log("- cargo check");
     if (hasPackageScript("check:version")) {
-      console.log("- npm run check:version");
+      console.log("- node scripts/check-version-consistency.mjs");
     }
     console.log(`Commit: ${commitMessage}`);
     console.log(`Tag: ${tagName} (${tagMessage})`);
@@ -78,7 +78,8 @@ function main() {
 
   run("cargo", ["check"], { cwd: path.join(repoRoot, "src-tauri") });
   if (hasPackageScript("check:version")) {
-    run("npm", ["run", "check:version"], { cwd: repoRoot });
+    // Windows exposes npm as a .cmd shim. Run the same check without a shell.
+    run(process.execPath, ["scripts/check-version-consistency.mjs"], { cwd: repoRoot });
   }
 
   const changedFiles = changedPlannedFiles(planned.map((edit) => edit.path));
@@ -207,7 +208,7 @@ function gitStatusPorcelain() {
 }
 
 function changedPlannedFiles(paths) {
-  const output = runCapture("git", ["status", "--short", "--", ...paths], { cwd: repoRoot }).trim();
+  const output = runCapture("git", ["status", "--short", "--", ...paths], { cwd: repoRoot }).trimEnd();
   return output
     ? output.split("\n").map((line) => line.replace(/^..\s+/, "").trim()).filter(Boolean)
     : [];

@@ -1696,6 +1696,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(counts, (1, 1));
+        drop(conn);
 
         let payload = serde_json::to_value(&review).unwrap();
         let metadata = protocol_metadata(
@@ -1842,6 +1843,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(v1_attempts, 0);
+        drop(conn);
         let authorities = crate::bridge_plan::ProtocolSearchAuthorityStore::default();
         assert!(crate::bridge_plan::consume_search_execution_grant(
             &transform_paths,
@@ -1925,6 +1927,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(remaining, 0);
+        drop(conn);
         assert_eq!(local_host, host("source"));
         std::fs::remove_dir_all(paths.app_data_dir).unwrap();
     }
