@@ -353,13 +353,46 @@ pub(crate) const OPTIONS_INVOKE_PROTOCOLS: [&str; 3] = [
 /// each call back to the requesting device, which checks it. A requesting
 /// device sends `sources` only to a capability that advertises this.
 pub(crate) const SOURCES_PROTOCOL: &str = "pastey-native-sources-v1";
-/// Claude Code conversations: options and sources.
-pub(crate) const CONVERSATION_INVOKE_PROTOCOLS: [&str; 4] = [
+/// Shared-folder compatibility stays independent of movement support.
+const SHARED_CONVERSATION_PROTOCOLS: [&str; 4] = [
     NATIVE_AGENT_PROTOCOL_SCHEMA,
     NATIVE_AGENT_INVOKE_V2_SCHEMA,
     NATIVE_SESSION_OPTIONS_PROTOCOL,
     SOURCES_PROTOCOL,
 ];
+pub(crate) const CONVERSATION_INVOKE_PROTOCOLS: [&str; 6] = [
+    NATIVE_AGENT_PROTOCOL_SCHEMA,
+    NATIVE_AGENT_INVOKE_V2_SCHEMA,
+    NATIVE_SESSION_OPTIONS_PROTOCOL,
+    SOURCES_PROTOCOL,
+    NATIVE_AGENT_TASK_SCHEMA,
+    NATIVE_AGENT_WORKSPACE_MOVEMENT_SCHEMA,
+];
+
+pub(crate) fn movement_provider(id: &str) -> AppResult<crate::runs::ProviderV1> {
+    use crate::runs::ProviderV1::*;
+    match id {
+        CODEX_CAPABILITY_ID => Ok(Codex),
+        CLAUDE_CODE_CONVERSATION_CAPABILITY => Ok(ClaudeCode),
+        DSH_CAPABILITY => Ok(Dsh),
+        _ => invalid("Unsupported workspace movement Agent."),
+    }
+}
+
+// A landed copy has no previous conversation to resume. Preserve Codex's
+// existing landing contract. Both other adapters start fresh.
+fn movement_input(id: &str, workspace: &Path, task: &str) -> AppResult<OpaqueCapabilityPayloadV1> {
+    use crate::runs::ProviderV1::*;
+    let options = NativeSessionOptionsV1::default();
+    match movement_provider(id)? {
+        Codex => capability::codex::codex_input(workspace, task, true),
+        ClaudeCode => capability::claude_code::conversation::conversation_input(
+            workspace, task, false, &options,
+        ),
+        Dsh => dsh_input(&workspace.to_string_lossy(), task, false, &options, None),
+    }
+}
+
 /// A native Agent's own per-session options that its user explicitly chose
 /// for one turn: the model, and the reasoning effort. Pastey keeps
 /// no default of either and never chooses one; absent means the Agent's own
@@ -799,6 +832,8 @@ struct LocalMovementSourceV1 {
 
 #[derive(Clone, Deserialize, Serialize)]
 struct PreparedRemoteWorkspaceV1 {
+    #[serde(default)]
+    sources: bool,
     source_host_ref: String,
     task: String,
     resume: bool,
@@ -1567,7 +1602,7 @@ struct NativeTaskRequesterV1 {
 pub(crate) struct NativeAgentServiceV1 {
     /// Capabilities this Host can run, dispatched by capability id.
     adapters: Vec<Arc<dyn NativeCapabilityAdapterV1>>,
-    /// Workspace movement's typed alias of the registered Codex adapter. It
+    /// Typed alias for Codex-specific session management. It
     /// owns nothing: `adapters` owns every adapter's lifecycle.
     codex: Arc<CodexNativeAdapterV1>,
     tasks: Arc<Mutex<HashMap<String, NativeAgentTaskStatusV1>>>,
@@ -1797,7 +1832,7 @@ impl NativeAgentServiceV1 {
         self.adapters.push(Arc::new(adapter));
     }
 
-    /// Tests that use the installed, signed-in Claude Code on purpose (live
+    /// Tests that use the installed Claude Code on purpose (live
     /// checks and the UI bridge): registers its conversation
     /// adapter, which the product registers and tests otherwise leave out,
     /// with `helper` as its lifeline (the built `pastey`).
@@ -2757,15 +2792,11 @@ impl NativeAgentServiceV1 {
         PeerFolderContractV1::of(adapter)
     }
 
-    /// Workspace movement is offered only by the Codex capability.
-    pub(crate) fn require_codex_compatibility(&self) -> AppResult<()> {
-        self.require_capability(CODEX_CAPABILITY_ID)
-    }
-
     /// Creates the user-visible movement Review on the initiating Host. This
     /// only captures an exact safe baseline; no package or transfer exists
     /// until the requester approval below. That approval authorizes the
     /// movement, never execution: the receiving Host's executor Review does.
+    #[cfg(test)]
     pub(crate) fn propose_workspace_movement(
         &mut self,
         movement_id: &str,
@@ -2776,6 +2807,34 @@ impl NativeAgentServiceV1 {
         task: &str,
         resume: bool,
     ) -> AppResult<NativeAgentWorkspaceMovementV1> {
+        self.propose_workspace_movement_for(
+            CODEX_CAPABILITY_ID,
+            movement_id,
+            task_id,
+            source_workspace,
+            target_host_ref,
+            source_object,
+            task,
+            resume,
+        )
+    }
+
+    pub(crate) fn propose_workspace_movement_for(
+        &mut self,
+        agent_id: &str,
+        movement_id: &str,
+        task_id: &str,
+        source_workspace: &Path,
+        target_host_ref: &str,
+        source_object: crate::bridge_plan_v2::ManagedObjectRevisionV2,
+        task: &str,
+        resume: bool,
+    ) -> AppResult<NativeAgentWorkspaceMovementV1> {
+        movement_provider(agent_id)?;
+        if resume && agent_id != CODEX_CAPABILITY_ID {
+            return invalid("A moved copy requires a new conversation.");
+        }
+        let agent = crate::runs::family_name(agent_id);
         validate_movement_id(movement_id)?;
         validate_task_id(task_id)?;
         if task.trim().is_empty() || task.len() > MAX_TASK_BYTES {
@@ -2794,6 +2853,7 @@ impl NativeAgentServiceV1 {
         )?;
         if let Some(existing) = self.workspace_movements.get(movement_id) {
             if existing.source.as_ref().map(|source| &source.workspace) == Some(&source_workspace)
+                && existing.status.agent_id == agent_id
                 && existing.status.task_id == task_id
                 && existing.status.target_host_ref == target_host_ref
                 && existing.source.as_ref().map(|source| source.task.as_str()) == Some(task)
@@ -2815,11 +2875,11 @@ impl NativeAgentServiceV1 {
             schema_version: NATIVE_AGENT_WORKSPACE_MOVEMENT_SCHEMA.into(),
             movement_id: movement_id.into(),
             task_id: task_id.into(),
-            agent_id: CODEX_CAPABILITY_ID.into(),
+            agent_id: agent_id.into(),
             source_workspace_name: source_workspace_name.clone(),
             target_host_ref: target_host_ref.into(),
             review_summary: format!(
-                "Maris will send \"{source_workspace_name}\" to the selected device and ask it to run Codex. Codex runs only if that device accepts; the result then returns here."
+                "Maris will send \"{source_workspace_name}\" to the selected device and ask it to run {agent}. The receiving device must authorize execution. The result then returns here."
             ),
             state: NativeAgentWorkspaceMovementStateV1::AwaitingApproval,
             code: None,
@@ -2854,7 +2914,7 @@ impl NativeAgentServiceV1 {
                 NativeAgentTaskStatusV1 {
                     schema_version: "pastey-native-agent-task-v1".into(),
                     task_id: task_id.into(),
-                    agent_id: CODEX_CAPABILITY_ID.into(),
+                    agent_id: agent_id.into(),
                     workspace_name: source_workspace_name,
                     session_reused: false,
                     state: NativeAgentTaskStateV1::Queued,
@@ -2873,6 +2933,7 @@ impl NativeAgentServiceV1 {
         Ok(status)
     }
 
+    #[cfg(test)]
     pub(crate) fn propose_bridge_workspace_movement(
         &mut self,
         bridge_id: &str,
@@ -2884,8 +2945,34 @@ impl NativeAgentServiceV1 {
         task: &str,
         resume: bool,
     ) -> AppResult<NativeAgentWorkspaceMovementV1> {
+        self.propose_bridge_workspace_movement_for(
+            CODEX_CAPABILITY_ID,
+            bridge_id,
+            movement_id,
+            task_id,
+            source_workspace,
+            target_host_ref,
+            source_object,
+            task,
+            resume,
+        )
+    }
+
+    pub(crate) fn propose_bridge_workspace_movement_for(
+        &mut self,
+        agent_id: &str,
+        bridge_id: &str,
+        movement_id: &str,
+        task_id: &str,
+        source_workspace: &Path,
+        target_host_ref: &str,
+        source_object: crate::bridge_plan_v2::ManagedObjectRevisionV2,
+        task: &str,
+        resume: bool,
+    ) -> AppResult<NativeAgentWorkspaceMovementV1> {
         self.with_bridge_task_owner(bridge_id, target_host_ref, task_id, |service| {
-            let status = service.propose_workspace_movement(
+            let status = service.propose_workspace_movement_for(
+                agent_id,
                 movement_id,
                 task_id,
                 source_workspace,
@@ -2999,7 +3086,7 @@ impl NativeAgentServiceV1 {
             task_id: record.status.task_id.clone(),
             source_host_ref: local_host_ref.into(),
             target_host_ref: record.status.target_host_ref.clone(),
-            agent_capability: CODEX_CAPABILITY_ID.into(),
+            agent_capability: record.status.agent_id.clone(),
             task: source.task.clone(),
             resume: source.resume,
             source_object: source.object.clone(),
@@ -3043,8 +3130,11 @@ impl NativeAgentServiceV1 {
         if let Some(existing) = self.workspace_movements.get(&request.movement_id) {
             let prepared = existing.prepared_remote.as_ref();
             if existing.status.task_id == request.task_id
+                && existing.status.agent_id == request.agent_capability
+                && existing.status.target_host_ref == request.target_host_ref
                 && prepared.is_some_and(|value| {
                     value.source_host_ref == request.source_host_ref
+                        && value.sources == request.sources
                         && value.task == request.task
                         && value.resume == request.resume
                         && value.source_object == request.source_object
@@ -3063,7 +3153,7 @@ impl NativeAgentServiceV1 {
             schema_version: NATIVE_AGENT_WORKSPACE_MOVEMENT_SCHEMA.into(),
             movement_id: request.movement_id.clone(),
             task_id: request.task_id.clone(),
-            agent_id: CODEX_CAPABILITY_ID.into(),
+            agent_id: request.agent_capability.clone(),
             source_workspace_name: "transferred workspace".into(),
             target_host_ref: request.target_host_ref.clone(),
             review_summary: "Approved workspace transfer is awaiting arrival.".into(),
@@ -3077,6 +3167,7 @@ impl NativeAgentServiceV1 {
                 source: None,
                 prepared_remote: Some(PreparedRemoteWorkspaceV1 {
                     source_host_ref: request.source_host_ref,
+                    sources: request.sources,
                     task: request.task,
                     resume: request.resume,
                     source_object: request.source_object,
@@ -3100,7 +3191,7 @@ impl NativeAgentServiceV1 {
                 NativeAgentTaskStatusV1 {
                     schema_version: "pastey-native-agent-task-v1".into(),
                     task_id: request.task_id.clone(),
-                    agent_id: CODEX_CAPABILITY_ID.into(),
+                    agent_id: request.agent_capability.clone(),
                     workspace_name: "transferred workspace".into(),
                     session_reused: false,
                     state: NativeAgentTaskStateV1::Queued,
@@ -3338,16 +3429,15 @@ impl NativeAgentServiceV1 {
             })
     }
 
-    /// Binds the received file-set to the pre-authorized task workspace and
-    /// submits the task to executor admission. The native Agent will see only
-    /// that ordinary local directory, and only after this Host's Review.
-    pub(crate) fn start_received_workspace_task(
+    #[cfg(test)]
+    fn start_received_workspace_task_with_executable(
         &mut self,
+        executable: &Path,
         movement_id: &str,
         task_workspace: &Path,
     ) -> AppResult<NativeAgentTaskStatusV1> {
-        let executable = self.codex.executable();
-        self.start_received_workspace_task_with_executable(&executable, movement_id, task_workspace)
+        self.codex.use_executable(executable);
+        self.start_received_workspace_task(movement_id, task_workspace)
     }
 
     /// The landing of an approved outbound workspace. The requester's
@@ -3357,13 +3447,12 @@ impl NativeAgentServiceV1 {
     /// session that prepared the movement. It stays Queued, unprepared and
     /// unstarted, until this Host's user accepts its Review, unless the
     /// device proven in that session holds this Host's Full Access now.
-    fn start_received_workspace_task_with_executable(
+    pub(crate) fn start_received_workspace_task(
         &mut self,
-        executable: &Path,
         movement_id: &str,
         task_workspace: &Path,
     ) -> AppResult<NativeAgentTaskStatusV1> {
-        let (task_id, task, resume, landed) = {
+        let (agent_id, task_id, task, resume, landed) = {
             let record = self.workspace_movements.get(movement_id).ok_or_else(|| {
                 AppError::InvalidInput("Native Agent workspace movement is unavailable.".into())
             })?;
@@ -3373,6 +3462,7 @@ impl NativeAgentServiceV1 {
                 )
             })?;
             (
+                record.status.agent_id.clone(),
                 record.status.task_id.clone(),
                 prepared.task.clone(),
                 prepared.resume,
@@ -3405,7 +3495,7 @@ impl NativeAgentServiceV1 {
                     "Native Agent workspace movement has no authenticated session.".into(),
                 )
             })?;
-        if !resume && self.codex.has_session(task_workspace) {
+        if agent_id == CODEX_CAPABILITY_ID && !resume && self.codex.has_session(task_workspace) {
             return invalid(
                 "Native Agent workspace already has a session; resumption is required.",
             );
@@ -3413,9 +3503,8 @@ impl NativeAgentServiceV1 {
         let canonical_workspace = task_workspace.canonicalize().map_err(|_| {
             AppError::InvalidInput("Native Agent task workspace is unavailable.".into())
         })?;
-        self.codex.use_executable(executable);
         // Assembled only; no adapter reads it before admission.
-        let input = capability::codex::codex_input(&canonical_workspace, &task, true)?;
+        let input = movement_input(&agent_id, &canonical_workspace, &task)?;
         // Commit ownership of the materialized tree while the task is still
         // queued. If this write fails, no native turn has started and landing
         // cleanup may safely remove the tree.
@@ -3435,7 +3524,7 @@ impl NativeAgentServiceV1 {
         let principal = self.remote_principal(&binding, device.as_ref(), now);
         let admitted = self.admit_invocation(
             principal,
-            CODEX_CAPABILITY_ID,
+            &agent_id,
             &task_id,
             &input,
             NativeInvocationContinuationV1::ReceivedWorkspace {
@@ -3477,22 +3566,22 @@ impl NativeAgentServiceV1 {
             .map_err(|_| AppError::InvalidInput("Native Agent task store is unavailable.".into()))?
             .remove(task_id);
         let was_unstarted_review = self.unstarted_review_tasks.remove(task_id);
-        let had_session = self.codex.has_session(&canonical_workspace);
+        let agent_id = self.workspace_movements[movement_id]
+            .status
+            .agent_id
+            .clone();
+        let close_on_error =
+            agent_id == CODEX_CAPABILITY_ID && !self.codex.has_session(&canonical_workspace);
         // A landed workspace is fresh for each movement: its conversation is
         // the movement's own and is not kept past it.
-        let started = self.start_invocation_in_movement(
-            CODEX_CAPABILITY_ID,
-            task_id,
-            input,
-            Some(movement_id),
-            None,
-        );
+        let started =
+            self.start_invocation_in_movement(&agent_id, task_id, input, Some(movement_id), None);
         let status = match started {
             Ok(status) => status,
             Err(error) => {
                 // No turn was spawned on this error path. Close an app-server
                 // created for this landing before its tree may be cleaned.
-                if !had_session {
+                if close_on_error {
                     self.codex.shutdown_session(&canonical_workspace);
                 }
                 self.task_workspaces.remove(task_id);
@@ -3554,9 +3643,9 @@ impl NativeAgentServiceV1 {
         if record.status.task_id != pending.task_id
             || record.bridge_id.as_deref() != Some(pending.binding.bridge_id.as_str())
             || record.status.state != NativeAgentWorkspaceMovementStateV1::TransferringToAgent
-            || pending.capability_id != CODEX_CAPABILITY_ID
+            || pending.capability_id != record.status.agent_id
             || !workspace.is_dir()
-            || capability::codex::codex_input(workspace, &prepared.task, true)? != pending.input
+            || movement_input(&pending.capability_id, workspace, &prepared.task)? != pending.input
         {
             return invalid("Native Agent workspace no longer matches its Review.");
         }
@@ -4023,11 +4112,13 @@ impl NativeAgentServiceV1 {
         } else {
             NativeAgentWorkspaceMovementStateV1::Cancelled
         };
-        let _ = record;
+        let codex = record.status.agent_id == CODEX_CAPABILITY_ID;
         self.persist_envelope(&task_id, None)?;
 
         if let Some(workspace) = workspace.as_ref() {
-            self.codex.shutdown_session(workspace);
+            if codex {
+                self.codex.shutdown_session(workspace);
+            }
             crate::regular_file_set_transfer::cleanup_materialized_tree(workspace);
         }
         let mut complete = workspace.as_ref().is_none_or(|path| !path.exists());
@@ -5953,6 +6044,20 @@ impl NativeAgentServiceV1 {
         input.validate()?;
         let adapter = self.adapter(capability_id)?;
         let prepared = adapter.prepare(input)?;
+        // Movement preparation binds the task before the private landing path
+        // exists. Keep that digest for the envelope. The exact adapter input
+        // (including the path) is checked separately on Accept and replay.
+        let digest = if let Some(id) = movement_id {
+            let record = self
+                .workspace_movements
+                .get(id)
+                .filter(|r| r.status.agent_id == capability_id && r.status.task_id == task_id)
+                .and_then(|r| r.prepared_remote.as_ref())
+                .ok_or_else(|| AppError::InvalidInput("Movement task binding changed.".into()))?;
+            Self::task_digest(&record.task)
+        } else {
+            prepared.identity_digest.clone()
+        };
         if let Some(existing) = self
             .tasks
             .lock()
@@ -5962,7 +6067,7 @@ impl NativeAgentServiceV1 {
         {
             if existing.agent_id != capability_id
                 || self.task_workspaces.get(task_id) != prepared.host_workspace.as_ref()
-                || self.task_digests.get(task_id) != Some(&prepared.identity_digest)
+                || self.task_digests.get(task_id) != Some(&digest)
             {
                 return invalid("Native Agent task identity was replayed with different input.");
             }
@@ -6073,15 +6178,14 @@ impl NativeAgentServiceV1 {
         if let Some(workspace) = prepared.host_workspace.clone() {
             self.task_workspaces.insert(task_id.clone(), workspace);
         }
-        self.task_digests
-            .insert(task_id.clone(), prepared.identity_digest.clone());
+        self.task_digests.insert(task_id.clone(), digest.clone());
         if let Some(key) = prepared.exclusivity.clone() {
             self.task_exclusivity.insert(task_id.clone(), key);
         }
         if let Some(recovery) = started.recovery {
             self.task_recoveries.insert(task_id.clone(), recovery);
         }
-        self.persist_envelope(&task_id, Some(&prepared.identity_digest))?;
+        self.persist_envelope(&task_id, Some(&digest))?;
         // The session a conversation runs in is kept for its owner: this
         // Host's renderer, or the one paired device that asked for it.
         let local_session = conversation.as_ref().map(|(binding, _)| {
@@ -8855,7 +8959,7 @@ pub(crate) fn remote_native_capabilities(
             {
                 ("Codex", &DIRECT_NATIVE_INVOKE_PROTOCOLS)
             } else if capability_id == DSH_CAPABILITY {
-                ("DeepSeek", &CONVERSATION_INVOKE_PROTOCOLS)
+                ("DeepSeek", &SHARED_CONVERSATION_PROTOCOLS)
             } else if capability_id == DSH_SESSION_CAPABILITY {
                 ("DeepSeek", &OPTIONS_INVOKE_PROTOCOLS)
             } else {
@@ -9030,7 +9134,8 @@ pub(crate) fn validate_workspace_prepare(request: &NativeAgentWorkspacePrepareV1
         || request.source_host_ref.len() > 256
         || request.target_host_ref.trim().is_empty()
         || request.target_host_ref.len() > 256
-        || request.agent_capability != CODEX_CAPABILITY_ID
+        || movement_provider(&request.agent_capability).is_err()
+        || (request.resume && request.agent_capability != CODEX_CAPABILITY_ID)
         || request.task.trim().is_empty()
         || request.task.len() > MAX_TASK_BYTES
         || request.source_object.logical_object_id.trim().is_empty()
@@ -14618,6 +14723,7 @@ done
                     },
                     source: None,
                     prepared_remote: Some(PreparedRemoteWorkspaceV1 {
+                        sources: false,
                         source_host_ref: "host:source".into(),
                         task: "edit".into(),
                         resume: true,
@@ -17609,7 +17715,7 @@ done
         let (_, snapshot, _, identity) = before
             .captured_result_snapshot_for_return("movement-result")
             .unwrap();
-        assert!(snapshot.starts_with(
+        assert!(snapshot.canonicalize().unwrap().starts_with(
             paths
                 .app_data_dir
                 .canonicalize()

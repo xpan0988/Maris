@@ -2692,9 +2692,13 @@ pub async fn propose_remote_native_codex_workspace_movement(
     task: String,
     room_id: String,
     conversation_id: Option<String>,
+    agent_id: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::native_agent::NativeAgentWorkspaceMovementV1, String> {
-    propose_remote_native_codex_workspace_movement_for(
+    propose_remote_workspace_movement_for(
+        agent_id
+            .as_deref()
+            .unwrap_or(crate::native_agent::CODEX_CAPABILITY_ID),
         state.inner().clone(),
         target_host_ref,
         source_workspace,
@@ -2705,7 +2709,7 @@ pub async fn propose_remote_native_codex_workspace_movement(
     .await
 }
 
-/// `propose_remote_native_codex_workspace_movement`, for the desk and for a Companion.
+/// Preserve the Companion's Codex-only proposal.
 pub(crate) async fn propose_remote_native_codex_workspace_movement_for(
     state: Arc<AppState>,
     target_host_ref: String,
@@ -2714,6 +2718,29 @@ pub(crate) async fn propose_remote_native_codex_workspace_movement_for(
     room_id: String,
     conversation_id: Option<String>,
 ) -> Result<crate::native_agent::NativeAgentWorkspaceMovementV1, String> {
+    propose_remote_workspace_movement_for(
+        crate::native_agent::CODEX_CAPABILITY_ID,
+        state,
+        target_host_ref,
+        source_workspace,
+        task,
+        room_id,
+        conversation_id,
+    )
+    .await
+}
+
+pub(crate) async fn propose_remote_workspace_movement_for(
+    agent_id: &str,
+    state: Arc<AppState>,
+    target_host_ref: String,
+    source_workspace: String,
+    task: String,
+    room_id: String,
+    conversation_id: Option<String>,
+) -> Result<crate::native_agent::NativeAgentWorkspaceMovementV1, String> {
+    let provider =
+        crate::native_agent::movement_provider(agent_id).map_err(|error| error.message())?;
     let target = crate::host_identity::HostRef::parse_peer(target_host_ref, &state.local_host_ref)
         .map_err(|error| error.message())?;
     let workspace = std::path::Path::new(&source_workspace)
@@ -2730,13 +2757,7 @@ pub(crate) async fn propose_remote_native_codex_workspace_movement_for(
     let sources = match &key {
         Some(key) => state
             .sources
-            .prepare_remote_turn(
-                &state,
-                key,
-                crate::native_agent::sessions::PROVIDER_CODEX,
-                &place,
-                true,
-            )
+            .prepare_remote_turn(&state, key, provider.id(), &place, true)
             .map_err(|error| error.message())?,
         None => None,
     };
@@ -2745,15 +2766,9 @@ pub(crate) async fn propose_remote_native_codex_workspace_movement_for(
     if sources.is_some() {
         protocols.push(crate::native_agent::SOURCES_PROTOCOL);
     }
-    require_remote_native_capability(
-        state.clone(),
-        &room_id,
-        &target,
-        crate::native_agent::CODEX_CAPABILITY_ID,
-        &protocols,
-    )
-    .await
-    .map_err(|error| sources_refusal(sources.is_some(), error))?;
+    require_remote_native_capability(state.clone(), &room_id, &target, agent_id, &protocols)
+        .await
+        .map_err(|error| sources_refusal(sources.is_some(), error))?;
     let scope_root = workspace
         .parent()
         .map(std::path::Path::to_path_buf)
@@ -2790,7 +2805,8 @@ pub(crate) async fn propose_remote_native_codex_workspace_movement_for(
     let proposed = state
         .native_agents
         .lock()
-        .propose_bridge_workspace_movement(
+        .propose_bridge_workspace_movement_for(
+            agent_id,
             &room_id,
             &movement_id,
             &task_id,
@@ -2798,7 +2814,7 @@ pub(crate) async fn propose_remote_native_codex_workspace_movement_for(
             target.as_str(),
             object,
             &task,
-            true,
+            provider == crate::runs::ProviderV1::Codex,
         );
     let proposed = proposed.and_then(|movement| {
         if sources.is_some() {
@@ -2867,7 +2883,7 @@ pub(crate) async fn approve_remote_native_codex_workspace_movement_for(
         state.clone(),
         &room_id,
         &target,
-        crate::native_agent::CODEX_CAPABILITY_ID,
+        &movement.agent_id,
         &crate::native_agent::WORKSPACE_MOVEMENT_PROTOCOLS,
     )
     .await?;

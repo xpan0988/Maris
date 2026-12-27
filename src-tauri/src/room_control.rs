@@ -3028,7 +3028,7 @@ pub async fn receive_room_control_event_handler(
                     .state
                     .native_agents
                     .lock()
-                    .require_codex_compatibility()
+                    .require_capability(&request.agent_capability)
                     .is_err()
                 {
                     return control_error(

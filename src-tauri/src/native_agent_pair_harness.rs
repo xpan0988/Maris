@@ -2853,3 +2853,59 @@ fn a_restart_ends_a_pending_workspace_review_without_reconciliation() {
         NativeAgentTaskStateV1::Failed
     );
 }
+
+#[test]
+fn movement_binds_the_selected_conversation_adapter_and_rejects_substitution() {
+    for id in [DSH_CAPABILITY, CLAUDE_CODE_CONVERSATION_CAPABILITY] {
+        let mut h = NativeAgentPairHarnessV1::new();
+        let propose = |service: &mut NativeAgentServiceV1, agent: &str| {
+            service.propose_bridge_workspace_movement_for(
+                agent,
+                PAIR_BRIDGE,
+                PAIR_MOVEMENT,
+                PAIR_TASK,
+                &h.source,
+                PAIR_EXECUTOR,
+                movement_object(),
+                "edit the workspace",
+                false,
+            )
+        };
+        assert!(propose(&mut h.requester, DSH_SESSION_CAPABILITY).is_err());
+        let status = propose(&mut h.requester, id).unwrap();
+        assert_eq!(status.agent_id, id);
+        assert!(status.review_summary.contains(crate::runs::family_name(id)));
+        assert!(propose(&mut h.requester, CODEX_CAPABILITY_ID).is_err());
+        h.approve_workspace();
+        let request = h.outbound.as_ref().unwrap().0.clone();
+        assert_eq!(request.agent_capability, id);
+        h.executor
+            .accept_workspace_prepare(request.clone())
+            .unwrap();
+        h.executor
+            .accept_workspace_prepare(request.clone())
+            .unwrap();
+        let mut changed = request.clone();
+        changed.agent_capability = CODEX_CAPABILITY_ID.into();
+        assert!(h.executor.accept_workspace_prepare(changed).is_err());
+        let mut changed = request.clone();
+        changed.resume = true;
+        assert!(validate_workspace_prepare(&changed).is_err());
+        let mut changed = request.clone();
+        changed.sources = true;
+        assert!(h.executor.accept_workspace_prepare(changed).is_err());
+        assert_eq!(h.executor.task_status(PAIR_TASK).unwrap().agent_id, id);
+        let adapter = PeerFolderContractV1::of_product_capability(id)
+            .unwrap()
+            .adapter;
+        assert!(WORKSPACE_MOVEMENT_PROTOCOLS
+            .iter()
+            .all(|p| adapter.supported_protocols().contains(p)));
+        let folder = h.source.canonicalize().unwrap();
+        let input = movement_input(id, &folder, &request.task).unwrap();
+        let prepared = adapter.prepare(&input).unwrap();
+        assert_eq!(prepared.host_workspace, Some(folder));
+        assert!(!prepared.conversation.unwrap().continue_existing);
+        h.assert_codex_untouched();
+    }
+}
