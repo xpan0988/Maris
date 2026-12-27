@@ -479,6 +479,20 @@ One [GitHub CLI release command](https://cli.github.com/manual/gh_release_create
 
 Verify the hosted runner and upload results separately on an authorized tag run. Local checks cannot establish them.
 
+### Maris 2.2.0 release verification
+
+[Release v2.2.0](https://github.com/xpan0988/Maris/releases/tag/v2.2.0) at `3ff24e4` was published as Latest on 28 December 2026 in Sydney (27 December UTC). [GitHub Actions run 52186955010](https://github.com/xpan0988/Maris/actions/runs/52186955010) passed macOS, Windows and publication. Experimental Linux failed during verification and produced no package. All three public downloads matched the sizes and SHA-256 digests reported by GitHub.
+
+| Published installer | Bytes | SHA-256 |
+|---|---:|---|
+| `maris_2.2.0_aarch64.dmg` | 6,848,972 | `06af7224ced5bbcf13f24f1f4a34b5e8dee3cd904454a4b1a688d075fc569530` |
+| `maris_2.2.0_x64-setup.exe` | 5,473,235 | `a3ebea67006bdc46612bee0dff4325ff8c2d712585d34e6592811e6e92fcde3d` |
+| `maris_2.2.0_x64_en-US.msi` | 7,311,360 | `7a08cbdb4f912702d909a5210e0a8a273a2c8450d0cee483457530fdb95da06d` |
+
+The local checked build and the downloaded Apple Silicon DMG each passed image verification, clean startup and a 2.1.0 profile upgrade on macOS. Each upgrade retained the device ID, application key and shortcut. SQLite integrity passed and the clean installation had a distinct identity. The downloaded app replaced 2.1.0 in Applications and passed a separate startup check. All launches used isolated data. Existing personal histories and production pairings were outside these checks.
+
+The published Mac executable has an ad hoc signature only. No Developer ID signing or Apple notarization was performed. Windows EXE and MSI downloads were verified without running them. The Windows installation tests below apply to 2.1.0.
+
 Release history of the pipeline: beta.1 uploaded only its macOS DMG; beta.2 uploaded the DMG and the Windows NSIS installer. The Linux job has failed in its Rust check or test step on every release run since 1.9.1, so no Linux package has been published since then.
 
 Run the validation stack and packaged physical smoke appropriate to the release claim. Report the checks actually run for that release separately from earlier results.

@@ -45,7 +45,7 @@ DSH uses its own ACP profile. Maris cannot review DSH interactive approval reque
 | Windows 11 x64 | `maris_2.2.0_x64-setup.exe` | Installs for the current user. |
 | Windows 11 x64 | `maris_2.2.0_x64_en-US.msi` | Installs for all users. |
 
-From Maris 2.1 the files are named `maris_<version>_*`. Windows installers are unsigned. Treat macOS downloads as unsigned unless the release workflow has signed and notarized that build. See [installation instructions](docs/guides/getting-started.md#install).
+From Maris 2.1 the files are named `maris_<version>_*`. Windows installers are unsigned. The 2.2.0 Mac app has only an ad hoc signature and has not been notarized. See [installation instructions](docs/guides/getting-started.md#install).
 
 - [Getting started](docs/guides/getting-started.md): install, pair two devices, run an agent.
 - [Upgrading from Pastey](docs/guides/upgrading-from-pastey.md): Maris 2.1 is the minimum supported version on both devices. Earlier versions have no supported migration path.
@@ -137,6 +137,7 @@ On main, open **Settings → Devices & trust → Companions → Pair a phone…*
 
 What was verified, and how, is recorded in [development](docs/development.md#automated-local-and-physical-evidence).
 
+- **[Maris 2.2.0 installers](docs/development.md#maris-220-release-verification).** Verified all three published downloads and tested a clean install and upgrade from 2.1.0 on Apple Silicon. Windows installation remains unverified for 2.2.0.
 - **Maris 2.2 desktop UI.** Two instances on one Mac verified DeepSeek ↔ Claude in shared and sent folders, including Stop and continuation in shared folders and Return and Apply for sent folders. Both CLIs used scripted offline responses.
 - **Maris 2.1 on Windows 11.** EXE and MSI upgrades passed on isolated profiles. Two instances on one PC verified reconnect, transfer and Codex session continuity.
 - **Mac ↔ Windows on a LAN.** Two physical devices running Maris 2.1 reconnected after a Mac app restart without pairing again. Share delivered text and a file in both directions with matching hashes.
