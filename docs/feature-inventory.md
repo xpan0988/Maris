@@ -1,6 +1,6 @@
 # Maris feature inventory
 
-Taken from the code at `02a000c` (version 2.0.0) on 9 December 2026, then updated the same day for the continuity redesign (Collaboration retired; Runs and Sources added; Sources from the shell, lineage and Continue with… on another device) and the removal of unreachable code, and on 13 December 2026 for the desktop closure (pairing across the internet, Send this folder with Sources, exact remote sessions, Sources bound to one conversation, the remaining multi-peer work). Updated for the Maris 2.1 feature freeze and DSH acceptance. The visual Feature Map in `feature-map.html` is generated from the same data.
+Taken from the code at `02a000c` (version 2.0.0) on 9 December 2026, then updated the same day for the continuity redesign (Collaboration retired; Runs and Sources added; Sources from the shell, lineage and Continue with… on another device) and the removal of unreachable code, and on 13 December 2026 for the desktop closure (pairing across the internet, Send this folder with Sources, exact remote sessions, Sources bound to one conversation, the remaining multi-peer work). Updated for desktop movement on main after 2.1.0. See the [six-scenario acceptance matrix](development.md#desktop-acceptance-matrix). The visual Feature Map in `feature-map.html` is generated from the same data.
 
 **130 features in 14 areas: 119 implemented, 8 gated, 1 experimental, 2 incomplete.** The product on main is the native-Agent path (GPT, DeepSeek and Claude across two paired devices) plus Share, Inbox and Sources (a conversation reading earlier sessions you attach). Multi-peer Bridge admission remains off. Companion is enabled on main.
 
@@ -8,7 +8,7 @@ Taken from the code at `02a000c` (version 2.0.0) on 9 December 2026, then update
 
 | Status | Meaning |
 |---|---|
-| Implemented | Wired end to end, reachable in the shipped app (or an always-on Host behaviour), on by default. Needing a signed-in Agent CLI or a peer's permission does not count as a gate. |
+| Implemented | Reachable on main or active as an always-on Host behaviour. Physical acceptance and release status are tracked separately. Needing a signed-in Agent CLI or a peer's permission does not count as a gate. |
 | Gated | Built, but off until something turns it on: a setting that defaults off, the Developer tools switch, a compile-time constant, or a platform check. |
 | Experimental | Labelled experimental in the app, or research instrumentation reachable only through commands, with limited live verification. |
 | Incomplete | Partly built: a backend with no UI entry point, a missing platform, or pieces the docs record as pending. |
@@ -308,7 +308,7 @@ Where: A Bridge → Agents.
 | Navigator | Another device's shared workspaces | Implemented | Listed by name with the Sessions and Agents switches that device set; Ask again. | `AgentWorkspace.tsx` |
 | Navigator | Other places | Implemented | A folder by full path on that device (added under Full Access), or a folder from this device sent by reviewed movement. | `AgentWorkspace.tsx` |
 | Navigator | Followed-task banner | Implemented | Leads back to a task that runs or needs action while its conversation is closed. | `AgentWorkspace.tsx` |
-| Conversations | New conversation | Implemented | GPT, DeepSeek or Claude here or in a shared folder; a typed path or a sent folder runs Codex. Claude Code needs CLI 2.1.317 (macOS) or 2.1.319 (Windows). | `NativeAgentPanel.tsx` |
+| Conversations | New conversation | Implemented | GPT, DeepSeek or Claude here, in a shared folder or on a sent copy. A typed remote path still runs Codex. Claude Code needs CLI 2.1.317 (macOS) or 2.1.319 (Windows). | `NativeAgentPanel.tsx` |
 | Conversations | Follow-up turns | Implemented | Later messages in the view continue the session it opened. | `Conversation.tsx` |
 | Conversations | Turn states | Implemented | Sent, Accepted there, Running, Result; no partial text is invented. | `AgentTaskTracker.tsx` |
 | Conversations | Model and effort for the next turn | Implemented | Searchable picker with Use native configuration; last confirmed turn shown apart; only engine-reported models are listed. Codex and DSH refuse unlisted choices before sending. | `AgentTurnOptions.tsx, model_catalog.rs` |
@@ -325,10 +325,10 @@ Where: A Bridge → Agents.
 | Sessions | Continue a Claude Code session | Implemented | macOS claude --bg --resume; Windows contained headless -p --resume. A signed-in Windows run is not yet recorded. | `claude_code.rs` |
 | Sessions | Continue a DeepSeek session | Implemented | DSH resumes the original session under its writer lock. Maris checks the workspace, inspected history marker and pending input before sending. | `capability/dsh/acp.rs` |
 | Sessions | Continue on another device | Implemented | Needs a share with Sessions and Agent requests, plus that device's Accept or Full Access. | `sessions/remote.rs` |
-| Sessions | Continue with… | Implemented | Starts a conversation that may read this session as a Source, with the Agent you pick, in a folder here, one a connected device shares for Agent requests, or this folder sent there (Codex; one Review covers the files and the Sources); can stop this device's own running turn first. For another device's session, only where its share allows Agents to read sessions. | `SessionDetail.tsx, Sources.tsx, sources.rs` |
+| Sessions | Continue with… | Implemented | Starts a conversation that may read this session as a Source, with the Agent you pick, in a folder here, one a connected device shares for Agent requests, or this folder sent there (one Review covers the files and the Sources); can stop this device's own running turn first. For another device's session, only where its share allows Agents to read sessions. | `SessionDetail.tsx, Sources.tsx, sources.rs` |
 | Sessions | Session lineage | Implemented | Continue with… records that the new conversation continues the session: "Continues S1" in its composer, "Continued with … in …" on the original. Kept on the device where it was chosen; a conversation on another device names that device's exact session. | `Sources.tsx, sources.rs` |
 | Sessions | Why it cannot send | Implemented | Held by another client, a task running, not allowed, not connected, or unknown (You can try). | `Conversation.tsx` |
-| Movement and recovery | Workspace movement | Implemented | Review here, encrypted send, Accept there, run, Return, apply if the source is unchanged, else keep the result. At most 1,024 regular files; one movement or Return at a time. Physically accepted Mac ↔ Windows. | `native_agent.rs, regular_file_set_transfer.rs` |
+| Movement and recovery | Workspace movement | Implemented | Review here, encrypted send, Accept there, run, Return, apply if the source is unchanged, else keep the result. At most 1,024 regular files; one movement or Return at a time. Codex physically accepted Mac ↔ Windows. DeepSeek and Claude in Preview on desktop. | `native_agent.rs, regular_file_set_transfer.rs` |
 | Movement and recovery | Recovery actions | Implemented | Reconcile, Stop, Retry result Return, Reveal result, Discard result, Abandon recovery, Task details. | `AgentTaskTracker.tsx` |
 
 #### Bridge details
@@ -479,7 +479,7 @@ These items are outside the desktop feature counts.
 | `tools/collab-probe` | The M0 and later probes behind the retired Agent collaboration design, with their results; drives the CLIs directly, not the app. |
 | `tools/ui-bridge` | Serves the frontend in a browser against real Host runtimes for UI checks. |
 | `tools/desktop-ui-probe` | Probes the desktop UI. |
-| `scripts/test-dsh-offline.py` | [GPT ↔ DeepSeek acceptance and demo](../.github/release-notes/v2.1.0.md) with scripted model responses. |
+| `scripts/test-dsh-offline.py` | [Native desktop acceptance](development.md#desktop-acceptance-matrix) with Codex, DSH and Claude Code and scripted model responses. |
 | `tools/claude-code-adapter-probe, codex-session-probe, codex-stop-probe, native-session-handoff` | Live probes of the native Agent adapters. |
 | `tools/net-probe` | Raw path measurements for the internet carrier. |
 | `src-tauri tests, native_agent_pair_harness.rs, room_control/*_tests.rs` | Deterministic two- and three-Host harnesses. |

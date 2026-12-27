@@ -17,7 +17,7 @@ GPT left a tide clock and its test unfinished. The user corrected the hours in c
 | **Continue with…** any session using another agent, here or on another of your devices. The new conversation records that it continues the earlier one. | 2.1 candidate · Preview across devices |
 | **Sources.** Attach up to 8 earlier sessions to a conversation. Its agent reads them read-only and decides itself what to read and how much. Maris writes no summary. | 2.1 candidate · Preview across devices |
 | **Work in another workspace or on another device.** Start or continue a native agent in a folder another device shares with you, after that device's Accept or under the Full Access its user gave you. | Released for Codex · Preview for remote DeepSeek and Claude |
-| **Hand off a whole folder.** Send a workspace to another device, together with read access to the conversation's Sources; run there; bring the result back. The result is applied only if your copy is unchanged. | Released for Codex (without Sources) · Preview with Sources |
+| **Hand off a whole folder.** Send a workspace to another device, together with read access to the conversation's Sources; run there; bring the result back. The result is applied only if your copy is unchanged. | Released for Codex (without Sources) · Preview for DeepSeek, Claude and all movements with Sources |
 | **Keep every run under control.** Follow progress, answer supported approvals, Stop, Reconcile an uncertain outcome, and get notified when a run needs you. | Released for Codex · 2.1 candidate for DeepSeek, Claude and notifications |
 | **Your phone as a Companion** to your own computers: see runs, answer approvals, keep work moving. | Preview for 2.1 handoffs · [iPhone and TestFlight checks](docs/development.md#companion-verification) |
 
@@ -141,7 +141,7 @@ What was verified, and how, is recorded in [development](docs/development.md#aut
 - **Mac ↔ Windows on a LAN.** Two physical devices running Maris 2.1 reconnected after a Mac app restart without pairing again. Share delivered text and a file in both directions with matching hashes.
 - **Earlier packaged builds** on a Mac and a Windows PC verified a Bridge across separate networks, Codex on another device, identity and the secure session, Full Access including while Windows is locked, connection and agent recovery, workspace movement, Return and Apply.
 - **Live desktop checks** on one Mac verified both directions of GPT ↔ DeepSeek through Continue with…, including on-demand reads and two recorded handoffs ([run evidence](artifacts/experiments/relay-live/README.md)).
-- **Offline CLI checks** on one Mac used real Codex and DSH with scripted model responses. See [acceptance evidence](.github/release-notes/v2.1.0.md).
+- **Offline CLI checks** on one Mac used real Codex, DSH and Claude Code with scripted model responses. See the [desktop acceptance matrix](docs/development.md#desktop-acceptance-matrix).
 - **Live CLI checks** on one Mac exercised handoffs in both directions with Codex and Claude Code ([results](docs/development.md#repeatable-continuity-comparison)).
 - **Covered by deterministic tests, physical acceptance pending:** cross-device Sources and Continue with…, Claude Code on another device, sending a folder with its Sources, and first pairing across the internet. The checklists are in [development](docs/development.md#sources-validation-and-physical-acceptance) and the [release gate](docs/development.md#maris-21-release-gate).
 - **Desktop acceptance pending:** relay-only Bridges, sleep and wake.
@@ -151,7 +151,7 @@ Known limitations:
 - macOS (Apple Silicon) and Windows 11 x64 are the supported platforms. Linux is experimental and outside the supported release targets.
 - A production Bridge connects two devices.
 - Throughput across the internet is low in tests so far: about 0.4 MB/s over a phone hotspot, and about 1 MiB/s through n0's public relays.
-- Sending a folder is Codex only. A second movement or Return that starts while one is still sending is refused, not queued.
+- On desktop, sending a folder for DeepSeek or Claude needs a receiving build that advertises movement for that Agent. Each copy runs one turn. A second movement or Return that starts while one is still sending is refused, not queued.
 - Workspace movement carries at most 1,024 regular files. Symlinks, special files, empty folders, executable modes, names that collide when case is ignored, and names that are not portable between macOS and Windows are refused before review.
 - On Windows, a run notification needs a program you choose; there is no system notification.
 - Maris has no background service. For unattended use on Windows, enable startup at sign-in.

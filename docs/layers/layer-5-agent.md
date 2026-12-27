@@ -207,7 +207,7 @@ The DSH adapter uses the official [ACP implementation](https://github.com/deepse
 
 ### Claude Code conversations
 
-Claude Code Conversation (`agent.coding.claude_code_conversation`, `capability/claude_code/conversation.rs`) runs on the Host whose Claude Code it is. Agents → a device → New conversation offers the Agents that device advertises; Claude Code is offered on another device only in a folder it shares (a typed path or a folder sent from here runs Codex). A conversation keeps its Agent, and its next messages continue it. It runs Claude Code's headless interface, `claude -p` with stream-json in and out, from the user's own installation, with its own sign-in, model, settings, tools and permission rules. Maris passes only the prompt and the session.
+Claude Code Conversation (`agent.coding.claude_code_conversation`, `capability/claude_code/conversation.rs`) runs on the Host whose Claude Code it is. Agents → a device → New conversation offers the Agents that device advertises; Claude Code can run in a folder the device shares or on a sent copy. A typed remote path still runs Codex. A conversation keeps its Agent, and its next messages continue it. It runs Claude Code's headless interface, `claude -p` with stream-json in and out, from the user's own installation, with its own sign-in, model, settings, tools and permission rules. Maris passes only the prompt and the session.
 
 - **Conversation.** As Codex's: one per owner and canonical folder, saved by Core once Claude Code reports the session. A new one gets a session id Maris chooses (`--session-id`); a continuation resumes exactly it (`--resume`), refused (`native_agent_conversation_unavailable`) if Claude Code no longer has it, never replaced. A session another Claude Code process holds is not continued (`native_agent_start_failed`, nothing sent). Claude Code itself keeps no writer lock on a session, so a client that opens it afterwards is not prevented.
 - **Completion.** Only on all of this evidence: Claude Code echoed this prompt's own `uuid` (`--replay-user-messages`); its last `result` is `success`, without `is_error`, for this session, after at least one turn of its own; and the process then exited 0. A `result` is not the end of a run (background work can take more turns), so the output is the last result's reply. An error result is `failed`; anything else uncertain is `native_agent_outcome_unknown`. A definite non-start needs evidence: no session reported and no record of the prompt.
@@ -321,13 +321,20 @@ departure, and is forgotten on restart. The one stored admission is Full
 Access; there is no per-capability ACL or per-folder allowlist. Once started, an invocation keeps the existing lifecycle and
 is not re-admitted on route or session change.
 
+Desktop movement accepts the Codex, DSH and Claude Code conversation capabilities.
+Existing-session capabilities cannot run a moved copy. The proposal names the
+Agent and the receiver reconstructs its input from the landed path and task.
+The immutable task digest stays the one captured before landing. Accept
+rechecks the exact adapter input including the private path. The run keeps
+its native permissions and does not resume a previous shared-folder session.
+
 Received workspace movement goes through the same admission. Requester
 movement approval authorizes moving the workspace and the remote operation;
 it is never execution authority on the executing Host. Workspace preparation is
 bound to the exact authenticated peer `HostSessionBinding`. When the encrypted
 workspace lands and is durably owned by its movement, the task stays `queued`
 with `native_agent_review_required`, still `transferring_to_agent`, holding the
-landed tree and the requester's source; Codex is neither prepared nor
+landed tree and the requester's source. The Agent is neither prepared nor
 started. The same pending executor Review, projection, and Accept/Deny apply,
 unless the device proven in the session that prepared the movement holds Full
 Access when the workspace lands; then it starts at once. Accept

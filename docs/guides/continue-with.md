@@ -24,7 +24,7 @@ Open a GPT, DeepSeek or Claude session and choose **Continue with…**. Select t
 
 - **the agent** to continue with: GPT, DeepSeek or Claude;
 - **the place**: a folder on this device, or a folder another device shares with you for agent requests;
-- on another device, **the folder**: one that device shares, or **Send this folder** (Codex only), which moves your folder there through workspace movement.
+- on another device, **the folder**: one that device shares, or **Sent from this device**, which moves your folder there through workspace movement.
 
 The new conversation starts with the original session attached as a Source. It shows "Continues S1", and the original session shows "Continued with …". If the original session is running a turn that Maris started on this device, you can choose **Stop its running turn first**. Maris cannot stop a turn another program is running, and says so.
 
@@ -50,7 +50,7 @@ You can attach a session from another device only where that device shares its f
 - DSH Sources provide user text, replies and tool names. The `changes` tool and per-turn file attribution are unavailable. Check the working tree and tests separately.
 - After a lost connection, check the original session. Use **Reconcile** on a remote task. If the outcome remains unknown, explicitly **Stop** before continuing. Maris never resends the original prompt automatically.
 
-- Send this folder is Codex only, because workspace movement is.
+- A sent copy runs once with the selected Agent’s native defaults. DeepSeek and Claude movement are desktop previews on main. Claude Code may refuse an untrusted copy with project configuration. DSH cancels requests requiring interactive approval.
 - A device on an older version refuses Continue with… with Sources before anything is sent.
 - In Codex's sandbox with network off, the shell form cannot reach Maris; the MCP tools still work.
 - Maris reads what the session's own record holds. Files changed by shell commands may not appear in `changes`, and the tool says so.

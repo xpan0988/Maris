@@ -65,7 +65,7 @@ The desktop recording is pending physical acceptance. Capture these scenes durin
 
 1. GPT leaves two files unfinished. Show the original constraint and the later correction.
 2. Choose **Continue with… → DeepSeek** in the same folder. Show the S1 reads, both edits, tests and the next turn in the same DSH session.
-3. Hand the DeepSeek session to GPT on the paired computer. Include **Send this folder** only with GPT as the destination. Show Accept and the linked session IDs.
+3. Hand the DeepSeek session to GPT on the paired computer. For **Send this folder**, use a receiver advertising movement for the chosen Agent. Show Accept and the linked session IDs.
 4. Detach the Source and show a refused read. Drop the connection and use Reconcile to check the existing task.
 
 Keep the recording to two desktop Hosts. The iOS Companion has a separate acceptance checklist.

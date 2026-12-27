@@ -1,6 +1,6 @@
 # Working across devices
 
-Continuity often means continuing on another machine: where the files, hardware or credentials are, or where you are. This guide covers the device side. Each section names its status: **Released** (Pastey 2.0.0) or **On main** (arrives with Maris 2.1).
+Continuity often means continuing on another machine: where the files, hardware or credentials are, or where you are. This guide covers the device side. Desktop previews on main still need physical acceptance.
 
 ## Sharing a folder (Released)
 
@@ -27,13 +27,15 @@ For an unattended Windows PC: Maris has no background service and must run in a 
 
 ## Moving a workspace (Released for Codex)
 
+Desktop main also supports DeepSeek and Claude in Preview. Both devices need a compatible build. Choose the Agent before Review. Each movement starts a fresh run with the receiving device’s native defaults. Claude workspace trust and DSH permission checks still apply.
+
 When the folder is not on the device that should run the work, Maris can move it:
 
 1. You review and approve the movement on your device.
-2. The folder is sent encrypted; the receiving device Accepts (or its Full Access admits it); Codex runs on the copy there.
+2. The folder is sent encrypted; the receiving device Accepts (or its Full Access admits it); the selected Agent runs on the copy there.
 3. The result comes back exactly as produced, and is applied to your folder only if your copy is unchanged. Otherwise it is kept for you to review.
 
-Limits: at most 1,024 regular files; symlinks, special files, empty folders, executable modes, names that collide when case is ignored, and names not portable between macOS and Windows are refused before review. A second movement or Return while one is still sending is refused, not queued. Codex only.
+Limits: at most 1,024 regular files; symlinks, special files, empty folders, executable modes, names that collide when case is ignored, and names not portable between macOS and Windows are refused before review. A second movement or Return while one is still sending is refused, not queued.
 
 Sending a folder together with access to a conversation's Sources is On main ([Continue with…](continue-with.md)).
 
