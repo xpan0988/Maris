@@ -464,6 +464,16 @@ impl RuntimePairV1 {
         read_sessions: bool,
         agent_requests: bool,
     ) -> crate::session_read_access::SessionReadGrantViewV1 {
+        self.share_folder(&codex.workspace, read_sessions, agent_requests)
+            .await
+    }
+
+    async fn share_folder(
+        &self,
+        folder: &std::path::Path,
+        read_sessions: bool,
+        agent_requests: bool,
+    ) -> crate::session_read_access::SessionReadGrantViewV1 {
         self.mac_presents_identity().await.unwrap();
         let current = self.windows_sees_mac();
         let mac = current
@@ -484,7 +494,7 @@ impl RuntimePairV1 {
             &crate::session_read_access::ShareWorkspaceV1 {
                 room_id: ROOM.into(),
                 device_fingerprint: Some(mac.fingerprint.clone()),
-                workspace_path: codex.workspace.to_string_lossy().into_owned(),
+                workspace_path: folder.to_string_lossy().into_owned(),
                 duration_hours: 24,
                 read_sessions,
                 share_excerpts: false,

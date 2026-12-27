@@ -22,6 +22,9 @@ class Responses(BaseHTTPRequestHandler):
         if self.headers.get('Content-Encoding') == 'zstd':
             raw = subprocess.check_output(['zstd', '-dc'], input=raw)
         data = json.loads(raw)
+        if self.path.startswith('/v1/messages'):
+            from claude_offline import messages
+            return messages(self, data)
         items = data['input']
         user = max(i for i, item in enumerate(items) if item.get('role') == 'user')
         prompt = json.dumps(items[user])
@@ -65,11 +68,15 @@ class Responses(BaseHTTPRequestHandler):
 def main():
     dsh = Path(sys.argv[1]).absolute()
     codex = shutil.which('codex')
-    assert dsh.is_file() and codex
+    claude = shutil.which('claude')
+    if not dsh.is_file() or not codex or not claude:
+        raise SystemExit('Expected DSH path and installed codex and claude on PATH.')
+    if sys.platform != 'darwin':
+        raise SystemExit('This runner requires macOS sandbox-exec for outbound isolation.')
     cargo = ['cargo', 'build', '--offline', '--manifest-path', str(MANIFEST), '--bin', 'pastey']
     subprocess.run(cargo,check=True)
     cargo[1]='test'
-    out = subprocess.check_output(cargo+['--no-run','--message-format=json'],text=True)
+    out = subprocess.check_output(cargo+['--no-run','--message-format=json-render-diagnostics'],text=True)
     exe = next(a['executable'] for a in map(json.loads,out.splitlines())
                if a.get('executable') and a.get('profile',{}).get('test'))
     with tempfile.TemporaryDirectory(prefix='maris-offline-') as temp, ThreadingHTTPServer(('127.0.0.1',0),Responses) as server:
@@ -77,6 +84,7 @@ def main():
         root = Path(temp).resolve()
         work = root / 'project'
         work.mkdir()
+        server.work = work
         (work/'seed.sh').write_text('for f in a.txt b.txt; do echo "sentinel pending" > "$f"; done\n')
         (work/'finish.sh').write_text('set -e\nfor f in a.txt b.txt; do grep -qx "sentinel pending" "$f"; echo "sentinel violet" > "$f"; done\nsh check.sh\n')
         (work/'check.sh').write_text('set -e\nfor f in a.txt b.txt; do grep -qx "sentinel violet" "$f"; done\necho TEST_OK\n')
@@ -104,11 +112,28 @@ fi
 exec "$OFFLINE_DSH" "$@"
 ''')
         wrapper.chmod(0o700)
-        env = dict(PATH=os.environ['PATH'],HOME=str(root),LANG='en_US.UTF-8',TMPDIR=str(root),
+        config = root/'claude-config'
+        config.mkdir()
+        (config/'settings.json').write_text(json.dumps({'permissions': {'allow': [
+            'Bash(sh seed.sh)', 'Bash(sh finish.sh)', 'Bash(sh check.sh)']}}))
+        launcher = root/'claude'
+        launcher.write_text('#!/bin/sh\nexec /usr/bin/sandbox-exec -p "$OFFLINE_POLICY" "$OFFLINE_CLAUDE" "$@"\n')
+        launcher.chmod(0o700)
+        env = dict(OFFLINE_CLAUDE=claude, CLAUDE_CONFIG_DIR=str(config), ANTHROPIC_API_KEY='offline-test',
+                   ANTHROPIC_BASE_URL=f'http://127.0.0.1:{server.server_port}',
+                   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1',PATH=str(root)+os.pathsep+os.environ['PATH'],HOME=str(root),LANG='en_US.UTF-8',TMPDIR=str(root),
                    CODEX_HOME=str(home),DSH_HOME=str(root/'dsh-home'),MARIS_TEST_CODEX=codex,
                    MARIS_TEST_DSH=str(wrapper),OFFLINE_DSH=str(dsh),MARIS_TEST_FOLDER=str(work),
                    MARIS_OFFLINE_TEST='isolated')
-        result = subprocess.run([exe,'--ignored','--exact',TEST,'--nocapture'],env=env,cwd=root,timeout=180)
+        env["OFFLINE_POLICY"] = '(version 1)(allow default)(deny network-outbound)(allow network-outbound (remote ip "localhost:*") (remote unix-socket))'
+        for cli in (codex, wrapper, launcher):
+            print(subprocess.check_output([cli, '--version'], env=env, cwd=root,
+                                          timeout=20, text=True).strip(), flush=True)
+        listed = subprocess.check_output([exe, '--ignored', '--exact', TEST, '--list'],
+                                         env=env, cwd=root, text=True)
+        if TEST + ': test' not in listed:
+            raise SystemExit('Offline acceptance test missing from test binary.')
+        result = subprocess.run([exe,'--ignored','--exact',TEST,'--nocapture'],env=env,cwd=root,timeout=420)
         if result.returncode and (root/'dsh.log').exists():
             print((root/'dsh.log').read_text()[-2500:])
         sys.exit(result.returncode)

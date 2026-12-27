@@ -1,5 +1,5 @@
 //! Run only through scripts/test-dsh-offline.py. Native runtimes, isolated
-//! homes and scripted model responses. Neither provider receives a prompt.
+//! homes and scripted model responses. No provider receives a prompt.
 use super::*;
 use crate::native_agent::{sessions, NativeAgentTaskStateV1 as State, NativeSessionOptionsV1};
 use crate::runs::{start_local_turn, ProviderV1::*};
@@ -7,7 +7,7 @@ use crate::sources::{conversation_key, SourceInputV1, SourceLocationV1};
 use std::{fs, time::Duration};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires the isolated offline DSH and Codex test runner"]
+#[ignore = "requires the isolated offline DSH, Claude Code and Codex test runner"]
 async fn offline_native_handoff() {
     let env = |name| std::env::var(name).unwrap();
     assert_eq!(env("MARIS_OFFLINE_TEST"), "isolated");
@@ -25,7 +25,10 @@ async fn offline_native_handoff() {
         .unwrap()
         .join("pastey");
     assert!(program.is_file());
-    host.sources.set_tools_program_for_test(program);
+    host.sources.set_tools_program_for_test(program.clone());
+    host.native_agents
+        .lock()
+        .add_installed_claude_code_conversation_for_test(&program);
     host.native_agents.lock().add_dsh_for_test();
     host.native_agents
         .lock()
@@ -92,7 +95,13 @@ async fn offline_native_handoff() {
         }
     };
     let mut originals = vec![];
-    for (sender, receiver) in [(Codex, Dsh), (Dsh, Codex)] {
+    let mut cross = vec![];
+    for (sender, receiver) in [
+        (Dsh, ClaudeCode),
+        (ClaudeCode, Dsh),
+        (Codex, Dsh),
+        (Dsh, Codex),
+    ] {
         let original = completed(run(
             sender,
             "Seed: leave both modules unfinished. Keep sentinel. Use red.",
@@ -117,7 +126,7 @@ async fn offline_native_handoff() {
         let old = read(sender.id(), &original);
         assert_eq!(old.turns.len(), 2);
         assert!(old.turns[1].prompt.contains("violet"));
-        let conv = format!("offline-{}", receiver.id());
+        let conv = format!("local-{}-{}", sender.id(), receiver.id());
         let key = conversation_key(&conv).unwrap();
         let source = SourceInputV1 {
             provider: sender.id().into(),
@@ -201,9 +210,109 @@ async fn offline_native_handoff() {
         );
         host.sources.not_started(&grant);
         assert!(host.sources.list(&key).is_empty());
-        originals.push((sender, original));
+        if sender != ClaudeCode && receiver != ClaudeCode {
+            originals.push((sender, original));
+        } else {
+            cross.push((receiver, original));
+        }
         eprintln!("Verified {sender:?} to {receiver:?}");
     }
+    // Keep the shared folder outside the checkout's project settings.
+    let remote = pair.root.join("shared");
+    fs::create_dir(&remote).unwrap();
+    pair.windows
+        .runtime
+        .native_agents
+        .lock()
+        .use_codex_for_test(Path::new(&env("MARIS_TEST_CODEX")));
+    pair.windows.runtime.native_agents.lock().add_dsh_for_test();
+    pair.windows_pins_mac();
+    pair.share_folder(&remote, true, true).await;
+    let scope = pair.mac_lists_shares().await.unwrap().scopes[0]
+        .scope_ref
+        .clone();
+    let target = pair.windows.host_ref().as_str().to_owned();
+    let peer = &pair.windows.runtime;
+    crate::runs::start_listener(peer);
+    peer.sources.set_tools_program_for_test(program.clone());
+    peer.native_agents
+        .lock()
+        .add_installed_claude_code_conversation_for_test(&program);
+    for (receiver, original) in cross {
+        let capability = if receiver == Dsh {
+            crate::native_agent::DSH_CAPABILITY
+        } else {
+            crate::native_agent::CLAUDE_CODE_CONVERSATION_CAPABILITY
+        };
+        remote_handoff(&pair, &folder, &remote, &scope, &original, capability).await;
+    }
+    // Even an accepted, otherwise valid copy cannot inherit the original
+    // folder's trust. Use inert project configuration and no Sources.
+    let untrusted = pair.root.join("untrusted");
+    fs::create_dir_all(untrusted.join(".claude")).unwrap();
+    fs::write(untrusted.join(".claude/settings.json"), "{}").unwrap();
+    let refused = crate::commands::propose_remote_workspace_movement_for(
+        crate::native_agent::CLAUDE_CODE_CONVERSATION_CAPABILITY,
+        host.clone(),
+        target.clone(),
+        untrusted.to_string_lossy().into_owned(),
+        "This untrusted task must never start.".into(),
+        ROOM.into(),
+        None,
+    )
+    .await
+    .unwrap();
+    crate::commands::approve_remote_native_codex_workspace_movement_for(
+        host.clone(),
+        refused.movement_id,
+        ROOM.into(),
+        pair.windows.route_ref(),
+    )
+    .await
+    .unwrap();
+    pair.windows_review_appears(&refused.task_id).await;
+    pair.windows_accepts(&refused.task_id).unwrap();
+    let denied = pair.mac_task_ends(&refused.task_id).await;
+    assert_eq!(denied.state, State::Failed, "{denied:?}");
+    assert!(
+        denied
+            .result
+            .as_deref()
+            .unwrap_or_default()
+            .contains("trust"),
+        "{denied:?}"
+    );
+    eprintln!("Verified Claude trust refusal after movement Accept");
+    // Stop a follow-up while the Messages endpoint is holding its response.
+    let before_stop = completed(run(ClaudeCode, "Before interruption", true, None)).await;
+    let interrupted = run(ClaudeCode, "Hold for cancellation", false, None);
+    for _ in 0..200 {
+        if folder.join("claude-waiting").exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(folder.join("claude-waiting").exists());
+    host.native_agents.lock().cancel_task(&interrupted).unwrap();
+    released().await;
+    assert_eq!(
+        pair.mac_task_ends(&interrupted).await.state,
+        State::Cancelled
+    );
+    assert_eq!(
+        completed(run(ClaudeCode, "Recover Claude", false, None)).await,
+        before_stop
+    );
+    let recovered = read(ClaudeCode.id(), &before_stop);
+    assert_eq!(recovered.turns.last().unwrap().prompt, "Recover Claude");
+    assert!(
+        recovered
+            .turns
+            .iter()
+            .filter(|turn| turn.prompt.contains("Hold for cancellation"))
+            .count()
+            <= 1
+    );
     let id = completed(run(Dsh, "Inspect this session.", true, None)).await;
     let inspect =
         || sessions::inspect(&claude, &codex, std::slice::from_ref(&folder), "dsh", &id).unwrap();
@@ -391,18 +500,6 @@ async fn offline_native_handoff() {
             eprintln!("Verified Source {from:?} to {to:?}");
         }
     }
-    let remote = install_windows_codex(&pair);
-    pair.windows
-        .runtime
-        .native_agents
-        .lock()
-        .use_codex_for_test(&remote.program);
-    pair.windows.runtime.native_agents.lock().add_dsh_for_test();
-    pair.windows_shares(&remote, true, true).await;
-    let scope = pair.mac_lists_shares().await.unwrap().scopes[0]
-        .scope_ref
-        .clone();
-    let target = pair.windows.host_ref().as_str().to_owned();
     let queued = crate::commands::start_remote_shared_turn(
         Dsh,
         host.clone(),
@@ -514,7 +611,7 @@ async fn offline_native_handoff() {
             .session_id,
         remote_id
     );
-    let log = read_remote_history(&pair, &remote.workspace, &remote_id);
+    let log = read_remote_history(&pair, &remote, &remote_id);
     assert_eq!(log.turns.len(), 2);
 }
 
@@ -525,4 +622,292 @@ fn read_remote_history(
 ) -> sessions::SourceHistoryV1 {
     let (claude, codex) = pair.windows.runtime.native_agents.lock().session_sources();
     sessions::source_history(&claude, &codex, &[workspace.to_owned()], "dsh", id).unwrap()
+}
+
+async fn remote_handoff(
+    pair: &RuntimePairV1,
+    folder: &Path,
+    shared: &Path,
+    scope: &str,
+    original: &str,
+    capability: &str,
+) {
+    use crate::native_agent::{movement_provider, NativeAgentWorkspaceMovementStateV1 as Movement};
+    let host = &pair.mac.runtime;
+    let peer = &pair.windows.runtime;
+    let target = pair.windows.host_ref().as_str().to_owned();
+    let receiver = movement_provider(capability).unwrap();
+    let sender = if receiver == Dsh { ClaudeCode } else { Dsh };
+    for moving in [true, false] {
+        let conv = format!("pair-{}-{moving}", receiver.id());
+        let key = conversation_key(&conv).unwrap();
+        let source = SourceInputV1 {
+            provider: sender.id().into(),
+            session_id: original.into(),
+            title: "Original".into(),
+            location: SourceLocationV1::Local {
+                folder: folder.to_string_lossy().into_owned(),
+            },
+        };
+        host.sources
+            .continue_with(
+                &host.paths,
+                &key,
+                source.clone(),
+                receiver.id(),
+                "other Host",
+            )
+            .unwrap();
+        let path = if moving {
+            pair.root.join(&conv)
+        } else {
+            shared.to_owned()
+        };
+        fs::create_dir_all(&path).unwrap();
+        for script in ["finish.sh", "check.sh"] {
+            fs::copy(folder.join(script), path.join(script)).unwrap();
+        }
+        for file in ["a.txt", "b.txt"] {
+            fs::write(path.join(file), "sentinel pending\n").unwrap();
+        }
+        let prompt = "Take over. Read both constraints and finish the files. Test them.";
+        let (task, movement) = if moving {
+            let proposed = crate::commands::propose_remote_workspace_movement_for(
+                capability,
+                host.clone(),
+                target.clone(),
+                path.to_string_lossy().into_owned(),
+                prompt.into(),
+                ROOM.into(),
+                Some(conv.clone()),
+            )
+            .await
+            .unwrap();
+            assert_eq!(proposed.agent_id, capability);
+            assert_eq!(proposed.state, Movement::AwaitingApproval);
+            crate::commands::approve_remote_native_codex_workspace_movement_for(
+                host.clone(),
+                proposed.movement_id.clone(),
+                ROOM.into(),
+                pair.windows.route_ref(),
+            )
+            .await
+            .unwrap();
+            (proposed.task_id, Some(proposed.movement_id))
+        } else {
+            let queued = crate::commands::start_remote_shared_turn(
+                receiver,
+                host.clone(),
+                ROOM.into(),
+                pair.windows.route_ref(),
+                target.clone(),
+                scope.into(),
+                prompt.into(),
+                false,
+                None,
+                Some(conv.clone()),
+            )
+            .await
+            .unwrap();
+            (queued.task_id, None)
+        };
+        pair.windows_review_appears(&task).await;
+        assert_eq!(
+            peer.native_agents
+                .lock()
+                .task_status(&task)
+                .unwrap()
+                .agent_id,
+            capability
+        );
+        assert_eq!(
+            fs::read_to_string(path.join("a.txt")).unwrap(),
+            "sentinel pending\n"
+        );
+        let relay = |id: &str| {
+            let host_ref = pair.mac.host_ref();
+            let id = id.to_owned();
+            async move {
+                let args = crate::sources::ToolArgsV1 {
+                    source: Some("S1".into()),
+                    turn: Some(2),
+                    part: Some("prompt".into()),
+                    ..Default::default()
+                };
+                crate::commands::relay_source_read(
+                    peer,
+                    ROOM,
+                    host_ref.as_str(),
+                    &id,
+                    "read",
+                    &args,
+                )
+                .await
+            }
+        };
+        assert!(relay("native-agent:unrelated").await.is_err());
+        assert!(relay(&task).await.unwrap().contains("violet"));
+        host.sources.detach(&key, Some("S1")).unwrap();
+        assert!(relay(&task)
+            .await
+            .unwrap()
+            .contains("No sessions are attached"));
+        host.sources.attach(&host.paths, &key, source).unwrap();
+        pair.windows_accepts(&task).unwrap();
+        assert!(pair.windows_accepts(&task).is_err());
+        let done = pair.mac_task_ends(&task).await;
+        assert_eq!(done.state, State::Completed, "{done:?}");
+        assert_eq!(done.agent_id, capability);
+        if let Some(id) = movement {
+            for _ in 0..400 {
+                if host
+                    .native_agents
+                    .lock()
+                    .movement_status(&id)
+                    .unwrap()
+                    .state
+                    == Movement::Completed
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            let status = host.native_agents.lock().movement_status(&id).unwrap();
+            assert_eq!(status.state, Movement::Completed, "{status:?}");
+            assert!(host.native_agents.lock().task_handoff(&task).unwrap().1);
+        } else {
+            let session = |id: &str| {
+                peer.native_agents
+                    .lock()
+                    .peer_task_native_session(id, ROOM, pair.mac.host_ref().as_str())
+                    .unwrap()
+                    .session_id
+            };
+            let first = session(&task);
+            crate::commands::reconcile_remote_native_agent_task_for(
+                host.clone(),
+                ROOM.into(),
+                target.clone(),
+                task.clone(),
+                None,
+            )
+            .await
+            .unwrap();
+            let follow = crate::commands::start_remote_shared_turn(
+                receiver,
+                host.clone(),
+                ROOM.into(),
+                pair.windows.route_ref(),
+                target.clone(),
+                scope.into(),
+                "Next round: check the tests again.".into(),
+                true,
+                None,
+                Some(conv.clone()),
+            )
+            .await
+            .unwrap();
+            pair.windows_review_appears(&follow.task_id).await;
+            pair.windows_accepts(&follow.task_id).unwrap();
+            let end = pair.mac_task_ends(&follow.task_id).await;
+            assert_eq!(end.state, State::Completed, "{end:?}");
+            assert_eq!(first, session(&follow.task_id));
+            let (claude, codex) = peer.native_agents.lock().session_sources();
+            let history = sessions::source_history(
+                &claude,
+                &codex,
+                &[shared.to_owned()],
+                receiver.id(),
+                &first,
+            )
+            .unwrap();
+            assert_eq!(history.turns.len(), 2);
+            assert!(
+                history.turns.iter().all(|t| t.reply.contains("PASS")),
+                "{:?}",
+                history.turns
+            );
+            // A third turn runs under an actual grant in this disposable
+            // pair. Revoke it while the model is waiting, then resume with
+            // a new Accept, never by replaying the suspended prompt.
+            pair.windows_gives_full_access();
+            let (hold, marker) = if receiver == ClaudeCode {
+                ("Hold for cancellation", folder.join("claude-waiting"))
+            } else {
+                ("Stop fixture", shared.join("waiting"))
+            };
+            let resume = |prompt: &str| {
+                crate::commands::start_remote_shared_turn(
+                    receiver,
+                    host.clone(),
+                    ROOM.into(),
+                    pair.windows.route_ref(),
+                    target.clone(),
+                    scope.into(),
+                    prompt.into(),
+                    true,
+                    None,
+                    Some(conv.clone()),
+                )
+            };
+            let held = resume(hold).await.unwrap();
+            for _ in 0..200 {
+                if marker.exists() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            assert!(
+                marker.exists(),
+                "{:?}",
+                peer.native_agents.lock().task_status(&held.task_id)
+            );
+            fs::remove_file(marker).unwrap();
+            crate::full_access::revoke_full_access(&peer.paths, ROOM).unwrap();
+            crate::commands::end_full_access_operations(peer, ROOM);
+            let cancelled = pair.mac_task_ends(&held.task_id).await;
+            assert_eq!(cancelled.state, State::Cancelled, "{cancelled:?}");
+            for _ in 0..300 {
+                if !peer.native_agents.lock().workspace_in_use(shared) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            let restart = resume("Next round: check the tests after Stop.")
+                .await
+                .unwrap();
+            pair.windows_review_appears(&restart.task_id).await;
+            pair.windows_accepts(&restart.task_id).unwrap();
+            let resumed = pair.mac_task_ends(&restart.task_id).await;
+            assert_eq!(resumed.state, State::Completed, "{resumed:?}");
+            assert_eq!(session(&restart.task_id), first);
+            let recovered = sessions::source_history(
+                &claude,
+                &codex,
+                &[shared.to_owned()],
+                receiver.id(),
+                &first,
+            )
+            .unwrap();
+            assert!(recovered.turns.last().unwrap().reply.contains("PASS"));
+            assert!(
+                recovered
+                    .turns
+                    .iter()
+                    .filter(|t| t.prompt.contains(hold))
+                    .count()
+                    <= 1
+            );
+        }
+        for file in ["a.txt", "b.txt"] {
+            assert_eq!(
+                fs::read_to_string(path.join(file)).unwrap(),
+                "sentinel violet\n",
+                "{done:?}"
+            );
+        }
+        host.sources.detach(&key, None).unwrap();
+        assert!(host.sources.list(&key).is_empty());
+        eprintln!("Verified two Hosts {sender:?} to {receiver:?}, movement={moving}");
+    }
 }

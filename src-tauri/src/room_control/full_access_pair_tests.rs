@@ -16,7 +16,7 @@ use super::runtime_pair_tests::{install_windows_codex, RuntimePairV1, ROOM};
 impl RuntimePairV1 {
     /// Windows's Bridge is paired with the Mac's device key, as a code
     /// pairing records it.
-    fn windows_pins_mac(&self) {
+    pub(super) fn windows_pins_mac(&self) {
         let master_key = crate::config::master_key(&self.mac.runtime.config.read()).unwrap();
         let mac =
             crate::device_identity::load_or_create(&self.mac.runtime.paths, &master_key).unwrap();
@@ -30,7 +30,7 @@ impl RuntimePairV1 {
     }
 
     /// Windows's user gives the Mac Full Access, after confirming.
-    fn windows_gives_full_access(&self) {
+    pub(super) fn windows_gives_full_access(&self) {
         crate::full_access::grant_full_access(
             &self.windows.runtime.paths,
             &self.windows.host_ref(),
