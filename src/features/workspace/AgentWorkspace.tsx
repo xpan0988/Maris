@@ -115,7 +115,7 @@ export function AgentWorkspace({ room, agent, peers, members, onOpenDevice, onOp
   const remoteCapabilities = useRemoteNativeCapabilities(room.id, remote ? targetHostRef : null, remote?.peerSessionId ?? null);
   // A new conversation runs with the Agent chosen for it: on this device,
   // or in a folder another device shares, among those that device offers;
-  // a typed path or a folder sent from here runs Codex. A conversation keeps
+  // only a typed path requires Codex. A conversation keeps
   // its own Agent.
   const [localAgent, setLocalAgent] = useState<ConversationAgentId>(() => {
     const stored = readStored<unknown>(LOCAL_AGENT_KEY, CODEX_AGENT_ID);
@@ -170,7 +170,7 @@ export function AgentWorkspace({ room, agent, peers, members, onOpenDevice, onOp
 
   // A new conversation (`conversationId`) with `agentId` at `destination`
   // (a folder here, one a paired device shares for running Agents, or a
-  // folder of this device sent there for one Codex run), whose Agent may
+  // folder of this device sent there for one run), whose Agent may
   // read the session just attached to it.
   function continueTo(destination: ContinueDestination, agentId: ConversationAgentId, conversationId: string) {
     const place: PlaceChoice = destination.kind === "local" ? { kind: "local", path: destination.folder }
@@ -236,7 +236,7 @@ export function AgentWorkspace({ room, agent, peers, members, onOpenDevice, onOp
   const taskShown = (shownView?.kind === "current" && ownsCurrent) || (openKey !== null && openKey === liveKey);
   const taskNeedsAttention = !!agent.movement || nativeAgentRecoveryRequiresAction(agent.status, agent.movement)
     || taskActive;
-  const agentChoosable = !targetHostRef || choice?.kind === "shared";
+  const agentChoosable = !targetHostRef || choice?.kind === "shared" || choice?.kind === "send";
   const viewAgent: ConversationAgentId = shownView?.kind === "current" && agent.origin?.kind === "new" ? conversationAgent(agent.origin)
     : agentChoosable ? localAgent : CODEX_AGENT_ID;
   const availability: NativeAgentTargetAvailability = targetHostRef

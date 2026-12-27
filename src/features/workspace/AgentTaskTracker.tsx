@@ -47,7 +47,7 @@ export function TaskTurn({ roomId, agent, peers, members, fullAccess = null }: {
   const consequenceAbandonmentRequired = nativeAgentConsequenceAbandonmentRequired(agent.movement);
   const resultReturnRetryRequired = agent.movement?.code === "result_return_retry_required"
     || (agent.movement?.state === "interrupted" && ["result_apply_interrupted", "conflict_result_retention_required", "conflict_result_retention_failed"].includes(agent.movement.code ?? ""));
-  const agentName = nativeAgentDisplayName(status?.agentId ?? "agent.coding.codex");
+  const agentName = nativeAgentDisplayName(status?.agentId ?? agent.movement?.agentId ?? "agent.coding.codex");
   const context = { hostName, remote: !!agent.taskHostRef, continuing: agent.origin?.kind === "session" || status?.agentId === "agent.coding.codex_thread", agentName };
   const outcome = status ? taskOutcome(status, context) : null;
   const active = !!status && ["queued", "running"].includes(status.state);
@@ -87,15 +87,15 @@ export function TaskTurn({ roomId, agent, peers, members, fullAccess = null }: {
         <p className="small muted">{agent.movement.reviewSummary}</p>
         {agent.movement.state === "awaiting_approval" ? <ol className="small">
           <li>Send “{agent.movement.sourceWorkspaceName}” to {movementHostName}.</li>
-          <li>Ask that device to run Codex. It runs only if that device accepts.</li>
+          <li>Ask that device to run {nativeAgentDisplayName(agent.movement.agentId)} after Accept or under Full Access.</li>
           <li>Return and apply the result here if the source is unchanged.</li>
         </ol> : null}
         {agent.movement.state === "awaiting_approval" && !movementPeer ? <Notice tone="warn">{movementHostName} is not connected. You can approve once it reconnects.</Notice> : null}
         {remoteReconciliationRequired ? <Notice tone="warn">The remote task outcome is indeterminate. Maris will not reuse this workspace until the task is reconciled or explicitly stopped.</Notice> : null}
-        {consequenceAbandonmentRequired ? <Notice tone="bad">{agent.movement.code === "native_agent_result_snapshot_recovery_failed" ? "Codex completed, but Maris could not safely capture its result for return. Abandon this movement to release the original workspace; Codex will not run again." : "Maris could not retain the returned result. Retry its exact Return or abandon this movement; the Agent’s recorded task outcome will remain unchanged."}</Notice> : null}
-        {resultReturnRetryRequired ? <Notice tone="info">The exact Agent result is durable. Maris can retry its Return without running Codex again.</Notice> : null}
+        {consequenceAbandonmentRequired ? <Notice tone="bad">{agent.movement.code === "native_agent_result_snapshot_recovery_failed" ? "The Agent completed, but Maris could not safely capture its result for return. Abandon this movement to release the original workspace; the Agent will not run again." : "Maris could not retain the returned result. Retry its exact Return or abandon this movement; the Agent’s recorded task outcome will remain unchanged."}</Notice> : null}
+        {resultReturnRetryRequired ? <Notice tone="info">The exact Agent result is durable. Maris can retry its Return without running the Agent again.</Notice> : null}
         {agent.movement.state === "conflict_recovery_required" ? <>
-          <Notice tone="warn">Your original workspace changed while Codex was working. Maris preserved the result and did not overwrite your changes.</Notice>
+          <Notice tone="warn">Your original workspace changed while the Agent was working. Maris preserved the result and did not overwrite your changes.</Notice>
           <div className="row"><button type="button" className="btn btn-sm" disabled={agent.busy} onClick={() => void agent.revealConflictResult()}>Reveal result</button><button type="button" className="btn btn-danger btn-sm" disabled={agent.busy} onClick={() => void agent.discardConflictResult()}>Discard result</button></div>
         </> : null}
       </div> : null}
@@ -147,7 +147,7 @@ export function TaskBanner({ agent, members, onOpen }: { agent: NativeAgentContr
   const status = agent.status;
   if (!status && !agent.movement) return null;
   const hostName = hostNameOf(agent.taskHostRef, members);
-  const agentName = nativeAgentDisplayName(status?.agentId ?? "agent.coding.codex");
+  const agentName = nativeAgentDisplayName(status?.agentId ?? agent.movement?.agentId ?? "agent.coding.codex");
   const outcome: TaskOutcome | null = status ? taskOutcome(status, { hostName, remote: !!agent.taskHostRef, continuing: agent.origin?.kind === "session", agentName }) : null;
   const active = !!status && ["queued", "running"].includes(status.state);
   const what = agent.origin?.kind === "session"

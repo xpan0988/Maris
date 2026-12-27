@@ -112,7 +112,7 @@ function AttachSessionDialog({ folders, attached, onClose, onAttach }: {
 }
 
 /** Where a continuation runs: a folder on this device, a folder a paired
- * device shares with this one for running Agents there, or (Codex) a
+ * device shares with this one for running Agents there, or a
  * folder of this device sent to a paired device for the run, after its
  * Review: one Handoff that moves the folder and the permission to read
  * the session. */
@@ -178,8 +178,7 @@ export function ContinueWithDialog({ source, original, folders, defaultFolder, r
     if (typeof chosen === "string") setFolder(chosen);
   };
   const share = shares?.find((candidate) => candidate.scopeRef === scopeRef) ?? null;
-  // Only Codex runs in a folder sent from here.
-  const sending = !!device && carry === "send" && agentId === CODEX_AGENT_ID;
+  const sending = !!device && carry === "send";
   const destination: ContinueDestination | null = device
     ? sending ? folder ? { kind: "send", hostRef: device.hostRef, deviceName: device.name, folder } : null
       : share ? { kind: "shared", hostRef: device.hostRef, deviceName: device.name, scopeRef: share.scopeRef, label: share.label } : null
@@ -209,8 +208,8 @@ export function ContinueWithDialog({ source, original, folders, defaultFolder, r
     <div className="stack-lg">
       <Segmented label="Agent" value={agentId} options={AGENT_CHOICES} disabled={pending} onChange={setAgentId} />
       {devices.length ? <Segmented label="Where" value={where} options={places} disabled={pending} onChange={setWhere} /> : null}
-      {device && agentId === CODEX_AGENT_ID ? <Segmented label="Folder" value={carry} options={[{ value: "shared" as const, label: `Shared by ${device.name}` }, { value: "send" as const, label: "Sent from this device" }]} disabled={pending} onChange={setCarry} /> : null}
-      {sending ? <p className="small muted">Maris shows you exactly what it sends to {device?.name} and sends nothing until you approve. Codex works on the copy there, reads this session through this device, and the result comes back to be applied here.</p> : null}
+      {device ? <Segmented label="Folder" value={carry} options={[{ value: "shared" as const, label: `Shared by ${device.name}` }, { value: "send" as const, label: "Sent from this device" }]} disabled={pending} onChange={setCarry} /> : null}
+      {sending ? <p className="small muted">Maris shows you exactly what it sends to {device?.name} and sends nothing until you approve. The selected Agent works on the copy there, reads this session through this device, and the result comes back to be applied here.</p> : null}
       {device && !sending ? shares === null ? <p className="small subtle">Asking {device.name} which folders it lets this device run Agents in…</p>
         : shares.length ? <select className="select" aria-label={`Folder on ${device.name}`} value={scopeRef} disabled={pending} onChange={(event) => setScopeRef(event.target.value)}>
           {shares.map((candidate) => <option key={candidate.scopeRef} value={candidate.scopeRef}>{candidate.label}{candidate.fullAccess ? " · Full Access" : candidate.agentRequests ? " · waits for Accept there" : ""}</option>)}

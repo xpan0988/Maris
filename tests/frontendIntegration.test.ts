@@ -62,7 +62,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server.browser";
 import { AddCompanionDialog, faceIdSummary } from "../src/features/workspace/CompanionsSettings";
 import { AgentMarkdown, safeUrl } from "../src/features/workspace/AgentMarkdown";
-import { PastTurnView } from "../src/features/workspace/AgentTaskTracker";
+import { PastTurnView, TaskTurn } from "../src/features/workspace/AgentTaskTracker";
 import { createSendGuard } from "../src/features/workspace/Conversation";
 import { COMPOSITION_GRACE_MS, composerKeyAction, composerShortcutHint, enterBelongsToComposition, type ComposerKeyEvent, type CompositionState } from "../src/lib/composerKeys";
 
@@ -364,6 +364,31 @@ test("all workspace Tauri listeners use late-resolution-safe ownership", () => {
   }
 });
 
+test("movement Review identifies the selected Agent before a task status arrives", () => {
+  for (const [agentId, name] of [[DSH_AGENT_ID, "DeepSeek"], [CLAUDE_CODE_AGENT_ID, "Claude"]] as const) {
+    const props = {
+      roomId: "room",
+      agent: {
+        status: null, taskHostRef: "peer", busy: false,
+        movement: {
+          agentId, movementId: "move", taskId: "task", targetHostRef: "peer",
+          sourceWorkspaceName: "modules", state: "awaiting_approval", reviewSummary: "Review",
+        },
+      },
+      peers: [{ hostRef: "peer", peerSessionId: "current" }],
+      members: [{ hostRef: "peer", displayName: "Desktop" }],
+    } as Parameters<typeof TaskTurn>[0];
+    const review = renderToStaticMarkup(createElement(TaskTurn, props));
+    assert.ok(review.includes(name + " turn"));
+    assert.ok(review.includes("run " + name + " after Accept"));
+    assert.match(review, /Approve and send/);
+    assert.doesNotMatch(review, /Codex|GPT/);
+    const disconnected = renderToStaticMarkup(createElement(TaskTurn, { ...props, peers: [] }));
+    assert.match(disconnected, /Desktop is not connected/);
+    assert.doesNotMatch(disconnected, /Approve and send/);
+  }
+});
+
 test("reconciliation-required Native Agent movement remains exclusive while ordinary interruption releases", () => {
   const interrupted = {
     schemaVersion: "pastey-native-agent-workspace-movement-v1" as const,
@@ -418,7 +443,7 @@ test("Native Agent recovery uses the existing card with durable refresh and expl
   assert.match(lifecycle, /nativeAgentTaskNeedsObservation\(observedStatus\)/);
   assert.match(lifecycle, /native_agent_outcome_unknown/);
   assert.match(lifecycle, /reconcileRemoteNativeAgentTask\(\s*roomId,\s*movement\.targetHostRef,\s*movement\.taskId,\s*movement\.movementId/);
-  assert.match(tracker, /Codex completed, but Maris could not safely capture its result for return/);
+  assert.match(tracker, /The Agent completed, but Maris could not safely capture its result for return/);
   assert.match(bindings, /invoke\("get_native_agent_recovery_projection", \{ roomId \}\)/);
   const recoveryType = bindings.slice(
     bindings.indexOf("export interface NativeAgentRecoveryProjection"),
@@ -607,13 +632,12 @@ test("A selected remote Host shows its own advertised Codex availability", () =>
   const bindings = readFileSync("src/lib/tauri.ts", "utf8");
   // A chosen remote target never falls back to this device's local Codex
   // state, even while it is disconnected (it is chosen by HostRef).
-  // On this device, the Agent the view runs with decides (Codex or Claude
-  // Code); another device runs Codex only.
   assert.match(card, /const availability: NativeAgentTargetAvailability = targetHostRef\s*\? nativeAgentTargetAvailability\(viewAgent, remoteCapabilities\.observation\)\s*: localAvailability\(agent\.capabilities\.find\(\(capability\) => capability\.agentId === viewAgent\)\);/);
-  // Another device's Agents are what it advertises; Claude Code is offered
-  // there only in a folder it shares, and a typed path or a sent folder
-  // runs Codex.
-  assert.match(card, /const agentChoosable = !targetHostRef \|\| choice\?\.kind === "shared";/);
+  // A typed path still requires Codex. A sent folder keeps the selected Agent.
+  assert.match(card, /const agentChoosable = !targetHostRef \|\| choice\?\.kind === "shared" \|\| choice\?\.kind === "send";/);
+  assert.match(composer, /proposeRemoteMovement\(roomId, targetHostRef, place, agentId\)/);
+  assert.match(lifecycle, /proposeRemoteNativeWorkspaceMovement\(agentId, hostRef/);
+  assert.match(bindings, /movement", \{ agentId, targetHostRef, sourceWorkspace/);
   assert.match(card, /agentChoosable \? localAgent : CODEX_AGENT_ID/);
   assert.match(card, /onChooseAgent=\{!agentChoosable \|\| shownView\?\.kind === "current" \? undefined : chooseLocalAgent\}/);
   assert.match(composer, /canSend=\{readiness\.ready && !taskActive && !!place && !modelInvalid && !missingSession\}/);

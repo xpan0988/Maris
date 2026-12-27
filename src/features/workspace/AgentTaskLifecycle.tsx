@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  approveRemoteNativeCodexWorkspaceMovement,
+  approveRemoteNativeWorkspaceMovement,
   cancelNativeV2PlanAttempt,
   cancelNativeAgentTask,
   discardNativeAgentConflictResult,
@@ -13,7 +13,7 @@ import {
   getNativeV2PlanStatus,
   listNativeAgentCapabilities,
   listRemoteNativeAgentCapabilities,
-  proposeRemoteNativeCodexWorkspaceMovement,
+  proposeRemoteNativeWorkspaceMovement,
   revealNativeAgentConflictResult,
   reconcileRemoteNativeAgentTask,
   retryNativeAgentWorkspaceResultReturn,
@@ -176,9 +176,8 @@ export const CODEX_AGENT_ID = "agent.coding.codex";
 export const DSH_AGENT_ID = "agent.coding.dsh";
 export const CLAUDE_CODE_AGENT_ID = "agent.coding.claude_code_conversation";
 /** The Agents a new conversation can run with. On another device each is
- * offered only when that device advertises it, and DeepSeek and Claude only in a
- * folder it shares (named by reference): a typed path and a folder sent from
- * this device run Codex. */
+ * offered only when that device advertises it, including for a sent folder.
+ * A typed path still requires Codex. */
 export const LOCAL_CONVERSATION_AGENTS = [CODEX_AGENT_ID, DSH_AGENT_ID, CLAUDE_CODE_AGENT_ID] as const;
 export type ConversationAgentId = typeof LOCAL_CONVERSATION_AGENTS[number];
 
@@ -830,18 +829,18 @@ export function useNativeAgentTask(roomId: string) {
   /** Sending a folder from this device is always its own new conversation:
    * one Handoff that moves the folder and, when sessions are attached to
    * the draft, lets the run there read them through this device. */
-  const proposeRemoteMovement = useCallback(async (roomId: string, hostRef: string, place: ConversationPlace) => {
+  const proposeRemoteMovement = useCallback(async (roomId: string, hostRef: string, place: ConversationPlace, agentId: ConversationAgentId) => {
     const sent = taskText.trim();
     if (!roomId || !hostRef || !workspace.trim() || !sent || busy) return;
     setBusy(true); setMessage(null);
     try {
       const conversationId = draftConversationId;
-      const proposed = await proposeRemoteNativeCodexWorkspaceMovement(hostRef, workspace.trim(), sent, roomId, conversationId);
+      const proposed = await proposeRemoteNativeWorkspaceMovement(agentId, hostRef, workspace.trim(), sent, roomId, conversationId);
       setMovement(proposed);
       setStatus(null);
       setTaskHostRef(hostRef);
       rememberStartedNativeTask(roomId, { taskId: proposed.taskId, hostRef, movementId: proposed.movementId });
-      beginTurn(proposed.taskId, hostRef, place, false, sent, proposed.movementId, CODEX_AGENT_ID, conversationId);
+      beginTurn(proposed.taskId, hostRef, place, false, sent, proposed.movementId, agentId, conversationId);
     }
     catch (error) { setMessage(error instanceof Error ? error.message : "Maris could not prepare the workspace review."); }
     finally { setBusy(false); }
@@ -850,7 +849,7 @@ export function useNativeAgentTask(roomId: string) {
   const approveRemoteMovement = useCallback(async (roomId: string, peerSessionId: string) => {
     if (!movement || movement.state !== "awaiting_approval" || busy) return;
     setBusy(true); setMessage(null);
-    try { setMovement(await approveRemoteNativeCodexWorkspaceMovement(movement.movementId, roomId, peerSessionId)); }
+    try { setMovement(await approveRemoteNativeWorkspaceMovement(movement.movementId, roomId, peerSessionId)); }
     catch (error) {
       try { setMovement(await getNativeAgentWorkspaceMovementStatus(movement.movementId)); } catch { /* retain the original actionable error */ }
       setMessage(error instanceof Error ? error.message : "Maris could not start the approved workspace movement.");

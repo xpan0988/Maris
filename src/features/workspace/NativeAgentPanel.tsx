@@ -56,7 +56,7 @@ export function folderLabel(path: string): string {
   return parts[parts.length - 1] ?? path.trim();
 }
 
-/** A new conversation with an Agent (Codex, or on this device Claude Code)
+/** A new conversation with the selected Agent
  * in one place on the chosen device, and its turns. The first message always
  * begins a new conversation: it never continues another one in the same
  * folder (that is Continue a session, which names the session). Later
@@ -68,7 +68,7 @@ export function NewConversation({ roomId, agent, agentId, onChooseAgent, peers, 
   agent: NativeAgentController;
   /** The Agent this view runs: the conversation's own once it began. */
   agentId: ConversationAgentId;
-  /** Offered for a new conversation on this device only. */
+  /** Offered for new conversations except a remote path. */
   onChooseAgent?: (agentId: ConversationAgentId) => void;
   /** Routeable now. */
   peers: readonly BridgePeerSession[];
@@ -172,7 +172,7 @@ export function NewConversation({ roomId, agent, agentId, onChooseAgent, peers, 
     // A choice is for one turn: cleared once that turn started.
     const sent = (started: boolean) => { if (started) turnOptions.clear(); };
     if (!remote || !targetHostRef) return agent.start(place, followUp, agentId, options).then(sent);
-    if (readiness.action === "review_movement") return agent.proposeRemoteMovement(roomId, targetHostRef, place);
+    if (readiness.action === "review_movement") return agent.proposeRemoteMovement(roomId, targetHostRef, place, agentId);
     return agent.startRemote(roomId, remote.peerSessionId, targetHostRef, place, followUp, agentId, options).then(sent);
   }
 
@@ -180,7 +180,7 @@ export function NewConversation({ roomId, agent, agentId, onChooseAgent, peers, 
   // The conversation sessions are attached to: the one this message
   // continues, or the draft it begins (a folder here, a folder the chosen
   // device shares, a full path there for Codex, or a folder sent from here
-  // for one Codex run there). Keyed by that conversation alone.
+  // for one run there). Keyed by that conversation alone.
   const sourcesConversation = !place || (agentId !== CODEX_AGENT_ID && place.kind === "path") ? null
     : followUp && agent.origin?.kind === "new" ? agent.origin.conversationId : agent.draftConversationId;
   const hostLabel = targetHostRef ? targetName : "This device";
@@ -217,7 +217,7 @@ export function NewConversation({ roomId, agent, agentId, onChooseAgent, peers, 
         <h3>Start a new conversation</h3>
         {onChooseAgent ? <Segmented label="Agent" value={agentId} options={AGENT_CHOICES} disabled={locked} onChange={onChooseAgent} /> : null}
         <p>{kind === "send"
-          ? `Maris shows you exactly what it sends to ${targetName}, and sends nothing until you approve. Codex works on the copy there, and the result comes back to be applied here.`
+          ? `Maris shows you exactly what it sends to ${targetName}, and sends nothing until you approve. ${agentName} works on the copy there, and the result comes back to be applied here.`
           : `${agentName} starts fresh in ${label}${targetHostRef ? ` on ${targetName}` : ""}. It does not see your other conversations there; to pick one of those up, open it from the list, or attach a session below so this conversation can read it.`}
           {targetHostRef && kind !== "send" ? ` ${remoteStartLine(targetName, fullAccess)} No files move.` : ""}
           {agentId === CLAUDE_CODE_AGENT_ID ? " It uses its own sign-in, model and settings, and starts only in folders whose Claude Code project settings it already trusts." : ""}</p>
@@ -325,8 +325,9 @@ export function availabilityCopy(availability: NativeAgentTargetAvailability, re
     switch (availability.state) {
       case "checking": return `Checking Claude Code on ${where}…`;
       case "unknown": return `Maris could not check Claude Code on ${where}: ${availability.message}`;
-      case "available": return remoteName
-        ? `Claude Code is available on ${where}. It runs in a folder ${where} shares, with its own sign-in, model and settings there, after ${where} accepts; no files move.`
+      case "available": return remoteName && sendFromHere
+        ? `Claude Code runs on a separate copy on ${where}. Its workspace trust and permissions still apply.`
+        : remoteName ? `Claude Code is available on ${where}. It runs in a folder ${where} shares, with its own sign-in, model and settings there, after ${where} accepts; no files move.`
         : "Claude Code is ready. It runs in your folder with its own sign-in, model and settings.";
       default: {
         const copy = claudeCodeUnavailableCopy(availability.reason ?? (availability.state === "incompatible" ? "native_agent_incompatible" : null), where);

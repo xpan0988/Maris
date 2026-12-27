@@ -298,16 +298,16 @@ export function startRemoteNativeCodexTask(
   return invoke("start_remote_native_codex_task", { roomId, peerSessionId, targetHostRef, workspace, task, resume, workspaceLabel, options, conversationId });
 }
 
-/** One Handoff: sends the folder for one Codex run on that device and, when
+/** One Handoff: sends the folder for one run with the selected Agent on that device and, when
  * the conversation `conversationId` has sessions attached, lets that run
  * read them through this device. */
-export function proposeRemoteNativeCodexWorkspaceMovement(
-  targetHostRef: string, sourceWorkspace: string, task: string, roomId: string, conversationId: string | null = null,
+export function proposeRemoteNativeWorkspaceMovement(
+  agentId: string, targetHostRef: string, sourceWorkspace: string, task: string, roomId: string, conversationId: string | null = null,
 ): Promise<NativeAgentWorkspaceMovement> {
-  return invoke("propose_remote_native_codex_workspace_movement", { targetHostRef, sourceWorkspace, task, roomId, conversationId });
+  return invoke("propose_remote_native_codex_workspace_movement", { agentId, targetHostRef, sourceWorkspace, task, roomId, conversationId });
 }
 
-export function approveRemoteNativeCodexWorkspaceMovement(
+export function approveRemoteNativeWorkspaceMovement(
   movementId: string, roomId: string, peerSessionId: string,
 ): Promise<NativeAgentWorkspaceMovement> {
   return invoke("approve_remote_native_codex_workspace_movement", { movementId, roomId, peerSessionId });
