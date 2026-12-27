@@ -6,6 +6,8 @@ The current development changes belong in `Unreleased`. Each release archives th
 
 ## Unreleased
 
+## 2.2.0 — Maris 2.2 — Desktop Workspace Handoff — 2026-12-27
+
 ### Added
 
 - Desktop workspace movement for DeepSeek and Claude Code in Preview. Review identifies the selected Agent. Accept, native permission checks, Return, conflict detection and Apply use the existing workflow.
