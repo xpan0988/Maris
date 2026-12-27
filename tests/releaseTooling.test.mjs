@@ -86,9 +86,18 @@ test("version consistency check accepts the exact beta version in an isolated fi
     write("src-tauri/src/config.rs", read("src-tauri/src/config.rs"));
     write("package.json", updatePackageJsonVersion(read("package.json"), version));
     write("package-lock.json", updatePackageLockVersion(read("package-lock.json"), version));
-    const result = spawnSync(process.execPath, [path.join(fixture, "scripts/check-version-consistency.mjs")], { encoding: "utf8" });
+    // A tag-triggered workflow supplies the real release tag to every child.
+    // The isolated beta package needs its own matching tag.
+    const checkTag = (tag) => spawnSync(process.execPath, [path.join(fixture, "scripts/check-version-consistency.mjs")], {
+      encoding: "utf8",
+      env: { ...process.env, GITHUB_REF_TYPE: "tag", GITHUB_REF_NAME: tag, GITHUB_REF: `refs/tags/${tag}` },
+    });
+    const result = checkTag(`v${version}`);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /Version consistency check passed: 2\.0\.0-beta\.1/);
+    const mismatch = checkTag("v2.1.0");
+    assert.equal(mismatch.status, 1);
+    assert.match(mismatch.stderr, /Git tag v2\.1\.0 does not match app version 2\.0\.0-beta\.1/);
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });
   }
