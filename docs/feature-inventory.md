@@ -15,7 +15,9 @@ Taken from the code at `02a000c` (version 2.0.0) on 9 December 2026, then update
 
 ### Implemented is not released
 
-The statuses describe the code on `main` at the dates above, not a release. The latest release is Pastey 2.0.0 (29 October 2026). Everything in the CHANGELOG's `Unreleased` section is implemented on main but not released; it is planned for Maris 2.1 — Agent Continuity, after the physical acceptance in [development](development.md). In particular these Implemented features are on main only: Sources and Continue with… (local, remote and with Send this folder), session lineage, DeepSeek and Claude as native agents here and on a paired device, first pairing across the internet, the model picker, transfer resume, and the run settings (execution profile, Codex network by folder, notifications). The README's [Status](../README.md#status) section summarises the split.
+**Compatibility baseline.** Maris 2.1 is the minimum supported version for future upgrades and device interoperability.
+
+These statuses describe the implementation on `main`. Check [Releases](https://github.com/xpan0988/Maris/releases) for published versions and [README status](../README.md#status) for the Maris 2.1 Preview scope. The [release gate](development.md#maris-21-release-gate) records the supporting evidence.
 
 The desktop counts exclude the iOS Companion. Hosts can grant access, and the phone supports approvals, continuation, handoffs and [optional push](security-model.md#companion-push). See [device verification](development.md#companion-verification) and [installer signing](guides/getting-started.md#install).
 

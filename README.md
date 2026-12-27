@@ -28,8 +28,8 @@ Maris uses three independent native adapters. Each engine owns its credentials, 
 | Agent | Engine | Local and shared folders | Continue a native session | Send a folder |
 |---|---|---|---|---|
 | GPT | Codex | Released | Codex 0.163.0-alpha.10.2 or later | Released |
-| DeepSeek | [DSH](https://github.com/deepseek-ai/deepseek-harness) | 2.1 candidate | 0.3.0-rc.2 or 0.3.0-rc.4 with ACP | Unavailable |
-| Claude | Claude Code | 2.1 candidate | 2.1.317+ on macOS, 2.1.319+ on Windows | Unavailable |
+| DeepSeek | [DSH](https://github.com/deepseek-ai/deepseek-harness) | 2.1 local · Preview on shared folders | 0.3.0-rc.2 or 0.3.0-rc.4 with ACP | Unavailable |
+| Claude | Claude Code | 2.1 local · Preview on shared folders | 2.1.317+ on macOS, 2.1.319+ on Windows | Unavailable |
 
 Use **Continue with…** in any of the six directions. The receiving conversation gets a reference to the source. It can read specific turns on demand until you detach it. Maris generates no summary. See the [GPT ↔ DeepSeek demo](docs/guides/continue-with.md#gpt--deepseek-demo).
 
@@ -37,18 +37,18 @@ DSH uses its own ACP profile. Maris cannot review DSH interactive approval reque
 
 ## Install
 
-> **Release status.** [Pastey 2.0.0](https://github.com/xpan0988/Maris/releases/latest) is the latest stable desktop release. See the [Maris 2.1 candidate and Preview scope](#status) for cross-agent handoffs and Companion support.
+> **Maris 2.1.0** · Look for the files below on [GitHub Releases](https://github.com/xpan0988/Maris/releases). If the 2.1.0 release is absent, its installers are not yet published. Review the [Preview scope](#status) before using cross-device features.
 
 | Platform | File | Notes |
 |---|---|---|
-| macOS, Apple Silicon | `pastey_2.0.0_aarch64.dmg` | Tested on current macOS. There is no Intel build. |
-| Windows 11 x64 | `pastey_2.0.0_x64-setup.exe` | Installs for the current user. Used in physical testing. |
-| Windows 11 x64 | `pastey_2.0.0_x64_en-US.msi` | Installs for all users. Not used in physical testing. |
+| macOS, Apple Silicon | `maris_2.1.0_aarch64.dmg` | Tested on current macOS. There is no Intel build. |
+| Windows 11 x64 | `maris_2.1.0_x64-setup.exe` | Installs for the current user. Used in physical testing. |
+| Windows 11 x64 | `maris_2.1.0_x64_en-US.msi` | Installs for all users. Tested on Windows 11. |
 
 From Maris 2.1 the files are named `maris_<version>_*`. Windows installers are unsigned. Treat macOS downloads as unsigned unless the release workflow has signed and notarized that build. See [installation instructions](docs/guides/getting-started.md#install).
 
 - [Getting started](docs/guides/getting-started.md): install, pair two devices, run an agent.
-- [Upgrading from Pastey](docs/guides/upgrading-from-pastey.md): Maris keeps Pastey's data, pairings and Full Access grants.
+- [Upgrading from Pastey](docs/guides/upgrading-from-pastey.md): Maris 2.1 is the minimum supported version on both devices. Earlier versions have no supported migration path.
 
 ## How continuity works
 
@@ -117,13 +117,13 @@ On main, open **Settings → Devices & trust → Companions → Pair a phone…*
 
 ## Status
 
-**Maris 2.1 is feature frozen for release acceptance.** The candidate has not been published.
+**Maris 2.1 is the compatibility baseline.** See the [release notes](.github/release-notes/v2.1.0.md) for engine requirements and verified scope.
 
 **Released in Pastey 2.0.0 (October 2026):** pairing and authenticated reconnect; Bridges on the LAN and across the internet; Codex on another device with Accept, Full Access, Stop and Reconcile; workspace movement with Return and Apply; read-only views of another device's sessions.
 
-**In the frozen 2.1 candidate:** Sources; Continue with… across agents and devices, with lineage; DeepSeek and Claude as native agents here and on a paired device; one handoff that moves a folder together with its Sources; first pairing across the internet; choosing the model and effort for a turn; resuming interrupted transfers; settings and notifications for the runs you start.
+**New in Maris 2.1** — Sources; Continue with… across agents and devices, with lineage; DeepSeek and Claude as native agents here and on a paired device; one handoff that moves a folder together with its Sources; first pairing across the internet; choosing the model and effort for a turn; resuming interrupted transfers; settings and notifications for the runs you start.
 
-**Preview pending physical acceptance.** First pairing across the internet, cross-device Sources and Continue with…, remote DeepSeek and Claude, sending folders with Sources, Companion controls and push for these handoffs, and usage-limit reset reminders are still under test. The [upgrade gate](docs/development.md#release-gate-the-rename-from-pastey-to-maris) and [P1 hardware checklist](docs/development.md#p1-physical-acceptance) track separate requirements.
+**Preview pending physical acceptance.** First pairing across the internet, cross-device Sources and Continue with…, remote DeepSeek and Claude, sending folders with Sources, Companion controls and push for these handoffs, and usage-limit reset reminders are still under test. The [release gate](docs/development.md#maris-21-release-gate) and [P1 hardware checklist](docs/development.md#p1-physical-acceptance) track separate requirements.
 
 **Built but off in the product:** Bridges with more than two devices await physical acceptance.
 
@@ -137,12 +137,13 @@ On main, open **Settings → Devices & trust → Companions → Pair a phone…*
 
 What was verified, and how, is recorded in [development](docs/development.md#automated-local-and-physical-evidence).
 
-- **Maris 2.1 on Windows 11.** EXE and MSI upgrades passed on isolated profiles. Two instances on one PC verified reconnect, transfer and Codex session continuity. Paired macOS upgrade and physical interoperability checks remain open.
+- **Maris 2.1 on Windows 11.** EXE and MSI upgrades passed on isolated profiles. Two instances on one PC verified reconnect, transfer and Codex session continuity.
+- **Mac ↔ Windows on a LAN.** Two physical devices running Maris 2.1 reconnected after a Mac app restart without pairing again. Share delivered text and a file in both directions with matching hashes.
 - **Earlier packaged builds** on a Mac and a Windows PC verified a Bridge across separate networks, Codex on another device, identity and the secure session, Full Access including while Windows is locked, connection and agent recovery, workspace movement, Return and Apply.
 - **Live desktop checks** on one Mac verified both directions of GPT ↔ DeepSeek through Continue with…, including on-demand reads and two recorded handoffs ([run evidence](artifacts/experiments/relay-live/README.md)).
 - **Offline CLI checks** on one Mac used real Codex and DSH with scripted model responses. See [acceptance evidence](.github/release-notes/v2.1.0.md).
 - **Live CLI checks** on one Mac exercised handoffs in both directions with Codex and Claude Code ([results](docs/development.md#repeatable-continuity-comparison)).
-- **Covered by deterministic tests, physical acceptance pending:** cross-device Sources and Continue with…, Claude Code on another device, sending a folder with its Sources, and first pairing across the internet. The checklists are in [development](docs/development.md#sources-validation-and-physical-acceptance) and the [rename release gate](docs/development.md#release-gate-the-rename-from-pastey-to-maris).
+- **Covered by deterministic tests, physical acceptance pending:** cross-device Sources and Continue with…, Claude Code on another device, sending a folder with its Sources, and first pairing across the internet. The checklists are in [development](docs/development.md#sources-validation-and-physical-acceptance) and the [release gate](docs/development.md#maris-21-release-gate).
 - **Desktop acceptance pending:** relay-only Bridges, sleep and wake.
 
 Known limitations:
@@ -175,7 +176,7 @@ Maris began in May 2026 as **Pastey**: encrypted pasting and file transfer betwe
 - **Collaboration, retired before release (December 2026):** Maris built and measured agent-to-agent collaboration. The evidence favoured independent work with direct access to earlier sessions, so it was replaced by Runs, Places and Sources ([continuity redesign](docs/research/continuity-redesign.md)).
 - **Maris (December 2026):** renamed for what the product became: continuity of agent work across providers, sessions, workspaces and devices.
 
-The name comes from the Maris Piper potato, and is Latin for "of the sea". The internal codename `pastey` remains in identifiers, data folders and protocol names, so data and pairings carry over and Maris stays compatible with Pastey 2.0 devices ([why](docs/architecture.md#product-name-and-internal-codename)).
+The name comes from the Maris Piper potato, and is Latin for "of the sea". The internal codename `pastey` remains in identifiers, data folders and protocol names, as an implementation detail ([why](docs/architecture.md#product-name-and-internal-codename)).
 
 ## Development
 

@@ -8,8 +8,8 @@ Every document that describes a capability says which of these it is:
 
 | Label | Meaning |
 |---|---|
-| **Released** | In a published release. The latest is Pastey 2.0.0 (October 2026). |
-| **On main** | Implemented on `main`, not yet released. Arrives with the next release, planned as Maris 2.1 — Agent Continuity, after its physical acceptance. |
+| **Released** | Available in a published release. Check [Releases](https://github.com/xpan0988/Maris/releases) for the latest version. |
+| **On main** | Implemented on `main`. Check the [2.1 release notes](../.github/release-notes/v2.1.0.md) for availability and Preview limits. |
 | **Built, off** | Implemented, but switched off in the product until its acceptance passes. |
 | **In development** | Being built; not usable yet. |
 | **Long-term vision** | A design direction with no implementation. |
@@ -23,7 +23,7 @@ The authoritative status of each feature is the [feature inventory](feature-inve
 | [Getting started](guides/getting-started.md) | Install, pair two devices, run an agent |
 | [Continue with… and Sources](guides/continue-with.md) | Continue a session with another agent, here or on another device |
 | [Working across devices](guides/across-devices.md) | Sharing, Accept, Full Access, workspace movement, the internet, recovery |
-| [Upgrading from Pastey](guides/upgrading-from-pastey.md) | What carries over, and how to upgrade on macOS and Windows |
+| [Upgrading from Pastey](guides/upgrading-from-pastey.md) | Version support and precautions for shared data folders |
 
 ## Concepts
 
