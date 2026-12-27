@@ -6,6 +6,8 @@ The current development changes belong in `Unreleased`. Each release archives th
 
 ## Unreleased
 
+## 2.1.0 — Maris 2.1 — Agent Continuity — 2026-12-27
+
 ### License
 
 - Maris is now licensed under [Apache-2.0](LICENSE). Third-party dependencies retain their own licenses.

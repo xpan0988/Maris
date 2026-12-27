@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Maris",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "identifier": "dev.localfirst.pastey",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -42,8 +42,12 @@
     "windows": {
       "wix": {
         "upgradeCode": "631b48a7-fbc4-52c4-9c0f-c45790993090",
-        "fragmentPaths": ["wix/pastey-shortcuts.wxs"],
-        "componentRefs": ["RemovePastey200Shortcuts"]
+        "fragmentPaths": [
+          "wix/pastey-shortcuts.wxs"
+        ],
+        "componentRefs": [
+          "RemovePastey200Shortcuts"
+        ]
       }
     }
   }

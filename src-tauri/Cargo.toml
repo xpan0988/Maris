@@ -1,6 +1,6 @@
 [package]
 name = "pastey"
-version = "2.0.0"
+version = "2.1.0"
 description = "Vendor-independent infrastructure for AI agent continuity across providers, sessions, workspaces, and devices"
 authors = ["xpan0988"]
 license = "Apache-2.0"
