@@ -471,13 +471,44 @@ The command runs `cargo fmt --check` before writing any version files. It then u
 
 The macOS job runs the release tooling tests before building. Run `node --test tests/releaseTooling.test.mjs` and `actionlint .github/workflows/release.yml` locally. The tests use temporary fixtures for version synchronization, required platforms, missing and empty installers, stale versions and the optional Linux pair. They simulate formatting and version-check failures before staging. Bash (Git Bash on Windows) captures stable and prerelease CLI arguments with a shell function in place of `gh`. Neither command creates a tag or publishes. The version dry run lists the planned edits and checks without executing those checks.
 
-A version tag starts independent builds on `macos-26` (Apple Silicon), Windows and Linux x86_64. Windows also compiles its test targets. Each read-only job stages its normalized files in a separate workflow artifact. Linux may fail without blocking the supported platforms.
+A version tag starts independent builds on `macos-26` (Apple Silicon), Windows and Linux x86_64. Windows also compiles its test targets. The Mac build stages an app archive for a separate signing job. Windows and Linux stage normalized installers. Linux may fail without blocking the supported platforms.
 
-Only the downstream `publish` job can write a Release. It waits for the build matrix, checks the tag against the packaged version and validates every downloaded installer with `scripts/check-release-assets.mjs`. A stable tag requires a DMG, NSIS and MSI. A prerelease requires a DMG and NSIS and is never marked latest. If present, Linux artifacts must include both AppImage and deb. Missing, empty, unexpected or incorrectly versioned assets stop publication.
+Only the downstream `publish` job can write a Release. It waits for both the build matrix and macOS signing, checks the tag against the packaged version and validates every downloaded installer with `scripts/check-release-assets.mjs`. A stable tag requires a DMG, NSIS and MSI. A prerelease requires a DMG and NSIS and is never marked latest. If present, Linux artifacts must include both AppImage and deb. Missing, empty, unexpected or incorrectly versioned assets stop publication.
 
 One [GitHub CLI release command](https://cli.github.com/manual/gh_release_create) verifies the tag and uploads the installers to a draft before publication. Inspect any leftover draft after an interrupted upload before retrying. When present, `.github/release-notes/<tag>.md` supplies the release body. Windows installers are unsigned. Only describe a macOS build as signed and notarized after verifying both steps for that artifact.
 
 Verify the hosted runner and upload results separately on an authorized tag run. Local checks cannot establish them.
+
+### macOS signing and notarization
+
+The [Release workflow](../.github/workflows/release.yml) requires Developer ID for new tag builds. The [signing script](../scripts/sign-macos.sh) signs the app with Hardened Runtime and a secure timestamp, submits a ZIP to Apple, staples the accepted ticket to the app, then builds and signs the DMG. The DMG gets its own submission and ticket. Both stages require signature verification, the configured Team ID, ticket validation and Gatekeeper approval. Only the verified DMG enters the installer set. A failed signing job blocks publication. This change leaves the previously published 2.2.0 files untouched.
+
+**One-time setup.** The [Apple Developer Account Holder](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) creates a Developer ID Application identity via Xcode → Settings → Apple Accounts → team → Manage Certificates. Confirm that the certificate has a private key. If another person holds that role, they can issue the certificate against a signing request generated on the signing Mac. Keep the private key on that Mac. For hosted signing, export only this identity to a password-protected PKCS#12 file outside the repository.
+
+**Local check.** Set `APPLE_TEAM_ID` to the ten-character team identifier and `APPLE_ID` to the authorized Apple Account email in the shell. Store an [app-specific password](https://support.apple.com/en-us/102654) at the interactive prompt. The script selects exactly one valid matching Developer ID Application identity from the local keychain.
+
+```bash
+xcrun notarytool store-credentials Maris-notary --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID"
+npm run tauri -- build --bundles app
+node scripts/check-build-size.mjs
+APPLE_TEAM_ID="$APPLE_TEAM_ID" bash scripts/sign-macos.sh
+```
+
+Use the DMG under `src-tauri/target/release/bundle/dmg` only after the script succeeds. The original app in `bundle/macos` remains the build input. A normal local `npm run build:checked` creates a development package and can overwrite the DMG. For a rejected submission, use the logged submission ID with `xcrun notarytool log ID --keychain-profile Maris-notary`.
+
+**GitHub Actions.** Restrict the `macos-release` environment to branch `main` and tags `v*`. Restrict who can change release code and create release tags. A workflow running against an allowed ref can use these credentials. Use an environment reviewer where appropriate. Keep signing material out of source control, logs and chat.
+
+| Environment setting | Value |
+|---|---|
+| Variable `APPLE_TEAM_ID` | Team identifier matching the certificate |
+| Secret `APPLE_CERTIFICATE` | Base64 of the password-protected Developer ID Application .p12 including its private key |
+| Secret `APPLE_CERTIFICATE_PASSWORD` | Export password for that .p12 |
+| Secret `APPLE_ID` | Apple Account email authorized to notarize for the team |
+| Secret `APPLE_PASSWORD` | Dedicated app-specific password for notarization |
+
+On a trusted Mac with an authenticated GitHub CLI, pipe the file directly into the environment secret using `base64 -i "$P12_PATH" | gh secret set APPLE_CERTIFICATE --env macos-release --repo xpan0988/Maris`. Enter the other secrets with the environment settings UI or the hidden prompts of `gh secret set`. The signing job uses a fresh hosted Mac, imports the identity into a temporary keychain and deletes it on exit. Build and test jobs receive no Apple credentials.
+
+Run **Actions → Release → Run workflow → main** to test without publishing. This builds only the Mac app and produces `installers-macOS` after verification. Before claiming a signed release, check both Apple submission results, the stapled tickets and the actual release download. The local release tooling tests use simulated signing and notarization commands.
 
 ### Maris 2.2.0 release verification
 

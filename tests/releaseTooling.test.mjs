@@ -256,11 +256,17 @@ test("prerelease allows just DMG and NSIS, rejects stale assets and partial Linu
 
 test("only the dependent publish job can create a release after asset verification", () => {
   const [build, publish] = read(".github/workflows/release.yml").split(/\r?\n  publish:\r?\n/);
-  assert.match(build, /os: macos-26\b/);
+  const [compile, signing] = build.split(/\r?\n  sign-macos:\r?\n/);
+  assert.match(compile, /workflow_dispatch.*macos-26/);
+  assert.doesNotMatch(compile, /secrets\.|installers-macOS/);
+  assert.match(compile, /if: runner.os != 'macOS'\s+uses: actions\/upload-artifact@/);
+  assert.match(signing, /needs: build\s+runs-on: macos-26\s+environment: macos-release/);
+  assert.match(signing, /name: macos-signing-input[\s\S]*bash scripts\/sign-macos.sh[\s\S]*name: installers-macOS/);
   assert.match(build, /contents: read/);
   assert.doesNotMatch(build, /contents: write|gh release create|action-gh-release/);
   assert.match(build, /actions\/upload-artifact@/);
-  assert.match(publish, /needs: build\b[\s\S]*contents: write/);
+  assert.match(publish, /if: github.event_name == 'push' && github.ref_type == 'tag'/);
+  assert.match(publish, /needs: \[build, sign-macos\][\s\S]*contents: write/);
   assert.match(publish, /actions\/download-artifact@[\s\S]*check-release-assets\.mjs[\s\S]*gh release create .*--verify-tag/);
   assert.equal(publish.match(/gh release create/g)?.length, 1);
 });
@@ -343,4 +349,67 @@ test("release shell passes the complete set and tag policy to gh", { skip: !fs.e
     assert.equal(args.includes(notes), !isPrerelease(version));
     assert.deepEqual(args.filter(a => a.startsWith("release-artifacts/")).sort(), expected.sort());
   }
+});
+
+test("macOS signing refuses absent credentials, development identities and rejected submissions", { skip: process.platform !== "darwin" }, (t) => {
+  // Run the shell script against fake Apple tools. Never use a real keychain or submit a file.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "maris-sign-test-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const bundle = "src-tauri/target/release/bundle";
+  const write = (name, content) => {
+    const file = path.join(root, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content, { mode: 0o700 });
+  };
+  write("scripts/sign-macos.sh", read("scripts/sign-macos.sh"));
+  write("package.json", '{"version":"2.2.0"}');
+  write(bundle + "/macos/Maris.app/Contents/Info.plist", JSON.stringify({
+    CFBundleShortVersionString: "2.2.0", CFBundleIdentifier: "dev.localfirst.pastey", CFBundleExecutable: "pastey",
+  }));
+  const stub = (name, body) => write("bin/" + name, "#!/bin/bash\n" + body + "\n");
+  stub("lipo", "echo arm64");
+  stub("security", `case "$1" in
+    create-keychain) touch "$4" ;;
+    delete-keychain) echo cleanup >> trace ;;
+    find-identity) echo "1) 1234567890123456789012345678901234567890 \\"$KIND: Fixture ($APPLE_TEAM_ID)\\"" ;;
+  esac`);
+  stub("codesign", 'echo "TeamIdentifier=$APPLE_TEAM_ID"');
+  stub("xcrun", `echo "$1 $2" >> trace
+    if [[ $2 == submit ]]; then echo "{id=fixture;status=$RESULT;}"; fi`);
+  stub("spctl", 'echo assess >> trace');
+  stub("hdiutil", 'if [[ $1 == create ]]; then echo image > "${!#}"; fi');
+  const dmg = path.join(root, bundle, "dmg/Maris_2.2.0_aarch64.dmg");
+  function run(overrides) {
+    write("trace", "");
+    const result = spawnSync("/bin/bash", ["scripts/sign-macos.sh"], {
+      cwd: root, encoding: "utf8", env: {
+        PATH: path.join(root, "bin") + path.delimiter + process.env.PATH,
+        RUNNER_TEMP: root, GITHUB_ACTIONS: "true", APPLE_TEAM_ID: "TESTTEAM01",
+        APPLE_CERTIFICATE: "dGVzdA==", APPLE_CERTIFICATE_PASSWORD: "dummy",
+        APPLE_ID: "test@example.invalid", APPLE_PASSWORD: "dummy",
+        RESULT: "Accepted", KIND: "Developer ID Application", ...overrides,
+      },
+    });
+    const trace = fs.readFileSync(path.join(root, "trace"), "utf8");
+    assert.ok(!fs.readdirSync(root).some(name => name.startsWith("maris-sign.")));
+    return { ...result, trace };
+  }
+  const missing = run({ APPLE_PASSWORD: "" });
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /Missing app-specific password/);
+  const wrong = run({ KIND: "Apple Development" });
+  assert.notEqual(wrong.status, 0);
+  assert.match(wrong.stderr, /Expected one valid Developer ID Application/);
+  assert.doesNotMatch(wrong.trace, /submit/);
+  const rejected = run({ RESULT: "Invalid" });
+  assert.notEqual(rejected.status, 0);
+  assert.match(rejected.stderr, /Apple did not accept/);
+  assert.doesNotMatch(rejected.trace, /staple/);
+  assert.match(rejected.trace, /cleanup/);
+  assert.ok(!fs.existsSync(dmg));
+  const accepted = run({});
+  assert.equal(accepted.status, 0, accepted.stderr);
+  assert.equal(accepted.trace, "notarytool store-credentials\n" +
+    "notarytool submit\nstapler staple\nstapler validate\nassess\n".repeat(2) + "cleanup\n");
+  assert.ok(fs.existsSync(dmg));
 });

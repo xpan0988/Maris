@@ -13,3 +13,8 @@ artifacts/windows-acceptance/
 
 # ProGraph generated local index
 .prograph/
+
+# Local Apple signing credentials
+*.p12
+*.p8
+*.keychain-db

@@ -1,6 +1,8 @@
 name: Release
 
 on:
+  # A manual run on main signs and verifies only. It never publishes.
+  workflow_dispatch:
   push:
     tags:
       - "v*"
@@ -14,24 +16,21 @@ concurrency:
 
 jobs:
   build:
-    name: Build ${{ matrix.name }}
+    name: Build ${{ matrix.os }}
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     runs-on: ${{ matrix.os }}
     # Linux is experimental. Both supported desktop builds must succeed.
     continue-on-error: ${{ matrix.os == 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: macOS Apple Silicon
-            os: macos-26
-          - name: Windows
-            os: windows-latest
-          - name: Linux x86_64
-            os: ubuntu-latest
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["macos-26"]' || '["macos-26","windows-latest","ubuntu-latest"]') }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Install Linux Tauri dependencies
         if: runner.os == 'Linux'
@@ -83,9 +82,21 @@ jobs:
           cargo check --all-targets --all-features --manifest-path src-tauri/Cargo.toml
           cargo test --all-targets --all-features --manifest-path src-tauri/Cargo.toml
 
-      - name: Build macOS installer and audit bundle contents
+      - name: Build and audit the macOS app without signing credentials
         if: runner.os == 'macOS'
-        run: npm run build:checked
+        run: |
+          npm run tauri -- build --bundles app
+          node scripts/check-build-size.mjs
+          ditto -c -k --keepParent src-tauri/target/release/bundle/macos/Maris.app Maris.zip
+
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'macOS'
+        with:
+          name: macos-signing-input
+          path: Maris.zip
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
 
       - name: Build Windows installers and audit bundle contents
         if: runner.os == 'Windows'
@@ -96,12 +107,14 @@ jobs:
         run: npm run build:checked:linux
 
       - name: Normalize installer artifact names
+        if: runner.os != 'macOS'
         shell: bash
         run: |
           set -euo pipefail
           node scripts/normalize-release-artifacts.mjs
 
       - name: Stage installers for this run
+        if: runner.os != 'macOS'
         uses: actions/upload-artifact@v7
         with:
           name: installers-${{ runner.os }}
@@ -109,8 +122,45 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  publish:
+  sign-macos:
     needs: build
+    runs-on: macos-26
+    environment: macos-release
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-signing-input
+      - name: Check signing input
+        run: |
+          ditto -x -k Maris.zip src-tauri/target/release/bundle/macos
+          node scripts/check-build-size.mjs
+          npm run check:version
+      - name: Sign, notarize and verify Maris
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+        run: bash scripts/sign-macos.sh
+      - name: Audit and normalize the verified DMG
+        run: |
+          node scripts/check-build-size.mjs
+          if [[ "$GITHUB_REF_TYPE" != tag ]]; then unset GITHUB_REF_NAME; fi
+          node scripts/normalize-release-artifacts.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-macOS
+          path: release-artifacts/*.dmg
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [build, sign-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
