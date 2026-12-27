@@ -386,6 +386,15 @@ test("movement Review identifies the selected Agent before a task status arrives
     const disconnected = renderToStaticMarkup(createElement(TaskTurn, { ...props, peers: [] }));
     assert.match(disconnected, /Desktop is not connected/);
     assert.doesNotMatch(disconnected, /Approve and send/);
+    const phase = (state: "agent_running" | "completed") => renderToStaticMarkup(createElement(TaskTurn, {
+      ...props, agent: { ...props.agent, movement: { ...props.agent.movement!, state, reviewSummary: "Maris will send" } },
+    }));
+    const pending = phase("agent_running");
+    assert.match(pending, /Waiting for a result from Desktop/);
+    assert.doesNotMatch(pending, /agent running|Maris will send|Approve and send/i);
+    const applied = phase("completed");
+    assert.match(applied, /result from Desktop was applied to “modules” on this device/);
+    assert.doesNotMatch(applied, /Maris will send|Approve and send/);
   }
 });
 

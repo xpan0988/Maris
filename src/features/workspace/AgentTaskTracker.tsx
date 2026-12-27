@@ -83,8 +83,15 @@ export function TaskTurn({ roomId, agent, peers, members, fullAccess = null }: {
       {status ? <NativeDecisionPanel status={status} roomId={roomId} remote={!!agent.taskHostRef} hostName={hostName} /> : null}
       {nativeAgentAwaitingNativeDecision(status) && !nativeDecisionsAwaitUser(status!, !!agent.taskHostRef, Date.now() / 1000) ? <Notice tone="warn">{agentName} on {hostName} is waiting. Check the prompt in its own client on that computer, or Stop to interrupt the turn.</Notice> : null}
       {agent.movement ? <div className="stack">
-        <strong>{agent.movement.state === "awaiting_approval" ? "Review what is sent" : `Workspace movement · ${agent.movement.state.replace(/_/g, " ")}`}</strong>
-        <p className="small muted">{agent.movement.reviewSummary}</p>
+        {/* The remote phase also includes waiting for the receiving user's Accept. */}
+        <strong>{agent.movement.state === "awaiting_approval" ? "Review what is sent"
+          : agent.movement.state === "agent_running" ? `Waiting for a result from ${movementHostName}`
+          : `Workspace movement · ${agent.movement.state.replace(/_/g, " ")}`}</strong>
+        {agent.movement.state === "awaiting_approval" || agent.movement.state === "review"
+          ? <p className="small muted">{agent.movement.reviewSummary}</p>
+          : agent.movement.state === "completed"
+            ? <p className="small muted">The result from {movementHostName} was applied to “{agent.movement.sourceWorkspaceName}” on this device.</p>
+            : null}
         {agent.movement.state === "awaiting_approval" ? <ol className="small">
           <li>Send “{agent.movement.sourceWorkspaceName}” to {movementHostName}.</li>
           <li>Ask that device to run {nativeAgentDisplayName(agent.movement.agentId)} after Accept or under Full Access.</li>
