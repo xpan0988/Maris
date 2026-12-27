@@ -76,7 +76,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --bin pastey -- bridge_auth join
 
 ### Desktop acceptance matrix
 
-**Desktop main after 2.1.0, based on `54025df`.** Commits `bde9c7d` and `0996e63` add DSH and Claude Code movement. Keep remote DSH, remote Claude, cross-device Sources and movement with Sources in Preview. No second physical Host was available for this pass. The historical [2.1 LAN record](#maris-21-release-gate) and [earlier physical reports](#automated-local-and-physical-evidence) cover different builds. Companion is unchanged.
+**Maris 2.2.0 desktop, based on `54025df`.** Commits `bde9c7d` and `0996e63` add DSH and Claude Code movement. Keep remote DSH, remote Claude, cross-device Sources and movement with Sources in Preview. No second physical Host was available for this pass. The historical [2.1 LAN record](#maris-21-release-gate) and [earlier physical reports](#automated-local-and-physical-evidence) cover different builds. Companion is unchanged.
 
 | Scenario | Implementation | Automated coverage | Installed CLI with scripted inference, one Mac | Physical devices | Prior live models | Remaining limit |
 |---|---|---|---|---|---|---|
@@ -460,12 +460,12 @@ On macOS and Windows in both controller/Host directions, verify prompt/VT render
 `src-tauri/Cargo.toml` is the authoritative packaged app version. Release with:
 
 ```bash
-npm run release:version -- 2.1.0-beta.1 "Maris 2.1 Beta 1" --dry-run
-npm run release:version -- 2.1.0-beta.1 "Maris 2.1 Beta 1"
-git push origin main --tags
+npm run release:version -- "$VERSION" "$TITLE" --dry-run
+npm run release:version -- "$VERSION" "$TITLE"
+git push --atomic origin main "refs/tags/v$VERSION"
 ```
 
-Stable versions use the same command. The next stable release is planned as **Maris 2.1 — Agent Continuity**: `npm run release:version -- 2.1.0 "Maris 2.1 — Agent Continuity" --dry-run`, then the command without `--dry-run` and the tag push. It is the first release named Maris, so the [release gate](#maris-21-release-gate) applies, together with the [Remote Claude Code](#remote-claude-code-physical-acceptance), [Sources](#sources-validation-and-physical-acceptance) and [desktop closure](#physical-acceptance-for-the-desktop-closure) physical acceptance (items A–D; E stays off). A capability whose acceptance has not passed is released, if at all, only as a preview named as such in the release notes and the README. Its release notes go in `.github/release-notes/v2.1.0.md`. The script requires an unused version with greater SemVer precedence than the packaged version. Prereleases sort below the corresponding stable version; build metadata does not change precedence. It rejects malformed versions before editing files and refuses a dirty worktree unless `--allow-dirty` is explicit.
+Set `VERSION` to the next unused version without a leading v and `TITLE` to its release title. Maris 2.1 established the minimum supported baseline. [Maris 2.2](../.github/release-notes/v2.2.0.md) adds desktop folder handoff for DeepSeek and Claude in Preview. Keep capabilities with outstanding physical acceptance clearly identified in the README and release notes. The script requires an unused version with greater SemVer precedence than the packaged version. Prereleases sort below the corresponding stable version; build metadata does not change precedence. It rejects malformed versions before editing files and refuses a dirty worktree unless `--allow-dirty` is explicit.
 
 The command runs `cargo fmt --check` before writing any version files. It then updates `src-tauri/Cargo.toml`, `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.lock` to the exact version. It archives the current `## Unreleased` CHANGELOG body under the new version and date, leaving a clean section for later beta fixes. When `docs/release-notes/` exists, it also writes a short note for that version. It runs `cargo check` and the `check:version` script directly with Node, stages only release files, commits `chore(release): v<version>`, and creates annotated tag `v<version>`. The dry run previews these actions without writes. The command never pushes automatically.
 

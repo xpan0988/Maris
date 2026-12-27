@@ -6,6 +6,14 @@ The current development changes belong in `Unreleased`. Each release archives th
 
 ## Unreleased
 
+### Added
+
+- Desktop workspace movement for DeepSeek and Claude Code in Preview. Review identifies the selected Agent. Accept, native permission checks, Return, conflict detection and Apply use the existing workflow.
+
+### Fixed
+
+- The sender no longer reports that the Agent is running before the receiving device accepts. After Apply it identifies the updated folder.
+
 ## 2.1.0 — Maris 2.1 — Agent Continuity — 2026-12-27
 
 ### License

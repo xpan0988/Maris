@@ -14,11 +14,11 @@ GPT left a tide clock and its test unfinished. The user corrected the hours in c
 
 | Capability | Status |
 |---|---|
-| **Continue with…** any session using another agent, here or on another of your devices. The new conversation records that it continues the earlier one. | 2.1 candidate · Preview across devices |
-| **Sources.** Attach up to 8 earlier sessions to a conversation. Its agent reads them read-only and decides itself what to read and how much. Maris writes no summary. | 2.1 candidate · Preview across devices |
+| **Continue with…** any session using another agent, here or on another of your devices. The new conversation records that it continues the earlier one. | Released locally · Preview across devices |
+| **Sources.** Attach up to 8 earlier sessions to a conversation. Its agent reads them read-only and decides itself what to read and how much. Maris writes no summary. | Released locally · Preview across devices |
 | **Work in another workspace or on another device.** Start or continue a native agent in a folder another device shares with you, after that device's Accept or under the Full Access its user gave you. | Released for Codex · Preview for remote DeepSeek and Claude |
 | **Hand off a whole folder.** Send a workspace to another device, together with read access to the conversation's Sources; run there; bring the result back. The result is applied only if your copy is unchanged. | Released for Codex (without Sources) · Preview for DeepSeek, Claude and all movements with Sources |
-| **Keep every run under control.** Follow progress, answer supported approvals, Stop, Reconcile an uncertain outcome, and get notified when a run needs you. | Released for Codex · 2.1 candidate for DeepSeek, Claude and notifications |
+| **Keep every run under control.** Follow progress, answer supported approvals, Stop, Reconcile an uncertain outcome, and get notified when a run needs you. | Released for Codex · Preview for remote DeepSeek and Claude |
 | **Your phone as a Companion** to your own computers: see runs, answer approvals, keep work moving. | Preview for 2.1 handoffs · [iPhone and TestFlight checks](docs/development.md#companion-verification) |
 
 ## Native agents
@@ -28,22 +28,22 @@ Maris uses three independent native adapters. Each engine owns its credentials, 
 | Agent | Engine | Local and shared folders | Continue a native session | Send a folder |
 |---|---|---|---|---|
 | GPT | Codex | Released | Codex 0.163.0-alpha.10.2 or later | Released |
-| DeepSeek | [DSH](https://github.com/deepseek-ai/deepseek-harness) | 2.1 local · Preview on shared folders | 0.3.0-rc.2 or 0.3.0-rc.4 with ACP | Unavailable |
-| Claude | Claude Code | 2.1 local · Preview on shared folders | 2.1.317+ on macOS, 2.1.319+ on Windows | Unavailable |
+| DeepSeek | [DSH](https://github.com/deepseek-ai/deepseek-harness) | Released locally · Preview for shared and sent folders | 0.3.0-rc.2 or 0.3.0-rc.4 with ACP | Unavailable |
+| Claude | Claude Code | Released locally · Preview for shared and sent folders | 2.1.317+ on macOS, 2.1.319+ on Windows | Unavailable |
 
 Use **Continue with…** in any of the six directions. The receiving conversation gets a reference to the source. It can read specific turns on demand until you detach it. Maris generates no summary. See the [GPT ↔ DeepSeek demo](docs/guides/continue-with.md#gpt--deepseek-demo).
 
-DSH uses its own ACP profile. Maris cannot review DSH interactive approval requests, so it declines them. Cross-process activity and per-turn file attribution are unavailable. [Release notes and acceptance scope](.github/release-notes/v2.1.0.md).
+DSH uses its own ACP profile. Maris cannot review DSH interactive approval requests, so it declines them. Cross-process activity and per-turn file attribution are unavailable. [Release notes and acceptance scope](.github/release-notes/v2.2.0.md).
 
 ## Install
 
-> **Maris 2.1.0** · Look for the files below on [GitHub Releases](https://github.com/xpan0988/Maris/releases). If the 2.1.0 release is absent, its installers are not yet published. Review the [Preview scope](#status) before using cross-device features.
+> **Maris 2.2.0** · Look for the files below on [GitHub Releases](https://github.com/xpan0988/Maris/releases/tag/v2.2.0). Review the [Preview scope](#status) before using cross-device features.
 
 | Platform | File | Notes |
 |---|---|---|
-| macOS, Apple Silicon | `maris_2.1.0_aarch64.dmg` | Tested on current macOS. There is no Intel build. |
-| Windows 11 x64 | `maris_2.1.0_x64-setup.exe` | Installs for the current user. Used in physical testing. |
-| Windows 11 x64 | `maris_2.1.0_x64_en-US.msi` | Installs for all users. Tested on Windows 11. |
+| macOS, Apple Silicon | `maris_2.2.0_aarch64.dmg` | There is no Intel build. |
+| Windows 11 x64 | `maris_2.2.0_x64-setup.exe` | Installs for the current user. |
+| Windows 11 x64 | `maris_2.2.0_x64_en-US.msi` | Installs for all users. |
 
 From Maris 2.1 the files are named `maris_<version>_*`. Windows installers are unsigned. Treat macOS downloads as unsigned unless the release workflow has signed and notarized that build. See [installation instructions](docs/guides/getting-started.md#install).
 
@@ -117,7 +117,7 @@ On main, open **Settings → Devices & trust → Companions → Pair a phone…*
 
 ## Status
 
-**Maris 2.1 is the compatibility baseline.** See the [release notes](.github/release-notes/v2.1.0.md) for engine requirements and verified scope.
+**Maris 2.1 is the compatibility baseline.** See the [release notes](.github/release-notes/v2.2.0.md) for upgrade instructions and verified scope.
 
 **Released in Pastey 2.0.0 (October 2026):** pairing and authenticated reconnect; Bridges on the LAN and across the internet; Codex on another device with Accept, Full Access, Stop and Reconcile; workspace movement with Return and Apply; read-only views of another device's sessions.
 
@@ -137,6 +137,7 @@ On main, open **Settings → Devices & trust → Companions → Pair a phone…*
 
 What was verified, and how, is recorded in [development](docs/development.md#automated-local-and-physical-evidence).
 
+- **Maris 2.2 desktop UI.** Two instances on one Mac verified DeepSeek ↔ Claude in shared and sent folders, including Stop and continuation in shared folders and Return and Apply for sent folders. Both CLIs used scripted offline responses.
 - **Maris 2.1 on Windows 11.** EXE and MSI upgrades passed on isolated profiles. Two instances on one PC verified reconnect, transfer and Codex session continuity.
 - **Mac ↔ Windows on a LAN.** Two physical devices running Maris 2.1 reconnected after a Mac app restart without pairing again. Share delivered text and a file in both directions with matching hashes.
 - **Earlier packaged builds** on a Mac and a Windows PC verified a Bridge across separate networks, Codex on another device, identity and the secure session, Full Access including while Windows is locked, connection and agent recovery, workspace movement, Return and Apply.

@@ -1,18 +1,18 @@
 # Getting started
 
-This guide covers Maris 2.1 on two devices. See the [release notes](../../.github/release-notes/v2.1.0.md) for features in Preview.
+This guide covers Maris 2.2 on two devices. See the [release notes](../../.github/release-notes/v2.2.0.md) for features in Preview.
 
 ## Install
 
 Supported platforms: macOS on Apple Silicon and Windows 11 x64. Linux is not supported.
 
-Choose the Maris 2.1.0 installers on [Releases](https://github.com/xpan0988/Maris/releases) when published. Look for the `maris_2.1.0_` prefix.
+Choose the Maris 2.2.0 installers on [Releases](https://github.com/xpan0988/Maris/releases/tag/v2.2.0). Look for the `maris_2.2.0_` prefix.
 
 | Platform | File | Notes |
 |---|---|---|
 | macOS, Apple Silicon | `*_aarch64.dmg` | There is no Intel build. |
-| Windows 11 x64 | `*_x64-setup.exe` | Installs for the current user. This is the installer used in physical testing. |
-| Windows 11 x64 | `*_x64_en-US.msi` | Installs for all users. Tested on Windows 11. |
+| Windows 11 x64 | `*_x64-setup.exe` | Installs for the current user. |
+| Windows 11 x64 | `*_x64_en-US.msi` | Installs for all users. |
 
 Windows installers are unsigned. The current macOS release workflow does not sign or notarize installers. Check the release notes for confirmation of both steps before relying on them.
 
@@ -20,6 +20,10 @@ Windows installers are unsigned. The current macOS release workflow does not sig
 - **Windows:** SmartScreen may warn about the unknown publisher. Verify the download source before proceeding.
 
 Install Maris 2.1 or later on both devices. Pairing and reconnecting with older releases are unsupported.
+
+### Upgrade from Maris 2.1
+
+Quit Maris before replacing it. On macOS, drag Maris from the disk image to Applications and choose Replace. On Windows, run the same installer type you used previously. Keep your app data. Upgrade both desktops to 2.2 before sending folders for DeepSeek or Claude.
 
 ## Install a native agent
 
