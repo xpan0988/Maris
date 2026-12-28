@@ -125,6 +125,7 @@ jobs:
   sign-macos:
     needs: build
     runs-on: macos-26
+    timeout-minutes: 330
     environment: macos-release
     steps:
       - uses: actions/checkout@v6

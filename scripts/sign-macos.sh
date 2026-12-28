@@ -49,7 +49,7 @@ if [[ ${GITHUB_ACTIONS:-} == true ]]; then
   (( ${#original_keychains[@]} )) || die "Missing runner keychain search list."
   security create-keychain -p "$pass" "$keychain"
   security list-keychains -d user -s "$keychain" "${original_keychains[@]}"
-  security set-keychain-settings -lut 14400 "$keychain"
+  security set-keychain-settings -lut 21600 "$keychain"
   security unlock-keychain -p "$pass" "$keychain"
   printf '%s' "$APPLE_CERTIFICATE" | base64 -D > "$work/cert.p12"
   security import "$work/cert.p12" -f pkcs12 -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
@@ -75,7 +75,7 @@ sign() {
 }
 notarize() {
   local archive=$1 target=$2
-  xcrun notarytool submit "$archive" "${profile[@]}" --wait --timeout 60m --output-format plist > "$work/submission.plist"
+  xcrun notarytool submit "$archive" "${profile[@]}" --wait --timeout 150m --output-format plist > "$work/submission.plist"
   plutil -extract id raw "$work/submission.plist"
   [[ $(plutil -extract status raw "$work/submission.plist") == Accepted ]] || die "Apple did not accept $archive."
   xcrun stapler staple "$target"

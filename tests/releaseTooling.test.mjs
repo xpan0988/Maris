@@ -260,7 +260,7 @@ test("only the dependent publish job can create a release after asset verificati
   assert.match(compile, /workflow_dispatch.*macos-26/);
   assert.doesNotMatch(compile, /secrets\.|installers-macOS/);
   assert.match(compile, /if: runner.os != 'macOS'\s+uses: actions\/upload-artifact@/);
-  assert.match(signing, /needs: build\s+runs-on: macos-26\s+environment: macos-release/);
+  assert.match(signing, /needs: build\s+runs-on: macos-26\s+timeout-minutes: 330\s+environment: macos-release/);
   assert.match(signing, /name: macos-signing-input[\s\S]*bash scripts\/sign-macos.sh[\s\S]*name: installers-macOS/);
   assert.match(build, /contents: read/);
   assert.doesNotMatch(build, /contents: write|gh release create|action-gh-release/);
@@ -381,7 +381,10 @@ test("macOS signing refuses absent credentials, development identities and rejec
   esac`);
   stub("codesign", 'echo "TeamIdentifier=$APPLE_TEAM_ID"');
   stub("xcrun", `echo "$1 $2" >> trace
-    if [[ $2 == submit ]]; then echo "{id=fixture;status=$RESULT;}"; fi`);
+    if [[ $2 == submit ]]; then
+      [[ " $* " == *" --wait --timeout 150m "* ]] || exit 2
+      echo "{id=fixture;status=$RESULT;}"
+    fi`);
   stub("spctl", 'echo assess >> trace');
   stub("hdiutil", 'if [[ $1 == create ]]; then echo image > "${!#}"; fi');
   const dmg = path.join(root, bundle, "dmg/Maris_2.2.0_aarch64.dmg");
