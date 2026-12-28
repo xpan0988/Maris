@@ -369,6 +369,12 @@ test("macOS signing refuses absent credentials, development identities and rejec
   const stub = (name, body) => write("bin/" + name, "#!/bin/bash\n" + body + "\n");
   stub("lipo", "echo arm64");
   stub("security", `case "$1" in
+    list-keychains)
+      if [[ $4 != -s ]]; then echo '    "/tmp/login fixture.keychain-db"'
+      elif [[ $5 == */signing.keychain-db && $6 == "/tmp/login fixture.keychain-db" ]]; then echo search >> trace
+      elif [[ $5 == "/tmp/login fixture.keychain-db" && $# == 5 ]]; then echo restore >> trace
+      else exit 1
+      fi ;;
     create-keychain) touch "$4" ;;
     delete-keychain) echo cleanup >> trace ;;
     find-identity) echo "1) 1234567890123456789012345678901234567890 \\"$KIND: Fixture ($APPLE_TEAM_ID)\\"" ;;
@@ -405,11 +411,11 @@ test("macOS signing refuses absent credentials, development identities and rejec
   assert.notEqual(rejected.status, 0);
   assert.match(rejected.stderr, /Apple did not accept/);
   assert.doesNotMatch(rejected.trace, /staple/);
-  assert.match(rejected.trace, /cleanup/);
+  assert.match(rejected.trace, /restore\ncleanup/);
   assert.ok(!fs.existsSync(dmg));
   const accepted = run({});
   assert.equal(accepted.status, 0, accepted.stderr);
-  assert.equal(accepted.trace, "notarytool store-credentials\n" +
-    "notarytool submit\nstapler staple\nstapler validate\nassess\n".repeat(2) + "cleanup\n");
+  assert.equal(accepted.trace, "search\nnotarytool store-credentials\n" +
+    "notarytool submit\nstapler staple\nstapler validate\nassess\n".repeat(2) + "restore\ncleanup\n");
   assert.ok(fs.existsSync(dmg));
 });

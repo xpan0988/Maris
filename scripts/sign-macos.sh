@@ -27,7 +27,11 @@ version=$(node -p 'require("./package.json").version')
 
 work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/maris-sign.XXXXXXXX")
 keychain="$work/signing.keychain-db"
+original_keychains=()
 cleanup() {
+  if (( ${#original_keychains[@]} )); then
+    security list-keychains -d user -s "${original_keychains[@]}" || echo "Failed to restore keychain search list" >&2
+  fi
   if [[ -f "$keychain" ]]; then security delete-keychain "$keychain" || true; fi
   rm -rf "$work"
 }
@@ -37,14 +41,20 @@ profile=(--keychain-profile Maris-notary)
 signing=(codesign --force --timestamp)
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then
   pass=$(openssl rand -hex 32)
+  # codesign resolves the identity through the user search list on hosted Macs.
+  security list-keychains -d user > "$work/search-list"
+  while IFS= read -r path; do
+    [[ -z "$path" ]] || original_keychains+=("$path")
+  done < <(sed -E 's/^[[:space:]]*"//; s/"$//' "$work/search-list")
+  (( ${#original_keychains[@]} )) || die "Missing runner keychain search list."
   security create-keychain -p "$pass" "$keychain"
+  security list-keychains -d user -s "$keychain" "${original_keychains[@]}"
   security set-keychain-settings -lut 14400 "$keychain"
   security unlock-keychain -p "$pass" "$keychain"
   printf '%s' "$APPLE_CERTIFICATE" | base64 -D > "$work/cert.p12"
   security import "$work/cert.p12" -f pkcs12 -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
   rm "$work/cert.p12"
   security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$keychain" >/dev/null
-  signing+=(--keychain "$keychain")
   profile+=(--keychain "$keychain")
   xcrun notarytool store-credentials Maris-notary --keychain "$keychain" \
     --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_PASSWORD"

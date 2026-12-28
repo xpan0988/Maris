@@ -506,7 +506,7 @@ Use the DMG under `src-tauri/target/release/bundle/dmg` only after the script su
 | Secret `APPLE_ID` | Apple Account email authorized to notarize for the team |
 | Secret `APPLE_PASSWORD` | Dedicated app-specific password for notarization |
 
-On a trusted Mac with an authenticated GitHub CLI, pipe the file directly into the environment secret using `base64 -i "$P12_PATH" | gh secret set APPLE_CERTIFICATE --env macos-release --repo xpan0988/Maris`. Enter the other secrets with the environment settings UI or the hidden prompts of `gh secret set`. The signing job uses a fresh hosted Mac, imports the identity into a temporary keychain and deletes it on exit. Build and test jobs receive no Apple credentials.
+On a trusted Mac with an authenticated GitHub CLI, pipe the file directly into the environment secret using `base64 -i "$P12_PATH" | gh secret set APPLE_CERTIFICATE --env macos-release --repo xpan0988/Maris`. Enter the other secrets with the environment settings UI or the hidden prompts of `gh secret set`. The signing job uses a fresh hosted Mac, imports the identity into a temporary keychain and puts it first in the user search list for signing. On exit it restores the search list and deletes the temporary keychain. Build and test jobs receive no Apple credentials.
 
 Run **Actions → Release → Run workflow → main** to test without publishing. This builds only the Mac app and produces `installers-macOS` after verification. Before claiming a signed release, check both Apple submission results, the stapled tickets and the actual release download. The local release tooling tests use simulated signing and notarization commands.
 
