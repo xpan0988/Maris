@@ -45,7 +45,7 @@ DSH uses its own ACP profile. Maris cannot review DSH interactive approval reque
 | Windows 11 x64 | `maris_2.2.0_x64-setup.exe` | Installs for the current user. |
 | Windows 11 x64 | `maris_2.2.0_x64_en-US.msi` | Installs for all users. |
 
-From Maris 2.1 the files are named `maris_<version>_*`. Windows installers are unsigned. The 2.2.0 Mac app has only an ad hoc signature and has not been notarized. See [installation instructions](docs/guides/getting-started.md#install).
+From Maris 2.1 the files are named `maris_<version>_*`. Windows installers are unsigned. The replacement 2.2.0 Mac disk image and app are signed with Developer ID and notarized by Apple. See [installation instructions](docs/guides/getting-started.md#install).
 
 - [Getting started](docs/guides/getting-started.md): install, pair two devices, run an agent.
 - [Upgrading from Pastey](docs/guides/upgrading-from-pastey.md): Maris 2.1 is the minimum supported version on both devices. Earlier versions have no supported migration path.

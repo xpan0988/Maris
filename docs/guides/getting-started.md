@@ -14,7 +14,7 @@ Choose the Maris 2.2.0 installers on [Releases](https://github.com/xpan0988/Mari
 | Windows 11 x64 | `*_x64-setup.exe` | Installs for the current user. |
 | Windows 11 x64 | `*_x64_en-US.msi` | Installs for all users. |
 
-Windows installers are unsigned. The published 2.2.0 Mac app has only an ad hoc signature and was not notarized. Check the [release verification record](../development.md#maris-220-release-verification) for the exact package you downloaded.
+Windows installers are unsigned. The replacement 2.2.0 Mac disk image and app are signed with Developer ID and notarized by Apple. Check the [release verification record](../development.md#maris-220-release-verification) for the exact package you downloaded.
 
 - **macOS:** verify the release source before opening the disk image. If macOS reports damage, download a fresh copy from Releases.
 - **Windows:** SmartScreen may warn about the unknown publisher. Verify the download source before proceeding.

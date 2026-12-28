@@ -516,13 +516,17 @@ Run **Actions → Release → Run workflow → main** to test without publishing
 
 | Published installer | Bytes | SHA-256 |
 |---|---:|---|
-| `maris_2.2.0_aarch64.dmg` | 6,848,972 | `06af7224ced5bbcf13f24f1f4a34b5e8dee3cd904454a4b1a688d075fc569530` |
+| `maris_2.2.0_aarch64.dmg` | 7,115,070 | `64cfa923c509e15926a54170632cc1db45ba669098b67aecc120956af4104f9b` |
 | `maris_2.2.0_x64-setup.exe` | 5,473,235 | `a3ebea67006bdc46612bee0dff4325ff8c2d712585d34e6592811e6e92fcde3d` |
 | `maris_2.2.0_x64_en-US.msi` | 7,311,360 | `7a08cbdb4f912702d909a5210e0a8a273a2c8450d0cee483457530fdb95da06d` |
 
 The local checked build and the downloaded Apple Silicon DMG each passed image verification, clean startup and a 2.1.0 profile upgrade on macOS. Each upgrade retained the device ID, application key and shortcut. SQLite integrity passed and the clean installation had a distinct identity. The downloaded app replaced 2.1.0 in Applications and passed a separate startup check. All launches used isolated data. Existing personal histories and production pairings were outside these checks.
 
-The published Mac executable has an ad hoc signature only. No Developer ID signing or Apple notarization was performed. Windows EXE and MSI downloads were verified without running them. The Windows installation tests below apply to 2.1.0.
+On 29 December 2026 (KST), the Mac download replaced the original ad hoc DMG (6,848,972 bytes, SHA-256 `06af7224ced5bbcf13f24f1f4a34b5e8dee3cd904454a4b1a688d075fc569530`). The [manual signing run](https://github.com/xpan0988/Maris/actions/runs/52398396621) used `e5a7f99` with unchanged product sources from the release tag. Apple accepted both the app (`35514437-0c45-4f4a-afd4-01dc1b24d2a2`) and DMG (`98f3a534-da95-4352-beee-3d84d365cd86`). The public download matched the verified Actions artifact byte for byte. The image checksum, both strict signatures, stapled tickets and Gatekeeper assessments passed on macOS.
+
+The signed app started with a clean profile and with isolated profiles created by the original 2.1.0 and 2.2.0 packages. SQLite integrity passed in each case. Both upgrades retained the device ID, application key and shortcut. These checks used a separate copy and left the installed app in Applications untouched.
+
+The tag and Windows assets are unchanged. Windows EXE and MSI downloads were verified without running them. The Windows installation tests below apply to 2.1.0.
 
 Release history of the pipeline: beta.1 uploaded only its macOS DMG; beta.2 uploaded the DMG and the Windows NSIS installer. The Linux job has failed in its Rust check or test step on every release run since 1.9.1, so no Linux package has been published since then.
 
